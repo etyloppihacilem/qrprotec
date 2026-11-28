@@ -35,24 +35,24 @@ function askLabel() {
 $('#label-needed-ok').addEventListener('click', () => $('#label-needed').close());
 
 // Explication de la vérif (3 points), une fois par vérif apres la connexion, sauf « ne plus afficher ce message »
-// (reglage verif_help_hidden, remis par un admin au poste). Attend que les autres popups soient fermees.
-const STORAGE_HELP = 'qrprotec.verif-help';
+// (reglage verif_help_hidden, remis par un admin au poste). Attend que les autres popups soient fermees. Le fait
+// qu'elle a ete montree est garde avec la vérif (state.helpShown, dans la session) : un rechargement de la page au
+// milieu de la vérif (autorisation de la camera changee, onglet decharge) ne la remontre pas.
 function maybeVerifHelp() {
   if (!state.user || !state.lot || webPref('verif_help_hidden') || inHome() || ficheOpen()) return;
   // lot scelle : rien a scanner dans le lot, seulement l'etiquette du scelle (rappel montre si l'on ouvre le contenu)
   if (sealWaiting(inCascade() ? levelLot() : state.lot)) return;
   const key = state.user.matricule + ':' + state.lotId;
-  let shown = '';
-  try { shown = sessionStorage.getItem(STORAGE_HELP) || ''; } catch (e) { /* stockage indisponible */ }
-  if (shown === key || document.querySelector('dialog[open]')) return;
-  try { sessionStorage.setItem(STORAGE_HELP, key); } catch (e) { /* stockage indisponible */ }
+  if (state.helpShown === key || document.querySelector('dialog[open]')) return;
+  state.helpShown = key;
+  save();
   $('#verif-help-hide').checked = false;
   helpSlide(0);
   $('#verif-help').showModal();
 }
 // nouvelle vérif (vérif quittee ou enregistree, « Lancer une vérif ») : le rappel s'affiche de nouveau, meme lot compris
 function resetVerifHelp() {
-  try { sessionStorage.removeItem(STORAGE_HELP); } catch (e) { /* stockage indisponible */ }
+  state.helpShown = '';
 }
 // Pages de l'explication : une seule visible, les points du bas suivent, le bouton dit « Suivant » puis « C'est parti »
 let helpPage = 0;
@@ -658,7 +658,7 @@ function showReport(report) {
 function forgetLot(message = "Scannez l'étiquette d'un lot.") {
   state.lot = null; state.lotId = ''; state.lotKey = ''; state.extra = []; resetCascade();
   state.lastVerif = null; state.launched = ''; state.current = ''; state.askPlace = false; state.full = false;
-  state.startedAt = '';
+  state.startedAt = ''; state.launching = null; state.loginAsked = false;
   resetVerifHelp();
   showInfo('empty', message);
   save(); render();

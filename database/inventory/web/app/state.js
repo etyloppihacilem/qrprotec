@@ -131,6 +131,11 @@ const state = {
   expiredSession: false,  // vérif precedente oubliee au demarrage (SESSION_TIMEOUT_MS)
   waitingTeam: false,     // vérif à plusieurs : partie validee, en attente des autres participants
   launched: '',           // lot dont la vérif a ete lancee depuis sa fiche (etiquette publique)
+  // Vérif lancee depuis la fiche, gardee dans la session pour survivre a un rechargement de la page (telephone qui
+  // quitte le navigateur pour changer l'autorisation de la camera, onglet decharge) :
+  launching: null,        // lancement pas encore termine (lot en cours de chargement) : {id, key, label}, repris au demarrage
+  loginAsked: false,      // grande fenetre « Scannez votre carte » ouverte pour cette vérif : rouverte au demarrage
+  helpShown: '',          // explication de la vérif deja montree : « matricule:lot » (une fois par vérif)
   full: false,            // « vérif complète » (bouton des admins) : items et sous-lots facultatifs obligatoires
   current: '',            // lot dont l'etiquette (publique ou cle) a ete scannee en dernier pendant la vérif : les
                           // items venus du stock y sont ranges (services.assign_items)
@@ -203,6 +208,7 @@ function save() {
       path: state.path, done: state.done, keys: state.keys, entered: state.entered, reopened: state.reopened, startedIn: state.startedIn,
       labels: state.labels, openSeals: state.openSeals, startedAt: state.startedAt,
       restock: state.restock, restockChecked: state.restockChecked, restockLater: state.restockLater,
+      launching: state.launching, loginAsked: state.loginAsked, helpShown: state.helpShown,
       extra: state.extra.map(({ id, key }) => ({ id, key })),
       scanned: state.scanned.map(({ code, kind, iid, key, info, expired, error, items, place, at }) => ({ code, kind, iid, key, info, expired, error, items, place, at })),
     }));
@@ -235,6 +241,11 @@ function restore() {
       state.lotId = session.lotId || '';
       state.lotKey = session.lotKey || '';
       state.launched = session.launched || '';
+      const launching = session.launching;
+      state.launching = launching && typeof launching === 'object' && typeof launching.id === 'string'
+        ? { id: launching.id, key: String(launching.key || ''), label: !!launching.label } : null;
+      state.loginAsked = !!session.loginAsked;
+      state.helpShown = typeof session.helpShown === 'string' ? session.helpShown : '';
       state.full = !!session.full;
       state.fullHidden = !!session.fullHidden;
       state.current = session.current || '';

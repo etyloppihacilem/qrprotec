@@ -10,6 +10,10 @@ const gateOpen = () => document.body.classList.contains('login-gate');
 function openGate(after = '', action = null) {
   pendingAfterLogin = after;
   setLoginAction(action);
+  // vérif lancee : la demande de connexion est gardee avec la vérif, rouverte si la page est rechargee avant la
+  // connexion (boot), au lieu de laisser le lecteur sans connexion
+  state.loginAsked = after === 'verif';
+  save();
   // derniere connexion de ce telephone par passkey (pas sur un web partage) : la passkey d'abord (web/app/passkey.js)
   if (passkeyFirst()) { tryPasskeyFirst(() => showGate(after)); return; }
   showGate(after);
@@ -35,6 +39,7 @@ function closeGate(done = false) {
   document.body.classList.remove('login-gate');
   $('#login-gate').hidden = true;
   if (!done) { pendingAfterLogin = ''; loginAction = null; }
+  if (state.loginAsked) { state.loginAsked = false; save(); }
   if (inHome() || ficheOpen()) { cameraWanted = false; syncCamera(); }
   render();
   if (inHome()) renderHomePage();
@@ -64,6 +69,7 @@ $('#reader-name').addEventListener('click', (event) => { event.stopPropagation()
 // (item seul, hors vérif compris), on reste dans le scanner.
 function afterLogin() {
   const next = pendingAfterLogin === 'verif' ? '' : pendingAfterLogin; // vérif lancee : on y reste
+  if (state.loginAsked) { state.loginAsked = false; save(); } // connecte (passkey comprise) : plus rien a rouvrir
   if (gateOpen()) closeGate(true);
   if (readerOpen()) closeReader();
   if (ficheOpen()) { // connexion depuis une fiche (signalement) : on y reste, avec les actions du role
