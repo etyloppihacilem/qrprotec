@@ -77,7 +77,7 @@ async function boot() {
     openList(params.get('id'), false);
   } else if (route === 'verif') {
     // lecteur (adresse du lecteur ouvert depuis une fiche), rechargement compris
-    enterScanner(false, false);
+    await resumeVerif();
   } else {
     // page d'accueil, ou la page de son ancre (#stock : depuis une notification de stock, #scan : scanner)
     const page = pageFromHash(location.hash);
@@ -90,6 +90,27 @@ async function boot() {
   if (state.user && canSeeStock()) loadStock();
   if (state.user) loadReports(true);
   registerAppWorker();
+}
+
+// Rechargement du lecteur (ou retour dans un onglet que le telephone avait decharge) : le secouriste a pu quitter le
+// navigateur au milieu de la vérif, typiquement pour autoriser la camera pendant la demande de sa carte. On reprend
+// exactement ou il en etait : lancement depuis la fiche pas termine (le lot n'etait pas encore charge), puis la
+// grande fenetre « Scannez votre carte » si la connexion etait demandee et pas encore faite. L'etiquette du lot
+// scannee pour ouvrir la fiche et l'explication deja vue sont gardees avec la vérif (state.labels, state.helpShown).
+async function resumeVerif() {
+  if (state.launching) {
+    const { id, key, label } = state.launching;
+    document.body.classList.remove('home-mode');
+    state.homePage = 'scan';
+    await launchVerif(id, key, label, true);
+    return;
+  }
+  if (state.lotId && !state.lot) await loadLot(state.lotId); // avant le lecteur : un item scanne compte dans la vérif
+  enterScanner(false, false);
+  if (state.lot) showLotInfo();
+  if (state.loginAsked && hasIdentity()) { state.loginAsked = false; save(); }
+  if (state.loginAsked && state.lot) openGate('verif');
+  else startCameraIfAllowed();
 }
 
 // Appli ouverte sans reseau : le service worker app-sw.js garde la page et ses fichiers (toujours le reseau d'abord,

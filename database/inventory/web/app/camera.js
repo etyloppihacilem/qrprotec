@@ -34,8 +34,11 @@ function startCamera() {
   syncCamera();
 }
 
-function cameraFailed(message) {
+let cameraRefused = false; // camera refusee par le telephone : reessayee au retour, une fois l'autorisation donnee
+
+function cameraFailed(message, refused = false) {
   cameraWanted = false;
+  cameraRefused = refused;
   $('#camera-error').textContent = message;
   $('#start').hidden = false;
 }
@@ -64,7 +67,7 @@ async function openCamera() {
       }
       cameraFailed(busy
         ? 'Caméra occupée (autre application ou autre onglet ?). Fermez-les puis réessayez.'
-        : 'Caméra refusée ou indisponible : ' + e.message);
+        : 'Caméra refusée ou indisponible : ' + e.message, e.name === 'NotAllowedError');
       return;
     }
   }
@@ -83,6 +86,7 @@ async function openCamera() {
     track.applyConstraints({ advanced: [{ torch: true }] }).then(() => $('#torch').classList.add('on')).catch(() => {});
   }
   $('#start').hidden = true;
+  cameraRefused = false;
   requestWakeLock();
   scanLoop(media);
 }
@@ -124,6 +128,30 @@ function onDetected(code) {
 }
 
 document.addEventListener('visibilitychange', syncCamera);
+// Camera refusee, puis autorisee dans les reglages du navigateur ou du telephone (on quitte la page pour le faire) :
+// au retour, elle repart d'elle-meme la ou on l'attendait (lecteur, grande fenetre « Scannez votre carte »), sans
+// rien recommencer. Seulement si l'autorisation est bien donnee : pas de nouvelle demande sans geste.
+async function cameraRetryAfterGrant() {
+  if (!cameraRefused || document.hidden || stream || opening || (inHome() && !gateOpen() && !readerOpen())) return;
+  try {
+    if (!navigator.permissions) return;
+    const status = await navigator.permissions.query({ name: 'camera' });
+    if (status.state !== 'granted' || !cameraRefused) return;
+  } catch (e) { return; } // Firefox ne connait pas l'autorisation « camera » : le bouton reste la
+  cameraRefused = false;
+  startCamera();
+}
+document.addEventListener('visibilitychange', cameraRetryAfterGrant);
+
+// Rechargement au milieu d'une vérif : la camera repart d'elle-meme si elle est deja autorisee (sans geste, aucune
+// fenetre d'autorisation ne peut s'ouvrir) ; sinon le bouton « Démarrer la caméra » reste la
+async function startCameraIfAllowed() {
+  try {
+    if (!navigator.permissions || (await navigator.permissions.query({ name: 'camera' })).state !== 'granted') return;
+  } catch (e) { return; }
+  if (!inHome() || gateOpen()) startCamera();
+}
+window.addEventListener('focus', cameraRetryAfterGrant);
 // rechargement, navigation, onglet gele ou decharge : la camera est rendue sans attendre le navigateur
 window.addEventListener('pagehide', stopCamera);
 window.addEventListener('pageshow', (event) => { if (event.persisted) syncCamera(); });

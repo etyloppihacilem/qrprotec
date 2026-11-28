@@ -125,26 +125,34 @@ const verifInProgress = () => !!state.lot && (state.scanned.length > 0 || (!!sta
 
 // Ouvre le lecteur sur un lot. key : etiquette privee deja scannee (verifiee par le serveur). label : la fiche a ete
 // ouverte par l'etiquette du lot (scanner, ou appareil photo du telephone), elle compte pour valider (labelMissing).
-async function launchVerif(id, key, label = false) {
+// resume : reprise au demarrage d'un lancement interrompu par un rechargement de la page (state.launching), sans
+// nouvelle entree dans l'historique ni nouvelle question
+async function launchVerif(id, key, label = false, resume = false) {
   startCamera(); // pendant le clic : le navigateur peut exiger un geste de l'utilisateur
   vcache.refresh(55000); // tout pour la vérif, charge en arriere-plan (vérif possible hors connexion)
   closeFiche();
-  history.pushState({ inApp: true }, '', 'verif');
+  if (!resume) history.pushState({ inApp: true }, '', 'verif');
   // etiquette privee d'un autre lot du meme lot global pendant une vérif : elle rejoint la vérif en cours (vérif en
   // cascade : on entre dans ce lot)
-  if (state.lot && state.lotId !== id && (key || inCascade())
+  if (!resume && state.lot && state.lotId !== id && (key || inCascade())
     && await joinVerif({ kind: 'lot', code: label ? 'fiche' : '', id, key })) return;
   const same = !!state.lot && !!lotById(id);
-  if (!same) {
+  if (!same && !resume) {
     if (state.scanned.length && !await confirmDialog('Changer de lot ?', 'Les items déjà scannés restent dans la liste.', 'Changer de lot')) return;
     state.lotKey = '';
     state.lastVerif = null;
     state.extra = [];
     resetCascade();
   }
+  // le lancement est garde tout de suite : si la page est rechargee pendant le chargement du lot (la demande
+  // d'autorisation de la camera fait souvent quitter le navigateur), le demarrage le reprend (boot)
+  state.launching = { id, key: key || '', label: !!label };
+  save();
   await loadLot(id);
-  if (!state.lot) return;
+  state.launching = null;
+  if (!state.lot) { save(); return; }
   if (key) setKey(id, key);
+  // fiche ouverte par l'etiquette (publique, cle) du lot : elle compte deja dans la vérif, pas besoin de la rescanner
   if (label) addLabel(id);
   if (state.launched !== state.lotId) resetVerifHelp();
   state.launched = state.lotId;
@@ -154,8 +162,11 @@ async function launchVerif(id, key, label = false) {
   switchTab('todo');
   // nouvelle demande : une action qui attendait encore la connexion (signalement, lot utilise...) est oubliee
   loginAction = null;
-  // pas encore connecte : grande fenetre « Scannez votre carte »
+  // pas encore connecte : grande fenetre « Scannez votre carte » (gardee dans la session : rouverte au demarrage si
+  // la page est rechargee avant la connexion)
   if (!hasIdentity()) openGate('verif');
+  save();
+  render();
 }
 
 async function launchFromFiche() {
