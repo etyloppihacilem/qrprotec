@@ -34,6 +34,7 @@ const pendingLater = () => (inCascade() ? state.restockLater.filter((id) => lotB
 function restockLots() {
   const restock = state.restock;
   if (!restock) return [];
+  if (restock.noted) return [restock.noted]; // « Faire le réassort » d'un reassort note (restock-notes.js)
   if (!restock.end) return restock.lots.filter((id) => lotById(id));
   const plan = planSession();
   const root = [...scopeOf(state.lotId)].filter((id) => !plan.intact.has(id));
@@ -44,6 +45,7 @@ function restockLots() {
 // unites pour un type a unites, quantite pour un item a cocher). Le facultatif ne manque jamais ; un rangement du stock
 // n'a pas de reassort (ses items sont ses attendus).
 function restockNeeds(ids) {
+  if (state.restock && state.restock.noted) return notedNeeds(); // reassort note en poste : la liste notee
   const plan = planSession();
   const result = [];
   for (const id of ids) {
@@ -106,6 +108,7 @@ function askEndRestock() {
 }
 
 function closeRestock() {
+  if (state.restock && state.restock.noted) { quitRestockMode(); return; }
   state.restock = null;
   save();
   render();
@@ -224,7 +227,7 @@ function shoppingRow(need, multi) {
 // Liste de courses en plein ecran (stage 'list'), bandeau du reassort au lecteur (stage 'scan')
 function renderRestock() {
   const restock = state.restock;
-  if (restock && !state.lot) state.restock = null;
+  if (restock && (!state.lot || (restock.noted && !restockModeActive()))) state.restock = null;
   const open = !!state.restock && state.restock.stage === 'list';
   if ($('#restock-screen').hidden === open) {
     $('#restock-screen').hidden = !open;
@@ -240,21 +243,23 @@ function renderRestock() {
   const multi = needs.length > 1;
   const later = pendingLater();
   const taken = list.filter((need) => state.restockChecked[need.type]).length;
+  const noted = !!restock.noted;
   $('#restock-body').replaceChildren(
     el('h2', {}, `🛒 Réassort ${restock.end ? 'de la vérif de ' + state.lot.name : deName(level.name)}`),
     el('p', { class: 'restock-intro' }, list.length
       ? `${nb(list.length, 'chose manque', 'choses manquent')}${multi ? ` dans ${nb(needs.length, 'lot')}` : ''}. `
         + 'Allez les chercher au stock en cochant au fur et à mesure, puis scannez-les en les mettant dans le lot.'
-      : 'Plus rien ne manque : validez la vérif.'),
+      : noted ? 'Tout le matériel noté est scanné : validez le réassort.' : 'Plus rien ne manque : validez la vérif.'),
     restock.end && later.length ? el('p', { class: 'restock-intro' },
       `Réassort gardé pour la fin : ${later.map((id) => lotById(id).name).join(', ')}.`) : '',
     list.length ? el('ul', { class: 'restock-list' }, ...list.map((need) => shoppingRow(need, multi))) : '',
     list.length ? el('p', { class: 'restock-count' }, `${taken} / ${list.length} ${pl(taken, 'pris', 'pris')} au stock`) : '');
-  setLabel($('#restock-have'), 'restock', list.length ? "J'ai tout le réassort" : 'Valider la vérif');
-  const canLater = inCascade() && !restock.end && restock.level && restock.level !== state.lotId;
+  setLabel($('#restock-have'), 'restock', list.length ? "J'ai tout le réassort" : noted ? 'Valider le réassort' : 'Valider la vérif');
+  $('#restock-back').textContent = noted ? '← Quitter le réassort' : '← Continuer la vérif';
+  const canLater = !noted && inCascade() && !restock.end && restock.level && restock.level !== state.lotId;
   $('#restock-later').hidden = !canLater;
   if (canLater) $('#restock-later').textContent = `Faire le réassort à la fin de la vérif de ${state.lot.name}`;
-  $('#restock-force').textContent = restock.end ? 'Valider la vérif incomplète et terminer' : 'Valider la vérif incomplète';
+  $('#restock-force').textContent = noted ? 'Terminer le réassort sans tout' : restock.end ? 'Valider la vérif incomplète et terminer' : 'Valider la vérif incomplète';
   $('#restock-force').hidden = !list.length;
 }
 
@@ -279,11 +284,12 @@ function renderRestockBanner() {
   banner.replaceChildren(
     el('div', { class: 'restock-banner-head' },
       el('div', { class: 'name' }, needs.length ? '🛒 Réassort' : '✅ Réassort fait'),
-      el('div', { class: 'restock-progress' }, needs.length ? `${restock.total - left} / ${restock.total} rangés` : 'validez la vérif'),
+      el('div', { class: 'restock-progress' }, needs.length ? `${restock.total - left} / ${restock.total} rangés`
+        : restock.noted ? 'validez le réassort' : 'validez la vérif'),
       el('button', { type: 'button', class: 'secondary', onclick: () => { restock.stage = 'list'; save(); render(); } }, 'Liste')),
     needs.length ? el('ul', { class: 'restock-cards' }, ...cards) : '',
     needs.length ? el('button', { type: 'button', class: 'restock-force', onclick: () => restockValidate(true) },
-      'Valider la vérif incomplète') : '');
+      restock.noted ? 'Terminer le réassort sans tout' : 'Valider la vérif incomplète') : '');
 }
 
 // Item scanne pendant le reassort d'une vérif en cascade : venu du stock (dans aucun lot de la vérif), il va dans le
@@ -315,6 +321,7 @@ function restockDispatch(entry) {
 async function restockValidate(force = false) {
   const restock = state.restock;
   if (!restock) return;
+  if (restock.noted && (force || !restockNeeds(restockLots()).length)) { finishRestock(); return; }
   if (!force && restockNeeds(restockLots()).length) {
     restock.stage = 'list';
     feedback.warn();

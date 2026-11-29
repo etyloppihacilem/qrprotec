@@ -667,10 +667,12 @@ function render() {
   renderRestock();
   if (restockScanning() && !out && !state.busy) {
     const left = restockNeeds(restockLots()).length;
-    setLabel(validateButton, 'check', state.restock.end ? (left ? 'Valider le réassort…' : 'Valider le réassort et terminer')
+    setLabel(validateButton, 'check', state.restock.noted ? (left ? 'Valider le réassort…' : 'Valider le réassort')
+      : state.restock.end ? (left ? 'Valider le réassort…' : 'Valider le réassort et terminer')
       : left ? 'Valider la vérif…' : 'Valider la vérif');
     validateButton.title = left ? 'Il manque encore du matériel : la liste de réassort se rouvre.'
-      : 'Le réassort est fait : la vérif est complète.';
+      : state.restock.noted ? 'Les items scannés vont dans le lot, ceux notés comme utilisés en sont retirés.'
+        : 'Le réassort est fait : la vérif est complète.';
     $('#restock').hidden = true;
   }
   // « Faire le réassort » (restock-notes.js) : bandeau de ce qui est note, bouton du reassort

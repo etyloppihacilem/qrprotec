@@ -19,6 +19,7 @@
 #include "app.hpp"
 #include "app_internal.hpp"
 
+#include <algorithm>
 #include <set>
 
 namespace qrprotec {
@@ -48,7 +49,9 @@ void App::update_restock_live() {
   }
   if (!restock_link_.connected())
     live_verifs_ = Json(); // plus a jour : la fiche se fie au serveur (verif_live)
-  if (changed && !catalog.loading_lots)
+  if (changed && restock_pending_ > 0)
+    restock_deferred_ = true; // nos changements sont en route : relu quand ils sont tous arrives
+  else if (changed && !catalog.loading_lots)
     refresh_lots(true);
 }
 
@@ -71,15 +74,25 @@ void App::change_restock_note(const std::string &lot_id, const std::string &type
     add_identity(body);
     body["type"] = type;
     body["add"]  = add;
+    ++restock_pending_;
     api.post("/api/lots/" + url_encode(lot_id) + "/restock-notes/", body, [this](const ApiResult &result) {
-      if (identity_refused(result))
-        return;
-      if (!result.ok) {
+      restock_pending_ = std::max(0, restock_pending_ - 1);
+      if (!identity_refused(result) && !result.ok)
         notify("Réassort : " + result.error, true);
-        return;
+      if (restock_pending_ == 0) { // tout est arrive : on relit (la fiche reprend la liste du serveur)
+        restock_deferred_ = false;
+        refresh_lots(true);
       }
-      refresh_lots(true);
     });
+  });
+}
+
+void App::load_restock_types(const std::string &lot_id, std::function< void(const Json &types) > done) {
+  Json body = Json::object();
+  add_identity(body);
+  api.post("/api/lots/" + url_encode(lot_id) + "/restock-notes/", body, [done](const ApiResult &result) {
+    if (result.ok)
+      done(result.data["types"]);
   });
 }
 

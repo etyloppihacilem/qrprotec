@@ -304,13 +304,17 @@ Pendant le poste, chacun note ce qu'il prend dans un lot, au lieu d'essayer de s
 La liste est **partagée** : tous les secouristes connectés voient la même, mise à jour en direct sur
 les téléphones et au poste.
 
-- **Noter le réassort** (fiche du lot, au téléphone ou au poste, fenêtre **Lots**) : cherchez l'item
-  utilisé et ajoutez-le ; − et + corrigent la quantité. Il faut être connecté. Les types du lot sont
-  proposés en premier, mais n'importe quel type d'item peut être noté.
+- **Noter le réassort** (fiche du lot, au téléphone ou au poste, fenêtre **Lots** ; au téléphone, toucher
+  aussi la liste orange « Réassort à faire » de la fiche) : un écran en plein écran liste le matériel le
+  plus utilisé dans ce lot en haut (calculé par le serveur au démarrage puis chaque jour, d'après
+  l'année passée), puis le reste du matériel prévu ; + et − sur chaque ligne, qui changent tout de suite.
+  Un autre item se trouve par la recherche. Il faut être connecté.
 - Le lot passe en **orange « Réassort à faire »** tant que la liste n'est pas vide. Un état rouge
   (incomplet, vérif nécessaire…) l'emporte toujours : il demande une vérif complète.
-- À la fin du poste, **Faire le réassort** (à côté de **Lancer une vérif**) ouvre l'écran de scan :
-  scannez chaque item remis dans le lot, puis **Valider le réassort**. Les items notés sont retirés de
+- À la fin du poste, **Faire le réassort** (à côté de **Lancer une vérif**) ouvre la **liste de courses**
+  du matériel noté (où le trouver dans le stock, cases à cocher), comme après une vérif incomplète ;
+  **J'ai tout le réassort**, puis scannez chaque item remis dans le lot et **Valider le réassort**. Au
+  poste, l'écran de scan s'ouvre directement avec la liste notée. Les items notés sont retirés de
   l'inventaire, les nouveaux comptés dans le lot. Un item scanné qui n'était pas noté est ajouté
   normalement. Ce qui n'a pas pu être remis reste sur la liste (le lot passe rouge s'il lui manque
   quelque chose).
