@@ -485,8 +485,10 @@ def _departure_hint(lot: Lots) -> str:
 
 
 class NotInList(ValueError):
-    """Etiquette d'un lot pas demande dans la liste a preparer, scannee par qui peut la modifier : le front demande
-    « Ajouter ce lot à la liste ? » (action add-lot). proposal : {lot, lot_name, unit, unit_name, replaces}."""
+    """Lot ou item pas demande dans la liste a preparer (ou en plus de la quantite demandee), scanne par qui peut la
+    modifier : le front garde l'alerte « pas dans la liste » et propose « Ajouter à la liste » (action add-lot ou
+    add-item), ou l'ajoute tout de suite en mode ajout (scan avec add). proposal : {kind: 'lot', lot, lot_name, unit,
+    unit_name, replaces} ou {kind: 'item', item, name, type, quantity (0 : pas de ligne), after, unit}."""
 
     def __init__(self, message: str, proposal: dict[str, Any]) -> None:
         super().__init__(message)
@@ -506,19 +508,19 @@ def _replaceable_line(lines: list[ChecklistLine], scans: list[ChecklistScan], un
     return None
 
 
-def _not_in_list(checklist: Checklist, user: Secouristes, lines: list[ChecklistLine], scans: list[ChecklistScan],
-                 lot: Lots) -> ValueError | NotInList:
-    """Lot hors de la liste : la question d'ajout si l'utilisateur peut modifier la liste et que le lot peut partir,
-    sinon l'erreur habituelle."""
+def _not_in_list(checklist: Checklist, user: Secouristes | None, lines: list[ChecklistLine],
+                 scans: list[ChecklistScan], lot: Lots, message: str = '') -> ValueError | NotInList:
+    """Lot hors de la liste (ou en plus du nombre demande, message) : la question d'ajout si l'utilisateur peut
+    modifier la liste et que le lot peut partir, sinon l'erreur habituelle."""
     unit = lot_unit(lot)
-    message = f"{lot.name} : pas demandé dans cette liste"
+    message = message or f"{lot.name} : pas demandé dans cette liste"
     if user is None or not can_edit(checklist, user) or checklist.is_template or unit.lot_type.storage:
         return ValueError(message)
     other = lot_taken_by(unit, checklist)
     if other is not None:
         return ValueError(f'{unit.name} : pas dans cette liste, et déjà pris pour la liste « {other.name} »')
     line = _replaceable_line(lines, scans, unit)
-    return NotInList(message, {'lot': lot.id, 'lot_name': lot.name, 'unit': unit.id, 'unit_name': unit.name,
+    return NotInList(message, {'kind': 'lot', 'lot': lot.id, 'lot_name': lot.name, 'unit': unit.id, 'unit_name': unit.name,
                                'replaces': {'lot': line.lot_id, 'lot_name': line.lot.name} if line else None})
 
 
@@ -579,7 +581,8 @@ def _scan_any_lot(checklist: Checklist, lines: list[ChecklistLine], scans: list[
     started = any(row.id == unit.id for line in accepting for row, _ in taken[line.id])
     if not started and not any(len(taken[line.id]) < line.quantity for line in accepting):
         line = accepting[0]
-        raise ValueError(f'{unit.lot_type.name} : déjà {line.quantity}/{line.quantity}, rien de plus à prendre')
+        raise _not_in_list(checklist, user, lines, scans, lot,
+                           f'{unit.lot_type.name} : déjà {line.quantity}/{line.quantity}, rien de plus à prendre')
     for part in wanted:
         if part.id not in scanned:
             ChecklistScan.objects.create(checklist=checklist, lot=part, by=identity)
@@ -590,6 +593,80 @@ def _scan_any_lot(checklist: Checklist, lines: list[ChecklistLine], scans: list[
     line = next(line for line in accepting if any(row.id == unit.id for row, _ in taken[line.id]))
     count = sum(1 for row, unit_scans in taken[line.id] if unit_complete(row, unit_scans))
     return f'{unit.name} : {count}/{line.quantity}' + _departure_hint(unit)
+
+
+def _item_unavailable(checklist: Checklist, item: Items) -> str:
+    """Pourquoi cet item ne peut pas etre pris pour la liste (pas en stock, perime, deja pris ailleurs), '' s'il
+    peut l'etre."""
+    name = item.pack.item_type.name
+    if item.status != ItemStatus.ACTIVE or (item.location_id and not item.location.lot_type.storage):
+        where = f'dans le lot {item.location.name}' if item.location_id else item.get_status_display().lower()
+        return f'{name} : pas en stock ({where}), prenez-en un dans le stock'
+    if item.needs_replacement():
+        return f'{name} : périmé ou inutilisable, prenez-en un autre'
+    other = (ChecklistScan.objects.filter(item=item, phase=ChecklistScan.OUT, checklist__status=ChecklistStatus.DRAFT)
+             .exclude(checklist=checklist).select_related('checklist').first())
+    if other is not None:
+        return f'{name} : déjà pris pour la liste « {other.checklist.name} »'
+    return ''
+
+
+def _item_not_in_list(checklist: Checklist, user: Secouristes | None, item: Items, line: ChecklistLine | None,
+                      taken: int, message: str) -> ValueError | NotInList:
+    """Item disponible mais pas demande (line None) ou en plus de la quantite : la question d'ajout si l'utilisateur
+    peut modifier la liste (une ligne de son type, ou la quantite de sa ligne augmentee), sinon l'erreur habituelle."""
+    item_type = item.pack.item_type
+    if user is None or not can_edit(checklist, user) or checklist.is_template or item_type.archived:
+        return ValueError(message)
+    after = 1 if line is None else taken + line_weight(line, item_type)
+    unit_type = item_type if line is None else line.item_type
+    if after > (MAX_UNITS if unit_type.unit else MAX_QUANTITY):
+        return ValueError(message)
+    return NotInList(message, {'kind': 'item', 'item': item.iid, 'name': item_type.name, 'type': unit_type.type,
+                               'type_name': unit_type.name, 'quantity': line.quantity if line else 0, 'after': after,
+                               'unit': unit_type.unit or ''})
+
+
+def add_item(checklist: Checklist, user: Secouristes, iid: str) -> str:
+    """Reponse oui a « Ajouter à la liste ? » pour un item : une ligne de son type (1), ou la quantite de sa ligne
+    augmentee de ce qu'il compte ; puis il est scanne comme d'habitude."""
+    _require_edit(checklist, user)
+    _require_open(checklist)
+    with transaction.atomic():
+        checklist = Checklist.objects.select_for_update().get(id=checklist.id)
+        _require_open(checklist)
+        item = Items.objects.select_related('pack__item_type', 'location__lot_type').filter(iid=iid).first()
+        if item is None:
+            raise ValueError('Item inconnu')
+        problem = _item_unavailable(checklist, item)
+        if problem:
+            raise ValueError(problem)
+        item_type = item.pack.item_type
+        lines = list(checklist.lines.select_related('lot', 'item_type').order_by('position'))
+        line = item_line(lines, item_type)
+        scans = _out_scans(checklist)
+        if not any(row.item_id == item.iid for row in scans):
+            if line is None:
+                if item_type.archived:
+                    raise ValueError(f"{item_type.name} : type archivé, il ne peut plus être ajouté")
+                set_lines(checklist, [_line_data(row) for row in lines] + [{'type': item_type.type, 'quantity': 1}])
+            else:
+                taken = sum(line_weight(line, row.item.pack.item_type) for row in scans if row.item_id)
+                needed = taken + line_weight(line, item_type)
+                limit = MAX_UNITS if line.item_type.unit else MAX_QUANTITY
+                if needed > limit:
+                    raise ValueError(f'Quantité entre 1 et {limit}')
+                if line.quantity < needed:
+                    line.quantity = needed
+                    line.save(update_fields=['quantity'])
+    return 'Ajouté à la liste · ' + scan(checklist, user, iid=iid)
+
+
+def add_scanned(checklist: Checklist, user: Secouristes, proposal: dict[str, Any]) -> str:
+    """Mode ajout : le lot ou l'item hors liste d'un scan (proposal de NotInList) est ajoute sans question."""
+    if proposal.get('kind') == 'item':
+        return add_item(checklist, user, str(proposal['item']))
+    return add_lot(checklist, user, str(proposal['lot']))
 
 
 def scan(checklist: Checklist, user: Secouristes, iid: str = '', lot_id: str = '') -> str:
@@ -634,24 +711,19 @@ def scan(checklist: Checklist, user: Secouristes, iid: str = '', lot_id: str = '
                 raise ValueError('Item inconnu')
             name = item.pack.item_type.name
             line = item_line(lines, item.pack.item_type)
+            problem = _item_unavailable(checklist, item)
             if line is None:
-                raise ValueError(f"{name} : pas demandé dans cette liste")
+                message = f"{name} : pas demandé dans cette liste"
+                raise _item_not_in_list(checklist, user, item, None, 0, message) if not problem else ValueError(message)
             if any(row.item_id == item.iid for row in scans):
                 return f'{name} : déjà scanné'
-            if item.status != ItemStatus.ACTIVE or (item.location_id and not item.location.lot_type.storage):
-                where = f'dans le lot {item.location.name}' if item.location_id else item.get_status_display().lower()
-                raise ValueError(f'{name} : pas en stock ({where}), prenez-en un dans le stock')
-            if item.needs_replacement():
-                raise ValueError(f'{name} : périmé ou inutilisable, prenez-en un autre')
-            other = (ChecklistScan.objects.filter(item=item, phase=ChecklistScan.OUT,
-                                                  checklist__status=ChecklistStatus.DRAFT)
-                     .exclude(checklist=checklist).select_related('checklist').first())
-            if other is not None:
-                raise ValueError(f'{name} : déjà pris pour la liste « {other.checklist.name} »')
+            if problem:
+                raise ValueError(problem)
             taken = sum(line_weight(line, row.item.pack.item_type) for row in scans if row.item_id)
             unit = f' {line.item_type.unit}' if line.item_type.unit else ''
             if taken >= line.quantity:
-                raise ValueError(f'{name} : déjà {line.quantity}/{line.quantity}{unit}, rien de plus à prendre')
+                raise _item_not_in_list(checklist, user, item, line, taken,
+                                        f'{name} : déjà {line.quantity}/{line.quantity}{unit}, rien de plus à prendre')
             ChecklistScan.objects.create(checklist=checklist, item=item, by=identity)
             message = f'{name} : {taken + line_weight(line, item.pack.item_type)}/{line.quantity}{unit}'
         checklist.updated = timezone.now()

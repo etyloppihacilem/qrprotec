@@ -1084,11 +1084,16 @@ class UnitGroupTests(ApiTestCase):
         self.call('POST', f'{url}scan/', {'user': 'M001', 'item': sachets[0].iid})
         self.call('POST', f'{url}scan/', {'user': 'M001', 'item': sachets[1].iid})
         code, body = self.call('POST', f'{url}scan/', {'user': 'M001', 'item': sachets[2].iid})
-        self.assertEqual(code, 400)
+        # deja 100/100 mL : l'auteur de la liste peut ajouter ce sachet (la ligne passerait a 125 mL), non ici
+        self.assertEqual((code, body['ask_add']['after'], body['ask_add']['unit']), (200, 125, 'mL'))
         body = self.call('POST', url, {'user': 'M001'})[1]
         line = body['lines'][0]
         self.assertEqual((line['scanned'], line['quantity'], line['unit']), (100, 100, 'mL'))
         self.assertTrue(body['complete'])
+        code, body = self.call('POST', f'{url}add-item/', {'user': 'M001', 'item': sachets[2].iid})
+        self.assertEqual(code, 200, body)
+        line = body['lines'][0]
+        self.assertEqual((line['scanned'], line['quantity']), (125, 125))
 
     def test_coverage_in_units(self) -> None:
         """Couverture d'un referentiel en mL : 8 sachets ranges dans un sac couvrent 200 mL."""

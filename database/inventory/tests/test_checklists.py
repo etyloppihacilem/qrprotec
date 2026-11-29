@@ -100,6 +100,57 @@ class ChecklistTests(ApiTestCase):
         lots = [line for line in body['lines'] if line['kind'] == 'lot']
         self.assertEqual([(line['lot'], line['scanned']) for line in lots], [(spare.id, 1), (kit.id, 1)])
 
+    def test_scan_item_not_in_list_asks_to_add(self) -> None:
+        """Item hors liste (ou en plus de la quantite) scanne par qui peut modifier la liste : l'alerte « pas
+        demandé » reste, avec la question d'ajout (ask_add) ; add-item ajoute une ligne de son type ou augmente la
+        quantite, puis le scanne. Mode ajout (scan avec add) : ajoute sans question (added). Jamais pour un item
+        indisponible ni pour qui ne peut pas modifier la liste."""
+        bandes = ItemType.objects.create(type='bandes', name='Bandes', perissable=False, min_quantity=1)
+        rolls = self.create(bandes, None, 2)
+        checklist = self.new_list(lines=[{'type': 'garrot', 'quantity': 1}])
+        path = f"/api/checklists/{checklist['id']}/"
+        self.as_(self.chief, path + 'members/', {'add': [self.other.matricule]})
+        code, body = self.as_(self.other, path + 'scan/', {'item': self.fresh[0].iid})
+        self.assertEqual(code, 400)
+        self.assertIn('pas demandé', body['error'])
+        code, body = self.as_(self.chief, path + 'scan/', {'item': self.fresh[0].iid})
+        self.assertEqual(code, 200, body)
+        self.assertIn('pas demandé', body['message'])
+        self.assertEqual({key: body['ask_add'][key] for key in ('kind', 'item', 'type', 'quantity', 'after')},
+                         {'kind': 'item', 'item': self.fresh[0].iid, 'type': 'compre', 'quantity': 0, 'after': 1})
+        self.assertEqual([line['type'] for line in body['lines']], ['garrot'])  # rien change sans reponse
+        code, body = self.as_(self.other, path + 'add-item/', {'item': self.fresh[0].iid})
+        self.assertEqual(code, 403)
+        code, body = self.as_(self.chief, path + 'add-item/', {'item': self.fresh[0].iid})
+        self.assertEqual(code, 200, body)
+        self.assertEqual(body['message'], 'Ajouté à la liste · Compresses : 1/1')
+        self.assertEqual([(line['type'], line['quantity'], line['scanned']) for line in body['lines']],
+                         [('garrot', 1, 0), ('compre', 1, 1)])
+        code, body = self.as_(self.chief, path + 'scan/', {'item': self.fresh[1].iid})
+        self.assertEqual((body['ask_add']['quantity'], body['ask_add']['after']), (1, 2))  # en plus : 1 → 2
+        code, body = self.as_(self.chief, path + 'add-item/', {'item': self.fresh[1].iid})
+        self.assertEqual(body['message'], 'Ajouté à la liste · Compresses : 2/2')
+        # mode ajout : ajoute tout de suite, un item hors liste comme un lot
+        code, body = self.as_(self.chief, path + 'scan/', {'item': rolls[0].iid, 'add': True})
+        self.assertEqual(code, 200, body)
+        self.assertEqual(body['added']['item'], rolls[0].iid)
+        self.assertNotIn('ask_add', body)
+        code, body = self.as_(self.chief, path + 'scan/', {'lot': self.lot.id, 'add': True})
+        self.assertEqual(code, 200, body)
+        self.assertIn('Sac A ajouté à la liste', body['message'])
+        code, body = self.as_(self.chief, path + 'scan/', {'item': self.garrots[0].iid, 'add': True})
+        self.assertEqual(body['message'], 'Garrot : 1/1')  # demande : scanne normalement
+        self.assertNotIn('added', body)
+        self.assertEqual([(line.get('type') or line.get('lot'), line['scanned']) for line in body['lines']],
+                         [('garrot', 1), ('compre', 2), ('bandes', 1), (self.lot.id, 1)])
+        # indisponible (deja dans un lot) : l'erreur, meme en mode ajout
+        lot_item = self.create(self.compresses, self.today + timedelta(days=200), 1)[0]
+        lot_item.location = self.lot
+        lot_item.save(update_fields=['location'])
+        code, body = self.as_(self.chief, path + 'scan/', {'item': lot_item.iid, 'add': True})
+        self.assertEqual(code, 400)
+        self.assertIn('pas en stock', body['error'])
+
     def test_departure(self) -> None:
         """« Partir avec » : liste generee depuis un type de lot, ligne « n'importe quel lot de ce type » (jamais un
         lot fixe, ni un lot deja pris par une autre liste), reglage « vérif complète à chaque départ », retour."""
@@ -131,7 +182,9 @@ class ChecklistTests(ApiTestCase):
         code, body = self.as_(self.other, path + 'scan/', {'lot': b1.id})
         self.assertEqual(code, 200, body)
         code, body = self.as_(self.other, path + 'scan/', {'lot': b2.id})
-        self.assertEqual(code, 400)  # 1/1 deja
+        self.assertEqual(code, 200, body)  # 1/1 deja : l'auteur de la liste peut ajouter ce B+ (non ici)
+        self.assertIn('rien de plus', body['message'])
+        self.assertEqual(body['ask_add']['lot'], b2.id)
         other = self.new_list(lines=[{'lot_types': ['bplusx'], 'quantity': 1}])
         code, body = self.as_(self.chief, f"/api/checklists/{other['id']}/scan/", {'lot': b1.id})
         self.assertEqual(code, 400)  # deja pris pour le depart
@@ -380,7 +433,8 @@ class ChecklistTests(ApiTestCase):
         self.assertEqual((line['scanned'], line['scans'][0]['lot'], line['scans'][0]['missing']),
                          (0, b1.id, ['Sac O2 Lot B+ 1']))
         code, body = self.as_(self.chief, path + 'scan/', {'lot': soin2.id})
-        self.assertEqual(code, 400)  # 1/1 : B+ 1 commence tient la place
+        self.assertEqual(code, 200)  # 1/1 : B+ 1 commence tient la place ; le chef pourrait ajouter B+ 2 (non ici)
+        self.assertEqual(body['ask_add']['unit'], b2.id)
         code, body = self.as_(self.chief, path + 'scan/', {'lot': o21.id})
         self.assertEqual((code, body['message'], body['complete']), (200, 'Lot B+ 1 : 1/1 (⚠ Jamais vérifié)', True))
         code, body = self.as_(self.chief, path + 'unscan/', {'lot': b1.id})
@@ -526,8 +580,10 @@ class ChecklistTests(ApiTestCase):
         code, body = self.as_(self.other, path + 'scan/', {'item': self.fresh[0].iid})
         self.assertEqual((code, body['message']), (200, 'Compresses : 1/2'))
         code, body = self.as_(self.chief, path + 'scan/', {'item': self.fresh[1].iid})
+        code, body = self.as_(self.other, path + 'scan/', {'item': self.fresh[2].iid})
+        self.assertEqual(code, 400)  # deja 2/2 (le secouriste ne modifie pas la liste : pas de question d'ajout)
         code, body = self.as_(self.chief, path + 'scan/', {'item': self.fresh[2].iid})
-        self.assertEqual(code, 400)  # deja 2/2
+        self.assertEqual((code, body['ask_add']['after']), (200, 3))  # le chef peut l'ajouter (non ici)
         code, body = self.as_(self.chief, path + 'scan/', {'lot': self.lot.id})
         self.assertFalse(body['complete'])
         code, body = self.as_(self.chief, path + 'validate/')

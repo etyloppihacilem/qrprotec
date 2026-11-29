@@ -377,7 +377,8 @@ class ListsWindow final : public AppWindow {
     void select(App &app, const std::string &id) {
       if (id != list_id_) {
         stop_scan(app);
-        list_    = Json();
+        list_     = Json();
+        add_mode_ = false;
         message_.clear();
       }
       list_id_   = id;
@@ -402,7 +403,11 @@ class ListsWindow final : public AppWindow {
       const bool back = list_["status"].str() == "validated";
       Json       body;
       body[scan.kind == ScanKind::Lot ? "lot" : "item"] = scan.id;
+      // mode ajout : seulement a la preparation, pour qui peut modifier la liste (le serveur le verifie aussi)
+      if (!back && add_mode_ && list_["can_edit"].boolean())
+        body["add"] = true;
       call(app, back ? "return-scan" : "scan", body, [this, &app, source](const ApiResult &result) {
+        message_added_ = false;
         if (!result.ok) {
           app.feedback.error(source, app.settings);
           message_     = result.error;
@@ -410,56 +415,86 @@ class ListsWindow final : public AppWindow {
           return;
         }
         if (result.data.contains("ask_add") && !result.data["ask_add"].is_null()) {
-          // lot hors de la liste : « Ajouter ce lot à la liste ? » (ou a la place du lot du meme type pas coche)
-          app.feedback.notice(source, app.settings);
+          // lot ou item hors de la liste (ou en plus) : l'alerte reste (bip d'erreur, message rouge), avec
+          // « Ajouter à la liste ? » (ou a la place du lot du meme type pas coche)
+          app.feedback.error(source, app.settings);
           ask_add_      = result.data["ask_add"];
           open_ask_add_ = true;
-          message_.clear();
+          message_      = result.data["message"].str("Pas dans la liste");
+          message_bad_  = true;
           return;
+        }
+        if (result.data.contains("added") && !result.data["added"].is_null()) {
+          // ajoute par le mode ajout : signal bleu (celui des taches), message bleu
+          app.feedback.task(source, app.settings);
+          message_added_ = true;
         }
         message_     = result.data["message"].str("Scanné");
         message_bad_ = false;
       });
     }
 
-    // Reponse a ask_add d'un scan (dessinee dans le detail de la liste, ou le popup est ouvert)
+    // Reponse a ask_add d'un scan (dessinee dans le detail de la liste, ou le popup est ouvert) : lot (ajoute, ou a
+    // la place du lot du meme type pas coche) ou item (ligne de son type, ou quantite augmentee)
     void draw_ask_add(App &app) {
       if (open_ask_add_) {
-        ImGui::OpenPopup("Lot hors de la liste###ask_add");
+        ImGui::OpenPopup("Hors de la liste###ask_add");
         open_ask_add_ = false;
       }
       // au centre de l'ecran (le scan vient de la douchette, pas d'un clic) : on ne la rate pas
       ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-      if (!ImGui::BeginPopupModal("Lot hors de la liste###ask_add", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+      if (!ImGui::BeginPopupModal("Hors de la liste###ask_add", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         return;
-      const Json       &ask      = ask_add_;
-      const std::string name     = ask["unit_name"].str();
-      const bool        replaces = !ask["replaces"].is_null();
-      const std::string scanned  = ask["lot_name"].str() != name ? " (étiquette de " + ask["lot_name"].str() + ")" : "";
+      const Json &ask      = ask_add_;
+      const bool  item     = ask["kind"].str() == "item";
+      const bool  replaces = !item && !ask["replaces"].is_null();
       ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 460.0f);
-      if (replaces) {
-        const std::string old = ask["replaces"]["lot_name"].str();
-        ImGui::TextUnformatted(("Prendre " + name + " à la place de " + old + " ?").c_str());
-        ImGui::TextUnformatted((name + scanned + " n'est pas dans la liste. " + old + ", du même type, n'est pas encore "
-                                "coché : " + name + " le remplace et il est coché.").c_str());
+      if (item) {
+        const std::string name     = ask["name"].str();
+        const std::string unit     = ask["unit"].str().empty() ? "" : " " + ask["unit"].str();
+        const long long   quantity = ask["quantity"].integer();
+        const std::string after    = std::to_string(ask["after"].integer()) + unit;
+        if (quantity > 0) {
+          ImGui::TextUnformatted((ask["type_name"].str() + " : passer à " + after + " ?").c_str());
+          ImGui::TextUnformatted((message_ + ". La liste en demande " + std::to_string(quantity) + unit
+                                  + " : elle passe à " + after + ", et cet item est scanné.").c_str());
+        } else {
+          ImGui::TextUnformatted(("Ajouter " + name + " à la liste ?").c_str());
+          ImGui::TextUnformatted((name + " n'est pas dans la liste. Une ligne « " + name
+                                  + " » y est ajoutée, et cet item est scanné.").c_str());
+        }
       } else {
-        ImGui::TextUnformatted(("Ajouter " + name + " à la liste ?").c_str());
-        ImGui::TextUnformatted((name + scanned + " n'est pas dans la liste. Il y est ajouté et coché.").c_str());
+        const std::string name    = ask["unit_name"].str();
+        const std::string scanned = ask["lot_name"].str() != name ? " (étiquette de " + ask["lot_name"].str() + ")" : "";
+        if (replaces) {
+          const std::string old = ask["replaces"]["lot_name"].str();
+          ImGui::TextUnformatted(("Prendre " + name + " à la place de " + old + " ?").c_str());
+          ImGui::TextUnformatted((name + scanned + " n'est pas dans la liste. " + old + ", du même type, n'est pas encore "
+                                  "coché : " + name + " le remplace et il est coché.").c_str());
+        } else {
+          ImGui::TextUnformatted(("Ajouter " + name + " à la liste ?").c_str());
+          ImGui::TextUnformatted((name + scanned + " n'est pas dans la liste. Il y est ajouté et coché.").c_str());
+        }
       }
       ImGui::PopTextWrapPos();
       const std::string label = replaces ? "Remplacer " + ask["replaces"]["lot_name"].str() : std::string("Ajouter à la liste");
       if (primary_button(label.c_str()) || enter_pressed()) {
         Json body;
-        body["lot"] = ask["lot"].str();
-        call(app, "add-lot", body, [this, &app](const ApiResult &result) {
+        if (item)
+          body["item"] = ask["item"].str();
+        else
+          body["lot"] = ask["lot"].str();
+        call(app, item ? "add-item" : "add-lot", body, [this, &app](const ApiResult &result) {
           if (!result.ok) {
-            message_     = result.error;
-            message_bad_ = true;
+            message_       = result.error;
+            message_bad_   = true;
+            message_added_ = false;
             app.notify("Liste : " + result.error, true);
             return;
           }
-          message_     = result.data["message"].str("Ajouté");
-          message_bad_ = false;
+          message_       = result.data["message"].str("Ajouté à la liste");
+          message_bad_   = false;
+          message_added_ = true;
         });
         ImGui::CloseCurrentPopup();
       }
@@ -507,6 +542,21 @@ class ListsWindow final : public AppWindow {
         draw_scan_toggle(app, "Scanner vers cette liste");
         ImGui::SameLine();
         draw_validate(app, list);
+        if (list["can_edit"].boolean()) {
+          // remplir la liste au scan : sans le mode, un scan hors liste reste une alerte avec « Ajouter à la liste ? »
+          ImGui::PushStyleColor(ImGuiCol_CheckMark, colors::blue);
+          if (ImGui::Checkbox("Mode ajout", &add_mode_)) {
+            message_.clear();
+            if (add_mode_ && !scanning_)
+              start_scan(app);
+          }
+          ImGui::PopStyleColor();
+          ImGui::SameLine();
+          if (add_mode_)
+            ImGui::TextColored(colors::blue, "chaque scan hors liste y est ajouté");
+          else
+            ImGui::TextDisabled("ajouter à la liste ce qu'on scanne");
+        }
         draw_ask_add(app);
       } else if (status == "validated") {
         // ecran du retour : bandeau marine, progression de ce qui est rentre (comme le front web)
@@ -542,7 +592,8 @@ class ListsWindow final : public AppWindow {
         draw_reopen(app, list);
       }
       if (scanning_ && !message_.empty())
-        ImGui::TextColored(message_bad_ ? colors::red : colors::green, "%s", message_.c_str());
+        ImGui::TextColored(message_bad_ ? colors::red : message_added_ ? colors::blue : colors::green, "%s%s",
+                           message_added_ ? "+ " : "", message_.c_str());
       // gestion
       bool same_line = false;
       if (list["can_edit"].boolean() && draft) {
@@ -1469,6 +1520,7 @@ class ListsWindow final : public AppWindow {
           return;
         }
         stop_scan(app);
+        add_mode_ = false;
         message_.clear();
         app.notify("Liste validée : le matériel est sorti du stock.");
         load(app);
@@ -1619,8 +1671,10 @@ class ListsWindow final : public AppWindow {
     std::string error_;
     bool        scanning_ = false;
     std::string message_;
-    bool        message_bad_ = false;
-    Json        ask_add_;              // lot hors liste scanne : question « Ajouter ce lot à la liste ? »
+    bool        message_bad_   = false;
+    bool        message_added_ = false; // ajoute a la liste (mode ajout ou « Ajouter à la liste ») : en bleu
+    bool        add_mode_      = false; // « Mode ajout » : un scan hors liste est ajoute sans question
+    Json        ask_add_;               // lot ou item hors liste scanne : question « Ajouter à la liste ? »
     bool        open_ask_add_ = false;
     bool        loading_     = false;
     bool        busy_        = false;

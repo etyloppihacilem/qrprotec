@@ -463,6 +463,15 @@ la liste, ses équipiers la vérifient en sortant le matériel.
   se cochent à la main ; une tâche cochée le reste si l'on modifie la liste. **Un lot se coche aussi
   sans scanner** (au téléphone) : touchez sa case, puis « Cocher sans scanner » (le VPS resté dehors
   pendant qu'on prépare le matériel) ; pour un lot au choix, la case propose les lots disponibles.
+- **Ajouter au scan** (auteur de la liste, chef pour un modèle, gestion et admin : ceux qui peuvent
+  la modifier) : un lot ou un item scanné qui n'est pas dans la liste, ou en plus de ce qu'elle
+  demande, reste signalé « pas demandé dans cette liste » (bip d'erreur, message rouge), mais une
+  fenêtre propose **Ajouter à la liste** : un lot s'ajoute (ou remplace le lot du même type pas encore
+  coché), un item ajoute une ligne de son type ou augmente sa quantité, puis il est coché. Pour remplir
+  la liste en scannant, cochez **Mode ajout** : chaque scan hors liste y est ajouté sans question, avec
+  un signal **bleu** (son montant, message « ➕ Ajouté à la liste ») ; ce qui est demandé se scanne comme
+  d'habitude. Le mode se coupe à la validation. Pour les autres secouristes, un scan hors liste reste
+  une simple erreur.
 - **Prêt au départ** (valider) : une fenêtre récapitule ce qui manque (**Partir sans tout** : ce qui
   manque n'est pas pris). Le matériel scanné sort du stock, comme une sortie sans lot, et **les lots pris passent en
   vérif recommandée** (orange, « sorti avec une liste ») jusqu'à leur prochaine vérif, sauf un lot
