@@ -31,12 +31,23 @@ std::string escape_json(const std::string& value)
     return result;
 }
 
-bool find_value(const std::string& json, const std::string& key, std::string& value)
+// Position des « : » qui suivent la cle "key", ou npos. Un "key" suivi d'autre chose que « : » est une valeur
+// (« "kind": "text" », un texte « font »...) : on cherche plus loin.
+std::size_t key_colon(const std::string& json, const std::string& key)
 {
     const std::string marker = "\"" + key + "\"";
-    const std::size_t key_position = json.find(marker);
-    if (key_position == std::string::npos) return false;
-    const std::size_t colon = json.find(':', key_position + marker.size());
+    for (std::size_t position = json.find(marker); position != std::string::npos;
+         position = json.find(marker, position + 1)) {
+        std::size_t after = position + marker.size();
+        while (after < json.size() && std::isspace(static_cast<unsigned char>(json[after]))) ++after;
+        if (after < json.size() && json[after] == ':') return after;
+    }
+    return std::string::npos;
+}
+
+bool find_value(const std::string& json, const std::string& key, std::string& value)
+{
+    const std::size_t colon = key_colon(json, key);
     if (colon == std::string::npos) return false;
     std::size_t start = colon + 1;
     while (start < json.size() && std::isspace(static_cast<unsigned char>(json[start]))) ++start;
@@ -58,10 +69,7 @@ bool find_value(const std::string& json, const std::string& key, std::string& va
 
 bool find_number(const std::string& json, const std::string& key, double& value)
 {
-    const std::string marker = "\"" + key + "\"";
-    const std::size_t key_position = json.find(marker);
-    if (key_position == std::string::npos) return false;
-    const std::size_t colon = json.find(':', key_position + marker.size());
+    const std::size_t colon = key_colon(json, key);
     if (colon == std::string::npos) return false;
     std::size_t start = colon + 1;
     while (start < json.size() && std::isspace(static_cast<unsigned char>(json[start]))) ++start;
@@ -191,6 +199,8 @@ std::string serialize_template(const TemplateDocument& document)
                     << ", \"height_mm\": " << text.height_mm << ", \"font_size_mm\": " << text.font_size_mm
                     << ", \"bold\": " << (text.bold ? 1 : 0) << ", \"align\": \""
                     << (text.align == TextAlign::Center ? "center" : text.align == TextAlign::Right ? "right" : "left") << "\"";
+            // police ecrite seulement si elle change : modeles existants identiques
+            if (text.font != TextFont::Sans) output << ", \"font\": \"" << text_font_id(text.font) << "\"";
         } else if (element.kind == ElementKind::QrCode) {
             const QrElement& qr = std::get<QrElement>(element.content);
             output << "\"payload\": \"" << escape_json(qr.payload) << "\", \"x_mm\": " << qr.x_mm
@@ -318,6 +328,8 @@ bool load_template(TemplateDocument& document, const std::string& path, std::str
                 std::string align;
                 if (find_value(object, "align", align))
                     text.align = align == "center" ? TextAlign::Center : align == "right" ? TextAlign::Right : TextAlign::Left;
+                std::string font;
+                if (find_value(object, "font", font)) text.font = text_font_from_id(font);
                 loaded.elements.push_back({id, ElementKind::Text, text});
             } else if (kind == "qr") {
                 QrElement qr;

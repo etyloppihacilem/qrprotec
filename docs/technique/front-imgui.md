@@ -304,6 +304,13 @@ PrintQueue (thread) ── AnyPrinter ─┬─ RawLabelPrinter ── TSPL (BIT
   repris par le cadre plein de `calibration_image`), le ruban suit le
   support, et la file se met en pause si le type n'est pas celui chargé (Réglages > « Type chargé ») ; un
   front d'un autre ordinateur envoie le type avec l'étiquette rendue (`label_prints._check_label_type`).
+- **Polices des textes** (`TextElement::font`, clé `font` du `.qr` écrite seulement si ce n'est pas `sans`) :
+  `sans` (DejaVu Sans), `mono` (DejaVu Sans Mono, `mono_font_path`, gras synthétique) et `pixel`
+  (`render/pixel_font.cpp`, police dessinée pour le projet : grille de 3 points de large en général, 7 lignes
+  dont accents et jambages, interligne d'un point). La police pixel se dessine en carrés entiers de pixels,
+  `pixel_font_dot` = taille / 7 arrondie, au moins 1 : à 8 px/mm, 0,875 mm donne une ligne de 8 px. À partir de
+  2 px par point, les accents sont dessinés en demi-points en pente. Le lecteur `.qr` ne prend plus une valeur
+  pour une clé (`key_colon` : `"font"` doit être suivi de `:`), sinon un texte « font » masquait la clé.
 - **Sens du modèle** (`TemplateDocument::design_rotation`, 0/90/180/270 sens horaire, clé `design_rotation`
   du `.qr` écrite seulement si non nulle) : quart de tour propre au modèle, ajouté à l'orientation de son type.
   Un modèle peut ainsi se dessiner en portrait sur un rouleau paysage sans changer de type : même nom, même

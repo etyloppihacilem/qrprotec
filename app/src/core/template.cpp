@@ -33,6 +33,23 @@ int barcode_module_pixels(const BarcodeElement &barcode, const std::string &payl
   return width / static_cast< int >(modules + 2 * static_cast< std::size_t >(std::max(0, barcode.quiet_zone)));
 }
 
+const char *text_font_id(TextFont font) {
+  switch (font) {
+  case TextFont::Mono: return "mono";
+  case TextFont::Pixel: return "pixel";
+  case TextFont::Sans: break;
+  }
+  return "sans";
+}
+
+TextFont text_font_from_id(const std::string &id) {
+  if (id == "mono")
+    return TextFont::Mono;
+  if (id == "pixel")
+    return TextFont::Pixel;
+  return TextFont::Sans;
+}
+
 int normalize_rotation(int degrees) {
   const int turns = static_cast< int >(std::lround(degrees / 90.0));
   return ((turns % 4) + 4) % 4 * 90;
