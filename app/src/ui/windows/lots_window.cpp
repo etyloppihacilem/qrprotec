@@ -439,6 +439,7 @@ class LotsWindow final : public AppWindow {
       struct Candidate {
         std::string type, name;
         bool        expected;
+        int         planned = 0; // contenu prevu du lot (sous-lots compris)
       };
       std::vector< Candidate > candidates;
       if (note_types_.is_array()) {
@@ -446,7 +447,8 @@ class LotsWindow final : public AppWindow {
           const bool shown = query.empty() ? (type["used"].integer() > 0 || type["expected"].boolean())
                                            : search_score(query, type["name"].str()) >= 0;
           if (shown)
-            candidates.push_back({ type["type"].str(), type["name"].str(), type["expected"].boolean() });
+            candidates.push_back({ type["type"].str(), type["name"].str(), type["expected"].boolean(),
+                                   type["planned"].integer() });
         }
       } else {
         for (const Json &type : app.catalog.item_types.items()) {
@@ -494,6 +496,9 @@ class LotsWindow final : public AppWindow {
           if (!type.expected) {
             ImGui::SameLine();
             ImGui::TextDisabled("(pas prévu dans ce lot)");
+          } else if (type.planned > 0 && quantity > type.planned) { // plus que le contenu prevu du lot
+            ImGui::SameLine();
+            ImGui::TextColored(colors::blue, "%d en plus", quantity - type.planned);
           }
           ImGui::PopID();
           if (minus || plus) {

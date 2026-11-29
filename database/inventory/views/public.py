@@ -1343,14 +1343,18 @@ def lot_restock_notes(request: Request, lot_id: str) -> Response:
         except ValueError as exc:
             raise ApiError(str(exc))
     else:
-        expected = [row['type'] for sub in lot.descendants() for row in services.requirements_status(
-            sub, timezone.localdate())]
+        statuses = [row for sub in lot.descendants() for row in services.requirements_status(sub, timezone.localdate())]
+        expected = [row['type'] for row in statuses]
         rank = {code: index for index, code in enumerate(dict.fromkeys(expected))}
+        # contenu prevu du lot (sous-lots compris) par type : au-dela, le front dit « 4 en plus »
+        planned: defaultdict[str, int] = defaultdict(int)
+        for row in statuses:
+            planned[row['type']] += int(row.get('expected') or 0)
         # le materiel le plus utilise du lot en tete (ordre recalcule chaque jour), puis celui du lot, puis le reste
         usage = restock_notes.usage_of(lot)
         response['types'] = sorted(
             ({'type': row.type, 'name': row.name, 'description': row.description, 'expected': row.type in rank,
-              'used': usage.get(row.type, 0)}
+              'planned': planned.get(row.type, 0), 'used': usage.get(row.type, 0)}
              for row in ItemType.objects.filter(archived=False, physical=True)),
             key=lambda row: (-row['used'], not row['expected'], rank.get(row['type'], 0), row['name'].lower()))
         response['refusal'] = restock_notes.edit_refusal(lot)

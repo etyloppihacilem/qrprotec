@@ -260,7 +260,9 @@ function noteLine(type) {
   const sub = row ? (row.from_verif ? 'manquant à la dernière vérif' : `Noté par ${notedBy(row)}`)
     : type.expected ? '' : 'pas prévu dans ce lot';
   return el('li', { class: quantity ? 'noted' : '' },
-    el('div', { class: 'name', onclick: () => changeNote(type.type, 1, type.name) }, type.name, sub ? el('small', {}, sub) : ''),
+    el('div', { class: 'name', onclick: () => changeNote(type.type, 1, type.name) }, type.name, sub ? el('small', {}, sub) : '',
+      // plus que le contenu prevu du lot (sous-lots compris) : on le dit, en bleu comme les items en trop
+      type.planned > 0 && quantity > type.planned ? el('small', { class: 'plus' }, `${quantity - type.planned} en plus`) : ''),
     el('button', { type: 'button', class: 'step', 'aria-label': 'Un de moins', disabled: !quantity || null,
       onclick: () => changeNote(type.type, -1, type.name) }, '−'),
     el('span', { class: 'qty' }, String(quantity)),

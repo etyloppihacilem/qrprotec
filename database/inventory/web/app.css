@@ -1361,6 +1361,7 @@ dialog.notes-dialog:not([open]) { display: none; }
 .notes-rows .name { flex: 1; min-width: 0; font-size: 1.05rem; cursor: pointer; }
 .notes-rows li.noted .name { font-weight: 700; }
 .notes-rows .name small { display: block; color: var(--muted); font-size: .8rem; font-weight: 400; }
+.notes-rows .name small.plus { color: var(--blue); font-weight: 600; }
 .notes-rows .qty { min-width: 2.2em; text-align: center; font-weight: 700; font-size: 1.2rem; }
 .notes-rows button.step { width: 48px; height: 48px; padding: 0; font-size: 1.5rem; font-weight: 700; touch-action: manipulation; }
 .notes-rows button.step:disabled { opacity: .35; }

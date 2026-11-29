@@ -189,3 +189,4 @@ class RestockNotesTests(ApiTestCase):
         self.assertEqual(body['types'][0]['type'], 'garrot')
         self.assertEqual(body['types'][0]['used'], 3)
         self.assertEqual(body['types'][1]['type'], 'compre')  # puis le materiel prevu dans le lot
+        self.assertGreater(body['types'][1]['planned'], 0)  # contenu prevu : au-dela, « N en plus »
