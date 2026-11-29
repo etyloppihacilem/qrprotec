@@ -11,6 +11,7 @@
 #include "app.hpp"
 #include "../net/front_config.hpp"
 #include "../core/french.hpp"
+#include "../core/placeholders.hpp"
 #include "../core/plural.hpp"
 #include "../printer/logging.hpp"
 #include "../render/label_types.hpp"
@@ -159,6 +160,7 @@ App::App(Inateck &inateck_ref) : feedback(inateck_ref), inateck(inateck_ref) {
   settings = AppSettings::defaults();
   settings.load();
   set_code_prefix(settings.code_prefix); // etiquettes lues hors connexion : code de l'antenne vu en dernier
+  set_public_base_url(settings.public_base_url); // apercu de l'editeur d'etiquettes avec les vraies URLs
   // envois de verif faits hors connexion avant un redemarrage : renvoyes au retour du reseau
   outbox.load(AppSettings::file_path().parent_path() / "verif-outbox.json");
   // etiquettes imprimees pas encore comptees par le serveur (hors connexion, redemarrage)

@@ -48,12 +48,12 @@ std::vector< PlaceholderInfo > lot_placeholders() {
 // Placeholders de chaque item d'une planche, sans leur numero
 std::vector< PlaceholderInfo > sheet_item_placeholders() {
   return {
-    { "code", "Contenu du QR code (iid court)", "serphy20271231N1" },
+    { "code", "Contenu du QR code (iid court)", "serphy20271231NA1" },
     { "type_name", "Nom du type d'item", "Sérum phy" },
     { "exp", "Date de péremption JJ/MM/AAAA (vide si non périssable)", "31/12/2027" },
     { "peremption_short", "Date de péremption MM/AAAA", "12/2027" },
     { "iid", "Identifiant unique de l'item", "serphy20271231000000A1" },
-    { "iid_short", "Identifiant en forme courte", "serphy20271231N1" },
+    { "iid_short", "Identifiant en forme courte", "serphy20271231NA1" },
     { "type", "Code du type d'item", "serphy" },
   };
 }
@@ -255,7 +255,7 @@ std::vector< CategoryInfo > build_categories() {
     { "full_name", "Prénom et nom", "Jeanne Dupont" },
     { "role", "Droits (Secouriste / Chef / Gestion / Administrateur)", "Secouriste" },
     { "fonction", "Rôle dans l'équipe (l'OPÉ, le TECH...)", "Secouriste" },
-    { "badge_url", "URL du badge (contenu du QR code)", "https://example.com/badge?m=M0042&key=a1B2c3D4e5F6g7H8" },
+    { "badge_url", "URL du badge (contenu du QR code)", "https://example.com/badge?m=M0042&key=a1B2c3D4e5F6g7H8i9J0k1L2" },
     { "key_expires", "Date d'expiration du badge JJ/MM/AAAA", "29/09/2027" },
   };
   categories.push_back(user);
@@ -268,7 +268,7 @@ std::vector< CategoryInfo > build_categories() {
                       {} };
   guest.placeholders = {
     { "matricule", "Numéro de la carte (pas un matricule)", "INV7K2QX" },
-    { "badge_url", "URL de la carte (contenu du QR code)", "https://example.com/badge?m=INV7K2QX&key=a1B2c3D4e5F6g7H8" },
+    { "badge_url", "URL de la carte (contenu du QR code)", "https://example.com/badge?m=INV7K2QX&key=a1B2c3D4e5F6g7H8i9J0k1L2" },
     { "guest_hours", "Durée de validité après la première connexion, en heures", "48" },
     { "key_expires", "Date limite de première connexion JJ/MM/AAAA", "29/09/2027" },
     { "date_limite", "Date limite de première connexion, vide sur une carte réimprimée à un nom : "
@@ -324,11 +324,13 @@ Parameters example_parameters(TemplateCategory category) {
   for (const PlaceholderInfo &info : common_placeholders())
     parameters[info.name] = info.example;
   for (const PlaceholderInfo &info : category_info(category).placeholders)
-    parameters[info.name] = info.example;
+    parameters[info.name] = live_example(info.name, info.example);
   if (category == TemplateCategory::ItemSheet) // exemples pour les items suivants de la planche
     for (int slot = 2; slot <= 6; ++slot)
-      for (const PlaceholderInfo &info : sheet_item_placeholders())
-        parameters[info.name + std::to_string(slot)] = info.example;
+      for (const PlaceholderInfo &info : sheet_item_placeholders()) {
+        const std::string name = info.name + std::to_string(slot);
+        parameters[name]       = live_example(name, info.example);
+      }
   return parameters;
 }
 
@@ -344,6 +346,73 @@ int sheet_slot(const std::string &name, std::string &base) {
   return std::stoi(name.substr(digits));
 }
 } // namespace
+
+namespace {
+const std::string kExampleBase = "https://example.com/";
+
+std::string &public_base() {
+  static std::string url;
+  return url;
+}
+
+// Exemple brut d'un placeholder : celui de l'usage, sinon d'un autre usage (un modele peut en emprunter)
+const PlaceholderInfo *find_example(const std::string &name, TemplateCategory category) {
+  for (const PlaceholderInfo &info : category_info(category).placeholders)
+    if (info.name == name)
+      return &info;
+  for (const CategoryInfo &info : template_categories())
+    for (const PlaceholderInfo &placeholder : info.placeholders)
+      if (placeholder.name == name)
+        return &placeholder;
+  return nullptr;
+}
+
+// Placeholder dont la valeur est un code imprime : URL d'un QR, iid court (aussi {{code2}}, {{iid_short3}}... des
+// planches)
+bool is_code(const std::string &name, const std::string &example) {
+  if (example.rfind(kExampleBase, 0) == 0)
+    return true;
+  std::string base;
+  return name == "iid_short" || (sheet_slot(name, base) > 0 && (base == "code" || base == "iid_short"));
+}
+} // namespace
+
+void set_public_base_url(const std::string &url) {
+  public_base() = url.empty() || url.back() == '/' ? url : url + "/";
+}
+
+const std::string &public_base_url() {
+  return public_base().empty() ? kExampleBase : public_base();
+}
+
+std::string live_example(const std::string &name, const std::string &example) {
+  if (!is_code(name, example))
+    return example;
+  if (example.rfind(kExampleBase, 0) != 0)
+    return code_prefix() + example; // iid court
+  std::string url = public_base_url() + example.substr(kExampleBase.size());
+  // 1er parametre id= (item, taches, paquet) ou lot= (verif, scelle, ouverture) : precede du code de l'antenne
+  if (const std::size_t query = url.find('?'); query != std::string::npos)
+    for (const std::string key : { "id=", "lot=" })
+      if (url.compare(query + 1, key.size(), key) == 0) {
+        url.insert(query + 1 + key.size(), code_prefix());
+        break;
+      }
+  return url;
+}
+
+void apply_live_examples(Parameters &parameters, TemplateCategory category) {
+  for (auto &[name, value] : parameters) {
+    std::string base;
+    const int   slot = sheet_slot(name, base);
+    // planche : {{code4}} a l'exemple de {{code1}} ({{code1}} lui-meme est un placeholder de l'usage)
+    const PlaceholderInfo *info = find_example(name, category);
+    if (!info && slot > 0)
+      info = find_example(base + "1", TemplateCategory::ItemSheet);
+    if (info && is_code(name, info->example))
+      value = live_example(name, info->example);
+  }
+}
 
 int sheet_slots(const TemplateDocument &document, const Parameters &item) {
   int slots = 0;

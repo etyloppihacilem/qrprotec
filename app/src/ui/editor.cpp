@@ -84,7 +84,7 @@ bool fill_example_parameters(TemplateDocument &document, const std::vector< std:
   Parameters examples = example_parameters(document.category);
   for (const CategoryInfo &info : template_categories())
     for (const PlaceholderInfo &placeholder : info.placeholders)
-      examples.emplace(placeholder.name, placeholder.example);
+      examples.emplace(placeholder.name, live_example(placeholder.name, placeholder.example));
   bool added = false;
   for (const std::string &name : names) {
     if (name == "titre") {
@@ -592,6 +592,9 @@ void Editor::redo() {
 
 void Editor::load_document(const TemplateDocument &document) {
   document_         = document;
+  // codes d'apercu a jour (code de l'antenne, URL du serveur) : ceux du fichier donneraient un QR plus petit que
+  // l'imprime, avant reset_history pour ne pas marquer le modele comme modifie
+  apply_live_examples(document_.parameters, document_.category);
   template_path_    = document.path;
   selected_element_ = -1;
   preview_dirty_    = true;
@@ -666,6 +669,7 @@ void Editor::base_on(const TemplateDocument &source) {
   // valeurs d'exemple des placeholders du design importe (apercu), sans ecraser celles deja saisies
   for (const auto &[name, value] : source.parameters)
     document_.parameters.emplace(name, value);
+  apply_live_examples(document_.parameters, document_.category);
   selected_element_ = -1;
   preview_dirty_    = true;
   refresh_placeholders();
@@ -1709,6 +1713,7 @@ void Editor::draw_document_properties() {
         // valeurs d'exemple pour l'apercu, sans ecraser celles deja saisies
         for (const auto &[name, value] : example_parameters(info.category))
           document_.parameters.emplace(name, value);
+        apply_live_examples(document_.parameters, document_.category);
         preview_dirty_ = true;
       }
     ImGui::EndCombo();
@@ -1744,7 +1749,8 @@ void Editor::draw_document_properties() {
   ImGui::TextDisabled("Résolution : %d x %d px", document_.media.width_pixels(), document_.media.height_pixels());
 
   ImGui::SeparatorText("Valeurs d'aperçu");
-  ImGui::TextDisabled("Remplacent les placeholders dans l'aperçu ;\nà l'impression, ce sont les vraies valeurs.");
+  ImGui::TextDisabled("Remplacent les placeholders dans l'aperçu ;\nà l'impression, ce sont les vraies valeurs.\n"
+                      "Les URLs et iid courts suivent ceux du serveur\n(code de l'antenne compris) : le QR a la taille du vrai.");
   ImGui::PushID("parameters"); // un parametre peut porter le meme nom qu'un element
   for (const std::string &placeholder : placeholder_names_) {
     ImGui::BeginDisabled(placeholder == "titre");
@@ -1973,7 +1979,7 @@ void Editor::draw_placeholders_panel() {
         insert_placeholder(placeholder.name);
       ImGui::TableNextColumn();
       ImGui::TextWrapped("%s", placeholder.description.c_str());
-      ImGui::TextDisabled("ex: %s", placeholder.example.c_str());
+      ImGui::TextDisabled("ex: %s", live_example(placeholder.name, placeholder.example).c_str());
     }
     ImGui::EndTable();
   };
@@ -2108,6 +2114,7 @@ void Editor::build_thumbnails() {
   clear_thumbnails();
   for (const TemplateDocument &candidate : document_list_) {
     TemplateDocument document = candidate;
+    apply_live_examples(document.parameters, document.category);
     fill_example_parameters(document, find_placeholders(document), label_title_);
     const RasterImage image = render_template(document);
     Thumbnail         thumbnail;

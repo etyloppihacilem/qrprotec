@@ -13,6 +13,7 @@
 #include "app.hpp"
 #include "../net/front_config.hpp"
 #include "../core/french.hpp"
+#include "../core/placeholders.hpp"
 #include "../core/plural.hpp"
 #include "../printer/logging.hpp"
 #include "../render/label_types.hpp"
@@ -77,6 +78,12 @@ void App::refresh_server_rules() {
     if (const Json &prefix = result.data["code_prefix"]; prefix.is_string() && prefix.str() != settings.code_prefix) {
       settings.code_prefix = prefix.str();
       set_code_prefix(settings.code_prefix);
+      save_settings();
+    }
+    // URL publique des QR : l'editeur d'etiquettes s'en sert pour un apercu de la taille du vrai QR
+    if (const Json &base = result.data["public_base_url"]; base.is_string() && base.str() != settings.public_base_url) {
+      settings.public_base_url = base.str();
+      set_public_base_url(settings.public_base_url);
       save_settings();
     }
     const Json &volume = result.data["scanner_volume_default"];

@@ -42,8 +42,22 @@ TemplateCategory                   category_from_id(const std::string &id);
 // Placeholders communs a toutes les etiquettes ({{today}}, {{printed_by}}...)
 const std::vector< PlaceholderInfo > &common_placeholders();
 
-// Valeurs d'exemple pour l'apercu de l'editeur.
+// Valeurs d'exemple pour l'apercu de l'editeur. Les codes (URLs des QR, iid court) y ont la forme de ceux du serveur
+// (live_example), pour que l'apercu et l'impression de test aient la meme taille de QR que la vraie etiquette.
 Parameters example_parameters(TemplateCategory category);
+
+// URL publique du serveur (/api/health/ public_base_url), devant les URLs d'exemple de l'apercu ; vide :
+// https://example.com/. Garde dans les reglages du poste comme le code de l'antenne.
+void               set_public_base_url(const std::string &url);
+const std::string &public_base_url();
+// Exemple d'un placeholder tel que le serveur l'imprimerait : URL publique du serveur au lieu de https://example.com/,
+// code de l'antenne devant l'id de l'item, du lot ou du paquet (models.item_code, lot_code, pack_code) et devant l'iid
+// court. Autres placeholders : l'exemple tel quel.
+std::string live_example(const std::string &name, const std::string &example);
+// Remplace les codes d'un jeu de valeurs d'apercu (ceux enregistres dans un .qr datent : sans code d'antenne, sur
+// example.com) par leur exemple a jour. Le contenu d'un QR change sa taille (nombre de modules) : un exemple plus court
+// que le vrai code donne un apercu plus gros que l'etiquette imprimee.
+void apply_live_examples(Parameters &parameters, TemplateCategory category);
 
 // Planche (TemplateCategory::ItemSheet) : nombre d'items par etiquette, d'apres le plus grand numero des
 // placeholders d'item du modele ({{code5}} → 5, au moins 1). `item` : parametres d'un item (noms reconnus).

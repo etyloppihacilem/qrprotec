@@ -564,6 +564,51 @@ static void test_search() {
   assert(search_score("gaz", "Compresses de gaze") > search_score("aze", "Compresses de gaze"));
 }
 
+// Apercu de l'editeur : codes d'exemple de la forme de ceux du serveur (code de l'antenne, URL publique), meme taille
+// de QR que la vraie etiquette. Les .qr enregistres gardent d'anciens exemples (sans code d'antenne, sur example.com).
+static void test_live_examples() {
+  set_code_prefix("PC");
+  set_public_base_url("https://qrprotec.antenne.fr");
+  const Parameters small = example_parameters(TemplateCategory::ItemSmall);
+  assert(small.at("iid_short") == "PCcompre20271231NA1");
+  assert(small.at("iid") == "compre20271231000000A1"); // iid complet : jamais de code d'antenne
+  assert(example_parameters(TemplateCategory::Item).at("item_url")
+         == "https://qrprotec.antenne.fr/item?id=PCcompre20271231NA1");
+  assert(example_parameters(TemplateCategory::LotPrivate).at("lot_private_url")
+         == "https://qrprotec.antenne.fr/verif?lot=PCsacpse00000001&key=a1B2c3D4e5F6g7H8i9J0k1L2");
+  // badge : matricule sans code d'antenne, cle de 24 caracteres comme models.generate_key
+  assert(example_parameters(TemplateCategory::User).at("badge_url")
+         == "https://qrprotec.antenne.fr/badge?m=M0042&key=a1B2c3D4e5F6g7H8i9J0k1L2");
+  const Parameters sheet = example_parameters(TemplateCategory::ItemSheet);
+  assert(sheet.at("code1") == "PCserphy20271231NA1" && sheet.at("code4") == "PCserphy20271231NA1");
+  assert(sheet.at("type_name2") == "Sérum phy");
+
+  // QR reduit du modele par defaut : 17 caracteres (version 1, 21 modules) dans le fichier, 19 avec le code
+  // d'antenne (version 2, 25 modules) comme a l'impression
+  TemplateDocument document;
+  std::string      error;
+  assert(load_template(document, std::string(QRPROTEC_TEMPLATES_SOURCE) + "/item_reduite.qr", error));
+  assert(document.parameters.at("iid_short") == "compre20271231NA1");
+  apply_live_examples(document.parameters, document.category);
+  assert(document.parameters.at("iid_short") == "PCcompre20271231NA1");
+  assert(document.parameters.at("item_url") == "https://qrprotec.antenne.fr/item?id=PCcompre20271231NA1");
+  assert(document.parameters.at("type_name") == "Compresses stériles"); // le reste garde sa valeur
+  const QrElement *qr = nullptr;
+  for (const TemplateElement &element : document.elements)
+    if (element.kind == ElementKind::QrCode)
+      qr = &std::get< QrElement >(element.content);
+  assert(qr);
+  const std::string preview = resolve_parameters(qr->payload, document.parameters);
+  assert(preview == "PCcompre20271231NA1");
+  assert(qr_module_pixels(*qr, preview, document.media.pixels_per_mm)
+         == qr_module_pixels(*qr, item_code("compre20271231000000A1"), document.media.pixels_per_mm));
+
+  // poste jamais connecte : example.com, sans code d'antenne
+  set_code_prefix("");
+  set_public_base_url("");
+  assert(example_parameters(TemplateCategory::Item).at("item_url") == "https://example.com/item?id=compre20271231NA1");
+}
+
 int main() {
   test_json();
   test_dates();
@@ -575,6 +620,7 @@ int main() {
   test_bare_matricule();
   test_barcode();
   test_qr_and_categories();
+  test_live_examples();
   test_item_sheet();
   test_text_and_label_fit();
   test_templates_dir();
