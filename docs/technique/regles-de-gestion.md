@@ -197,7 +197,7 @@ anciens items à retirer, `from_verif`). `POST /api/lots/<id>/restock-notes/` (s
 `{type, add|quantity}` ; sans type : liste et types proposés, le plus utilisé du lot en tête :
 `Lots.restock_usage`, absences `used` non annulées sur un an, recalculé par `update_usage` au démarrage de
 `manage.py serve` puis chaque jour) ; refusé pour un lot inactif, un
-rangement, un lot scellé ou une vérif en cours (`edit_refusal`). Une liste non vide met le lot en
+rangement, un lot scellé ou une vérif en cours (`edit_refusal`). Baisser une quantité n'est permis à un secouriste que sur ses propres ajouts des `UNDO_MINUTES` (5) dernières minutes (`RestockNote.recent`, `undoable`) ; gestion et admin sans limite. Une liste non vide met le lot en
 `restock` (orange). `POST /api/lots/<id>/restock/` (« Faire le réassort », même authentification que
 `/add/`) : chaque item scanné va au lot qui a noté son type, sinon à un lot où ce type manque, sinon
 au lot scanné (`move_items`, journal `noted_restock`) ; les `consumed` plus anciens items du type

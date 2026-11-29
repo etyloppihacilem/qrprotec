@@ -1326,11 +1326,13 @@ def lot_restock_notes(request: Request, lot_id: str) -> Response:
     from .. import restock_notes
     from ..models import ItemType
     user = connected_user(request)
+    identity = f'{SOURCE_VERIFIED}:{user.matricule}'
+    free = user.role in GESTION  # gestion, admin : « − » sans limite ; secouriste : ses ajouts recents seulement
     lot = get_object_or_404(Lots.objects.select_related('lot_type'), id=lot_id)
     if not lot.active and not is_front(request):
         raise ApiError("Lot inconnu", status.HTTP_404_NOT_FOUND)
     data = request.data
-    response: dict[str, Any] = {}
+    response: dict[str, Any] = {'free': free}
     if data.get('type'):
         item_type = get_object_or_404(ItemType, type=str(data['type']))
         current = lot.restock_notes.filter(item_type=item_type).first()
@@ -1339,7 +1341,7 @@ def lot_restock_notes(request: Request, lot_id: str) -> Response:
         else:
             quantity = parse_int(data.get('quantity', 0), 'quantity', 0, restock_notes.MAX_QUANTITY)
         try:
-            restock_notes.set_note(lot, item_type, max(0, quantity), f'{SOURCE_VERIFIED}:{user.matricule}')
+            restock_notes.set_note(lot, item_type, max(0, quantity), identity, free=free)
         except ValueError as exc:
             raise ApiError(str(exc))
     else:
@@ -1359,6 +1361,10 @@ def lot_restock_notes(request: Request, lot_id: str) -> Response:
             key=lambda row: (-row['used'], not row['expected'], rank.get(row['type'], 0), row['name'].lower()))
         response['refusal'] = restock_notes.edit_refusal(lot)
     response['notes'] = restock_notes.lot_notes(lot)
+    # ce que la personne peut encore retirer de chaque ligne (« − ») : ses propres ajouts recents
+    owned = {note.item_type_id: restock_notes.undoable(note, identity) for note in lot.restock_notes.all()}
+    for row in response['notes']:
+        row['undoable'] = row['quantity'] if free else owned.get(row['type'], 0)
     lot.refresh_from_db()
     response['lot'] = ser.lot_dict(lot, local=is_privileged(request), with_items=True)
     return Response(response)

@@ -10,7 +10,7 @@
 // le bouton du reassort envoie les scans (POST lots/<id>/restock/). Pendant une vérif en cours du lot (ou d'un lot qui
 // le contient), pas de reassort : la vérif s'en charge, la fiche le dit.
 
-const notes = { lot: null, types: [], rows: [], query: '', refusal: '', pending: 0, stale: false, queue: Promise.resolve(), pinned: [], firstLoad: false };
+const notes = { lot: null, types: [], rows: [], query: '', refusal: '', pending: 0, stale: false, queue: Promise.resolve(), pinned: [], firstLoad: false, free: false };
 
 // -- direct ---------------------------------------------------------------------------------------------------------
 
@@ -186,6 +186,7 @@ async function loadNotes(id, withTypes) {
     if (notes.firstLoad) { notes.pinned = notes.rows.map((row) => row.type); notes.firstLoad = false; }
     if (withTypes || !notes.types.length) notes.types = result.types || notes.types;
     notes.refusal = result.refusal || '';
+    notes.free = !!result.free;
     notes.lot = result.lot;
     renderNotes();
   } catch (e) {
@@ -198,13 +199,16 @@ function changeNote(type, add, name) {
   const lot = notes.lot;
   if (!lot || notes.refusal) return;
   const row = notes.rows.find((other) => other.type === type);
+  // « − » : seulement ses propres ajouts des 5 dernieres minutes (erreur de saisie), sauf gestion et admin ; du
+  // materiel remis, c'est « Faire le réassort » (scan), pas le « − »
+  if (add < 0 && row && !canUndo(row)) { feedback.bad(); toast(UNDO_HINT, true); return; }
   const before = row ? row.quantity : 0;
   const after = Math.max(0, Math.min(999, before + add));
   if (after === before) return;
   if (!after) notes.rows = notes.rows.filter((other) => other !== row);
-  else if (row) { row.quantity = after; row.by = state.user ? state.user.prenom : row.by; row.at = new Date().toISOString(); }
+  else if (row) { row.quantity = after; row.undoable = Math.max(0, (row.undoable || 0) + (after - before)); row.by = state.user ? state.user.prenom : row.by; row.at = new Date().toISOString(); }
   else notes.rows.push({ type, type_name: name || type, quantity: after, from_verif: false,
-    by: state.user ? state.user.prenom : 'moi', at: new Date().toISOString() });
+    by: state.user ? state.user.prenom : 'moi', at: new Date().toISOString(), undoable: after });
   feedback.good();
   renderNotes();
   notes.pending += 1;
@@ -215,6 +219,7 @@ function changeNote(type, add, name) {
       notes.pending -= 1;
       if (notes.lot && notes.lot.id === lot.id && !notes.pending) {
         notes.rows = result.notes;
+        notes.free = !!result.free;
         notes.lot = result.lot;
         notes.stale = false;
         renderNotes();
@@ -263,7 +268,8 @@ function noteLine(type) {
     el('div', { class: 'name', onclick: () => changeNote(type.type, 1, type.name) }, type.name, sub ? el('small', {}, sub) : '',
       // plus que le contenu prevu du lot (sous-lots compris) : on le dit, en bleu comme les items en trop
       type.planned > 0 && quantity > type.planned ? el('small', { class: 'plus' }, `${quantity - type.planned} en plus`) : ''),
-    el('button', { type: 'button', class: 'step', 'aria-label': 'Un de moins', disabled: !quantity || null,
+    el('button', { type: 'button', class: 'step' + (row && !canUndo(row) ? ' locked' : ''), 'aria-label': 'Un de moins',
+      title: row && !canUndo(row) ? UNDO_HINT : null, disabled: !quantity || null,
       onclick: () => changeNote(type.type, -1, type.name) }, '−'),
     el('span', { class: 'qty' }, String(quantity)),
     el('button', { type: 'button', class: 'step plus', 'aria-label': 'Un de plus',
@@ -309,6 +315,9 @@ $('#notes').addEventListener('close', () => {
   // la fiche derriere n'est relue qu'ici, une fois les changements envoyes
   if (lot && ficheOpen() && fiche.kind === 'lot') notes.queue.then(() => { state.lots = null; refreshFiche(); });
 });
+
+const UNDO_HINT = 'Pour retirer du matériel noté, faites le réassort (scan). Le « − » n\'annule que vos ajouts des 5 dernières minutes.';
+const canUndo = (row) => notes.free || (row.undoable || 0) > 0;
 
 // « Anne-Sophie à 20:38 » (aujourd'hui), « Anne-Sophie hier à 20:38 » : qui a touche la ligne en dernier, et quand
 const notedBy = (row) => (row.at ? `${row.by} ${fmtOn(row.at).replace(/^aujourd'hui /, '')}` : row.by);
