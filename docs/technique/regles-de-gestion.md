@@ -194,7 +194,9 @@ d'une armoire.
 
 `restock_notes.py`, modèle `RestockNote` (un par lot et type d'item : `quantity` à remettre, `consumed`
 anciens items à retirer, `from_verif`). `POST /api/lots/<id>/restock-notes/` (secouriste connecté,
-`{type, add|quantity}` ; sans type : liste et types proposés) ; refusé pour un lot inactif, un
+`{type, add|quantity}` ; sans type : liste et types proposés, le plus utilisé du lot en tête :
+`Lots.restock_usage`, absences `used` non annulées sur un an, recalculé par `update_usage` au démarrage de
+`manage.py serve` puis chaque jour) ; refusé pour un lot inactif, un
 rangement, un lot scellé ou une vérif en cours (`edit_refusal`). Une liste non vide met le lot en
 `restock` (orange). `POST /api/lots/<id>/restock/` (« Faire le réassort », même authentification que
 `/add/`) : chaque item scanné va au lot qui a noté son type, sinon à un lot où ce type manque, sinon

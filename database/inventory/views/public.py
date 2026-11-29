@@ -1346,10 +1346,13 @@ def lot_restock_notes(request: Request, lot_id: str) -> Response:
         expected = [row['type'] for sub in lot.descendants() for row in services.requirements_status(
             sub, timezone.localdate())]
         rank = {code: index for index, code in enumerate(dict.fromkeys(expected))}
+        # le materiel le plus utilise du lot en tete (ordre recalcule chaque jour), puis celui du lot, puis le reste
+        usage = restock_notes.usage_of(lot)
         response['types'] = sorted(
-            ({'type': row.type, 'name': row.name, 'description': row.description, 'expected': row.type in rank}
+            ({'type': row.type, 'name': row.name, 'description': row.description, 'expected': row.type in rank,
+              'used': usage.get(row.type, 0)}
              for row in ItemType.objects.filter(archived=False, physical=True)),
-            key=lambda row: (not row['expected'], row['name'].lower()))
+            key=lambda row: (-row['used'], not row['expected'], rank.get(row['type'], 0), row['name'].lower()))
         response['refusal'] = restock_notes.edit_refusal(lot)
     response['notes'] = restock_notes.lot_notes(lot)
     lot.refresh_from_db()

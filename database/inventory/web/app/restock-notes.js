@@ -10,7 +10,7 @@
 // le bouton du reassort envoie les scans (POST lots/<id>/restock/). Pendant une vérif en cours du lot (ou d'un lot qui
 // le contient), pas de reassort : la vérif s'en charge, la fiche le dit.
 
-const notes = { lot: null, types: [], rows: [], query: '', busy: false, refusal: '' };
+const notes = { lot: null, types: [], rows: [], query: '', refusal: '', pending: 0, stale: false, queue: Promise.resolve() };
 
 // -- direct ---------------------------------------------------------------------------------------------------------
 
@@ -49,7 +49,9 @@ const restockLive = (() => {
 function notesChanged(ids) {
   const touched = new Set(ids);
   state.lots = null;
-  if (ficheOpen() && fiche.kind === 'lot' && fiche.lot && ficheLotIds(fiche.lot).some((id) => touched.has(id))) {
+  // fiche sous l'ecran « Noter le réassort » : relue a sa fermeture seulement
+  if (ficheOpen() && fiche.kind === 'lot' && fiche.lot && !$('#notes').open
+    && ficheLotIds(fiche.lot).some((id) => touched.has(id))) {
     refreshFiche();
   }
   if ($('#notes').open && notes.lot && touched.has(notes.lot.id)) loadNotes(notes.lot.id, false);
@@ -93,8 +95,11 @@ function ficheRestockParts(lot, current) {
   if (who) parts.push(el('div', { class: 'verif-live' }, `▶ Vérif en cours (${who}) : le réassort se fera pendant la vérif.`));
   if (groups.length) {
     const many = groups.length > 1 || groups[0].lot.id !== lot.id;
-    parts.push(el('div', { class: 'notes-box' },
-      el('h3', {}, '🧾 Réassort à faire'),
+    const editable = !who && !lot.storage && lot.active && !lot.is_sealed;
+    parts.push(el('div', { class: 'notes-box' + (editable ? ' editable' : ''), role: editable ? 'button' : null,
+      title: editable ? 'Modifier la liste du réassort' : null,
+      onclick: editable ? () => requireLogin('noter le réassort', () => openNotes(lot)) : null },
+      el('h3', {}, '🧾 Réassort à faire', editable ? el('span', { class: 'edit' }, '✎ Modifier') : ''),
       el('ul', {}, ...groups.flatMap((group) => group.notes.map((row) => el('li', {},
         el('span', {}, `${row.quantity} × ${row.type_name}` + (many ? ` (${group.lot.name})` : '')),
         el('span', { class: 'who' }, row.from_verif ? 'manquant à la vérif' : row.by)))))));
@@ -148,22 +153,33 @@ async function markRequired(lot, on) {
   }
 }
 
-// -- fenetre « Noter le réassort » -------------------------------------------------------------------------------
+// -- ecran « Noter le réassort » (plein ecran) ----------------------------------------------------------------------
+
+// Le materiel le plus utilise du lot en haut (ordre du serveur, recalcule chaque jour), puis celui prevu dans le lot ;
+// le reste se trouve par la recherche. − et + changent la liste tout de suite, sans attendre le serveur : les
+// changements partent dans l'ordre, et la reponse du serveur n'est reprise qu'une fois la file vide. La fiche
+// derriere n'est relue qu'a la fermeture de l'ecran.
 
 async function openNotes(lot) {
   notes.lot = lot;
   notes.query = '';
-  notes.rows = lot.restock_notes || [];
+  notes.rows = (lot.restock_notes || []).map((row) => ({ ...row }));
   notes.types = [];
+  notes.pending = 0;
+  notes.stale = false;
+  notes.queue = Promise.resolve();
   renderNotes();
   if (!$('#notes').open) $('#notes').showModal();
+  const scroll = $('#notes-body .notes-scroll');
+  if (scroll) scroll.scrollTop = 0;
   await loadNotes(lot.id, true);
 }
 
 async function loadNotes(id, withTypes) {
+  if (notes.pending) { notes.stale = true; return; } // repris quand la file est vide
   try {
     const result = await api(`lots/${encodeURIComponent(id)}/restock-notes/`, { user: badge() });
-    if (!notes.lot || notes.lot.id !== id) return;
+    if (!notes.lot || notes.lot.id !== id || notes.pending) return;
     notes.rows = result.notes;
     if (withTypes || !notes.types.length) notes.types = result.types || notes.types;
     notes.refusal = result.refusal || '';
@@ -174,53 +190,104 @@ async function loadNotes(id, withTypes) {
   }
 }
 
-async function changeNote(type, change) {
-  if (notes.busy || !notes.lot) return;
-  notes.busy = true;
-  try {
-    const result = await api(`lots/${encodeURIComponent(notes.lot.id)}/restock-notes/`, { user: badge(), type, ...change });
-    notes.rows = result.notes;
-    notes.lot = result.lot;
-    feedback.good();
-  } catch (e) {
-    feedback.bad();
-    toast(e.message, true);
-  }
-  notes.busy = false;
+// − / + : la liste change tout de suite, le changement part a la suite des autres
+function changeNote(type, add, name) {
+  const lot = notes.lot;
+  if (!lot || notes.refusal) return;
+  const row = notes.rows.find((other) => other.type === type);
+  const before = row ? row.quantity : 0;
+  const after = Math.max(0, Math.min(999, before + add));
+  if (after === before) return;
+  if (!after) notes.rows = notes.rows.filter((other) => other !== row);
+  else if (row) row.quantity = after;
+  else notes.rows.push({ type, type_name: name || type, quantity: after, from_verif: false,
+    by: state.user ? state.user.prenom : 'moi' });
+  feedback.good();
   renderNotes();
+  notes.pending += 1;
+  const delta = after - before;
+  notes.queue = notes.queue.then(async () => {
+    try {
+      const result = await api(`lots/${encodeURIComponent(lot.id)}/restock-notes/`, { user: badge(), type, add: delta });
+      notes.pending -= 1;
+      if (notes.lot && notes.lot.id === lot.id && !notes.pending) {
+        notes.rows = result.notes;
+        notes.lot = result.lot;
+        notes.stale = false;
+        renderNotes();
+      }
+    } catch (e) {
+      notes.pending -= 1;
+      feedback.bad();
+      toast(e.message, true);
+      notes.stale = true;
+    }
+    if (!notes.pending && notes.stale && notes.lot && notes.lot.id === lot.id) {
+      notes.stale = false;
+      loadNotes(lot.id, false);
+    }
+  });
+}
+
+// Lignes de l'ecran : sans recherche, ce qui est note puis le plus utilise et le prevu (ordre du serveur, stable : une
+// ligne ne bouge pas quand on la touche) ; avec recherche, les types qui correspondent
+function noteCandidates() {
+  const query = foldText(notes.query.trim());
+  const byType = new Map(notes.types.map((row) => [row.type, row]));
+  if (query) {
+    return notes.types.filter((row) => foldText(row.name).includes(query) || foldText(row.description || '').includes(query))
+      .slice(0, 30);
+  }
+  const shown = notes.types.filter((row) => row.used > 0 || row.expected);
+  const inList = new Set(shown.map((row) => row.type));
+  // note mais ni utilise ni prevu (ajoute par la recherche) : en tete
+  const extra = notes.rows.filter((row) => !inList.has(row.type))
+    .map((row) => byType.get(row.type) || { type: row.type, name: row.type_name, expected: false, used: 0 });
+  return [...extra, ...shown];
+}
+
+function noteLine(type) {
+  const row = notes.rows.find((other) => other.type === type.type);
+  const quantity = row ? row.quantity : 0;
+  const sub = row ? (row.from_verif ? 'manquant à la dernière vérif' : `noté par ${row.by}`)
+    : type.expected ? '' : 'pas prévu dans ce lot';
+  return el('li', { class: quantity ? 'noted' : '' },
+    el('div', { class: 'name', onclick: () => changeNote(type.type, 1, type.name) }, type.name, sub ? el('small', {}, sub) : ''),
+    el('button', { type: 'button', class: 'step', 'aria-label': 'Un de moins', disabled: !quantity || null,
+      onclick: () => changeNote(type.type, -1, type.name) }, '−'),
+    el('span', { class: 'qty' }, String(quantity)),
+    el('button', { type: 'button', class: 'step plus', 'aria-label': 'Un de plus',
+      onclick: () => changeNote(type.type, 1, type.name) }, '+'));
 }
 
 function renderNotes() {
   const lot = notes.lot;
   if (!lot) return;
-  const query = foldText(notes.query.trim());
-  const noted = new Set(notes.rows.map((row) => row.type));
-  const matches = !query ? notes.types.filter((row) => row.expected && !noted.has(row.type)).slice(0, 12)
-    : notes.types.filter((row) => foldText(row.name).includes(query) || foldText(row.description || '').includes(query)).slice(0, 20);
-  const search = el('input', { type: 'search', class: 'notes-search', placeholder: 'Chercher un item (compresses, gants…)',
+  const scrolled = $('#notes-body .notes-scroll');
+  const top = scrolled ? scrolled.scrollTop : 0;
+  const hadFocus = document.activeElement && document.activeElement.classList.contains('notes-search');
+  const total = notes.rows.reduce((sum, row) => sum + row.quantity, 0);
+  const lines = noteCandidates();
+  const search = el('input', { type: 'search', class: 'notes-search', placeholder: 'Chercher un autre item (compresses, gants…)',
     value: notes.query, autocomplete: 'off',
     oninput: (event) => { notes.query = event.target.value; renderNotes(); } });
   $('#notes-body').replaceChildren(
+    el('header', { class: 'notes-bar' },
+      el('button', { type: 'button', class: 'chip', onclick: () => $('#notes').close() }, '← Terminé')),
     el('div', { class: 'notes-head' },
       el('h2', {}, `🧾 Réassort de ${lot.name}`),
-      el('p', {}, 'Ce qui a servi pendant le poste, à remettre dans le lot. La liste est partagée : les autres secouristes la voient et la complètent en direct.')),
+      el('p', {}, total ? `${nb(total, 'item noté', 'items notés')}. Liste partagée : les autres secouristes la voient et la complètent en direct.`
+        : 'Ce qui a servi pendant le poste, à remettre dans le lot. Liste partagée avec les autres secouristes, en direct.'),
+      notes.refusal ? '' : search),
     el('div', { class: 'notes-scroll' },
       notes.refusal ? el('div', { class: 'banner warn' }, notes.refusal) : '',
-      notes.rows.length ? el('ul', { class: 'notes-rows' }, ...notes.rows.map((row) => el('li', {},
-        el('div', { class: 'name' }, row.type_name, el('small', {}, row.from_verif ? 'manquant à la dernière vérif' : `noté par ${row.by}`)),
-        el('button', { type: 'button', class: 'step', 'aria-label': 'Un de moins', disabled: notes.busy || null,
-          onclick: () => changeNote(row.type, { add: -1 }) }, '−'),
-        el('span', { class: 'qty' }, String(row.quantity)),
-        el('button', { type: 'button', class: 'step', 'aria-label': 'Un de plus', disabled: notes.busy || null,
-          onclick: () => changeNote(row.type, { add: 1 }) }, '+'))))
-        : el('p', { class: 'notes-empty' }, 'Rien de noté pour l\'instant.'),
-      notes.refusal ? '' : search,
-      notes.refusal ? '' : el('ul', { class: 'notes-results' }, ...matches.map((row) => el('li', {
-        class: row.expected ? 'expected' : '', onclick: () => { notes.query = ''; changeNote(row.type, { add: 1 }); } },
-      `＋ ${row.name}`, row.expected ? '' : el('small', {}, ' (pas prévu dans ce lot)'))))),
+      lines.length ? el('ul', { class: 'notes-rows' + (notes.refusal ? ' locked' : '') }, ...lines.map(noteLine))
+        : el('p', { class: 'notes-empty' }, notes.query ? 'Aucun item ne correspond.' : notes.types.length ? 'Cherchez l\'item utilisé.' : 'Chargement…')),
     el('div', { class: 'notes-foot' },
-      el('button', { type: 'button', class: 'primary', onclick: () => $('#notes').close() }, 'Terminé')));
-  if (notes.query) {
+      el('button', { type: 'button', class: 'primary big', onclick: () => $('#notes').close() }, 'Terminé')));
+  const scroll = $('#notes-body .notes-scroll');
+  if (scroll) scroll.scrollTop = top;
+  if (hadFocus) {
     const input = $('#notes-body .notes-search');
     if (input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
   }
@@ -229,7 +296,8 @@ function renderNotes() {
 $('#notes').addEventListener('close', () => {
   const lot = notes.lot;
   notes.lot = null;
-  if (lot && ficheOpen() && fiche.kind === 'lot') refreshFiche();
+  // la fiche derriere n'est relue qu'ici, une fois les changements envoyes
+  if (lot && ficheOpen() && fiche.kind === 'lot') notes.queue.then(() => { state.lots = null; refreshFiche(); });
 });
 
 // texte sans accents ni majuscules, pour chercher
@@ -244,9 +312,32 @@ async function startRestock(lot) {
   state.restockMode = lot.id;
   await launchVerif(lot.id, fiche.keyCheck === 'valid' ? fiche.key : '', fiche.label);
   if (!state.lot || state.lot.id !== lot.id) { state.restockMode = ''; save(); return; }
-  showInfo('warn', `Réassort de ${lot.name}`, 'Scannez chaque item que vous ajoutez au lot.');
+  // liste de courses (restock.js) avec le materiel note, puis le scan de chaque item remis, comme apres une vérif
+  state.restock = { stage: 'list', noted: lot.id, lots: [lot.id], level: '', end: false };
+  feedback.info();
   save();
   render();
+}
+
+// Ce qui reste a remettre de la liste notee (liste de courses et bandeau de restock.js), au format de restockNeeds :
+// [{lot, rows: [{type, row, check, units, lacking}]}], une fois retires les items deja scannes
+function notedNeeds() {
+  if (!restockModeActive()) return [];
+  const left = { ...restockScannedByType() };
+  const result = [];
+  for (const group of restockGroups(state.lot)) {
+    const rows = [];
+    for (const note of group.notes) {
+      const done = Math.min(note.quantity, left[note.type] || 0);
+      left[note.type] = (left[note.type] || 0) - done;
+      if (note.quantity > done) {
+        rows.push({ type: note.type, row: { type: note.type, type_name: note.type_name, subtypes: [] }, check: false,
+          units: false, lacking: note.quantity - done });
+      }
+    }
+    if (rows.length) result.push({ lot: group.lot, rows });
+  }
+  return result;
 }
 
 const restockModeActive = () => !!state.restockMode && !!state.lot && state.restockMode === state.lot.id;
@@ -268,7 +359,8 @@ function restockScannedByType() {
 function renderRestockMode() {
   const box = $('#restock-mode');
   const active = restockModeActive();
-  box.hidden = !active;
+  // la liste de courses et son bandeau (restock.js) disent ce qui reste ; ce bandeau-ci seulement sans eux
+  box.hidden = !active || !!state.restock;
   if (!active) return;
   const groups = restockGroups(state.lot);
   const scanned = restockScannedByType();
@@ -285,7 +377,7 @@ function renderRestockMode() {
     el('b', {}, `🧾 Réassort : scannez chaque item que vous ajoutez`),
     lines.length ? el('ul', {}, ...lines) : el('p', {}, 'Plus rien de noté : scannez ce que vous ajoutez au lot.'),
     el('button', { type: 'button', class: 'secondary', onclick: quitRestockMode }, 'Quitter le réassort'));
-  if (state.busy) return;
+  if (state.busy || state.restock) return; // liste de courses : « Valider le réassort » est le bouton de la vérif
   const button = $('#restock');
   button.hidden = false;
   setLabel(button, 'restock', added ? `Valider le réassort (${nb(added, 'item')})` : 'Terminer le réassort');
@@ -294,6 +386,7 @@ function renderRestockMode() {
 
 function quitRestockMode() {
   state.restockMode = '';
+  if (state.restock && state.restock.noted) state.restock = null;
   save();
   render();
 }
@@ -316,6 +409,7 @@ async function finishRestock() {
     });
     state.scanned = [];
     state.restockMode = '';
+    state.restock = null;
     feedback.good();
     const refused = (result.refused || []).map((row) => `${iidLabel(row.iid)} (${row.reason})`);
     const lines = (result.lots || []).map((row) => `${row.name} : ${nb(row.added, 'item ajouté', 'items ajoutés')}`

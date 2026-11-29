@@ -173,3 +173,19 @@ class RestockNotesTests(ApiTestCase):
         rows = checklists.restock_rows(checklist)
         self.assertEqual(rows[0]['lot'], self.lot.id)
         self.assertEqual(rows[0]['todo'], 1)
+
+    def test_most_used_first(self) -> None:
+        # materiel le plus utilise du lot : en tete des types proposes, recalcule par update_usage
+        from ..models import ItemMovement, MovementKind
+        other = self.create(self.garrot, self.today + timedelta(days=60), 3)
+        for item in other:
+            ItemMovement.objects.create(item=item, item_type=item.item_type, kind=MovementKind.USED, by='M:M001',
+                                        from_lot=self.lot)
+        self.assertGreaterEqual(restock_notes.update_usage(), 1)
+        self.assertEqual(Lots.objects.get(id=self.lot.id).restock_usage, {'garrot': 3})
+        self.assertEqual(restock_notes.update_usage(), 0)  # rien de change : rien d'ecrit
+        code, body = self.note({})
+        self.assertEqual(code, 200, body)
+        self.assertEqual(body['types'][0]['type'], 'garrot')
+        self.assertEqual(body['types'][0]['used'], 3)
+        self.assertEqual(body['types'][1]['type'], 'compre')  # puis le materiel prevu dans le lot

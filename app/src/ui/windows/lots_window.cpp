@@ -316,6 +316,49 @@ class LotsWindow final : public AppWindow {
       return total;
     }
 
+    // − / + : la fiche change tout de suite (connecte), le changement part au serveur ; la liste des lots est relue
+    // une fois tous les changements arrives (App::change_restock_note)
+    void bump_note(App &app, const std::string &lot_id, const std::string &type, const std::string &name, int add) {
+      if (app.logged_in()) {
+        Json *lot = details_["id"].str() == lot_id ? &details_ : nullptr;
+        for (Json &row : details_["descendants"].items())
+          if (!lot && row["id"].str() == lot_id)
+            lot = &row;
+        if (lot) {
+          Json &rows = (*lot)["restock_notes"];
+          if (!rows.is_array())
+            rows = Json::array();
+          auto &items = rows.items();
+          auto  found = std::find_if(items.begin(), items.end(), [&](const Json &row) { return row["type"].str() == type; });
+          const int before = found == items.end() ? 0 : (*found)["quantity"].integer();
+          const int after  = std::clamp(before + add, 0, 999);
+          if (after == before)
+            return;
+          if (after == 0)
+            items.erase(found);
+          else if (found != items.end())
+            (*found)["quantity"] = after;
+          else {
+            Json row          = Json::object();
+            row["type"]       = type;
+            row["type_name"]  = name;
+            row["quantity"]   = after;
+            row["from_verif"] = false;
+            row["by"]         = app.user ? app.user->prenom : std::string("moi");
+            items.push_back(row);
+          }
+        }
+      }
+      app.change_restock_note(lot_id, type, add);
+    }
+
+    int noted_quantity(const std::string &type) const {
+      for (const Json &row : details_["restock_notes"].items())
+        if (row["type"].str() == type)
+          return row["quantity"].integer();
+      return 0;
+    }
+
     // « Réassort à faire » : la liste notee en poste, modifiable (−/+), et « Noter le réassort » pour ajouter un item
     void draw_restock_notes(App &app, bool editable) {
       const auto groups = restock_groups();
@@ -331,11 +374,20 @@ class LotsWindow final : public AppWindow {
           ImGui::PushID((*lot)["id"].str().c_str());
           ImGui::PushID(row["type"].str().c_str());
           if (editable) {
-            if (small_button("−"))
-              app.change_restock_note((*lot)["id"].str(), row["type"].str(), -1);
+            const std::string lot_id = (*lot)["id"].str(), type = row["type"].str(), name = row["type_name"].str();
+            if (small_button("−")) {
+              bump_note(app, lot_id, type, name, -1);
+              ImGui::PopID();
+              ImGui::PopID();
+              return; // la liste a change sous nos pieds : on la redessine a l'image suivante
+            }
             ImGui::SameLine();
-            if (small_button("+"))
-              app.change_restock_note((*lot)["id"].str(), row["type"].str(), 1);
+            if (small_button("+")) {
+              bump_note(app, lot_id, type, name, 1);
+              ImGui::PopID();
+              ImGui::PopID();
+              return;
+            }
             ImGui::SameLine();
           }
           ImGui::TextColored(colors::orange, "%lld × %s%s", row["quantity"].integer(), row["type_name"].str().c_str(),
@@ -353,34 +405,77 @@ class LotsWindow final : public AppWindow {
         if (button("Noter le réassort (matériel utilisé en poste)", ImVec2(-1, 0))) {
           noting_ = true;
           note_filter_.clear();
+          note_types_ = Json();
           if (app.catalog.item_types.size() == 0)
             app.refresh_item_types();
+          const std::string id = details_["id"].str();
+          app.load_restock_types(id, [this, id](const Json &types) {
+            if (noting_ && details_["id"].str() == id)
+              note_types_ = types;
+          });
         }
         return;
       }
       ImGui::SetNextItemWidth(-1);
-      ImGui::InputTextWithHint("##note_filter", "Chercher l'item utilisé (compresses, gants...)", &note_filter_);
+      ImGui::InputTextWithHint("##note_filter", "Chercher un autre item (compresses, gants...)", &note_filter_);
+      const std::string query = note_filter_;
+      // le plus utilise du lot en tete puis le prevu (ordre du serveur, recalcule chaque jour) ; une ligne ne bouge
+      // pas quand on la touche. Sans reponse du serveur : les types du lot, puis la recherche dans le catalogue.
       std::set< std::string > expected;
       for (const Json &row : details_["requirements"].items())
         expected.insert(row["type"].str());
-      int shown = 0;
-      const std::string query = note_filter_;
-      for (int pass = 0; pass < 2 && shown < 10; ++pass) {
+      struct Candidate {
+        std::string type, name;
+        bool        expected;
+      };
+      std::vector< Candidate > candidates;
+      if (note_types_.is_array()) {
+        for (const Json &type : note_types_.items()) {
+          const bool shown = query.empty() ? (type["used"].integer() > 0 || type["expected"].boolean())
+                                           : search_score(query, type["name"].str()) >= 0;
+          if (shown)
+            candidates.push_back({ type["type"].str(), type["name"].str(), type["expected"].boolean() });
+        }
+      } else {
         for (const Json &type : app.catalog.item_types.items()) {
-          if (type["archived"].boolean() || !type["physical"].boolean(true) || shown >= 10)
+          if (type["archived"].boolean() || !type["physical"].boolean(true))
             continue;
           const bool in_lot = expected.count(type["type"].str()) > 0;
-          if ((pass == 0) != in_lot)
-            continue; // ceux du lot d'abord
-          if (query.empty() ? !in_lot : search_score(query, type["name"].str()) < 0)
-            continue;
-          ImGui::PushID(type["type"].str().c_str());
-          if (ImGui::Selectable(("+ " + type["name"].str() + (in_lot ? "" : "  (pas prévu dans ce lot)")).c_str()))
-            app.change_restock_note(details_["id"].str(), type["type"].str(), 1);
-          ImGui::PopID();
-          ++shown;
+          if (query.empty() ? in_lot : search_score(query, type["name"].str()) >= 0)
+            candidates.push_back({ type["type"].str(), type["name"].str(), in_lot });
         }
       }
+      if (!query.empty() && candidates.size() > 30)
+        candidates.resize(30);
+      if (ImGui::BeginChild("##note_types", ImVec2(0, std::min(320.0f, ImGui::GetFrameHeightWithSpacing() * (candidates.size() + 0.5f))),
+                            ImGuiChildFlags_Borders)) {
+        for (const Candidate &type : candidates) {
+          ImGui::PushID(type.type.c_str());
+          const int quantity = noted_quantity(type.type);
+          ImGui::BeginDisabled(quantity == 0);
+          const bool minus = small_button("−");
+          ImGui::EndDisabled();
+          ImGui::SameLine();
+          ImGui::Text("%3d", quantity);
+          ImGui::SameLine();
+          const bool plus = small_button("+");
+          ImGui::SameLine();
+          if (quantity > 0)
+            ImGui::TextColored(colors::orange, "%s", type.name.c_str());
+          else
+            ImGui::TextUnformatted(type.name.c_str());
+          if (!type.expected) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("(pas prévu dans ce lot)");
+          }
+          ImGui::PopID();
+          if (minus || plus) {
+            bump_note(app, details_["id"].str(), type.type, type.name, plus ? 1 : -1);
+            break;
+          }
+        }
+      }
+      ImGui::EndChild();
       if (button("Terminé##noting", ImVec2(-1, 0)))
         noting_ = false;
     }
@@ -863,6 +958,7 @@ class LotsWindow final : public AppWindow {
     bool        confirm_used_      = false; // « Marquer ce lot comme utilisé » : confirmation affichee
     bool        noting_            = false; // « Noter le réassort » : recherche d'un item ouverte
     std::string note_filter_;
+    Json        note_types_; // types proposes a « Noter le réassort » (ordre du serveur), null tant que pas recus
     Json        details_;
     std::string seal_check_; // resultat du QR de scelle scanne ("valid", "wrong", "unsealed")
     enum class Mode { List, New, Order, Archived };

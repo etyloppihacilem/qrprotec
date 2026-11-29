@@ -1344,28 +1344,34 @@ button.restock-chip.check .restock-tick { width: 18px; height: 18px; }
 .notes-box li .who { color: var(--muted); font-size: .8rem; white-space: nowrap; }
 .verif-live { margin: 8px 0; padding: 8px 10px; border-radius: 10px; background: var(--blue-bg); color: var(--navy); font-weight: 600; }
 /* fenetre « Noter le réassort » : liste en haut, recherche d'un item dessous */
-dialog.notes-dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(var(--app-h) - 24px); padding: 0;
-  display: flex; flex-direction: column; }
+/* ecran « Noter le réassort » : plein ecran, le plus utilise en haut, − / + sur chaque ligne */
+dialog.notes-dialog { width: 100vw; max-width: none; height: var(--app-h); max-height: none; margin: 0; padding: 0;
+  border: 0; border-radius: 0; display: flex; flex-direction: column; background: var(--panel); }
 dialog.notes-dialog:not([open]) { display: none; }
 #notes-body { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-.notes-head { padding: 12px 14px 6px; }
-.notes-head h2 { margin: 0; font-size: 1.15rem; }
-.notes-head p { margin: 4px 0 0; color: var(--muted); font-size: .85rem; }
-.notes-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 14px 8px; }
-.notes-rows { list-style: none; margin: 6px 0; padding: 0; }
-.notes-rows li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
-.notes-rows .name { flex: 1; min-width: 0; }
-.notes-rows .name small { display: block; color: var(--muted); }
-.notes-rows .qty { min-width: 2.2em; text-align: center; font-weight: 700; font-size: 1.1rem; }
-.notes-rows button.step { width: 40px; height: 40px; padding: 0; font-size: 1.3rem; font-weight: 700; }
-.notes-empty { color: var(--muted); padding: 8px 0; }
-.notes-search { width: 100%; padding: 10px; font: inherit; border: 1px solid var(--line); border-radius: 10px; }
-.notes-results { list-style: none; margin: 4px 0; padding: 0; }
-.notes-results li { padding: 9px 6px; border-bottom: 1px solid var(--line); cursor: pointer; }
-.notes-results li small { color: var(--muted); }
-.notes-results li.expected { font-weight: 600; }
+.notes-bar { padding: calc(8px + env(safe-area-inset-top)) 10px 11px; background: var(--dark); box-shadow: inset 0 -3px 0 var(--pc-orange); }
+.notes-bar .chip { background: rgba(255, 255, 255, .14); }
+.notes-head { padding: 12px 14px 8px; border-bottom: 1px solid var(--line); }
+.notes-head h2 { margin: 0; font-size: 1.25rem; }
+.notes-head p { margin: 4px 0 8px; color: var(--muted); font-size: .88rem; }
+.notes-scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 0 14px 8px; }
+.notes-rows { list-style: none; margin: 0 -14px; padding: 0; }
+.notes-rows li { display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-bottom: 1px solid var(--line); }
+.notes-rows li.noted { background: var(--orange-bg); }
+.notes-rows .name { flex: 1; min-width: 0; font-size: 1.05rem; cursor: pointer; }
+.notes-rows li.noted .name { font-weight: 700; }
+.notes-rows .name small { display: block; color: var(--muted); font-size: .8rem; font-weight: 400; }
+.notes-rows .qty { min-width: 2.2em; text-align: center; font-weight: 700; font-size: 1.2rem; }
+.notes-rows button.step { width: 48px; height: 48px; padding: 0; font-size: 1.5rem; font-weight: 700; touch-action: manipulation; }
+.notes-rows button.step:disabled { opacity: .35; }
+.notes-rows.locked { pointer-events: none; opacity: .6; }
+.notes-empty { color: var(--muted); padding: 12px 0; }
+.notes-search { width: 100%; box-sizing: border-box; padding: 10px; font: inherit; border: 1px solid var(--line); border-radius: 10px; }
 .notes-foot { display: flex; gap: 8px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
 .notes-foot button { flex: 1; }
+.notes-box.editable { cursor: pointer; }
+.notes-box.editable:hover { background: var(--orange-bg); }
+.notes-box h3 .edit { float: right; color: var(--navy); font-weight: 600; font-size: .85rem; }
 /* ecran de scan du reassort : ce qui a ete note et ce qui est deja scanne */
 .restock-mode { margin: 6px 0; padding: 8px 10px; border-radius: 10px; background: var(--orange-bg); border-left: 4px solid var(--orange); }
 .restock-mode b { display: block; }

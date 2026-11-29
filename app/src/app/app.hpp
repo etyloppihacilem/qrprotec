@@ -650,7 +650,11 @@ class App {
     void mark_lot_used(const std::string &lot_id, const std::string &name);
     // Reassort note en poste (restock_notes.cpp) : liste partagee du materiel consomme, par lot, suivie en direct
     // (WebSocket /ws/restock) ; « Faire le réassort » ouvre la fenetre Vérif en mode reassort
+    // la fiche change sa liste tout de suite (sans attendre le serveur) ; la liste des lots n'est relue qu'une fois
+    // tous les changements envoyes
     void        change_restock_note(const std::string &lot_id, const std::string &type, int add);
+    // types d'items proposes a « Noter le réassort » : le plus utilise du lot en tete (ordre du serveur), puis le prevu
+    void        load_restock_types(const std::string &lot_id, std::function< void(const Json &types) > done);
     void        start_restock(const std::string &lot_id);
     void        finish_restock();
     void        mark_lot_required(const std::string &lot_id, const std::string &name, bool on);
@@ -967,6 +971,8 @@ class App {
     WebSocketLink           restock_link_;      // listes de reassort et vérifs en cours en direct (/ws/restock)
     Json                    live_verifs_;       // vérifs en cours (web) : [{lots, who}], null tant que pas connu
     bool                    restock_unsupported_ = false; // serveur d'avant /ws/restock
+    int                     restock_pending_     = 0;     // changements de la liste en route vers le serveur
+    bool                    restock_deferred_    = false; // liste changee ailleurs pendant ce temps : relire apres
     double                  next_reports_poll_ = 0.0;
     bool                    login_declared_    = true; // nom declare accepte pour l'action en attente
     std::string             login_reason_;

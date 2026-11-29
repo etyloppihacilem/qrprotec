@@ -37,13 +37,14 @@ import json
 import logging
 import threading
 from collections import defaultdict
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from django.db import transaction
 from django.utils import timezone
 
 from . import journal, movements
-from .models import ItemMovement, Items, ItemStatus, ItemType, Lots, OperationKind, RestockNote, SeenWhile
+from .models import ItemMovement, Items, ItemStatus, ItemType, Lots, MovementKind, OperationKind, RestockNote, SeenWhile
 from .remote_scanner import WebSocketClosed
 
 if TYPE_CHECKING:
@@ -54,6 +55,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 MAX_QUANTITY = 999
+USAGE_DAYS = 365      # consommation comptee pour l'ordre du materiel le plus utilise
+USAGE_TOP = 40        # types gardes par lot
+USAGE_EVERY = 86400   # recalcul quotidien (et au demarrage)
 
 
 class NotesWatchers:
@@ -133,6 +137,51 @@ def verif_on(lot: Lots) -> str | None:
 
 
 # -- liste -------------------------------------------------------------------------------------------------------------
+
+def update_usage() -> int:
+    """Materiel le plus utilise de chaque lot (Lots.restock_usage) : items sortis du lot comme utilises (absences non
+    annulees, reassorts notes compris) sur USAGE_DAYS jours. Renvoie le nombre de lots mis a jour."""
+    from django.db.models import Count
+    since = timezone.now() - timedelta(days=USAGE_DAYS)
+    counts: defaultdict[str, dict[str, int]] = defaultdict(dict)
+    rows = (ItemMovement.objects.filter(kind=MovementKind.USED, cancelled__isnull=True, at__gte=since,
+                                        from_lot__isnull=False)
+            .values('from_lot_id', 'item_type_id').annotate(n=Count('id')))
+    for row in rows:
+        counts[row['from_lot_id']][row['item_type_id']] = row['n']
+    changed: list[Lots] = []
+    for lot in Lots.objects.only('id', 'restock_usage'):
+        usage = dict(sorted(counts.get(lot.id, {}).items(), key=lambda pair: (-pair[1], pair[0]))[:USAGE_TOP])
+        if usage != (lot.restock_usage or {}):
+            lot.restock_usage = usage
+            changed.append(lot)
+    if changed:
+        Lots.objects.bulk_update(changed, ['restock_usage'], batch_size=200)
+    return len(changed)
+
+
+def usage_loop() -> None:
+    """Thread du serveur (manage.py serve) : update_usage au demarrage, puis une fois par jour."""
+    from django.db import close_old_connections
+    stop = threading.Event()
+    while True:
+        try:
+            update_usage()
+        except Exception:  # noqa: BLE001 (un echec ne doit pas arreter le thread : on reessaie demain)
+            logger.exception("Ordre du matériel le plus utilisé : échec du calcul")
+        finally:
+            close_old_connections()
+        stop.wait(USAGE_EVERY)
+
+
+def usage_of(lot: Lots) -> dict[str, int]:
+    """Materiel le plus utilise du lot et de ses sous-lots, additionne."""
+    total: defaultdict[str, int] = defaultdict(int)
+    for sub in lot.descendants():
+        for code, count in (sub.restock_usage or {}).items():
+            total[code] += int(count)
+    return dict(total)
+
 
 def note_rows(notes: list[RestockNote]) -> list[dict[str, Any]]:
     """Lignes d'une liste de reassort (item_type charge), dans l'ordre des noms."""
