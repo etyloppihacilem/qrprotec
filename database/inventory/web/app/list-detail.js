@@ -125,7 +125,7 @@ function listVerifRow(list, row) {
     onclick: (event) => { event.stopPropagation(); ask(); } }, done ? '✓' : '');
   const state = (row.state && row.state.label || '').replace(/^[✔✘⚠] */, '');
   const sub = done ? `Vérifiée : ${row.lot_name} est vert`
-    : [state ? [stateBadge(row.state.kind), ' ' + state + ' · '] : '', (row.root !== row.lot ? `dans ${row.root_name} · ` : '') + 'à faire avant de partir'];
+    : [...(state ? [stateBadge(row.state.kind), ' ' + state + ' · '] : []), (row.root !== row.lot ? `dans ${row.root_name} · ` : '') + 'à faire avant de partir'];
   return el('li', { class: 'static list-verif-line ' + (done ? 'ok' : 'warn') },
     el('span', { class: 'list-box-wrap' }, box),
     el('div', { class: 'main', onclick: ask }, el('div', { class: 'name' }, `Vérif ${row.lot_name}`), el('div', { class: 'sub' }, sub)),
@@ -356,6 +356,13 @@ function listDetail() {
       : el('button', { type: 'button', class: 'primary navy', onclick: startListScan }, '📷 Scanner'));
     buttons.push(el('button', { type: 'button', class: list.complete ? 'primary' : 'warning', disabled: busy || null, onclick: validateList },
       icon('check'), list.complete ? 'Prêt au départ' : 'Partir sans tout'));
+    if (list.can_edit) {
+      // remplir la liste au scan : sans le mode, un scan hors liste reste une alerte avec « Ajouter à la liste ? »
+      const add = el('input', { type: 'checkbox', switch: '', checked: lists.addMode || null,
+        onchange: () => setListAddMode(add.checked) });
+      buttons.push(el('label', { class: 'list-add-mode' + (lists.addMode ? ' on' : '') }, add,
+        el('span', {}, el('b', {}, 'Mode ajout'), lists.addMode ? ' : chaque scan hors liste y est ajouté' : ' : ajouter à la liste ce qu\'on scanne')));
+    }
   } else if (list.status === 'validated') {
     // ecran du retour : bandeau « Retour de poste » colle en haut (avant le nom de la liste), progression
     parts.splice(1, 0, listReturnHead(list));

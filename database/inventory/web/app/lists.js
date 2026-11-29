@@ -16,7 +16,8 @@ const lists = {
   list: null,      // detail de la liste ouverte
   error: '',
   mode: false,     // lecteur ouvert sur la liste (verif, ou retour pour une liste sortie)
-  message: null,   // dernier scan : {kind: 'ok' | 'bad', text}
+  message: null,   // dernier scan : {kind: 'ok' | 'bad' | 'info' (ajoute a la liste), text}
+  addMode: false,  // « Mode ajout » (qui peut modifier la liste) : un scan hors liste y est ajoute sans question
   edit: null,      // editeur : {key, id, name, note, template, lines: [{lot, label} | {type, label, quantity}]}
   options: null,   // choix de l'editeur : {lots, types}
   busy: false,
@@ -34,13 +35,13 @@ const listScanning = () => onListsPage() && !!lists.list && !lists.edit && !list
   && (lists.list.status === 'draft' || lists.list.status === 'validated');
 
 function openLists(push = true) {
-  Object.assign(lists, { id: '', list: null, error: '', edit: null, message: null, verifBack: null });
+  Object.assign(lists, { id: '', list: null, error: '', edit: null, message: null, verifBack: null, addMode: false });
   stopListScan();
   showHome('lists', push);
 }
 
 function openList(id, push = true) {
-  if (lists.id !== id) Object.assign(lists, { list: null, message: null });
+  if (lists.id !== id) Object.assign(lists, { list: null, message: null, addMode: false });
   Object.assign(lists, { id, error: '', edit: null, verifBack: null });
   stopListScan();
   if (push) history.pushState(null, '', listUrl(id));
@@ -138,9 +139,18 @@ async function listScanCode(scan) {
   const list = lists.list;
   const action = list.status === 'validated' ? 'return-scan' : 'scan';
   const body = scan.kind === 'lot' ? { lot: scan.id } : { item: scan.id };
+  // mode ajout : seulement a la preparation, et pour qui peut modifier la liste (le serveur le verifie aussi)
+  if (action === 'scan' && lists.addMode && list.can_edit) body.add = true;
   try {
     const result = await listCall(action, body);
-    if (result.ask_add) { askAddLot(result.ask_add); return; }
+    if (result.ask_add) { askAddScanned(result.ask_add, result.message); return; }
+    if (result.added) {
+      // ajoute par le mode ajout : signal et bandeau bleus, distincts d'un scan demande (vert)
+      feedback.added();
+      lists.message = { kind: 'info', text: '➕ ' + (result.message || 'Ajouté à la liste') };
+      renderListsPage();
+      return;
+    }
     const picked = lotPick && lists.list && lists.list.lines.find((line) => line.id === lotPick.lineId);
     if (lotPick && lotPick.refresh) {
       lotPick.refresh();  // materiel : barre de progression, fermee quand tout est scanne
@@ -157,31 +167,58 @@ async function listScanCode(scan) {
   renderListsPage();
 }
 
-// Etiquette d'un lot hors de la liste a preparer (qui peut la modifier) : « Ajouter ce lot à la liste ? ». Un lot du
-// meme type pas encore coche est remplace (on prend le Sac PSE B, le A reste au local), sinon le lot s'ajoute.
+// Lot ou item hors de la liste a preparer (ou en plus de ce qui est demande), scanne par qui peut la modifier :
+// l'alerte « pas dans la liste » reste (bip d'erreur, bandeau rouge), avec « Ajouter à la liste ? » dans une popup.
+// Rien n'est ajoute sans le confirmer (sauf en mode ajout). Lot : un lot du meme type pas encore coche est remplace
+// (on prend le Sac PSE B, le A reste au local), sinon le lot s'ajoute. Item : une ligne de son type, ou sa quantite
+// augmentee.
 let askingAdd = false;
-async function askAddLot(ask) {
-  if (askingAdd) return;  // la camera relit l'etiquette pendant la question
+async function askAddScanned(ask, message) {
+  if (askingAdd) return;  // la camera relit le code pendant la question
   askingAdd = true;
-  feedback.warn();
-  lists.message = null;
+  feedback.bad();
+  lists.message = { kind: 'bad', text: message || 'Pas dans la liste' };
   renderListsPage();
-  const name = ask.unit_name;
-  const scanned = ask.lot_name !== ask.unit_name ? ` (étiquette de ${ask.lot_name})` : '';
-  const ok = await askDialog({
-    title: ask.replaces ? `Prendre ${name} à la place de ${ask.replaces.lot_name} ?` : `Ajouter ${name} à la liste ?`,
-    text: ask.replaces
-      ? `${name}${scanned} n'est pas dans la liste. ${ask.replaces.lot_name}, du même type, n'est pas encore coché : ${name} le remplace et il est coché.`
-      : `${name}${scanned} n'est pas dans la liste. Il y est ajouté et coché.`,
-    choices: [{ label: ask.replaces ? `Remplacer ${ask.replaces.lot_name}` : 'Ajouter à la liste', value: true, cls: 'primary' }],
-  });
+  let dialog;
+  if (ask.kind === 'item') {
+    const unit = ask.unit ? ' ' + ask.unit : '';
+    dialog = {
+      title: ask.quantity ? `${ask.type_name} : passer à ${ask.after}${unit} ?` : `Ajouter ${ask.name} à la liste ?`,
+      text: ask.quantity
+        ? `${message}. La liste en demande ${ask.quantity}${unit} : elle passe à ${ask.after}${unit}, et cet item est scanné.`
+        : `${ask.name} n'est pas dans la liste. Une ligne « ${ask.name} » y est ajoutée, et cet item est scanné.`,
+      choices: [{ label: 'Ajouter à la liste', value: true, cls: 'primary' }],
+    };
+  } else {
+    const name = ask.unit_name;
+    const scanned = ask.lot_name !== ask.unit_name ? ` (étiquette de ${ask.lot_name})` : '';
+    dialog = {
+      title: ask.replaces ? `Prendre ${name} à la place de ${ask.replaces.lot_name} ?` : `Ajouter ${name} à la liste ?`,
+      text: ask.replaces
+        ? `${name}${scanned} n'est pas dans la liste. ${ask.replaces.lot_name}, du même type, n'est pas encore coché : ${name} le remplace et il est coché.`
+        : `${name}${scanned} n'est pas dans la liste. Il y est ajouté et coché.`,
+      choices: [{ label: ask.replaces ? `Remplacer ${ask.replaces.lot_name}` : 'Ajouter à la liste', value: true, cls: 'primary' }],
+    };
+  }
+  const ok = await askDialog(dialog);
   askingAdd = false;
   if (!ok) return;
-  listAction('add-lot', { lot: ask.lot }, (result) => {
-    feedback.good();
-    lists.message = { kind: 'ok', text: result.message || 'Ajouté' };
-    if (lotPick) lotPick.close();
+  const [action, body] = ask.kind === 'item' ? ['add-item', { item: ask.item }] : ['add-lot', { lot: ask.lot }];
+  listAction(action, body, (result) => {
+    feedback.added();
+    lists.message = { kind: 'info', text: '➕ ' + (result.message || 'Ajouté à la liste') };
+    if (lotPick && ask.kind !== 'item') lotPick.close();
+    else if (lotPick && lotPick.refresh) lotPick.refresh();
   });
+}
+
+// « Mode ajout » (qui peut modifier la liste a preparer) : chaque scan hors liste y est ajoute directement, avec un
+// signal bleu ; ce qui est demande se scanne comme d'habitude. Ouvre le lecteur ; coupe a la validation de la liste.
+function setListAddMode(on) {
+  lists.addMode = on;
+  lists.message = null;
+  if (on && !lists.mode) startListScan();
+  else renderListsPage();
 }
 
 // Case d'un lot a prendre : grande fenetre avec la camera pour scanner son etiquette (ce qu'on veut encourager),
@@ -373,6 +410,7 @@ async function validateList() {
   if (ok && ok.verif) { verifFromList(ok.verif); return; }
   if (!ok) return;
   listAction('validate', { partial }, () => {
+    lists.addMode = false;
     stopListScan();
     lists.message = null;
     feedback.good();

@@ -155,9 +155,11 @@ def checklists_create(request: Request) -> Response:
 @handle_errors
 def checklist_action(request: Request, checklist_id: str, action: str='') -> Response:
     """Une liste : {"user"} lit ; update {name, note, date, template, lines} ; duplicate {name, template} ; delete ;
-    scan / unscan {item | lot} ; check {line, done} (tache libre) ; validate {partial} ; reopen (depart valide par
+    scan / unscan {item | lot} (scan : add true = mode ajout, le hors liste est ajoute sans question, reponse
+    added) ; check {line, done} (tache libre) ; validate {partial} ; reopen (depart valide par
     erreur, 30 min) ; return-scan {item | lot} ; close-return ; add-lot {lot} (lot hors liste ajoute, ou a la place
-    d'un lot du meme type pas encore coche : reponse a ask_add d'un scan) ; members {add: [matricules], remove: [matricules]}. A la lecture, {"open": true} (liste ouverte par
+    d'un lot du meme type pas encore coche : reponse a ask_add d'un scan) ; add-item {item} (ligne de son type, ou
+    quantite augmentee) ; members {add: [matricules], remove: [matricules]}. A la lecture, {"open": true} (liste ouverte par
     son lien ou son QR code) l'ajoute aux listes d'un secouriste."""
     from .. import checklists
     user = connected_user(request)
@@ -188,8 +190,14 @@ def checklist_action(request: Request, checklist_id: str, action: str='') -> Res
             try:
                 message = checklists.scan(checklist, user, iid, lot)
             except checklists.NotInList as exc:
-                # lot hors liste : le front demande « Ajouter ce lot à la liste ? » (add-lot)
-                message, extra = str(exc), {'ask_add': exc.proposal}
+                # lot ou item hors liste, scanne par qui peut la modifier : en mode ajout (add), ajoute tout de suite ;
+                # sinon le front garde l'alerte et demande « Ajouter à la liste ? » (add-lot, add-item)
+                proposal = exc.proposal
+                if data.get('add') is True:
+                    message = _checklist_call(lambda: checklists.add_scanned(checklist, user, proposal))
+                    extra = {'added': proposal}
+                else:
+                    message, extra = str(exc), {'ask_add': proposal}
         elif action == 'unscan':
             checklists.unscan(checklist, user, iid, lot)
         else:
@@ -198,6 +206,10 @@ def checklist_action(request: Request, checklist_id: str, action: str='') -> Res
         if not lot:
             raise ApiError('Lot attendu')
         message = _checklist_call(lambda: checklists.add_lot(checklist, user, lot))
+    elif action == 'add-item':  # reponse oui a « Ajouter à la liste ? » pour un item hors liste ou en trop
+        if not iid:
+            raise ApiError('Item attendu')
+        message = _checklist_call(lambda: checklists.add_item(checklist, user, iid))
     elif action == 'remove-part':  # croix d'un sac d'un B+ de referentiel : le B+ separe, ce sac retire
         if not lot:
             raise ApiError('Lot attendu')

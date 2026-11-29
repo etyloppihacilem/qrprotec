@@ -59,6 +59,12 @@ const feedback = {
     vibrate([40, 60, 40, 60, 40]);
     flash('task');
   },
+  // ajoute a une liste de materiel (mode ajout, ou « Ajouter à la liste ») : deux notes montantes, ecran bleu
+  added() {
+    tone(880, 0, 0.08, 'sine', 0.22); tone(1320, 0.1, 0.12, 'sine', 0.22);
+    vibrate([40, 50, 40]);
+    flash('task');
+  },
   warn() { tone(660, 0, 0.12, 'triangle', 0.25); vibrate([60, 60, 60]); },
   bad() {
     // produit perime, code inconnu : ecran rouge qui clignote, bip grave, vibration longue

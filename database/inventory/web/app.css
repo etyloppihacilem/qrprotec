@@ -784,6 +784,12 @@ body.list-scan #reader-name { display: none !important; }
 #home-lists .list-buttons button:not(.text-link) { flex: 1 1 auto; }
 #home-lists .list-buttons .text-link { padding: 0; }
 #home-lists .list-buttons .reopen-link { flex-basis: 100%; text-align: left; }
+/* « Mode ajout » d'une liste a preparer : interrupteur sur sa propre ligne, bleu quand il est actif */
+#home-lists .list-add-mode { flex-basis: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+  border: 1.5px solid var(--blue); border-radius: 10px; color: var(--blue); cursor: pointer; }
+#home-lists .list-add-mode input { width: 22px; height: 22px; margin: 0; accent-color: var(--blue); flex: none; }
+#home-lists .list-add-mode.on { background: var(--blue); color: #fff; }
+#home-lists .list-add-mode.on input { accent-color: #fff; }
 .list .sub.out-with, .out-with { color: var(--navy); font-weight: 600; }
 #home-lists .list-count { font-size: .95rem; white-space: nowrap; color: var(--muted); }
 #home-lists .list-count.done { color: var(--green); }
