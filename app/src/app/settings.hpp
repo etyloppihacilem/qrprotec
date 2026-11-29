@@ -70,6 +70,9 @@ struct AppSettings {
     std::string                          templates_dir; // vide = app/templates du depot (voir core/paths.hpp)
     // code de l'antenne du serveur (/api/health/ code_prefix), garde pour lire les etiquettes hors connexion
     std::string                          code_prefix;
+    // URL publique du serveur (/api/health/ public_base_url) : devant les URLs d'exemple de l'editeur d'etiquettes,
+    // pour un apercu de la taille du vrai QR
+    std::string                          public_base_url;
 
     // Signal de mauvais scan
     bool               sound_enabled = true;

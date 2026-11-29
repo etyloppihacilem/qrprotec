@@ -202,6 +202,8 @@ void AppSettings::load() {
       templates_dir = value;
     else if (key == "code_prefix")
       code_prefix = value;
+    else if (key == "public_base_url")
+      public_base_url = value;
     else if (key.rfind("template.", 0) == 0)
       label_templates[key.substr(9)] = value;
     else if (key == "remote_scanner_timeout_minutes")
@@ -326,6 +328,7 @@ bool AppSettings::save(std::string &error) const {
          << "flip_labels=" << (flip_labels ? 1 : 0) << '\n'
          << "templates_dir=" << templates_dir << '\n'
          << "code_prefix=" << code_prefix << '\n'
+         << "public_base_url=" << public_base_url << '\n'
          << "label_title=" << escape_line(label_title) << '\n'
          << "layout_version=" << kLayoutVersion << '\n';
   for (const auto &[category, template_path] : label_templates)
