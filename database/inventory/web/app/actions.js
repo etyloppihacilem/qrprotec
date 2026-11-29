@@ -658,7 +658,7 @@ function showReport(report) {
 function forgetLot(message = "Scannez l'étiquette d'un lot.") {
   state.lot = null; state.lotId = ''; state.lotKey = ''; state.extra = []; resetCascade();
   state.lastVerif = null; state.launched = ''; state.current = ''; state.askPlace = false; state.full = false;
-  state.startedAt = ''; state.launching = null; state.loginAsked = false;
+  state.startedAt = ''; state.launching = null; state.loginAsked = false; state.restockMode = '';
   resetVerifHelp();
   showInfo('empty', message);
   save(); render();
@@ -674,6 +674,7 @@ const restockNote = (lot) => (!lot || !lot.restock_credit ? 'Le lot sera signal�
     + `jusqu'au ${fmtDate(lot.restock_credit.until)}).`);
 
 $('#restock').addEventListener('click', async () => {
+  if (restockModeActive()) { finishRestock(); return; } // « Faire le réassort » (restock-notes.js)
   if (inCascade()) { validateStep(true); return; }
   if (partialLots().length) { validate(true); return; }
   if (!await confirmDialog('Réassort ?', 'Les items scannés sont ajoutés sans vérif complète. ' + restockNote(state.lot), 'Ajouter au lot')) return;

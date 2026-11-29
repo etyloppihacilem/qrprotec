@@ -399,6 +399,8 @@ function lotStatus(lot) {
   if (lot.unusable) return make('bad', '✘ Non utilisable (signalé)');
   // lot d'un referentiel (B+) : des lignes de la liste dans aucun de ses sacs (serializers.lot_state)
   if ((lot.unplaced || []).length) return make('bad', '✘ Liste pas toute dans les sacs');
+  // « Vérif nécessaire » demandee par la gestion ou un admin : rouge, meme scelle (serializers.lot_state)
+  if (lot.verif_required) return make('bad', '✘ Vérif nécessaire');
   if (lot.is_sealed && lot.expired_count) {
     return make('bad', onlyOutdated(lot) ? '✘ Scellé, contient des périmés' : `✘ Scellé, à ouvrir (${replaceReason(lot)})`);
   }
@@ -409,6 +411,8 @@ function lotStatus(lot) {
   if (lot.seal_required) {
     return make('bad', lot.verif_recommended ? '✘ Scellé ouvert, vérif complète puis scellé requis' : '✘ Vérifié, doit être scellé');
   }
+  // materiel consomme en poste, note : orange, le rouge l'emporte (il exige une vérif complete)
+  if (lot.restock_todo) return make('warn', '⚠ Réassort à faire');
   if (lot.verif_recommended) return make('warn', lot.restocked_count ? '⚠ Vérif recommandée, réassort'
     : lot.back_from_list ? '⚠ Vérif recommandée, retour de liste' : lot.marked_used ? '⚠ Vérif recommandée, lot utilisé'
       : '⚠ Vérif recommandée, scellé ouvert');

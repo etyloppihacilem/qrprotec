@@ -1,0 +1,326 @@
+# ###################################646f75627420796f7572206f776e206578697374656e6365###################################
+#
+#              """          restock_notes.py
+#       -\-    _|__
+#        |\___/  . \        Created on 29 Nov. 2026 at 19:00
+#        \     /(((/        by hmelica
+#         \___/)))/         hmelica@student.42.fr
+#
+# ######################################################################################################################
+
+"""Reassort a faire : le materiel consomme en poste, note au fur et a mesure par les secouristes (« Noter le
+réassort »), lot par lot, puis remis dans le lot a la fin du poste (« Faire le réassort »).
+
+- La liste d'un lot (RestockNote, une ligne par type d'item) est partagee : chaque secouriste connecte y ajoute ce
+  qu'il a utilise. Les fronts connectes (web, poste) la suivent en direct par le WebSocket /ws/restock : le serveur
+  signale chaque changement ({"type": "changed", "lots": [ids]}), le front relit le lot par l'API habituelle.
+- Un lot avec une liste passe en orange « Réassort à faire » (le rouge l'emporte toujours : il exige une vérif
+  complete). Pas de liste pour un rangement du stock, ni pour un lot scelle (il faudrait d'abord ouvrir le scelle).
+- Pendant une vérif en cours du lot (ou d'un lot qui le contient), pas de reassort : la vérif s'en charge. Le
+  WebSocket diffuse aussi les vérifs en cours ({"type": "verifs", "verifs": [{"lots": [ids], "who"}]}) pour que
+  l'ecran d'un lot le dise. Fin de vérif : complete, la liste est videe ; incomplete, elle est remplacee par ce qui
+  manque (after_verif).
+- Faire le reassort (finish) : on scanne chaque item remis. Un item d'un type note va dans le lot (ou le sous-lot) qui
+  l'a note ; un item non note va dans le lot comme d'habitude. Les items consommes (notes) sont retires du lot,
+  comptes utilises ; ce qui n'a pas pu etre remis (plus rien dans le stock) reste sur la liste. Le lot suit ensuite la
+  regle habituelle du reassort (services.apply_restock : vérif recommandee, ou credit de confiance).
+
+Messages (JSON, trames texte) :
+  serveur -> front : {"type": "hello"}, {"type": "changed", "lots": [ids]}, {"type": "verifs", "verifs": [...]},
+                     {"type": "pong"}
+  front -> serveur : {"type": "ping"} toutes les 15 s
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+from collections import defaultdict
+from typing import TYPE_CHECKING, Any
+
+from django.db import transaction
+from django.utils import timezone
+
+from . import journal, movements
+from .models import ItemMovement, Items, ItemStatus, ItemType, Lots, OperationKind, RestockNote, SeenWhile
+from .remote_scanner import WebSocketClosed
+
+if TYPE_CHECKING:
+    from datetime import datetime
+
+    from .remote_scanner import WebSocket
+
+logger = logging.getLogger(__name__)
+
+MAX_QUANTITY = 999
+
+
+class NotesWatchers:
+    """Fronts connectes en direct aux listes de reassort (et aux vérifs en cours)."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.sockets: set[WebSocket] = set()
+        self.verifs: list[dict[str, Any]] = []  # dernieres vérifs en cours diffusees
+
+    def run(self, websocket: WebSocket) -> None:
+        with self.lock:
+            self.sockets.add(websocket)
+            verifs = list(self.verifs)
+        try:
+            websocket.send_json({'type': 'hello'})
+            websocket.send_json({'type': 'verifs', 'verifs': verifs})
+            while True:
+                try:
+                    message = json.loads(websocket.receive())
+                except ValueError:
+                    continue
+                if isinstance(message, dict) and message.get('type') == 'ping':
+                    websocket.send_json({'type': 'pong'})
+        except WebSocketClosed:
+            pass
+        finally:
+            with self.lock:
+                self.sockets.discard(websocket)
+
+    def send(self, message: dict[str, Any]) -> None:
+        with self.lock:
+            sockets = list(self.sockets)
+        for websocket in sockets:
+            try:
+                websocket.send_json(message)
+            except Exception:  # connexion morte : run() la retire a sa fermeture
+                logger.debug('restock: envoi impossible', exc_info=True)
+
+    def changed(self, lot_ids: list[str]) -> None:
+        """Liste de reassort modifiee : signalee apres l'ecriture en base (le front relit le lot)."""
+        ids = sorted(set(lot_ids))
+        if ids:
+            transaction.on_commit(lambda: self.send({'type': 'changed', 'lots': ids}))
+
+    def live_changed(self, verifs: list[dict[str, Any]]) -> None:
+        """Vérifs en cours (live.LiveHub) : diffusees quand elles changent."""
+        with self.lock:
+            if verifs == self.verifs:
+                return
+            self.verifs = verifs
+        self.send({'type': 'verifs', 'verifs': verifs})
+
+
+hub = NotesWatchers()
+
+
+# -- vérifs en cours ---------------------------------------------------------------------------------------------------
+
+def live_verifs() -> list[dict[str, Any]]:
+    """Vérifs en cours (suivi en direct) : [{"lots": ids des lots verifies, "who"}]. Un ecran de reassort publie
+    aussi son etat (vérif lancee pour un reassort) : il n'est pas une vérif."""
+    from .live import hub as live_hub
+    return live_hub.verifying()
+
+
+def verif_on(lot: Lots) -> str | None:
+    """Qui verifie ce lot en ce moment (vérif en cours du lot ou d'un lot qui le contient), None sinon."""
+    verifs = live_verifs()
+    if not verifs:
+        return None
+    ids = {lot.id} | {parent.id for parent in lot.ancestors()}
+    for verif in verifs:
+        if ids & set(verif['lots']):
+            return verif['who'] or 'un secouriste'
+    return None
+
+
+# -- liste -------------------------------------------------------------------------------------------------------------
+
+def note_rows(notes: list[RestockNote]) -> list[dict[str, Any]]:
+    """Lignes d'une liste de reassort (item_type charge), dans l'ordre des noms."""
+    from .serializers import _date, _who
+    return [{'type': note.item_type_id, 'type_name': note.item_type.name, 'quantity': note.quantity,
+             'from_verif': note.from_verif, 'by': _who(note.by), 'at': _date(note.updated)}
+            for note in sorted(notes, key=lambda row: (row.item_type.name.lower(), row.item_type_id))]
+
+
+def lot_notes(lot: Lots) -> list[dict[str, Any]]:
+    return note_rows(list(lot.restock_notes.select_related('item_type')))
+
+
+def notes_by_lot(lot_ids: list[str]) -> dict[str, list[dict[str, Any]]]:
+    grouped: defaultdict[str, list[RestockNote]] = defaultdict(list)
+    for note in RestockNote.objects.select_related('item_type').filter(lot_id__in=lot_ids):
+        grouped[note.lot_id].append(note)
+    return {lot_id: note_rows(notes) for lot_id, notes in grouped.items()}
+
+
+def edit_refusal(lot: Lots) -> str:
+    """Pourquoi la liste de reassort de ce lot ne peut pas etre modifiee ('' si elle peut l'etre)."""
+    if not lot.active:
+        return f'{lot.name} est désactivé'
+    if lot.lot_type.storage:
+        return f"{lot.name} est un rangement du stock : pas de réassort à noter"
+    if lot.is_sealed:
+        return f"{lot.name} est scellé : scannez l'étiquette d'ouverture du scellé avant de noter ce qui a servi"
+    who = verif_on(lot)
+    if who:
+        return f'Vérif en cours sur {lot.name} ({who}) : le réassort se fera pendant la vérif'
+    return ''
+
+
+def set_note(lot: Lots, item_type: ItemType, quantity: int, identity: str) -> None:
+    """Quantite a reassortir d'un type dans le lot (0 : la ligne est retiree). Les items consommes suivent la
+    quantite : en ajouter, c'est aussi des items consommes de plus a retirer du lot au reassort."""
+    refusal = edit_refusal(lot)
+    if refusal:
+        raise ValueError(refusal)
+    if item_type.archived:
+        raise ValueError(f'{item_type.name} est archivé')
+    quantity = max(0, min(MAX_QUANTITY, int(quantity)))
+    now = timezone.now()
+    with transaction.atomic():
+        note = RestockNote.objects.select_for_update().filter(lot=lot, item_type=item_type).first()
+        if quantity == 0:
+            if note is not None:
+                note.delete()
+        else:
+            if note is None:
+                note = RestockNote(lot=lot, item_type=item_type, quantity=0, consumed=0)
+            delta = quantity - note.quantity
+            note.consumed = max(0, min(quantity, note.consumed + delta))
+            note.quantity = quantity
+            note.by = identity
+            note.updated = now
+            note.save()
+        hub.changed([lot.id])
+
+
+def clear(lot: Lots) -> None:
+    if RestockNote.objects.filter(lot=lot).delete()[0]:
+        hub.changed([lot.id])
+
+
+def after_verif(lot: Lots, requirements: list[dict[str, Any]], identity: str, now: datetime) -> None:
+    """Vérif du lot enregistree : la liste est videe (vérif complete) ou remplacee par ce qui manque (vérif incomplete,
+    plus fiable que ce qui avait ete note). Les manquants sont deja comptes par la vérif : rien a retirer au reassort."""
+    missing: dict[str, int] = {}
+    for row in requirements:
+        if row.get('check') or row.get('optional'):
+            continue  # items a cocher : pas de reassort a scanner ; le facultatif ne manque jamais
+        lacking = row['required'] - row['present']
+        if lacking <= 0:
+            continue
+        if row.get('suggest'):  # type a unites : le sous-type a proposer, en items
+            missing[row['suggest']['type']] = missing.get(row['suggest']['type'], 0) + row['suggest']['count']
+        elif not row.get('is_group'):
+            missing[row['type']] = missing.get(row['type'], 0) + lacking
+    had = RestockNote.objects.filter(lot=lot).exists()
+    if not had and not missing:
+        return
+    RestockNote.objects.filter(lot=lot).delete()
+    known = set(ItemType.objects.filter(type__in=list(missing)).values_list('type', flat=True))
+    RestockNote.objects.bulk_create([
+        RestockNote(lot=lot, item_type_id=type_id, quantity=min(count, MAX_QUANTITY), consumed=0, from_verif=True,
+                    by=identity, updated=now)
+        for type_id, count in missing.items() if type_id in known])
+    hub.changed([lot.id])
+
+
+# -- faire le reassort -------------------------------------------------------------------------------------------------
+
+def _target(item: Items, lots: list[Lots], remaining: dict[tuple[str, str], int], needs: dict[str, set[str]]) -> Lots:
+    """Lot ou va un item scanne pendant le reassort : celui qui a note son type (et en attend encore), sinon le lot
+    (ou le sous-lot) ou son type manque, sinon le lot du reassort."""
+    type_id = item.pack.item_type_id
+    for lot in lots:
+        if remaining.get((lot.id, type_id), 0) > 0:
+            remaining[(lot.id, type_id)] -= 1
+            return lot
+    for lot in lots:
+        if type_id in needs.get(lot.id, set()):
+            return lot
+    return lots[0]
+
+
+def finish(root: Lots, iids: list[str], identity: str, declared: bool = False, debug: bool = False
+           ) -> dict[str, Any]:
+    """« Faire le réassort » de `root` (et de ses sous-lots) : range les items scannes la ou ils sont attendus,
+    retire du lot les items consommes notes, et garde sur la liste ce qui n'a pas pu etre remis. Renvoie
+    {"moved", "refused", "unknown", "lots": [{"id", "name", "added", "consumed", "left"}]}."""
+    from . import services
+    who = verif_on(root)
+    if who:
+        raise ValueError(f'Vérif en cours sur {root.name} ({who}) : le réassort se fera pendant la vérif')
+    now = timezone.now()
+    today = timezone.localdate(now)
+    lots = [lot for lot in root.descendants() if not lot.lot_type.storage and not lot.is_sealed]
+    if root.lot_type.storage or not lots:
+        raise ValueError(f"Pas de réassort pour {root.name}")
+    ids = [lot.id for lot in lots]
+    result: dict[str, Any] = {'moved': [], 'refused': [], 'unknown': [], 'lots': []}
+    with transaction.atomic():
+        notes = list(RestockNote.objects.select_for_update().select_related('item_type').filter(lot_id__in=ids))
+        remaining = {(note.lot_id, note.item_type_id): note.quantity for note in notes}
+        needs = {lot.id: {row['type'] for row in services.requirements_status(lot, today) if row['present'] < row['required']}
+                 for lot in lots}
+        requested = list(dict.fromkeys(iids))
+        items = {item.iid: item for item in Items.objects.select_related('pack__item_type').filter(iid__in=requested)}
+        targets: defaultdict[str, list[str]] = defaultdict(list)
+        by_id = {lot.id: lot for lot in lots}
+        for iid in requested:
+            item = items.get(iid)
+            if item is None:
+                result['unknown'].append(iid)
+            elif item.location_id in by_id and item.status == ItemStatus.ACTIVE:
+                continue  # deja dans le lot : rien a ranger
+            else:
+                targets[_target(item, lots, remaining, needs).id].append(iid)
+        added: defaultdict[str, defaultdict[str, int]] = defaultdict(lambda: defaultdict(int))
+        moved_iids: set[str] = set()
+        for lot_id, lot_iids in targets.items():
+            lot = by_id[lot_id]
+            try:
+                moved = services.move_items(lot_iids, lot, identity, SeenWhile.ADD, declared=declared, debug=debug,
+                                            journal_extra={'noted_restock': True}, now=now)
+            except ValueError as exc:
+                result['refused'].extend({'iid': iid, 'reason': str(exc)} for iid in lot_iids)
+                continue
+            result['moved'].extend(moved['moved'])
+            result['refused'].extend(moved['refused'])
+            result['unknown'].extend(moved['unknown'])
+            moved_iids.update(moved['moved'])
+            for iid in moved['moved']:
+                added[lot_id][items[iid].pack.item_type_id] += 1
+        # items consommes : retires du lot (comptes utilises), le plus proche de sa peremption d'abord
+        retired: defaultdict[str, list[Items]] = defaultdict(list)
+        for note in notes:
+            if note.consumed:
+                old = list(Items.objects.select_related('pack__item_type').filter(
+                    location_id=note.lot_id, pack__item_type_id=note.item_type_id, status=ItemStatus.ACTIVE)
+                    .exclude(iid__in=moved_iids).order_by('pack__peremption', 'iid'))
+                old.sort(key=lambda item: (item.pack.peremption is None, item.pack.peremption or today, item.iid))
+                retired[note.lot_id].extend(old[:note.consumed])
+            note.consumed = 0
+            note.quantity = max(0, note.quantity - added[note.lot_id].get(note.item_type_id, 0))
+        gone = [item for rows in retired.values() for item in rows]
+        if gone:
+            ItemMovement.objects.bulk_create([movements.absence(item, now, identity) for item in gone])
+            for item in gone:
+                item.status = ItemStatus.MISSING
+                item.missed_verifs = 1  # absence deja comptee : une vérif n'en ajoute pas une autre
+            services.save_items(gone, ['status', 'missed_verifs'])
+            for lot_id, rows in retired.items():
+                journal.record(OperationKind.RESTOCK, identity,
+                               f'utilisés en poste : {journal.types_summary(rows)}', lot=by_id[lot_id], at=now,
+                               count=0, consumed=len(rows), items=journal.item_ids(rows), noted_restock=True)
+        RestockNote.objects.filter(id__in=[note.id for note in notes if note.quantity <= 0]).delete()
+        for note in notes:
+            if note.quantity > 0:
+                note.save(update_fields=['quantity', 'consumed'])
+        for lot in lots:
+            count = sum(added[lot.id].values())
+            left = sum(note.quantity for note in notes if note.lot_id == lot.id)
+            if count or retired.get(lot.id) or any(note.lot_id == lot.id for note in notes):
+                result['lots'].append({'id': lot.id, 'name': lot.name, 'added': count,
+                                       'consumed': len(retired.get(lot.id, [])), 'left': left})
+        hub.changed(ids)
+    return result

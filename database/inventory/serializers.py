@@ -24,6 +24,7 @@ from . import packs
 from .journal import plural
 from .models import MAINTENANCE, PIN_OPTIONAL_ROLES, PUSH_TYPES, WEB_PREFS, ItemStatus, LotType, Role, STOCK_LOT_TYPE, STORAGE_KIND_DEFAULT, Verifs, custom_order_key, item_code, lot_code, pack_code, qrprotec_setting
 from .reports import item_reports, lot_reports, pack_reports, summary as report_summary
+from .restock_notes import note_rows, verif_on
 from .services import restock_credit, LotPreload, fixed_slots_missing, optional_lot, slot_candidates, assign_slots, optional_types, ordered_requirements, lot_distribution, hidden_in_verif, virtual_lot, unplaced_lines, out_deadline, requirements_status
 
 if TYPE_CHECKING:
@@ -372,6 +373,8 @@ STATE_LABELS = {
     'sealed_expired': '✘ Scellé, contient des périmés',
     'never': '✘ Jamais vérifié',
     'incomplete': '✘ Incomplet',
+    'required': '✘ Vérif nécessaire',
+    'restock': '⚠ Réassort à faire',
     'recommended': '⚠ Vérif recommandée, réassort',
     'opened': '⚠ Vérif recommandée, scellé ouvert',
     'list_back': '⚠ Vérif recommandée, sorti avec une liste',
@@ -392,6 +395,9 @@ def lot_state(data: dict[str, Any]) -> dict[str, str]:
     elif data.get('unplaced'):
         # lot d'un referentiel (B+) : des lignes de la liste ne sont dans aucun de ses sacs (onglet Repartition)
         code = 'unplaced'
+    elif data.get('verif_required'):
+        # « Vérif nécessaire » demandee par la gestion ou un admin : rouge, meme scelle, jusqu'a la prochaine verif
+        code = 'required'
     elif data['is_sealed']:
         code = 'sealed_expired' if data['expired_count'] else 'sealed'
     elif not data['last_verif']:
@@ -402,13 +408,16 @@ def lot_state(data: dict[str, Any]) -> dict[str, str]:
     elif data.get('seal_required'):
         # type a scelle obligatoire : un lot ouvert est rouge, meme verifie, jusqu'a un nouveau scelle
         code = 'seal_opened' if data['verif_recommended'] else 'must_seal'
+    elif data.get('restock_todo'):
+        # materiel consomme en poste, note (restock_notes) : orange, le rouge l'emporte (il exige une vérif complete)
+        code = 'restock'
     elif data['verif_recommended']:
         # sans reassort depuis la derniere verif : recommandee par l'ouverture du scelle (etiquette d'ouverture)
         code = ('recommended' if data['restocked_count'] else 'list_back' if data.get('back_from_list')
                 else 'used' if data.get('marked_used') else 'opened')
     else:
         code = 'verified'
-    kind = 'ok' if code in ('sealed', 'verified', 'optional') else 'warn' if code in ('recommended', 'opened', 'list_back', 'used') else 'bad'
+    kind = 'ok' if code in ('sealed', 'verified', 'optional') else 'warn' if code in ('restock', 'recommended', 'opened', 'list_back', 'used') else 'bad'
     label = STATE_LABELS[code]
     if code == 'sealed_expired' and data.get('outdated_count', data['expired_count']) < data['expired_count']:
         # pas (seulement) des perimes : items signales inutilisables, desactives... (meme texte que le web)
@@ -433,7 +442,8 @@ def replace_reason(data: dict[str, Any]) -> str:
 
 
 def _credit_dict(credit: dict[str, Any] | None) -> dict[str, Any] | None:
-    return None if credit is None else {'outings_left': credit['outings_left'], 'until': _date(credit['until'])}
+    return None if credit is None else {'outings_left': credit['outings_left'], 'items_left': credit['items_left'],
+                                        'until': _date(credit['until'])}
 
 
 def _lot_core(lot: Lots, today: date, items: list[Items] | None = None, preload: LotPreload | None = None
@@ -494,6 +504,14 @@ def _lot_core(lot: Lots, today: date, items: list[Items] | None = None, preload:
         'marked_used_by': _who(lot.marked_used_by) if lot.verif_recommended and lot.marked_used else '',
         # credit de confiance du reassort (reglage decoche) : sorties restantes et date limite, sinon None
         'restock_credit': _credit_dict(restock_credit(lot, preload.settings if preload else None)),
+        'restocked_items': lot.restocked_items,
+        # « Vérif nécessaire » (gestion, admin) : rouge jusqu'a la prochaine verif
+        'verif_required': lot.verif_required,
+        'verif_required_at': _date(lot.verif_required_at) if lot.verif_required else None,
+        'verif_required_by': _who(lot.verif_required_by) if lot.verif_required else '',
+        # reassort note en poste (restock_notes) : lignes a remettre dans le lot, et leur total
+        'restock_notes': note_rows(preload.notes[lot.id] if preload is not None
+                                   else list(lot.restock_notes.select_related('item_type'))),
         'item_count': len(items),
         'expired_count': len(expired),
         # pourquoi ces items sont a remplacer (le web l'ecrit dans l'etat : « Incomplet (signalé) » plutot que
@@ -521,6 +539,7 @@ def _lot_core(lot: Lots, today: date, items: list[Items] | None = None, preload:
         'reports': ([report_summary(report) for report in preload.reports[lot.id]] if preload is not None
                     else lot_reports(lot)),
     }
+    data['restock_todo'] = sum(row['quantity'] for row in data['restock_notes'])
     data['unusable'] = any(not report['usable'] for report in data['reports'])
     # lot d'un referentiel reparti entre ses sacs : lignes de la liste placees dans aucun sac (attendues nulle part)
     data['unplaced'] = unplaced_lines(lot)
@@ -707,6 +726,8 @@ def lot_dict(lot: Lots, local: bool = False, with_items: bool = False, today: da
         # lot d'un referentiel (B+) : pas d'etiquette, verifie par ses sacs (services.virtual_lot)
         data['virtual'] = virtual_lot(lot)
     if with_items:
+        # fiche du lot : vérif en cours (suivi en direct) sur ce lot ou un lot qui le contient, qui la fait
+        data['verif_live'] = verif_on(lot)
         _add_items(data, lot, items, today)
         # sous-lots (en profondeur d'abord) : une verif du lot les couvre aussi
         data['descendants'] = []
@@ -1014,6 +1035,8 @@ def server_settings_dict(settings_row: ServerSettings) -> dict[str, Any]:
         'restock_verif_recommended': settings_row.restock_verif_recommended,
         'restock_credit_outings': settings_row.restock_credit_outings,
         'restock_credit_days': settings_row.restock_credit_days,
+        'restock_credit_items': settings_row.restock_credit_items,
+        'used_button_managers': settings_row.used_button_managers,
         'storage_verif_outings': settings_row.storage_verif_outings,
         'guest_hours': settings_row.guest_hours,  # duree de vie des cartes d'invites (heures apres activation)
         'lost_object_message': settings_row.lost_object_message,

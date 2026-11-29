@@ -773,7 +773,7 @@ App::LotsAttention App::lots_attention() const {
     ++count.total;
     if (expired)
       ++count.expired;
-    if (status == LotStatus::Recommended && !expired)
+    if (lot_warn(status) && !expired)
       ++count.recommended;
     else
       ++count.red;

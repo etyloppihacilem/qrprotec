@@ -607,7 +607,7 @@ function departurePicker() {
     el('p', { class: 'hint' }, "Choisissez ce avec quoi vous partez : la liste générée demande l'étiquette de chaque lot à "
       + 'prendre.'
       + (data.full_verif ? ' Une vérif complète de chaque lot non scellé est demandée avant de partir.'
-        : ' Touchez « Vérif recommandée » au retour sur ce qui a servi.')),
+        : ' Notez au fil du poste ce qui a servi (« Noter le réassort »).')),
     el('ul', { class: 'list' }, ...data.lot_types.map((row) => el('li', { onclick: () => startDeparture(row.type) },
       el('div', { class: 'main' }, el('div', { class: 'name' }, row.name),
         el('div', { class: 'sub' }, row.available ? `${nb(row.available, 'disponible')}, dont ${nb(row.available_ok, 'valide')}`

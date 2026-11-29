@@ -157,6 +157,11 @@ const state = {
   restockChecked: {},     // liste de courses : types pris au stock {type: qui} (partages entre participants)
   restockLater: [],       // vérif en cascade : lots dont le reassort se fait a la fin (partages)
   restockLocal: false,    // liste changee ici sans connexion a la vérif commune : renvoyee a la connexion
+  // « Faire le réassort » (restock-notes.js) : lot dont on remet le materiel note en poste, '' sinon. L'ecran de scan
+  // dit de scanner chaque item ajoute, et le bouton du reassort l'envoie (POST lots/<id>/restock/)
+  restockMode: '',
+  liveVerifs: null,       // vérifs en cours ailleurs (/ws/restock) : [{lots, who}], null tant que pas connu
+  usedButtonManagers: false, // reglage du serveur : bouton « Vérif recommandée » des fiches pour gestion et admin
 };
 
 // roles gestion et admin : acces en lecture a l'etat des stocks
@@ -208,6 +213,7 @@ function save() {
       path: state.path, done: state.done, keys: state.keys, entered: state.entered, reopened: state.reopened, startedIn: state.startedIn,
       labels: state.labels, openSeals: state.openSeals, startedAt: state.startedAt,
       restock: state.restock, restockChecked: state.restockChecked, restockLater: state.restockLater,
+      restockMode: state.restockMode,
       launching: state.launching, loginAsked: state.loginAsked, helpShown: state.helpShown,
       extra: state.extra.map(({ id, key }) => ({ id, key })),
       scanned: state.scanned.map(({ code, kind, iid, key, info, expired, error, items, place, at }) => ({ code, kind, iid, key, info, expired, error, items, place, at })),
@@ -261,6 +267,7 @@ function restore() {
       state.restock = session.restock && typeof session.restock === 'object' && Array.isArray(session.restock.lots) ? session.restock : null;
       state.restockChecked = session.restockChecked && typeof session.restockChecked === 'object' ? session.restockChecked : {};
       state.restockLater = Array.isArray(session.restockLater) ? session.restockLater : [];
+      state.restockMode = typeof session.restockMode === 'string' ? session.restockMode : '';
       state.scanned = Array.isArray(session.scanned) ? session.scanned : [];
       state.lastVerif = session.lastVerif || null;
       state.extra = Array.isArray(session.extra) ? session.extra.map(({ id, key }) => ({ id, key, lot: null })) : [];

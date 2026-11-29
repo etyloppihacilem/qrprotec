@@ -608,8 +608,50 @@ class VerifWindow final : public AppWindow {
                         + nb(added, "nouvel item scanné", "nouveaux items scannés"),
                       colors::red, 1.0f);
 
+      // « Faire le réassort » : ce qui a ete note en poste, et ce qui est deja scanne (items nouveaux, par type)
+      int restock_added = 0;
+      if (verif.restock_mode) {
+        std::set< std::string > known;
+        const auto add_known = [&known](const Json &lot) {
+          for (const Json &item : lot["items"].items())
+            known.insert(item["iid"].str());
+        };
+        add_known(verif.lot);
+        for (const Json &row : verif.lot["descendants"].items())
+          add_known(row);
+        std::map< std::string, int > fresh;
+        for (const std::string &iid : scanned)
+          if (!known.count(iid)) {
+            ++fresh[parse_scan(iid).item_type];
+            ++restock_added;
+          }
+        std::string lines;
+        const auto  add_lines = [&](const Json &lot, bool named) {
+          for (const Json &row : lot["restock_notes"].items()) {
+            int &left = fresh[row["type"].str()];
+            const int done = std::min< int >(left, static_cast< int >(row["quantity"].integer()));
+            left -= done;
+            lines += "\n  " + std::to_string(done) + "/" + std::to_string(row["quantity"].integer()) + "  "
+                   + row["type_name"].str() + (named ? " (" + lot["name"].str() + ")" : "");
+          }
+        };
+        add_lines(verif.lot, verif.lot["descendants"].size() > 0);
+        for (const Json &row : verif.lot["descendants"].items())
+          add_lines(row, true);
+        status_banner("RÉASSORT : scannez chaque item que vous ajoutez au lot"
+                        + (lines.empty() ? std::string("\n  Plus rien de noté.") : lines),
+                      colors::orange, 1.0f);
+      }
+
       ImGui::BeginDisabled(!app.verif_ready() || verif.submitting);
-      if (!partial.empty()) {
+      if (verif.restock_mode) {
+        const std::string label = restock_added > 0 ? "Valider le réassort (" + nb(restock_added, "item") + ")"
+                                                    : "Terminer le réassort (rien à ajouter)";
+        if (warning_button(label.c_str(), ImVec2(-1, 0)))
+          app.finish_restock();
+        ImGui::SetItemTooltip("Les items scannés vont dans le lot (là où ils ont été notés), ceux notés comme utilisés\n"
+                              "en sont retirés ; ce qui n'a pas pu être remis reste sur la liste du réassort.");
+      } else if (!partial.empty()) {
         std::string names;
         for (const Json *lot : partial)
           names += (names.empty() ? "" : ", ") + (*lot)["name"].str();

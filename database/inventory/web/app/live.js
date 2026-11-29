@@ -459,6 +459,8 @@ function liveSnapshot(remaining) {
     cascade: inCascade(),
     level: inCascade() ? { id: levelLot().id, name: levelLot().name } : null,
     optional: sessionHasOptional(), // bouton « Rendre la vérif complète » de la page de suivi (admins)
+    // « Faire le réassort » : pas une vérif, le lot reste ouvert au reassort (restock_notes.py)
+    restock: state.restockMode === state.lot.id,
   };
 }
 
@@ -639,7 +641,7 @@ function renderLive() {
   } else {
     // clic n'importe ou sur la ligne : compte rendu de la vérif, qui mene aux fiches des lots (pas de lien ici)
     // une ligne par vérif : les étapes d'une cascade (VPS > armoire > sac) réunies, nommée par ses lots du haut
-    parts.push(el('ul', { class: 'list' }, ...watch.recent.map((row) => el('li', { class: row.complete ? 'ok' : 'bad',
+    parts.push(el('ul', { class: 'list' }, ...watch.recent.map((row) => row.kind === 'restock' ? restockRecentRow(row) : el('li', { class: row.complete ? 'ok' : 'bad',
       title: 'Voir le compte rendu', onclick: () => openVerifReport(row.ids || row.id) },
       el('div', { class: 'main' },
         // noms des lots vérifiés ; un lot remplace ses sous-lots seulement s'ils y sont tous (serveur)
@@ -651,6 +653,19 @@ function renderLive() {
       el('span', { class: 'tag ' + (row.complete ? 'green' : 'red') }, row.complete ? 'complet' : 'incomplet')))));
   }
   view.replaceChildren(...parts);
+}
+
+// Reassort dans les vérifs récentes (items ranges sans vérif complete, reassort note en poste compris) : son resume,
+// clic : fiche du lot
+function restockRecentRow(row) {
+  const counts = [row.added ? nb(row.added, 'item ajouté', 'items ajoutés') : '',
+    row.consumed ? `${nb(row.consumed, 'utilisé')} en poste` : ''].filter(Boolean).join(' · ');
+  return el('li', { class: 'warn', title: 'Voir la fiche du lot', onclick: () => openFiche('lot', row.lots[0].id) },
+    el('div', { class: 'main' },
+      el('div', { class: 'name' }, row.top.join(', ')),
+      el('div', { class: 'sub' }, `${cap(fmtDateTime(row.at))} · ${row.by || '?'}${counts ? ' · ' + counts : ''}`),
+      row.summary ? el('div', { class: 'sub' }, row.summary) : null),
+    el('span', { class: 'tag orange' }, row.noted ? 'réassort noté' : 'réassort'));
 }
 
 // Compte rendu d'une vérif passée, compact : bandeau d'état, puis l'arbre des lots, une ligne par lot.

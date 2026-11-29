@@ -747,6 +747,13 @@ class Lots(models.Model):
     # Sorties depuis la derniere verif complete (liste de depart validee avec le lot, lot marque utilise) : credit de
     # confiance du reassort quand le reglage restock_verif_recommended est decoche (ServerSettings.restock_credit_*)
     outings = models.PositiveIntegerField(default=0)
+    # Items reassortis depuis la derniere verif complete (tous les reassorts, credit ou non) : plus il y en a, moins
+    # le lot est fiable ; au-dela de ServerSettings.restock_credit_items, le credit de confiance est epuise
+    restocked_items = models.PositiveIntegerField(default=0)
+    # « Vérif nécessaire » (bouton de la gestion et des admins sur la fiche) : rouge jusqu'a la prochaine verif
+    verif_required = models.BooleanField(default=False)
+    verif_required_at = models.DateTimeField(blank=True, null=True)
+    verif_required_by = models.CharField(max_length=64, blank=True, default='')
     # Desinfection periodique du lot lui-meme (ex : la cellule du VPS), reglee lot par lot (0 mois : aucune) : date
     # prevue, derniere faite et par qui. En retard : avertissement seulement, le lot reste utilisable.
     disinfection_months = models.PositiveIntegerField(default=0)
@@ -1395,6 +1402,26 @@ class VerifResult(models.TextChoices):
     REPLACED = 'replaced', 'Remplace'
 
 
+class RestockNote(models.Model):
+    """Reassort a faire d'un lot : materiel consomme en poste, note par les secouristes connectes (« Noter le
+    réassort »), une ligne par type d'item. Liste partagee et suivie en direct (restock_notes.py, /ws/restock). Le lot
+    passe en orange « Réassort à faire » (le rouge l'emporte) jusqu'au reassort (« Faire le réassort »). La fin d'une
+    verif incomplete remplace la liste par ce qui manque (plus fiable) ; une verif complete la vide.
+
+    quantity : items a remettre dans le lot. consumed : items consommes encore enregistres dans le lot, retires (comptes
+    utilises) a la fin du reassort ; 0 pour une liste venue d'une verif (elle a deja compte les manquants)."""
+    lot = models.ForeignKey(Lots, on_delete=models.CASCADE, related_name='restock_notes')
+    item_type = models.ForeignKey(ItemType, on_delete=models.CASCADE, related_name='+')
+    quantity = models.PositiveIntegerField(default=1)
+    consumed = models.PositiveIntegerField(default=0)
+    from_verif = models.BooleanField(default=False)
+    by = models.CharField(max_length=64, blank=True, default='')
+    updated = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['lot', 'item_type'], name='restock_note_lot_type')]
+
+
 class Verifs(models.Model):
     lot = models.ForeignKey(Lots, on_delete=models.CASCADE, null=True, blank=True) # None = verif du stock
     # heure de la verif : celle des scans, prise sur l'appareil pour une verif faite hors connexion (views.verif_time)
@@ -1726,6 +1753,12 @@ class ServerSettings(models.Model):
     restock_verif_recommended = models.BooleanField(default=True)
     restock_credit_outings = models.PositiveSmallIntegerField(default=3)
     restock_credit_days = models.PositiveSmallIntegerField(default=15)
+    # Score de fiabilite du reassort : le credit de confiance s'epuise aussi au-dela de ce nombre d'items reassortis
+    # depuis la derniere verif complete (Lots.restocked_items)
+    restock_credit_items = models.PositiveSmallIntegerField(default=20)
+    # Bouton « Vérif recommandée » (lot utilise) des fiches de lot : plus utile aux secouristes, qui notent le
+    # reassort. Coche : affiche quand meme a la gestion et aux admins (le bouton « Vérif nécessaire » l'est toujours)
+    used_button_managers = models.BooleanField(default=False)
     # Rangements du stock : au retour d'une liste, chaque item revient dans le rangement d'ou il est sorti (on fait
     # confiance aux secouristes pour le remettre a sa place). Une vérif du rangement (ou du stock sans rangement) est
     # proposee au TECH au bout de ce nombre de sorties depuis sa derniere vérif (1 : a chaque sortie).

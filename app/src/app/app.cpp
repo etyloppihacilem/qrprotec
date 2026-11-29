@@ -592,6 +592,7 @@ void App::begin_frame() {
   // Apres une nouvelle impression, le poste principal la recoit en direct pendant 15 min (WebSocket) : il relit
   // alors la file a chaque signal, et toutes les minutes seulement au lieu de 20 s (filet si un signal se perd).
   update_label_prints_live();
+  update_restock_live(); // listes de reassort notees en poste : la liste des lots est relue a chaque changement
   if (((kLocalPrinting && main_poste()) || (label_prints_.open && label_prints_.remote && privileged())) && !label_prints_.loading
       && ImGui::GetTime() >= label_prints_.next_poll)
     refresh_label_prints();

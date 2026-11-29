@@ -60,6 +60,8 @@ def health(request: Request) -> Response:
         'code_prefix': code_prefix(),
         # reassort : le lot passe en verif recommandee (reglage du serveur, coche par defaut)
         'restock_verif_recommended': ServerSettings.get().restock_verif_recommended,
+        # bouton « Vérif recommandée » (lot utilise) des fiches : affiche a la gestion et aux admins si coche
+        'used_button_managers': ServerSettings.get().used_button_managers,
         # version de release du serveur (tag du RPM), vide hors paquet : affichee dans les Reglages
         'version': release_version(),
     })
@@ -1128,7 +1130,8 @@ def verifs_recent(request: Request) -> Response:
         if not same_cascade:
             if len(rows) >= limit:
                 break
-            last = {'_root': roots.pop() if len(roots) == 1 else None, 'by_raw': head.by, 'id': head.id, 'ids': [],
+            last = {'_root': roots.pop() if len(roots) == 1 else None, '_head': head.datetime, 'by_raw': head.by,
+                    'id': head.id, 'ids': [],
                     'at': ser._date(head.datetime), 'by': ser._who(head.by), 'participants': [], 'lots': [],
                     'complete': True, 'present': 0, 'missing': 0, 'expired': 0,
                     'replaced': 0,  # replaced : perimes retires du lot, a jeter
@@ -1146,8 +1149,11 @@ def verifs_recent(request: Request) -> Response:
             last['expired'] += verif.expired_count
             last['replaced'] += verif.replaced_count
     titles = services.VerifTitles(parents)
+    rows = _with_restocks(rows, limit)
     for row in rows:
-        for key in ('_root', '_oldest', 'by_raw'):
+        if row.get('kind') == 'restock':
+            continue
+        for key in ('_root', '_oldest', '_head', 'by_raw'):
             del row[key]
         # les lots qui nomment la ligne, leurs sous-lots sont dans le compte rendu
         row['top'], _ = titles.names(row['lots'])
@@ -1155,6 +1161,53 @@ def verifs_recent(request: Request) -> Response:
             del lot['_own']
         row['participants'] = [who for who in row['participants'] if who != row['by']]
     return Response(rows)
+
+
+def _with_restocks(rows: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+    """Vérifs récentes : les reassorts (items ranges sans vérif complete, reassort note en poste compris) y prennent
+    place a leur heure, une ligne par reassort (meme instant, meme personne : les sous-lots d'un meme reassort) avec son
+    resume. Pas ceux d'une vérif (vérif partielle, meme instant) ni ceux d'un rangement du stock."""
+    oldest = rows[-1]['_oldest'] if len(rows) >= limit else None
+    query = Operation.objects.filter(kind=OperationKind.RESTOCK, cancelled_by__isnull=True, lot__isnull=False,
+                                     lot__lot_type__storage=False)
+    if oldest is not None:
+        query = query.filter(at__gte=oldest)
+    operations = list(query.order_by('-at', '-id')[:limit * 4])
+    verif_moments = set(Verifs.objects.filter(datetime__in=[op.at for op in operations])
+                        .values_list('datetime', 'by'))
+    restocks: list[dict[str, Any]] = []
+    for op in operations:
+        if op.details.get('partial_verif') or (op.at, op.by) in verif_moments:
+            continue
+        row = restocks[-1] if restocks and (restocks[-1]['_at'], restocks[-1]['_by']) == (op.at, op.by) else None
+        if row is None:
+            row = {'kind': 'restock', 'id': op.id, '_at': op.at, '_by': op.by, 'at': ser._date(op.at),
+                   'by': ser._who(op.by), 'lots': [], 'top': [], 'added': 0, 'consumed': 0, 'summary': [],
+                   'noted': False, 'participants': []}
+            restocks.append(row)
+        if op.lot_id not in {lot['id'] for lot in row['lots']}:
+            row['lots'].append({'id': op.lot_id, 'name': op.lot_name})
+            row['top'].append(op.lot_name)
+        row['added'] += int(op.details.get('count') or 0)
+        row['consumed'] += int(op.details.get('consumed') or 0)
+        row['noted'] = row['noted'] or bool(op.details.get('noted_restock'))
+        if op.summary:
+            row['summary'].append(f'{op.lot_name} : {op.summary}' if len(row['lots']) > 1 or row['summary']
+                                  else op.summary)
+    for row in restocks:
+        row['summary'] = ' · '.join(reversed(row['summary']))
+    # fusion dans l'ordre des vérifs (inchange), chaque reassort avant la premiere vérif plus ancienne que lui
+    merged: list[dict[str, Any]] = []
+    pending = list(restocks)
+    for row in rows:
+        while pending and pending[0]['_at'] >= row['_head']:
+            merged.append(pending.pop(0))
+        merged.append(row)
+    merged = (merged + pending)[:limit]
+    for row in merged:
+        row.pop('_at', None)
+        row.pop('_by', None)
+    return merged
 
 
 # Operations du journal enregistrees au meme instant qu'une verif, citees dans son compte rendu
@@ -1261,6 +1314,88 @@ def lot_add_items(request: Request, lot_id: str) -> Response:
         require_lot_key(request, lot)
     return Response(services.move_items(iid_list(request.data), lot, identity, SeenWhile.ADD,
                                         declared=not is_verified(identity), debug=debug_options(request)))
+
+
+@api_view(['POST'])
+@handle_errors
+def lot_restock_notes(request: Request, lot_id: str) -> Response:
+    """« Noter le réassort » : liste du materiel consomme en poste, partagee par les secouristes connectes (badge ou
+    session, au poste ou sur le web ; pas de nom declare). Sans "type" : la liste et les types d'items a proposer (ceux
+    du lot d'abord). {"type", "quantity"} : quantite a reassortir de ce type (0 : retire), ou {"type", "add": n}.
+    Repond {"notes", "lot": etat du lot, "types"?}. Les fronts connectes sont prevenus par /ws/restock."""
+    from .. import restock_notes
+    from ..models import ItemType
+    user = connected_user(request)
+    lot = get_object_or_404(Lots.objects.select_related('lot_type'), id=lot_id)
+    if not lot.active and not is_front(request):
+        raise ApiError("Lot inconnu", status.HTTP_404_NOT_FOUND)
+    data = request.data
+    response: dict[str, Any] = {}
+    if data.get('type'):
+        item_type = get_object_or_404(ItemType, type=str(data['type']))
+        current = lot.restock_notes.filter(item_type=item_type).first()
+        if 'add' in data:
+            quantity = (current.quantity if current else 0) + parse_int(data['add'], 'add', -999, 999)
+        else:
+            quantity = parse_int(data.get('quantity', 0), 'quantity', 0, restock_notes.MAX_QUANTITY)
+        try:
+            restock_notes.set_note(lot, item_type, max(0, quantity), f'{SOURCE_VERIFIED}:{user.matricule}')
+        except ValueError as exc:
+            raise ApiError(str(exc))
+    else:
+        expected = [row['type'] for sub in lot.descendants() for row in services.requirements_status(
+            sub, timezone.localdate())]
+        rank = {code: index for index, code in enumerate(dict.fromkeys(expected))}
+        response['types'] = sorted(
+            ({'type': row.type, 'name': row.name, 'description': row.description, 'expected': row.type in rank}
+             for row in ItemType.objects.filter(archived=False, physical=True)),
+            key=lambda row: (not row['expected'], row['name'].lower()))
+        response['refusal'] = restock_notes.edit_refusal(lot)
+    response['notes'] = restock_notes.lot_notes(lot)
+    lot.refresh_from_db()
+    response['lot'] = ser.lot_dict(lot, local=is_privileged(request), with_items=True)
+    return Response(response)
+
+
+@api_view(['POST'])
+@handle_errors
+def lot_restock(request: Request, lot_id: str) -> Response:
+    """« Faire le réassort » : items scannes remis dans le lot et ses sous-lots (la ou ils sont notes ou attendus), items
+    consommes notes retires, le reste de la liste garde. Memes droits que le reassort (lot_add_items) ; refuse pendant
+    une vérif en cours du lot."""
+    from .. import restock_notes
+    lot = get_object_or_404(Lots.objects.select_related('lot_type'), id=lot_id)
+    identity = operation_identity(request)
+    if not is_local(request) and is_verified(identity):
+        require_label([lot], request.data, extra=[lot.id] if lot.check_key(request.data.get('key')) else ())
+    else:
+        require_lot_key(request, lot)
+    try:
+        result = restock_notes.finish(lot, iid_list(request.data), identity, declared=not is_verified(identity),
+                                      debug=debug_options(request))
+    except ValueError as exc:
+        raise ApiError(str(exc))
+    lot.refresh_from_db()
+    result['lot'] = ser.lot_dict(lot, local=is_privileged(request), with_items=True)
+    return Response(result)
+
+
+@api_view(['POST'])
+@handle_errors
+def lot_required(request: Request, lot_id: str) -> Response:
+    """Bouton « Vérif nécessaire » de la fiche (gestion et admin) : {"on": bool}. Le lot et ses sous-lots passent en
+    rouge jusqu'a leur prochaine vérif."""
+    user = connected_user(request, GESTION)
+    lot = get_object_or_404(Lots.objects.select_related('lot_type'), id=lot_id)
+    try:
+        with transaction.atomic():
+            marked = services.mark_required(lot, f'{SOURCE_VERIFIED}:{user.matricule}', bool(request.data.get('on', True)))
+    except ValueError as exc:
+        raise ApiError(str(exc))
+    lot.refresh_from_db()
+    data = ser.lot_dict(lot, local=is_privileged(request), with_items=True)
+    data['marked'] = [target.name for target in marked]
+    return Response(data)
 
 
 @api_view(['POST'])

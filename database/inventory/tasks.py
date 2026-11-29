@@ -60,7 +60,7 @@ CATEGORIES = [
     ('seal', 'Lots à sceller', 'Lots à scellé obligatoire ouverts, ou vérifiés sans scellé : vérif complète puis scellé.'),
     ('invalid', 'Lots invalides', 'Lots incomplets, avec des périmés ou jamais vérifiés : les compléter, puis une vérif.'),
     ('recommended', 'Vérifs recommandées', 'Lots réassortis, ouverts, rentrés d\'une liste ou marqués utilisés : une '
-                                          'vérif complète les remet au vert.'),
+                                          'vérif complète les remet au vert. Réassorts notés en poste à faire.'),
     ('revisions', 'Révisions et désinfections', 'Matériel à réviser ou à désinfecter, en retard ou dans les 30 '
                                                 'jours.'),
     ('stock_verif', 'Vérifs du stock', 'Beaucoup de sorties d\'un rangement (ou du stock sans rangement) depuis sa '
@@ -131,6 +131,11 @@ def _missing_text(row: dict[str, Any]) -> str:
 
 
 def _recommended_reason(row: dict[str, Any]) -> tuple[str, str | None]:
+    if row.get('restock_todo'):
+        notes = row.get('restock_notes') or []
+        return (f"réassort à faire : {', '.join(f'{note['quantity']} × {note['type_name']}' for note in notes[:4])}"
+                + (f" et {plural(len(notes) - 4, 'autre')}" if len(notes) > 4 else ''),
+                max((note['at'] for note in notes if note['at']), default=None))
     if row['restocked_count']:
         return (f"réassort de {plural(row['restocked_count'], 'item')}"
                 + (f" par {row['restocked_by']}" if row['restocked_by'] else ''), row['restocked'])
@@ -165,6 +170,9 @@ def _lot_tasks(rows: list[dict[str, Any]], today: date) -> list[dict[str, Any]]:
                 parts.append('signalé non utilisable : voir les signalements')
             elif code == 'never':
                 parts.append('jamais vérifié')
+            elif code == 'required':
+                parts.append('vérif nécessaire' + (f" (demandée par {row['verif_required_by']})"
+                                                   if row.get('verif_required_by') else ''))
             elif code == 'sealed_expired':
                 parts.append('scellé, contient des périmés : ouvrir et remplacer')
             missing = _missing_text(row)

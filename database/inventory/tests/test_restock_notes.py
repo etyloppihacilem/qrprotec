@@ -1,0 +1,175 @@
+"""Tests du back : reassort note en poste (« Noter le réassort », « Faire le réassort »), vérif nécessaire, score de
+fiabilite du reassort, vérifs récentes et liste de materiel."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from .base import *  # noqa: F401,F403
+from .base import setUpModule, tearDownModule  # noqa: F401 (PIN facultatif pendant ces tests)
+from .. import restock_notes
+from ..live import LiveSession, Participant, hub as live_hub
+from ..models import RestockNote
+
+if TYPE_CHECKING:
+    from inventory.models import Items
+
+
+class RestockNotesTests(ApiTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.inside = self.create(self.compresses, self.today + timedelta(days=60), 2)
+        self.items_in(self.inside)
+        Lots.objects.filter(id=self.lot.id).update(last_verif=timezone.now())
+        self.badge = {'matricule': 'M001', 'key': self.user.new_key}
+
+    def items_in(self, items: list[Items]) -> None:
+        Items.objects.filter(iid__in=[item.iid for item in items]).update(location=self.lot)
+
+    def lot_data(self) -> Any:
+        return self.call('GET', f'/api/lots/{self.lot.id}/', local=False)[1]
+
+    def note(self, data: dict[str, Any], local: bool = False) -> Any:
+        return self.call('POST', f'/api/lots/{self.lot.id}/restock-notes/', dict(data, user=self.badge), local=local)
+
+    def test_note_then_restock(self) -> None:
+        self.assertEqual(self.lot_data()['state']['code'], 'verified')
+        # liste et types proposes (ceux du lot d'abord)
+        code, body = self.note({})
+        self.assertEqual(code, 200, body)
+        self.assertEqual(body['notes'], [])
+        self.assertEqual(body['types'][0]['type'], 'compre')
+        self.assertTrue(body['types'][0]['expected'])
+        # deux secouristes notent : la meme liste
+        code, body = self.note({'type': 'compre', 'add': 1})
+        self.assertEqual(code, 200, body)
+        code, body = self.note({'type': 'compre', 'add': 1})
+        self.assertEqual(body['notes'][0]['quantity'], 2)
+        self.assertEqual(body['lot']['state']['code'], 'restock')
+        self.assertEqual(body['lot']['state']['kind'], 'warn')
+        self.assertEqual(body['lot']['restock_todo'], 2)
+        # sans badge : refuse
+        code, _ = self.call('POST', f'/api/lots/{self.lot.id}/restock-notes/', {'type': 'compre', 'add': 1},
+                            local=False)
+        self.assertEqual(code, 403)
+        # rouge l'emporte sur orange
+        RestockNote.objects.filter(lot=self.lot).update(quantity=2)
+        Lots.objects.filter(id=self.lot.id).update(verif_required=True)
+        self.assertEqual(self.lot_data()['state']['code'], 'required')
+        Lots.objects.filter(id=self.lot.id).update(verif_required=False)
+        # faire le reassort : 1 seule compresse dans le stock
+        new = self.create(self.compresses, self.today + timedelta(days=200), 1)
+        code, body = self.call('POST', f'/api/lots/{self.lot.id}/restock/',
+                               {'items': [new[0].iid], 'labels': [self.lot.id], 'user': self.badge}, local=False)
+        self.assertEqual(code, 200, body)
+        self.assertEqual(body['moved'], [new[0].iid])
+        self.assertEqual(body['lots'][0]['added'], 1)
+        self.assertEqual(body['lots'][0]['consumed'], 2)
+        self.assertEqual(body['lots'][0]['left'], 1)
+        # les deux compresses consommees sont retirees, la nouvelle est la
+        statuses = dict(Items.objects.filter(iid__in=[item.iid for item in self.inside + new])
+                        .values_list('iid', 'status'))
+        self.assertEqual(statuses[new[0].iid], ItemStatus.ACTIVE)
+        self.assertEqual(sorted(statuses[item.iid] for item in self.inside), [ItemStatus.MISSING] * 2)
+        lot = self.lot_data()
+        self.assertEqual(lot['restock_notes'][0]['quantity'], 1)  # pas pu tout remettre : reste sur la liste
+        self.assertEqual(lot['state']['code'], 'incomplete')  # rouge : il manque une compresse
+        # second reassort : plus rien a retirer (deja fait), la liste se vide
+        more = self.create(self.compresses, self.today + timedelta(days=200), 1)
+        code, body = self.call('POST', f'/api/lots/{self.lot.id}/restock/',
+                               {'items': [more[0].iid], 'labels': [self.lot.id], 'user': self.badge}, local=False)
+        self.assertEqual(body['lots'][0]['consumed'], 0)
+        lot = self.lot_data()
+        self.assertEqual(lot['restock_notes'], [])
+        self.assertTrue(lot['complete'])
+        self.assertEqual(lot['state']['code'], 'recommended')  # reglage par defaut : vérif recommandee
+        self.assertEqual(lot['restocked_items'], 2)
+        # vérifs récentes : le reassort y est, avec son resume
+        code, rows = self.call('POST', '/api/verifs/recent/', {'user': self.badge}, local=False)
+        self.assertEqual(code, 200, rows)
+        restocks = [row for row in rows if row.get('kind') == 'restock']
+        self.assertEqual(len(restocks), 2)
+        self.assertTrue(restocks[0]['noted'])
+        self.assertEqual(restocks[1]['consumed'], 2)
+        self.assertIn('Compresses', restocks[1]['summary'])
+
+    def test_sealed_storage_and_live_verif_refused(self) -> None:
+        Lots.objects.filter(id=self.lot.id).update(is_sealed=True)
+        code, body = self.note({'type': 'compre', 'add': 1})
+        self.assertEqual(code, 400)
+        self.assertIn('scellé', body['error'])
+        Lots.objects.filter(id=self.lot.id).update(is_sealed=False)
+        # vérif en cours sur le lot (suivi en direct) : plus de reassort
+        session = LiveSession()
+        participant = Participant(identity='M:M001', who='Jeanne')
+        participant.state = {'lot': {'id': self.lot.id, 'name': 'Sac A'}, 'root': self.lot.id, 'lots': [],
+                             'restock': False}
+        session.participants['p'] = participant
+        live_hub.sessions[session.id] = session
+        self.addCleanup(live_hub.sessions.pop, session.id, None)
+        code, body = self.note({'type': 'compre', 'add': 1})
+        self.assertEqual(code, 400)
+        self.assertIn('Vérif en cours', body['error'])
+        self.assertEqual(self.lot_data()['verif_live'], 'Jeanne')
+        # un ecran de reassort n'est pas une vérif
+        participant.state['restock'] = True
+        self.assertIsNone(self.lot_data()['verif_live'])
+        self.assertEqual(self.note({'type': 'compre', 'add': 1})[0], 200)
+
+    def test_verif_replaces_or_clears_list(self) -> None:
+        self.note({'type': 'garrot', 'add': 3})
+        # vérif incomplete : la liste devient ce qui manque (plus fiable)
+        code, body = self.call('POST', f'/api/lots/{self.lot.id}/verif/', {'items': [self.inside[0].iid]})
+        self.assertEqual(code, 200, body)
+        notes = self.lot_data()['restock_notes']
+        self.assertEqual([(row['type'], row['quantity'], row['from_verif']) for row in notes], [('compre', 1, True)])
+        self.assertEqual(RestockNote.objects.get(lot=self.lot).consumed, 0)
+        # vérif complete : vide
+        new = self.create(self.compresses, self.today + timedelta(days=200), 1)
+        self.call('POST', f'/api/lots/{self.lot.id}/verif/', {'items': [self.inside[0].iid, new[0].iid]})
+        self.assertEqual(self.lot_data()['restock_notes'], [])
+
+    def test_verif_required_button(self) -> None:
+        # gestion et admin seulement
+        code, _ = self.call('POST', f'/api/lots/{self.lot.id}/required/', {'on': True, 'user': self.badge},
+                            local=False)
+        self.assertEqual(code, 403)
+        code, body = self.call('POST', f'/api/lots/{self.lot.id}/required/', {'on': True})
+        self.assertEqual(code, 200, body)
+        self.assertEqual(body['state']['code'], 'required')
+        self.assertEqual(body['state']['kind'], 'bad')
+        self.call('POST', f'/api/lots/{self.lot.id}/verif/', {'items': [item.iid for item in self.inside]})
+        self.assertFalse(Lots.objects.get(id=self.lot.id).verif_required)
+
+    def test_reliability_items_credit(self) -> None:
+        code, body = self.call('PATCH', '/api/server-settings/', {'restock_verif_recommended': False,
+                                                                 'restock_credit_items': 2,
+                                                                 'used_button_managers': True})
+        self.assertEqual(code, 200, body)
+        self.assertTrue(body['used_button_managers'])
+        self.assertTrue(self.call('GET', '/api/health/')[1]['used_button_managers'])
+        self.assertEqual(self.lot_data()['restock_credit']['items_left'], 2)
+        new = self.create(self.compresses, self.today + timedelta(days=90), 3)
+        self.call('POST', f'/api/lots/{self.lot.id}/add/', {'items': [new[0].iid, new[1].iid]})
+        lot = self.lot_data()
+        self.assertFalse(lot['verif_recommended'])
+        self.assertEqual(lot['restock_credit']['items_left'], 0)
+        self.call('POST', f'/api/lots/{self.lot.id}/add/', {'items': [new[2].iid]})
+        lot = self.lot_data()
+        self.assertTrue(lot['verif_recommended'])  # plus assez fiable : vérif recommandee
+        self.assertIsNone(lot['restock_credit'])
+
+    def test_checklist_restock_and_ws(self) -> None:
+        sent: list[dict[str, Any]] = []
+        self.addCleanup(setattr, restock_notes.hub, 'send', restock_notes.hub.send)
+        restock_notes.hub.send = sent.append  # type: ignore[method-assign]
+        with self.captureOnCommitCallbacks(execute=True):
+            self.note({'type': 'compre', 'add': 1})
+        self.assertEqual(sent, [{'type': 'changed', 'lots': [self.lot.id]}])
+        from .. import checklists
+        from ..models import Checklist, ChecklistScan, ChecklistStatus
+        checklist = Checklist.objects.create(name='Poste', owner=self.user, status=ChecklistStatus.VALIDATED)
+        ChecklistScan.objects.create(checklist=checklist, lot=self.lot, phase=ChecklistScan.OUT, by='M:M001')
+        rows = checklists.restock_rows(checklist)
+        self.assertEqual(rows[0]['lot'], self.lot.id)
+        self.assertEqual(rows[0]['todo'], 1)

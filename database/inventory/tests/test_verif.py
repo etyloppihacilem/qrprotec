@@ -220,6 +220,7 @@ class RecentVerifsTests(ApiTestCase):
         self.assertEqual(code, 403)
         badge = {'matricule': self.user.matricule, 'key': self.user.new_key}
         code, rows = self.call('POST', '/api/verifs/recent/', {'user': badge}, local=False)
+        rows = [row for row in rows if row.get('kind') != 'restock']  # reassorts : test_restock_notes
         self.assertEqual(code, 200)
         self.assertEqual(len(rows), 2)
         latest, grouped = rows
@@ -249,6 +250,7 @@ class RecentVerifsTests(ApiTestCase):
         operation = Operation.objects.filter(kind=OperationKind.VERIF, lot=self.lot).latest('id')
         self.assertEqual(operation.at, verif.datetime)
         _, rows = self.call('POST', '/api/verifs/recent/', {'user': badge}, local=False)
+        rows = [row for row in rows if row.get('kind') != 'restock']  # reassorts : test_restock_notes
         self.assertEqual(rows[0]['at'], ser._date(verif.datetime))
         self.assertEqual(rows[0]['sent'], ser._date(verif.received))
         _, report = self.call('POST', f'/api/verifs/{verif.id}/report/', {'user': badge}, local=False)
@@ -346,6 +348,7 @@ class RecentVerifsTests(ApiTestCase):
             self.assertGreaterEqual(verif.datetime, before)
             self.assertIsNone(ser.verif_sent(verif))
         _, rows = self.call('POST', '/api/verifs/recent/', {'user': badge}, local=False)
+        rows = [row for row in rows if row.get('kind') != 'restock']  # reassorts : test_restock_notes
         self.assertIsNone(rows[0]['sent'])
 
     def test_recent_verifs_join_the_steps_of_a_cascade(self) -> None:
@@ -363,6 +366,7 @@ class RecentVerifsTests(ApiTestCase):
         self.call('POST', '/api/verifs/', {'lots': [{'id': other.id}], 'items': [items[2].iid]})
         badge = {'matricule': self.user.matricule, 'key': self.user.new_key}
         _, rows = self.call('POST', '/api/verifs/recent/', {'user': badge}, local=False)
+        rows = [row for row in rows if row.get('kind') != 'restock']  # reassorts : test_restock_notes
         self.assertEqual(len(rows), 2)
         trousse, cascade = rows
         self.assertEqual([lot['id'] for lot in trousse['top']], [other.id])
@@ -373,11 +377,13 @@ class RecentVerifsTests(ApiTestCase):
         # une nouvelle vérif du sac juste après : une autre ligne, le sac est déjà dans la cascade
         self.call('POST', '/api/verifs/', {'lots': [{'id': sub.id}], 'items': [items[0].iid]})
         _, rows = self.call('POST', '/api/verifs/recent/', {'user': badge}, local=False)
+        rows = [row for row in rows if row.get('kind') != 'restock']  # reassorts : test_restock_notes
         self.assertEqual([[lot['id'] for lot in row['top']] for row in rows], [[sub.id], [other.id], [self.lot.id]])
         # étape plus vieille que CASCADE_GAP : plus dans la même vérif
         first_step = Verifs.objects.filter(lot=sub).order_by('id').first()
         Verifs.objects.filter(id=first_step.id).update(datetime=timezone.now() - timedelta(hours=2))
         _, rows = self.call('POST', '/api/verifs/recent/', {'user': badge}, local=False)
+        rows = [row for row in rows if row.get('kind') != 'restock']  # reassorts : test_restock_notes
         self.assertEqual([row['ids'] for row in rows][-1], [first_step.id])
         self.assertEqual(len(rows), 4)
 
@@ -405,6 +411,7 @@ class RecentVerifsTests(ApiTestCase):
             for lot, present in lots:
                 Verifs.objects.create(lot=lot, by='test', datetime=at, complete=True, present_count=present)
             _, rows = self.call('POST', '/api/verifs/recent/', {'user': badge}, local=False)
+            rows = [row for row in rows if row.get('kind') != 'restock']  # reassorts : test_restock_notes
             return [lot['name'] for lot in rows[0]['top']]
 
         # Stock et un seul de ses rangements : le nom du rangement, pas « Stock + 1 sous-lot »
@@ -440,6 +447,7 @@ class RecentVerifsTests(ApiTestCase):
         self.call('POST', '/api/verifs/', {'lots': [{'id': self.lot.id}], 'items': [item.iid for item in items[:3]]})
         badge = {'matricule': self.user.matricule, 'key': self.user.new_key}
         _, rows = self.call('POST', '/api/verifs/recent/', {'user': badge}, local=False)
+        rows = [row for row in rows if row.get('kind') != 'restock']  # reassorts : test_restock_notes
         code, _ = self.call('POST', f'/api/verifs/{rows[0]["id"]}/report/', {}, local=False)
         self.assertEqual(code, 403)
         code, report = self.call('POST', f'/api/verifs/{rows[0]["id"]}/report/', {'user': badge}, local=False)

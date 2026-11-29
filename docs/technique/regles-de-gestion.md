@@ -184,8 +184,26 @@ défaut) depuis sa dernière vérif complète. Au-delà, le réassort le passe e
 sortie (`Lots.outings`, remis à 0 par une vérif complète) = une liste de départ validée avec le lot
 (et ses sous-lots ; « Rouvrir le départ » la retire) ou le lot marqué utilisé. Un scellé ouvert reste
 orange. La fiche web indique le crédit restant (`restock_credit` du lot).
+Le crédit a aussi un plafond d'items, la **fiabilité du réassort** : `Lots.restocked_items` compte les
+items réassortis depuis la dernière vérif complète (remis à 0 par elle) ; au-delà de
+`restock_credit_items` (20 par défaut), vérif recommandée (`restock_credit` renvoie `items_left`).
 Ranger des items dans un **rangement** n'est pas un réassort (pas d'orange) : c'est l'usage normal
 d'une armoire.
+
+### Réassort noté en poste
+
+`restock_notes.py`, modèle `RestockNote` (un par lot et type d'item : `quantity` à remettre, `consumed`
+anciens items à retirer, `from_verif`). `POST /api/lots/<id>/restock-notes/` (secouriste connecté,
+`{type, add|quantity}` ; sans type : liste et types proposés) ; refusé pour un lot inactif, un
+rangement, un lot scellé ou une vérif en cours (`edit_refusal`). Une liste non vide met le lot en
+`restock` (orange). `POST /api/lots/<id>/restock/` (« Faire le réassort », même authentification que
+`/add/`) : chaque item scanné va au lot qui a noté son type, sinon à un lot où ce type manque, sinon
+au lot scanné (`move_items`, journal `noted_restock`) ; les `consumed` plus anciens items du type
+(péremption la plus proche d'abord) passent `missing` ; les quantités baissent, les lignes vides
+disparaissent. Une vérif incomplète remplace la liste par ce qui manque (`after_verif`), une
+complète la vide. `POST /api/lots/<id>/required/` (gestion/admin) : `verif_required`, état
+`required` rouge jusqu'à une vérif complète, sous-lots compris. Les changements partent sur
+`/ws/restock` (voir websockets.md).
 
 Remettre des items en stock (`POST /api/items/to-stock/`) utilise la même fonction avec `lot=None`.
 
@@ -444,6 +462,8 @@ Calculées par `inventory/forecast.py` à chaque appel (`GET /api/stock/forecast
 | `sealed` | vert | scellé intact |
 | `never` | rouge | jamais vérifié |
 | `incomplete` | rouge | contenu attendu non atteint, ou périmés |
+| `required` | rouge | « Vérif nécessaire » demandé par la gestion ou un admin |
+| `restock` | orange | réassort noté en poste, pas encore fait |
 | `recommended` | orange | complet mais réassorti depuis la dernière vérif |
 | `list_back` | orange | complet, rentré avec une liste de matériel depuis la dernière vérif |
 | `opened` | orange | complet, scellé ouvert par son étiquette d'ouverture depuis la dernière vérif |

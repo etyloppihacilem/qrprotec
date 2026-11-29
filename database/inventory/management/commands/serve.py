@@ -25,7 +25,8 @@ boucle locale et doit etre exposee par le reverse proxy HTTPS (voir packaging/fi
 
 Cette commande gere aussi les WebSockets du telephone-douchette (/ws/scanner/..., voir
 inventory/remote_scanner.py), du suivi des verifs en direct (/ws/live/..., voir inventory/live.py) et des impressions
-en attente du poste (/ws/label-prints, voir inventory/print_live.py) : le reverse proxy doit transmettre les en-tetes
+en attente du poste (/ws/label-prints, voir inventory/print_live.py) et des listes de reassort (/ws/restock, voir
+inventory/restock_notes.py) : le reverse proxy doit transmettre les en-tetes
 Upgrade/Connection.
 """
 
@@ -52,6 +53,7 @@ from inventory.middleware import (RoleWSGIHandler, authenticate_front, local_acc
                                   remote_client_address)
 from inventory.live import hub as live_hub
 from inventory.print_live import hub as print_hub
+from inventory.restock_notes import hub as notes_hub
 from inventory.remote_scanner import RECEIVE_TIMEOUT, WebSocket, accept_key, hub
 
 if TYPE_CHECKING:
@@ -192,7 +194,7 @@ class QRProtecRequestHandler(WSGIRequestHandler):
         if not key:
             return self.refuse(400, 'Sec-WebSocket-Key manquant')
         session = None
-        if path in ('/ws/live/scanner', '/ws/live/watch'):
+        if path in ('/ws/live/scanner', '/ws/live/watch', '/ws/restock'):
             pass
         elif path == '/ws/scanner/phone':
             session = hub.check_key(params.get('s', ''), params.get('k', ''))
@@ -228,6 +230,8 @@ class QRProtecRequestHandler(WSGIRequestHandler):
                 hub.run_phone(session, websocket, self.headers.get('User-Agent', ''))
             elif path == '/ws/label-prints':
                 print_hub.run(websocket)
+            elif path == '/ws/restock':
+                notes_hub.run(websocket)
             else:
                 hub.run_front(session, websocket)
         finally:

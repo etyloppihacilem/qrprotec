@@ -773,6 +773,19 @@ def _taken_lots(checklist: Checklist) -> list[Lots]:
     return list(taken.values())
 
 
+def restock_rows(checklist: Checklist) -> list[dict[str, Any]]:
+    """Reassort de la liste (etape du retour de poste) : la liste de reassort notee de chaque lot pris avec elle (et
+    de ses sous-lots), rien de plus. [{"lot", "lot_name", "notes": [...], "todo"}], dans l'ordre des lots."""
+    from .restock_notes import notes_by_lot
+    if checklist.is_template:
+        return []
+    lots = [lot for lot in _taken_lots(checklist) if not lot.lot_type.storage]
+    notes = notes_by_lot([lot.id for lot in lots])
+    return [{'lot': lot.id, 'lot_name': lot.name, 'notes': notes[lot.id],
+             'todo': sum(row['quantity'] for row in notes[lot.id])}
+            for lot in lots if notes.get(lot.id)]
+
+
 REOPEN_MINUTES = 30
 
 
@@ -1004,7 +1017,7 @@ def needs_verif(lot: Lots) -> bool:
 # etats d'un lot qu'une vérif remet au vert : vérif recommandee (reassort, ouvert, rentre d'un poste, marque utilise),
 # scelle ouvert (vérif complete avant le nouveau scelle) ; jamais verifie ou incomplet seulement pour un lot sans
 # sous-lot (un sac) : un VPS jamais verifie a son niveau ne cache pas les sacs a verifier
-VERIF_STATES = {'recommended', 'opened', 'list_back', 'used', 'seal_opened'}
+VERIF_STATES = {'required', 'recommended', 'opened', 'list_back', 'used', 'seal_opened'}
 LEAF_VERIF_STATES = {'never', 'incomplete'}
 
 
@@ -1361,6 +1374,7 @@ def checklist_dict(checklist: Checklist, user: Secouristes | None = None, full: 
                                'name': identity_name(format_identity_verified(member.matricule))}
                               for member in checklist.members.all()), key=lambda row: _fold(row['name']))
     data['back'] = [_scan_dict(scan) for scan in back]
+    data['restock'] = restock_rows(checklist)
     if checklist.status == ChecklistStatus.VALIDATED and not checklist.is_template:
         data['return_preview'] = return_preview(checklist)
     return data

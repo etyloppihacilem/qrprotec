@@ -220,6 +220,9 @@ struct VerifSession {
     int                                   after_entry = -1; // item scanne qui a lance la validation (popup)
     bool                      loading    = false;
     bool                      submitting = false;
+    // « Faire le réassort » (restock_notes.cpp) : on remet dans le lot le materiel note en poste, en scannant chaque
+    // item ajoute ; le bouton du reassort envoie les scans (POST /api/lots/<id>/restock/)
+    bool                      restock_mode = false;
 };
 
 // Session de telephone-douchette (voir database/inventory/remote_scanner.py)
@@ -645,6 +648,15 @@ class App {
     void send_to_poste(std::vector< PrintJob > jobs);
     // « Marquer ce lot comme utilisé (demander une vérif) » : tout utilisateur identifie, lot en vérif recommandee
     void mark_lot_used(const std::string &lot_id, const std::string &name);
+    // Reassort note en poste (restock_notes.cpp) : liste partagee du materiel consomme, par lot, suivie en direct
+    // (WebSocket /ws/restock) ; « Faire le réassort » ouvre la fenetre Vérif en mode reassort
+    void        change_restock_note(const std::string &lot_id, const std::string &type, int add);
+    void        start_restock(const std::string &lot_id);
+    void        finish_restock();
+    void        mark_lot_required(const std::string &lot_id, const std::string &name, bool on);
+    std::string verif_elsewhere(const Json &lot) const; // vérif en cours (web) sur ce lot ou un lot au-dessus
+    void        update_restock_live();
+    bool        used_button_managers = false; // reglage du serveur : « Marquer utilisé » pour gestion et admin
 
     // Impression : un jeu de parametres par etiquette
     bool print_labels(TemplateCategory category, const std::vector< Parameters > &labels, const std::string &what);
@@ -952,6 +964,9 @@ class App {
     SealOpening             seal_opening_;
     LabelPrints             label_prints_;
     WebSocketLink           label_prints_link_; // impressions en direct (poste principal, /ws/label-prints)
+    WebSocketLink           restock_link_;      // listes de reassort et vérifs en cours en direct (/ws/restock)
+    Json                    live_verifs_;       // vérifs en cours (web) : [{lots, who}], null tant que pas connu
+    bool                    restock_unsupported_ = false; // serveur d'avant /ws/restock
     double                  next_reports_poll_ = 0.0;
     bool                    login_declared_    = true; // nom declare accepte pour l'action en attente
     std::string             login_reason_;

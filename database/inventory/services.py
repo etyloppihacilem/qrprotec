@@ -27,7 +27,7 @@ from .idendity import ANONYMOUS_OPENING, SOURCE_DECLARED, parse_identity, short_
 from .models import (
     ItemMovement, ItemRevision, ItemStatus, Items, ItemsPacks, ItemType, LotContent, LotRequirements, Lots, LotType, LotTypeSlot, MovementKind,
     OperationKind, SlotMode,
-    ProblemReport, ReportStatus, STOCK_LOT_TYPE, SeenWhile, ServerSettings, VerifItem, Operation, VerifResult,
+    ProblemReport, ReportStatus, RestockNote, STOCK_LOT_TYPE, SeenWhile, ServerSettings, VerifItem, Operation, VerifResult,
     Verifs, add_months, generate_key, name_key, MAINTENANCE,
     qrprotec_setting, revision_blocked_q,
 )
@@ -138,17 +138,19 @@ class VerifTitles:
 
 def restock_credit(lot: Lots, settings_row: ServerSettings | None = None) -> dict[str, Any] | None:
     """Credit de confiance du reassort (reglage restock_verif_recommended decoche) : {'outings_left', 'until'} tant
-    que le lot n'a pas eu plus de restock_credit_outings sorties ni plus de restock_credit_days jours depuis sa
-    derniere verif complete, sinon None. None aussi quand le reglage est coche (tout reassort recommande la verif),
+    que le lot n'a pas eu plus de restock_credit_outings sorties, plus de restock_credit_items items reassortis ni plus
+    de restock_credit_days jours depuis sa derniere verif complete, sinon None. None aussi quand le reglage est coche (tout reassort recommande la verif),
     pour un rangement du stock ou un lot jamais verifie."""
     settings_row = settings_row or ServerSettings.get()
     if settings_row.restock_verif_recommended or lot.lot_type.storage or not lot.last_verif:
         return None
     until = lot.last_verif + timedelta(days=settings_row.restock_credit_days)
     left = settings_row.restock_credit_outings - lot.outings
-    if left < 0 or timezone.now() > until:
+    # score de fiabilite : plus il y a d'items reassortis depuis la derniere verif complete, moins le lot est fiable
+    items_left = settings_row.restock_credit_items - lot.restocked_items
+    if left < 0 or items_left < 0 or timezone.now() > until:
         return None
-    return {'outings_left': left, 'until': until}
+    return {'outings_left': left, 'items_left': items_left, 'until': until}
 
 
 def apply_restock(lot: Lots, identity: str, now: datetime, count: int) -> list[str]:
@@ -160,7 +162,8 @@ def apply_restock(lot: Lots, identity: str, now: datetime, count: int) -> list[s
         return []
     lot.restocked = now
     lot.restocked_by = identity
-    fields = ['restocked', 'restocked_by']
+    lot.restocked_items += count  # compte dans le credit de confiance des ce reassort
+    fields = ['restocked', 'restocked_by', 'restocked_items']
     if restock_credit(lot) is None:
         # la prochaine personne devra verifier tout le lot
         lot.verif_recommended = True
@@ -408,12 +411,14 @@ def verify_hidden_parents(lots: list[Lots], identity: str, now: datetime) -> lis
         parent.last_verif_while = SeenWhile.VERIF
         parent.verif_recommended = False
         parent.restocked_count = 0
+        parent.restocked_items = 0
+        parent.verif_required = False
         parent.outings = 0
         parent.back_from_list = ''
         parent.marked_used = None
         parent.marked_used_by = ''
         parent.save(update_fields=['last_verif', 'last_verif_by', 'last_verif_while', 'verif_recommended',
-                                   'restocked_count', 'outings', 'back_from_list', 'marked_used',
+                                   'restocked_count', 'restocked_items', 'verif_required', 'outings', 'back_from_list', 'marked_used',
                                    'marked_used_by'])
         journal.record(OperationKind.VERIF, identity,
                        ('complète' if verif.complete else 'incomplète') + ' : ses sous-lots sont vérifiés',
@@ -639,6 +644,9 @@ class LotPreload:
     def __init__(self, lots: list[Lots]) -> None:
         ids = [lot.id for lot in lots]
         self.settings = ServerSettings.get()  # credit de confiance du reassort (restock_credit)
+        self.notes = defaultdict(list)  # reassort note en poste (restock_notes)
+        for note in RestockNote.objects.select_related('item_type').filter(lot_id__in=ids):
+            self.notes[note.lot_id].append(note)
         self.items = defaultdict(list)
         for item in share_packs(Items.objects
                                 .filter(location_id__in=ids, status=ItemStatus.ACTIVE).order_by('iid')):
@@ -1321,6 +1329,8 @@ def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str,
                 sub_lot.last_used_by = identity
                 sub_lot.verif_recommended = False
                 sub_lot.restocked_count = 0
+                sub_lot.restocked_items = 0
+                sub_lot.verif_required = False
                 sub_lot.outings = 0
                 sub_lot.back_from_list = ''
                 sub_lot.marked_used = None
@@ -1330,7 +1340,8 @@ def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str,
                     sub_lot.unchecked = [type_id for type_id in checks_by_lot([sub_lot], strict)[sub_lot.id]
                                          if type_id not in ticked]
                 sub_lot.save(update_fields=['last_verif', 'last_verif_by', 'last_verif_while', 'last_used',
-                                            'last_used_by', 'verif_recommended', 'restocked_count', 'outings',
+                                            'last_used_by', 'verif_recommended', 'restocked_count',
+                                            'restocked_items', 'verif_required', 'outings',
                                             'back_from_list', 'marked_used', 'marked_used_by', 'unchecked'])
             if sub_lot.id in verified_ids:
                 requirements = requirements_status(sub_lot, today, strict=strict)
@@ -1348,6 +1359,10 @@ def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str,
                 _record_verif(sub_lot, identity, now, verif, requirements, partial,
                               [iid for iid in report['missing'] if by_iid_location.get(iid) == sub_lot.id],
                               lot_expired)
+                if not stale:
+                    # reassort note : vide par une verif complete, remplace par ce qui manque sinon (plus fiable)
+                    from . import restock_notes
+                    restock_notes.after_verif(sub_lot, requirements, identity, now)
                 if not lot_complete:
                     lot_missing = [item for item in newly_missing if item.location_id == sub_lot.id]
                     notify_verif_problem(sub_lot, identity, requirements,
@@ -1669,6 +1684,31 @@ def mark_used(lot: Lots, identity: str) -> list[Lots]:
     return marked
 
 
+def mark_required(lot: Lots, identity: str, on: bool = True) -> list[Lots]:
+    """Bouton « Vérif nécessaire » (gestion, admin) : le lot et ses sous-lots (pas les rangements du stock) passent en
+    rouge jusqu'a leur prochaine verif, scelles compris ; on=False retire la demande. Renvoie les lots changes."""
+    if not lot.active:
+        raise ValueError('Lot inactif')
+    now = timezone.now()
+    changed = []
+    for target in lot.descendants():
+        if target.lot_type.storage or not target.active or target.verif_required == on:
+            continue
+        target.verif_required = on
+        target.verif_required_at = now if on else None
+        target.verif_required_by = identity if on else ''
+        target.save(update_fields=['verif_required', 'verif_required_at', 'verif_required_by'])
+        changed.append(target)
+    if not changed:
+        raise ValueError('Rien à changer' if not on else 'Déjà en vérif nécessaire')
+    others = [target.name for target in changed if target.id != lot.id]
+    journal.record(OperationKind.LOT_USED, identity,
+                   ('vérif nécessaire' if on else 'vérif nécessaire retirée')
+                   + (f" (avec {', '.join(others)})" if others else ''), lot=lot, at=now,
+                   lots=[target.id for target in changed], required=on)
+    return changed
+
+
 def move_refusal(item: Items, lot: Lots | None, today: date, declared: bool = False, tree: Collection[str] = ()) -> str:
     """Raison pour laquelle un item ne peut pas etre range dans `lot` (None : en stock), ou '' s'il peut l'etre.
 
@@ -1694,13 +1734,15 @@ def move_refusal(item: Items, lot: Lots | None, today: date, declared: bool = Fa
 
 
 def move_items(iids: list[str], lot: Lots | None, identity: str, context: SeenWhile, declared: bool = False,
-               debug: bool = False) -> dict[str, Any]:
+               debug: bool = False, journal_extra: dict[str, Any] | None = None, now: datetime | None = None
+               ) -> dict[str, Any]:
     """Deplace des items dans un lot (ou en stock si lot est None) sans toucher aux autres.
 
     Les items qui ne peuvent pas y aller (voir move_refusal) restent ou ils sont et sont rendus dans "refused" ;
     si aucun item ne bouge a cause d'eux, l'operation est refusee en entier. declared : identite declaree (nom, sans
-    badge). debug : options de debug d'un admin au poste, aucun refus (lots inacceptables en vrai, pour tester)."""
-    now = timezone.now()
+    badge). debug : options de debug d'un admin au poste, aucun refus (lots inacceptables en vrai, pour tester).
+    journal_extra : details en plus sur la ligne du reassort dans le journal (reassort note, restock_notes)."""
+    now = now or timezone.now()
     today = timezone.localdate(now)
     requested = list(dict.fromkeys(iids))
     with transaction.atomic():
@@ -1742,7 +1784,7 @@ def move_items(iids: list[str], lot: Lots | None, identity: str, context: SeenWh
             for item in items if item.location_id != (lot.id if lot else None)
         ]
         ItemMovement.objects.bulk_create(moves)
-        _record_moves(items, lot, identity, context, now)
+        _record_moves(items, lot, identity, context, now, journal_extra)
         for item in items:
             item.location = lot
             item.status = ItemStatus.ACTIVE
@@ -1764,7 +1806,8 @@ def move_items(iids: list[str], lot: Lots | None, identity: str, context: SeenWh
             'unknown': [iid for iid in requested if iid not in found]}
 
 
-def _record_moves(items: list[Items], lot: Lots | None, identity: str, context: SeenWhile, now: datetime) -> None:
+def _record_moves(items: list[Items], lot: Lots | None, identity: str, context: SeenWhile, now: datetime,
+                  extra: dict[str, Any] | None = None) -> None:
     """Reassort (items ranges dans un lot) ou retrait vers le stock (un par lot d'origine) dans le journal."""
     destination = lot.id if lot else None
     moved = [item for item in items if item.location_id != destination]
@@ -1772,7 +1815,8 @@ def _record_moves(items: list[Items], lot: Lots | None, identity: str, context: 
         if moved:
             origins = sorted({item.location.name for item in moved if item.location_id})
             journal.record(OperationKind.RESTOCK, identity, journal.types_summary(moved), lot=lot, at=now,
-                           count=len(moved), items=journal.item_ids(moved), origins=origins, context=context)
+                           count=len(moved), items=journal.item_ids(moved), origins=origins, context=context,
+                           **(extra or {}))
         return
     by_origin = defaultdict(list)
     for item in moved:

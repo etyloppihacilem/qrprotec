@@ -221,6 +221,8 @@ function renderFiche() {
   const add = $('#fiche-add');
   add.hidden = true;
   $('#fiche-more').replaceChildren();
+  $('#fiche-restock').hidden = true; // « Faire le réassort » : fiche d'un lot avec un reassort note (restock-notes.js)
+  $('#fiche-launch-row').classList.remove('split');
   launch.hidden = false;
   $('#fiche-actions').hidden = false;
   launch.disabled = false;
@@ -310,7 +312,9 @@ function renderLotFiche(body, lot) {
   if (noVerif && !current) launch.hidden = true;
   // depart et lot utilise sous le bouton de la vérif, en bas de l'ecran : il remonte et se voit mieux
   const more = $('#fiche-more');
-  more.replaceChildren(departButton(lot), lot.is_sealed || lot.storage || !lot.active ? '' : usedButton(lot));
+  // « Vérif recommandée » (lot utilise) : plus pour les secouristes, qui notent le reassort ; gestion et admin
+  // l'ont si le reglage du serveur est coche (ficheRestockButtons), avec « Vérif nécessaire »
+  more.replaceChildren(departButton(lot), ...ficheRestockButtons(lot, current, noVerif));
   $('#fiche-actions').hidden = launch.hidden && $('#fiche-add').hidden && !more.childElementCount;
   // lot unique (un VPS, une de ses armoires) : son nom en plus grand, sans le type dessous (c'est le meme)
   const single = !!lot.unique && !showIds();
@@ -340,12 +344,13 @@ function renderLotFiche(body, lot) {
     lotReportsBlock(lot),
     reportButton({ lot: lot.id, lotName: lot.name, label: lot.name }),
     current ? el('p', {}, `▶ Vérif en cours sur ce téléphone : ${nb(state.scanned.length, 'scan')}.`) : '',
+    ...ficheRestockParts(lot, current),
     lot.is_sealed && !sealIntact && full ? el('p', {}, `🔒 Scellé${lot.seal_number ? ' n°' + lot.seal_number : ''}`
       + ' : pas de vérif nécessaire tant que le scellé est intact.') : '',
     // credit de confiance du reassort (reglage du serveur decoche) : reassorts sans vérif encore possibles
     !full || !lot.restock_credit || lot.verif_recommended ? '' : el('p', { class: 'hint' },
-      `Réassort sans vérif complète : encore ${nb(lot.restock_credit.outings_left, 'sortie')}, `
-      + `jusqu'au ${fmtDate(lot.restock_credit.until)}.`),
+      `Réassort sans vérif complète : encore ${nb(lot.restock_credit.outings_left, 'sortie')} et `
+      + `${nb(lot.restock_credit.items_left, 'item réassorti', 'items réassortis')}, jusqu'au ${fmtDate(lot.restock_credit.until)}.`),
     lotDatesLines(lot, full),
     lot.seal_required && !lot.is_sealed && full
       ? el('p', {}, '🔒 Scellé obligatoire pour ce type de lot : il reste à traiter tant qu\'un nouveau scellé n\'est pas posé.') : '',

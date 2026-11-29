@@ -360,6 +360,7 @@ function listDetail() {
     // ecran du retour : bandeau « Retour de poste » colle en haut (avant le nom de la liste), progression
     parts.splice(1, 0, listReturnHead(list));
     parts.push(listReturnProgress(returnSplit));
+    parts.push(listRestockStep(list)); // etape du reassort : ce qui a ete note en poste, lot par lot
     buttons.push(lists.mode
       ? el('button', { type: 'button', class: 'secondary', onclick: stopListScan }, 'Arrêter le scan')
       : el('button', { type: 'button', class: 'primary', onclick: startListScan }, '📷 Retour : scanner'));
@@ -371,6 +372,7 @@ function listDetail() {
       + `${list.returned_by ? ' par ' + list.returned_by : ''}.`
       + (list.went_out && !scannedBack ? ' Les lots pris sont en vérif recommandée ; le matériel sorti rentre en stock quand on le rescanne.' : '')
       + (list.can_reopen ? '' : ' La liste ne sert plus : dupliquez-la pour la refaire.')));
+    parts.push(listRestockStep(list));
     if (list.can_reopen) buttons.push(reopenLink(busy));
   }
   if (lists.message && listScanning()) parts.push(el('div', { class: 'banner ' + lists.message.kind }, lists.message.text));

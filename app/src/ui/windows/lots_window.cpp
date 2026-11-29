@@ -11,11 +11,13 @@
 #include "../widgets.hpp"
 #include "../../core/codes.hpp"
 #include "../../core/plural.hpp"
+#include "../../core/search.hpp"
 #include "imgui_stdlib.h"
 #include "windows.hpp"
 
 #include <algorithm>
 #include <cctype>
+#include <set>
 #include <vector>
 
 namespace qrprotec {
@@ -295,6 +297,94 @@ class LotsWindow final : public AppWindow {
       });
     }
 
+    // Reassort note du lot et de ses sous-lots : (lot, lignes)
+    std::vector< std::pair< const Json *, const Json * > > restock_groups() const {
+      std::vector< std::pair< const Json *, const Json * > > groups;
+      if (details_["restock_notes"].size() > 0)
+        groups.emplace_back(&details_, &details_["restock_notes"]);
+      for (const Json &row : details_["descendants"].items())
+        if (row["restock_notes"].size() > 0)
+          groups.emplace_back(&row, &row["restock_notes"]);
+      return groups;
+    }
+
+    long long restock_total() const {
+      long long total = 0;
+      for (const auto &[lot, rows] : restock_groups())
+        for (const Json &row : rows->items())
+          total += row["quantity"].integer();
+      return total;
+    }
+
+    // « Réassort à faire » : la liste notee en poste, modifiable (−/+), et « Noter le réassort » pour ajouter un item
+    void draw_restock_notes(App &app, bool editable) {
+      const auto groups = restock_groups();
+      editable = editable && details_["active"].boolean(true) && !details_["storage"].boolean()
+                 && !details_["is_sealed"].boolean();
+      if (groups.empty() && !editable)
+        return;
+      if (!groups.empty())
+        ImGui::SeparatorText("Réassort à faire");
+      const bool many = groups.size() > 1 || (!groups.empty() && groups[0].first != &details_);
+      for (const auto &[lot, rows] : groups) {
+        for (const Json &row : rows->items()) {
+          ImGui::PushID((*lot)["id"].str().c_str());
+          ImGui::PushID(row["type"].str().c_str());
+          if (editable) {
+            if (small_button("−"))
+              app.change_restock_note((*lot)["id"].str(), row["type"].str(), -1);
+            ImGui::SameLine();
+            if (small_button("+"))
+              app.change_restock_note((*lot)["id"].str(), row["type"].str(), 1);
+            ImGui::SameLine();
+          }
+          ImGui::TextColored(colors::orange, "%lld × %s%s", row["quantity"].integer(), row["type_name"].str().c_str(),
+                             many ? (" (" + (*lot)["name"].str() + ")").c_str() : "");
+          ImGui::SameLine();
+          ImGui::TextDisabled("%s", row["from_verif"].boolean() ? "manquant à la vérif"
+                                                                : ("noté par " + row["by"].str()).c_str());
+          ImGui::PopID();
+          ImGui::PopID();
+        }
+      }
+      if (!editable)
+        return;
+      if (!noting_) {
+        if (button("Noter le réassort (matériel utilisé en poste)", ImVec2(-1, 0))) {
+          noting_ = true;
+          note_filter_.clear();
+          if (app.catalog.item_types.size() == 0)
+            app.refresh_item_types();
+        }
+        return;
+      }
+      ImGui::SetNextItemWidth(-1);
+      ImGui::InputTextWithHint("##note_filter", "Chercher l'item utilisé (compresses, gants...)", &note_filter_);
+      std::set< std::string > expected;
+      for (const Json &row : details_["requirements"].items())
+        expected.insert(row["type"].str());
+      int shown = 0;
+      const std::string query = note_filter_;
+      for (int pass = 0; pass < 2 && shown < 10; ++pass) {
+        for (const Json &type : app.catalog.item_types.items()) {
+          if (type["archived"].boolean() || !type["physical"].boolean(true) || shown >= 10)
+            continue;
+          const bool in_lot = expected.count(type["type"].str()) > 0;
+          if ((pass == 0) != in_lot)
+            continue; // ceux du lot d'abord
+          if (query.empty() ? !in_lot : search_score(query, type["name"].str()) < 0)
+            continue;
+          ImGui::PushID(type["type"].str().c_str());
+          if (ImGui::Selectable(("+ " + type["name"].str() + (in_lot ? "" : "  (pas prévu dans ce lot)")).c_str()))
+            app.change_restock_note(details_["id"].str(), type["type"].str(), 1);
+          ImGui::PopID();
+          ++shown;
+        }
+      }
+      if (button("Terminé##noting", ImVec2(-1, 0)))
+        noting_ = false;
+    }
+
     void draw_details(App &app) {
       // croix en haut a droite (comme re-cliquer sur le lot ou Echap) : ferme la fiche
       const float pad         = ImGui::GetStyle().FramePadding.x * 2.0f;
@@ -395,6 +485,11 @@ class LotsWindow final : public AppWindow {
         ImGui::TextDisabled("Dernier scellé brisé %s par %s", display_on(details_["unsealed"], true).c_str(),
                             details_["unsealed_by"].str("-").c_str());
       }
+      // vérif en cours ailleurs (web) : plus de reassort, la vérif s'en charge
+      const std::string who = app.verif_elsewhere(details_);
+      if (!who.empty())
+        ImGui::TextColored(colors::blue, "▶ Vérif en cours (%s) : le réassort se fera pendant la vérif.", who.c_str());
+      draw_restock_notes(app, who.empty());
       const std::size_t sub_lots = details_["descendants"].size();
       const std::string with     = sub_lots == 1 ? " avec son sous-lot"
                                  : sub_lots > 1 ? " avec ses " + nb(sub_lots, "sous-lot") : "";
@@ -404,12 +499,32 @@ class LotsWindow final : public AppWindow {
       } else if (details_["is_sealed"].boolean()) {
         if (button(("Lancer une vérif" + with + " (brise le scellé)").c_str(), ImVec2(-1, 0)))
           app.start_verif(details_["id"].str(), "", app.lot_label_scanned(details_["id"].str()));
+      } else if (restock_total() > 0 && who.empty() && !details_["storage"].boolean()) {
+        // reassort note en poste : « Lancer une vérif » coupe en deux, « Faire le réassort » a cote
+        const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+        if (primary_button(("Lancer une vérif" + with).c_str(), ImVec2(half, 0)))
+          app.start_verif(details_["id"].str(), "", app.lot_label_scanned(details_["id"].str()));
+        ImGui::SameLine();
+        if (warning_button("Faire le réassort", ImVec2(-1, 0)))
+          app.start_restock(details_["id"].str());
+        ImGui::SetItemTooltip("Scannez chaque item que vous remettez dans le lot : ceux notés comme utilisés en sont "
+                              "retirés.");
       } else if (primary_button(("Lancer une vérif" + with).c_str(), ImVec2(-1, 0)))
         app.start_verif(details_["id"].str(), "", app.lot_label_scanned(details_["id"].str()));
       if (report_button("⚠ Signaler un problème sur ce lot", ImVec2(-1, 0)))
         app.report_problem({ details_["id"].str(), details_["name"].str(), "", "", details_["name"].str() });
-      // tout secouriste : vérif recommandee pour les suivants (pas pour un lot scelle : etiquette d'ouverture)
-      if (!details_["is_sealed"].boolean() && !details_["storage"].boolean()) {
+      // gestion et admins : « Vérif nécessaire » (rouge jusqu'a une vérif complete)
+      if (app.privileged() && details_["active"].boolean(true) && !details_["storage"].boolean()) {
+        if (details_["verif_required"].boolean()) {
+          if (button("Retirer « Vérif nécessaire »", ImVec2(-1, 0)))
+            app.mark_lot_required(details_["id"].str(), details_["name"].str(), false);
+        } else if (button("Vérif nécessaire (le lot passe en rouge)", ImVec2(-1, 0)))
+          app.mark_lot_required(details_["id"].str(), details_["name"].str(), true);
+      }
+      // vérif recommandee pour les suivants (pas pour un lot scelle : etiquette d'ouverture) : plus pour les
+      // secouristes, qui notent le reassort ; gestion et admins si le reglage du serveur est coche
+      if (app.privileged() && app.used_button_managers && !details_["is_sealed"].boolean()
+          && !details_["storage"].boolean()) {
         if (!confirm_used_) {
           if (button("Marquer ce lot comme utilisé (demander une vérif)", ImVec2(-1, 0)))
             confirm_used_ = true;
@@ -746,6 +861,8 @@ class LotsWindow final : public AppWindow {
     std::string selected_;
     int         seen_lots_version_ = -1;
     bool        confirm_used_      = false; // « Marquer ce lot comme utilisé » : confirmation affichee
+    bool        noting_            = false; // « Noter le réassort » : recherche d'un item ouverte
+    std::string note_filter_;
     Json        details_;
     std::string seal_check_; // resultat du QR de scelle scanne ("valid", "wrong", "unsealed")
     enum class Mode { List, New, Order, Archived };
