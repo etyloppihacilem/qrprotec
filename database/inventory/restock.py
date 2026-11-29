@@ -14,6 +14,9 @@ Pour chaque type demande, les rangements du stock (Lots dont le type est un rang
 d'utilisables (ni perimes, ni desactives, ni signales inutilisables), et les items du stock sans rangement. Ordre :
 le rangement dont le premier item perime le plus tot d'abord (on sort d'abord ce qui perime, moins de perimes a
 jeter), puis le plus fourni ; un rangement sans peremption apres ceux qui en ont.
+
+Une reserve (Lots.storage_reserve, ou un rangement range dans une reserve) n'est rendue pour un type que si aucun
+autre rangement n'en a : les secouristes vident d'abord les autres rangements.
 """
 
 from __future__ import annotations
@@ -44,12 +47,15 @@ def _place(lot: Lots) -> dict[str, Any]:
         # ou trouver le rangement, de la piece au rangement lui-meme (« Local TECH : sous-sol », « Armoire A : au fond »)
         'hints': [{'name': row.name, 'location': row.storage_location} for row in [*path, lot] if row.storage_location],
         'stock': lot.is_stock,
+        # reserve elle-meme, ou rangee dans une reserve (une armoire de la piece de reserve)
+        'reserve': any(row.storage_reserve for row in [*path, lot]),
     }
 
 
 def stock_places(types: list[str], today: date | None = None) -> dict[str, list[dict[str, Any]]]:
-    """{type: [{id, name, kind, path, location, hints, stock, count, next_expiry}]} des rangements du stock qui ont des items
-    utilisables de ces types. Items du stock sans rangement : une ligne {id: '', name: 'Stock (sans rangement)'}."""
+    """{type: [{id, name, kind, path, location, hints, stock, reserve, count, next_expiry}]} des rangements du stock qui
+    ont des items utilisables de ces types, sans les reserves quand un autre rangement en a. Items du stock sans
+    rangement : une ligne {id: '', name: 'Stock (sans rangement)'}."""
     today = today or timezone.localdate()
     wanted = list(dict.fromkeys(str(value)[:16] for value in types if value))[:MAX_TYPES]
     items = (Items.objects.filter(status=ItemStatus.ACTIVE, pack__item_type_id__in=wanted, disabled=False, unusable=False)
@@ -71,11 +77,14 @@ def stock_places(types: list[str], today: date | None = None) -> dict[str, list[
         if peremption is not None and (row['next_expiry'] is None or peremption < row['next_expiry']):
             row['next_expiry'] = peremption
     places = {key: _place(lot) for key, lot in lots.items()}
-    loose = {'id': '', 'name': 'Stock (sans rangement)', 'kind': '', 'path': [], 'location': '', 'hints': [], 'stock': True}
+    loose = {'id': '', 'name': 'Stock (sans rangement)', 'kind': '', 'path': [], 'location': '', 'hints': [], 'stock': True,
+             'reserve': False}
     result: dict[str, list[dict[str, Any]]] = {}
     for type_id in wanted:
         found = [dict(places.get(key, loose), count=row['count'], next_expiry=row['next_expiry'])
                  for key, row in rows.get(type_id, {}).items()]
+        if any(not row['reserve'] for row in found):
+            found = [row for row in found if not row['reserve']]
         found.sort(key=lambda row: (row['next_expiry'] is None, row['next_expiry'] or date.max, -row['count'], row['name']))
         result[type_id] = [dict(row, next_expiry=row['next_expiry'].isoformat() if row['next_expiry'] else None)
                            for row in found[:MAX_PLACES]]

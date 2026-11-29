@@ -294,7 +294,9 @@ son réassort tout de suite, puis **Quitter la vérif**. En quittant une vérif 
 à la fin », le téléphone propose de les valider incomplets.
 
 Au poste, le TECH renseigne **Où trouver ce rangement** dans la fiche de chaque rangement (Gestion
-des lots).
+des lots). Il peut aussi cocher **Réserve** : ce rangement, et tout ce qu'il contient, n'est pas
+proposé tant qu'un autre rangement a l'objet, pour que les secouristes prennent d'abord ailleurs.
+S'il n'en reste plus que dans la réserve, elle est proposée (« · réserve » après son nom).
 
 ## Réassort : ajouter du matériel sans tout vérifier
 

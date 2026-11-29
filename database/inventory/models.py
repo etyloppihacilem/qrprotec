@@ -794,6 +794,9 @@ class Lots(models.Model):
     # Ou se trouve un rangement du stock, pour qui doit le chercher (ex : « sous-sol, porte du fond à gauche »), texte
     # libre affiche a la loupe de l'ecran de reassort du web. Sans effet sur un lot ordinaire.
     storage_location = models.CharField(max_length=200, blank=True, default='')
+    # Rangement de reserve (et tout ce qu'il contient) : absent de « ou prendre » de l'ecran de reassort du web tant
+    # qu'un autre rangement a l'item, pour que les secouristes vident d'abord les autres. Sans effet sur un lot ordinaire.
+    storage_reserve = models.BooleanField(default=False)
 
     def save(self, *args: Any, **kwargs: Any) -> None:
         if not self.version:

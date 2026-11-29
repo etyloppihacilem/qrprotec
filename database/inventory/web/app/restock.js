@@ -174,7 +174,9 @@ function wherePlaces(row) {
   return { places, unknown };
 }
 
-const placeName = (place) => (place.type_name ? `${place.name} (${place.type_name})` : place.name);
+// une reserve n'arrive que si aucun autre rangement n'a l'item (restock.py) : dite pour qu'on sache ou aller
+const placeName = (place) => (place.type_name ? `${place.name} (${place.type_name})` : place.name)
+  + (place.reserve ? ' · réserve' : '');
 
 function whereLines(need) {
   if (need.check) return [el('div', { class: 'restock-where' }, 'À cocher, sans étiquette : prenez-en au stock')];
