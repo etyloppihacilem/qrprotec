@@ -7,6 +7,8 @@
 #include "../core/plural.hpp"
 #include "../printer/logging.hpp"
 #include "../render/label_types.hpp"
+#include "../render/pixel_font.hpp"
+#include "../render/raster.hpp"
 #include "core/template.hpp"
 #include "imgui.h"
 #include "imgui_stdlib.h"
@@ -1893,9 +1895,29 @@ void Editor::draw_properties(TemplateElement &element) {
   if (element.kind == ElementKind::Text) {
     TextElement &text = std::get< TextElement >(element.content);
     ImGui::SeparatorText("Texte");
+    int font = static_cast< int >(text.font);
+    if (ImGui::Combo("Police", &font, "Normale (DejaVu Sans)\0Chasse fixe (DejaVu Sans Mono)\0Pixel, très petite\0")) {
+      text.font      = static_cast< TextFont >(font);
+      preview_dirty_ = true;
+    }
+    ImGui::SetItemTooltip("Chasse fixe : tous les caractères ont la même largeur (codes, numéros alignés).\n"
+                          "Pixel : police dessinée point par point, sans lissage, lisible jusqu'à 1 pixel par point "
+                          "(ligne de 8 px, 1 mm à 203 dpi). La taille est arrondie à un nombre entier de pixels "
+                          "par point.");
     if (ImGui::InputFloat("Taille police (mm)", &text.font_size_mm, 0.1f, 0.5f, "%.2f")) {
       text.font_size_mm = std::clamp(text.font_size_mm, 0.5f, 30.0f);
       preview_dirty_    = true;
+    }
+    if (text.font == TextFont::Pixel) {
+      const double ppmm = document_.media.pixels_per_mm > 0.0 ? document_.media.pixels_per_mm : 8.0;
+      const int    dot  = pixel_font_dot(text.font_size_mm, ppmm);
+      ImGui::TextDisabled("%d px par point : capitales de %d px, ligne de %d px (%.2f mm)", dot,
+                          kPixelFontCapHeight * dot, kPixelFontLinePitch * dot, kPixelFontLinePitch * dot / ppmm);
+      ImGui::SameLine();
+      if (small_button("Plus petite possible")) {
+        text.font_size_mm = std::max(0.5f, static_cast< float >(kPixelFontRows / ppmm)); // 1 px par point
+        preview_dirty_    = true;
+      }
     }
     if (ImGui::Checkbox("Gras", &text.bold))
       preview_dirty_ = true;

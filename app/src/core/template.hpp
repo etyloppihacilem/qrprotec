@@ -98,6 +98,12 @@ void apply_label_type(TemplateDocument& document);
 
 enum class TextAlign { Left, Center, Right };
 
+// Police d'un texte : DejaVu Sans, DejaVu Sans Mono (chasse fixe), ou police pixel (points entiers, lisible a
+// tres petite taille avec le moins de pixels possible, voir render/pixel_font.hpp)
+enum class TextFont { Sans, Mono, Pixel };
+const char* text_font_id(TextFont font);            // "sans", "mono", "pixel" (fichier .qr)
+TextFont    text_font_from_id(const std::string& id); // inconnu : Sans
+
 struct TextElement {
     std::string text;
     float x_mm = 2.0f;
@@ -107,6 +113,7 @@ struct TextElement {
     float font_size_mm = 3.0f;
     bool bold = false;
     TextAlign align = TextAlign::Left;
+    TextFont font = TextFont::Sans; // ecrite dans le .qr (« font ») seulement si ce n'est pas Sans
 };
 
 struct QrElement {

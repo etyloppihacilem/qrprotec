@@ -161,6 +161,7 @@ add_library(QRProtecCore STATIC
     src/render/image_loader.cpp
     src/render/label_types.cpp
     src/render/raster.cpp
+    src/render/pixel_font.cpp
     third_party/qrcodegen/qrcodegen.cpp
 )
 target_include_directories(QRProtecCore PUBLIC

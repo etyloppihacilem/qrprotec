@@ -230,6 +230,14 @@ le même sens de défilement : rien à changer dans l'imprimante, ni dans les R�
 chargé »), ni dans les autres modèles. Les éléments déjà placés ne bougent pas : vérifiez qu'aucun
 ne dépasse du nouveau format.
 
+## Polices des textes
+
+Dans l'éditeur, chaque texte a sa **Police** : normale, **chasse fixe** (tous les caractères de
+même largeur, pratique pour des numéros ou des codes alignés) ou **Pixel, très petite**. La police
+pixel est dessinée point par point, sans lissage : elle reste lisible jusqu'à 1 pixel par point,
+soit une ligne de 1 mm sur une imprimante 203 dpi (bouton « Plus petite possible »). Sa taille est
+toujours arrondie à un nombre entier de pixels par point, indiqué sous la taille.
+
 ## Aligner l'impression avec l'étiquette d'étalonnage
 
 À faire **après** un calibrage : un décalage ne corrige pas une imprimante qui ne connaît pas la

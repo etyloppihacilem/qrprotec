@@ -34,6 +34,8 @@ struct PhysicalLabel {
 
 // Etiquette physique d'un type d'etiquette (resolution du modele)
 PhysicalLabel physical_label_for(const LabelType& type, double pixels_per_mm);
+// Police pixel : pixels par point pour une taille de police (mm) et une resolution (px/mm), au moins 1
+int pixel_font_dot(float font_size_mm, double scale);
 
 RasterImage render_template(const TemplateDocument& document);
 

@@ -3,6 +3,7 @@
 #include <cstring>
 #include "image_loader.hpp"
 #include "../core/fonts.hpp"
+#include "pixel_font.hpp"
 #include "../core/paths.hpp"
 #include "../core/system.hpp"
 #include "../printer/logging.hpp"
@@ -59,8 +60,99 @@ std::vector<char32_t> decode_utf8(const std::string& value)
     return output;
 }
 
+// Mise en page commune aux polices : coupure aux espaces (au milieu d'un mot seulement s'il est trop long)
+struct TextLine { std::vector<char32_t> characters; int width = 0; };
+
+template <typename Advance>
+std::vector<TextLine> layout_text(const std::vector<char32_t>& characters, int max_width, Advance advance)
+{
+    std::vector<TextLine> lines(1);
+    const int space = advance(U' ');
+    std::size_t index = 0;
+    while (index < characters.size()) {
+        if (characters[index] == '\n') { lines.emplace_back(); ++index; continue; }
+        if (characters[index] == ' ') { ++index; continue; }
+        std::vector<char32_t> word;
+        int word_width = 0;
+        while (index < characters.size() && characters[index] != ' ' && characters[index] != '\n') {
+            word.push_back(characters[index]);
+            word_width += advance(characters[index]);
+            ++index;
+        }
+        TextLine* line = &lines.back();
+        if (!line->characters.empty() && line->width + space + word_width > max_width) {
+            lines.emplace_back();
+            line = &lines.back();
+        }
+        if (!line->characters.empty()) { line->characters.push_back(' '); line->width += space; }
+        for (const char32_t character : word) {
+            const int width = advance(character);
+            if (!line->characters.empty() && line->width + width > max_width && word_width > max_width) {
+                lines.emplace_back();
+                line = &lines.back();
+            }
+            line->characters.push_back(character);
+            line->width += width;
+        }
+    }
+    return lines;
+}
+
+int aligned_x(const TextElement& text, int left, int max_width, int line_width)
+{
+    if (text.align == TextAlign::Center) return left + std::max(0, (max_width - line_width) / 2);
+    if (text.align == TextAlign::Right) return left + std::max(0, max_width - line_width);
+    return left;
+}
+
+// Police pixel : points en carres entiers de pixels, sans lissage, a partir de 1 pixel par point
+void draw_pixel_text(RasterImage& image, const TextElement& text, const std::string& value, double scale)
+{
+    const int left = static_cast<int>(text.x_mm * scale);
+    const int top = static_cast<int>(text.y_mm * scale);
+    const int max_width = std::max(1, static_cast<int>(text.width_mm * scale));
+    const int bottom = top + static_cast<int>(text.height_mm * scale);
+    const int dot = pixel_font_dot(text.font_size_mm, scale);
+    const int bold = text.bold ? std::max(1, dot / 2) : 0; // gras : chaque point elargi vers la droite
+    const auto advance = [&](char32_t character) { return (pixel_glyph(character).width + 1) * dot + bold; };
+    const std::vector<TextLine> lines = layout_text(decode_utf8(value), max_width, advance);
+    for (std::size_t row = 0; row < lines.size(); ++row) {
+        const int line_top = top + static_cast<int>(row) * kPixelFontLinePitch * dot;
+        if (line_top >= bottom) break;
+        int pen_x = aligned_x(text, left, max_width, lines[row].width);
+        for (const char32_t character : lines[row].characters) {
+            const PixelGlyph& glyph = pixel_glyph(character);
+            // accent a 2 px par point ou plus : demi-points en pente (aigu, grave, chapeau) au lieu d'une barre
+            if (glyph.accent != PixelAccent::None && dot >= 2) {
+                const int half = dot / 2;
+                // minuscule (ligne 1 vide) : accent descendu d'un demi-point, plus pres de la lettre
+                const int shift = glyph.rows[1] == 0 ? half : 0;
+                for (int x = 0; x < glyph.width; ++x) {
+                    const int part = accent_half(glyph, x);
+                    if (part < 0) continue;
+                    const int px = pen_x + x * dot;
+                    const int py = line_top + shift + (part == 2 ? dot - half : 0);
+                    fill_rect(image, px, py, px + dot + bold, py + (part == 0 ? dot : half), 0);
+                }
+            }
+            for (int y = 0; y < kPixelFontRows; ++y)
+                for (int x = 0; x < glyph.width; ++x)
+                    if (glyph.dot(x, y) && !(y == 0 && glyph.accent != PixelAccent::None && dot >= 2)) {
+                        const int px = pen_x + x * dot;
+                        const int py = line_top + y * dot;
+                        fill_rect(image, px, py, px + dot + bold, std::min(bottom, py + dot), 0);
+                    }
+            pen_x += advance(character);
+        }
+    }
+}
+
 void draw_text(RasterImage& image, const TextElement& text, const std::string& value, double scale)
 {
+    if (text.font == TextFont::Pixel) {
+        draw_pixel_text(image, text, value, scale);
+        return;
+    }
     const int left = static_cast<int>(text.x_mm * scale);
     const int top = static_cast<int>(text.y_mm * scale);
     const int max_width = std::max(1, static_cast<int>(text.width_mm * scale));
@@ -68,10 +160,12 @@ void draw_text(RasterImage& image, const TextElement& text, const std::string& v
     FT_Library library = nullptr;
     FT_Face face = nullptr;
     if (FT_Init_FreeType(&library) != 0) return;
+    // chasse fixe : DejaVu Sans Mono (gras synthetique), sinon la police normale
+    const bool mono = text.font == TextFont::Mono && !mono_font_path().empty();
     // gras : police grasse si disponible, sinon gras synthetique sur la police normale
-    const std::string& bold_path = text.bold ? bold_font_path() : std::string();
+    const std::string& bold_path = text.bold && !mono ? bold_font_path() : std::string();
     const bool synthetic_bold = text.bold && bold_path.empty();
-    const std::string& font_path = bold_path.empty() ? ui_font_path() : bold_path;
+    const std::string& font_path = mono ? mono_font_path() : bold_path.empty() ? ui_font_path() : bold_path;
     if (font_path.empty() || FT_New_Face(library, font_path.c_str(), 0, &face) != 0) face = nullptr;
     if (face == nullptr) {
         if (library) FT_Done_FreeType(library);
@@ -89,47 +183,15 @@ void draw_text(RasterImage& image, const TextElement& text, const std::string& v
         return load(character) ? static_cast<int>(face->glyph->advance.x >> 6) : 0;
     };
 
-    // 1. mise en page : coupure aux espaces (au milieu d'un mot seulement s'il est trop long)
-    struct Line { std::vector<char32_t> characters; int width = 0; };
-    std::vector<Line> lines(1);
-    const int space = advance(' ');
-    const std::vector<char32_t> characters = decode_utf8(value);
-    std::size_t index = 0;
-    while (index < characters.size()) {
-        if (characters[index] == '\n') { lines.emplace_back(); ++index; continue; }
-        if (characters[index] == ' ') { ++index; continue; }
-        std::vector<char32_t> word;
-        int word_width = 0;
-        while (index < characters.size() && characters[index] != ' ' && characters[index] != '\n') {
-            word.push_back(characters[index]);
-            word_width += advance(characters[index]);
-            ++index;
-        }
-        Line* line = &lines.back();
-        if (!line->characters.empty() && line->width + space + word_width > max_width) {
-            lines.emplace_back();
-            line = &lines.back();
-        }
-        if (!line->characters.empty()) { line->characters.push_back(' '); line->width += space; }
-        for (const char32_t character : word) {
-            const int width = advance(character);
-            if (!line->characters.empty() && line->width + width > max_width && word_width > max_width) {
-                lines.emplace_back();
-                line = &lines.back();
-            }
-            line->characters.push_back(character);
-            line->width += width;
-        }
-    }
+    // 1. mise en page
+    const std::vector<TextLine> lines = layout_text(decode_utf8(value), max_width, advance);
 
     // 2. dessin ligne par ligne selon l'alignement
     for (std::size_t row = 0; row < lines.size(); ++row) {
-        const Line& line = lines[row];
+        const TextLine& line = lines[row];
         const int pen_y = top + pixel_size + static_cast<int>(row) * line_height;
         if (pen_y - pixel_size >= bottom) break;
-        int pen_x = left;
-        if (text.align == TextAlign::Center) pen_x += std::max(0, (max_width - line.width) / 2);
-        else if (text.align == TextAlign::Right) pen_x += std::max(0, max_width - line.width);
+        int pen_x = aligned_x(text, left, max_width, line.width);
         for (const char32_t character : line.characters) {
             if (!load(character) || FT_Render_Glyph(face->glyph, FT_RENDER_MODE_NORMAL) != 0) continue;
             const FT_GlyphSlot glyph = face->glyph;
@@ -363,6 +425,14 @@ RasterImage render_template(const TemplateDocument& document)
         else draw_rotated_element(image, element, document, scale, rotation);
     }
     return image;
+}
+
+int pixel_font_dot(float font_size_mm, double scale)
+{
+    // taille de police = hauteur d'une ligne, comme a peu pres les autres polices : 7 points pour les accents,
+    // les capitales et les jambages. Toujours un nombre entier de pixels par point, au moins 1.
+    const double pixels = static_cast<double>(font_size_mm) * scale;
+    return std::max(1, static_cast<int>(std::lround(pixels / kPixelFontRows)));
 }
 
 PhysicalLabel physical_label_for(const LabelType& type, double pixels_per_mm)

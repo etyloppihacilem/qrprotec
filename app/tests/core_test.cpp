@@ -12,6 +12,7 @@
 #include "../src/net/websocket.hpp"
 #include "../src/render/label_types.hpp"
 #include "../src/render/raster.hpp"
+#include "../src/render/pixel_font.hpp"
 
 #include <cassert>
 #include <cstdlib>
@@ -23,6 +24,96 @@
 
 int main()
 {
+    // polices des textes : police enregistree seulement si elle change, police pixel en points entiers
+    {
+        std::string error;
+        qrprotec::TemplateDocument document;
+        document.name = "Polices";
+        qrprotec::TextElement sans{"font", 1.0f, 1.0f, 30.0f, 5.0f, 3.0f};
+        qrprotec::TextElement mono = sans;
+        mono.font = qrprotec::TextFont::Mono;
+        qrprotec::TextElement pixel = sans;
+        pixel.font = qrprotec::TextFont::Pixel;
+        document.elements.push_back({"a", qrprotec::ElementKind::Text, sans});
+        assert(qrprotec::serialize_template(document).find("\"font\": ") == std::string::npos);
+        document.elements.push_back({"b", qrprotec::ElementKind::Text, mono});
+        document.elements.push_back({"c", qrprotec::ElementKind::Text, pixel});
+        assert(qrprotec::save_template(document, "/tmp/qrprotec-fonts.json", error));
+        qrprotec::TemplateDocument back;
+        assert(qrprotec::load_template(back, "/tmp/qrprotec-fonts.json", error));
+        std::remove("/tmp/qrprotec-fonts.json");
+        assert(back.elements.size() == 3);
+        assert(std::get<qrprotec::TextElement>(back.elements[0].content).font == qrprotec::TextFont::Sans);
+        assert(std::get<qrprotec::TextElement>(back.elements[1].content).font == qrprotec::TextFont::Mono);
+        assert(std::get<qrprotec::TextElement>(back.elements[2].content).font == qrprotec::TextFont::Pixel);
+        assert(std::get<qrprotec::TextElement>(back.elements[2].content).text == "font");
+        assert(qrprotec::text_font_from_id("inconnue") == qrprotec::TextFont::Sans);
+
+        // glyphes : tout l'ASCII imprimable et les accents du francais, dans leur grille
+        for (char32_t c = 32; c < 127; ++c) assert(qrprotec::pixel_font_has(c));
+        for (const char32_t c : std::u32string(U"àâäéèêëîïôöùûüÿçÀÂÄÉÈÊËÎÏÔÖÙÛÜŸÇœŒ°€«»□…"))
+            assert(qrprotec::pixel_font_has(c));
+        for (const char32_t c : std::u32string(U"éÉèçî")) {
+            const qrprotec::PixelGlyph& glyph = qrprotec::pixel_glyph(c);
+            assert(glyph.width >= 1 && glyph.width <= 5);
+            assert(c == U'ç' ? glyph.rows[6] != 0 : glyph.rows[0] != 0); // accent en ligne 0, cedille en 6
+        }
+        assert(!qrprotec::pixel_font_has(U'ж') && qrprotec::pixel_glyph(U'ж').rows == qrprotec::pixel_glyph(U'?').rows);
+        // plus petite taille : 1 pixel par point a 8 px/mm, ligne de 8 px ; plus grand : multiples entiers
+        assert(qrprotec::pixel_font_dot(0.5f, 8.0) == 1 && qrprotec::pixel_font_dot(0.875f, 8.0) == 1);
+        assert(qrprotec::pixel_font_dot(1.75f, 8.0) == 2 && qrprotec::pixel_font_dot(3.0f, 8.0) == 3);
+
+        // rendu : « E » a 1 px par point = exactement son dessin de 3 x 5, sans lissage
+        qrprotec::TemplateDocument tiny;
+        tiny.media.width_mm = 2.0;
+        tiny.media.height_mm = 1.0;
+        tiny.media.pixels_per_mm = 8.0;
+        qrprotec::TextElement letter{"E", 0.0f, 0.0f, 2.0f, 1.0f, 0.875f};
+        letter.font = qrprotec::TextFont::Pixel;
+        tiny.elements.push_back({"e", qrprotec::ElementKind::Text, letter});
+        const qrprotec::RasterImage image = qrprotec::render_template(tiny);
+        assert(image.width == 16 && image.height == 8);
+        const qrprotec::PixelGlyph& e = qrprotec::pixel_glyph(U'E');
+        int black = 0;
+        for (int y = 0; y < image.height; ++y)
+            for (int x = 0; x < image.width; ++x) {
+                const bool expected = x < e.width && y < qrprotec::kPixelFontRows && e.dot(x, y);
+                assert((image.at(x, y) == 0) == expected);
+                black += image.at(x, y) == 0;
+            }
+        assert(black == 10); // ###/#../##./#../###
+        // deux lignes de texte a 1 px par point : 16 px de haut
+        tiny.media.height_mm = 2.0;
+        std::get<qrprotec::TextElement>(tiny.elements[0].content).text = "E\nE";
+        std::get<qrprotec::TextElement>(tiny.elements[0].content).height_mm = 2.0f;
+        const qrprotec::RasterImage two = qrprotec::render_template(tiny);
+        for (int y = 0; y < 8; ++y)
+            for (int x = 0; x < 3; ++x) assert(two.at(x, y) == two.at(x, y + 8));
+        // chasse fixe : « iii » et « MMM » de meme largeur
+        qrprotec::TemplateDocument fixed;
+        fixed.media.width_mm = 30.0;
+        fixed.media.height_mm = 10.0;
+        qrprotec::TextElement narrow{"iii", 0.0f, 0.0f, 30.0f, 5.0f, 3.0f};
+        narrow.font = qrprotec::TextFont::Mono;
+        qrprotec::TextElement wide = narrow;
+        wide.text = "MMM";
+        wide.y_mm = 5.0f;
+        fixed.elements.push_back({"n", qrprotec::ElementKind::Text, narrow});
+        fixed.elements.push_back({"w", qrprotec::ElementKind::Text, wide});
+        const qrprotec::RasterImage both = qrprotec::render_template(fixed);
+        const auto right_edge = [&](int top, int bottom) {
+            int edge = -1;
+            for (int y = top; y < bottom; ++y)
+                for (int x = 0; x < both.width; ++x)
+                    if (both.at(x, y) == 0) edge = std::max(edge, x);
+            return edge;
+        };
+        const int narrow_edge = right_edge(0, 40);
+        const int wide_edge = right_edge(40, 80);
+        assert(narrow_edge > 0 && wide_edge > 0);
+        // dernier i centre dans sa case, dernier M la remplit : la difference reste sous une demi-case (~7 px)
+        assert(wide_edge - narrow_edge < 8);
+    }
     // wifi de secours de la borne : fichier d'etat de qrprotec-hotspot et QR code « rejoindre ce wifi »
     {
         const qrprotec::HotspotState state = qrprotec::parse_hotspot_state(
