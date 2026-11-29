@@ -810,7 +810,7 @@ class SettingsWindow final : public AppWindow {
         });
       }
       help_marker("Listes de départ (« Partir avec un lot ») : décoché (par défaut), on fait confiance aux secouristes, "
-                  "l'étiquette de chaque lot suffit et on touche « Vérif recommandée » au retour sur ce qui a servi. "
+                  "l'étiquette de chaque lot suffit et on note au fil du poste ce qui a servi (« Noter le réassort »). "
                   "Coché, chaque lot non scellé pris doit être vérifié (complet) avant de valider le départ. Jamais "
                   "pour un lot scellé.");
       bool restock_recommended = server_rules_["restock_verif_recommended"].boolean();
@@ -861,6 +861,7 @@ class SettingsWindow final : public AppWindow {
               server_rules_ = result.data;
               app.notify("Crédit de confiance : " + nb(server_rules_["restock_credit_outings"].integer(), "sortie")
                          + ", " + nb(server_rules_["restock_credit_days"].integer(), "jour")
+                         + ", " + nb(server_rules_["restock_credit_items"].integer(), "item réassorti", "items réassortis")
                          + " depuis la dernière vérif complète.");
             });
           }
@@ -868,8 +869,29 @@ class SettingsWindow final : public AppWindow {
         ImGui::Indent();
         credit_input("Sorties sans vérif complète", "restock_credit_outings", 50);
         credit_input("Jours depuis la dernière vérif complète", "restock_credit_days", 365);
+        credit_input("Items réassortis sans vérif complète", "restock_credit_items", 500);
+        help_marker("Fiabilité du réassort : plus on a remis d'items dans le lot depuis sa dernière vérif complète, "
+                    "moins le compte est sûr. Au-delà de ce nombre, vérif recommandée.");
         ImGui::Unindent();
       }
+      bool used_managers = server_rules_["used_button_managers"].boolean();
+      if (ImGui::Checkbox("Bouton « Vérif recommandée » sur les fiches (gestion et admin)", &used_managers)) {
+        Json body;
+        body["used_button_managers"] = used_managers;
+        app.api.patch("/api/server-settings/", body, [this, &app](const ApiResult &result) {
+          if (!result.ok) {
+            app.notify("Règles du serveur : " + result.error, true);
+            return;
+          }
+          server_rules_            = result.data;
+          app.used_button_managers = server_rules_["used_button_managers"].boolean();
+          app.notify(app.used_button_managers ? "Bouton « Vérif recommandée » affiché à la gestion et aux admins."
+                                              : "Bouton « Vérif recommandée » masqué : on note le réassort.");
+        });
+      }
+      help_marker("Le réassort se note au fil du poste (« Noter le réassort ») : le bouton « Vérif recommandée » (lot "
+                  "utilisé) ne sert plus aux secouristes. Coché, il reste sur les fiches de lot pour la gestion et "
+                  "les admins. « Vérif nécessaire » (rouge) leur reste toujours.");
       {
         // valeur en cours de saisie gardee d'une image a l'autre, envoyee a la fin de la saisie
         static int  storage_outings = 10;

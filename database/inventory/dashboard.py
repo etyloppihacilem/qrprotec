@@ -24,7 +24,8 @@ oranges de toutes les sections : ce qui merite l'attention d'abord.
 Score de réassort : un réassort (items ranges dans un lot sans vérif complète) est « utile » si la vérif suivante du lot
 le trouve complet. Une vérif suivante incomplète dit que le réassort n'a pas suffi (il manquait déjà des items, ou le
 mauvais matériel a été mis) ; un item réassorti introuvable à la vérif suivante a été rangé ailleurs. Les items en plus
-(au-delà de l'attendu) qui restent dans les lots montrent des réassorts trop généreux.
+(au-delà de l'attendu) qui restent dans les lots montrent des réassorts trop généreux. Les réassorts notés en poste
+(« Noter le réassort ») et pas faits 24 h après la dernière note font baisser le score : la liste a été oubliée.
 """
 
 from __future__ import annotations
@@ -43,7 +44,8 @@ from .idendity import SOURCE_VERIFIED
 from .journal import pl, plural
 from .models import (
     Checklist, ChecklistStatus, ItemMovement, Items, ItemStatus, Lots, MovementKind, Operation, OperationKind,
-    ProblemReport, ReportResolution, ReportStatus, Secouristes, Verifs, VerifItem, VerifResult, qrprotec_setting,
+    ProblemReport, ReportResolution, ReportStatus, RestockNote, Secouristes, Verifs, VerifItem, VerifResult,
+    qrprotec_setting,
 )
 from .reports import target_name
 from .tasks import LIST_RETURN_DAYS
@@ -56,6 +58,8 @@ MONTHS = 12
 TOP = 8  # lignes des tableaux
 RESTOCK_WARN = 70  # score de réassort (%) : orange en dessous
 RESTOCK_BAD = 50   # rouge en dessous
+RESTOCK_LATE_HOURS = 24  # reassort note en poste toujours pas fait apres ce delai : en retard (score de reassort)
+RESTOCK_LATE = timedelta(hours=RESTOCK_LATE_HOURS)
 VALID_WARN = 90    # lots valides (%)
 VALID_BAD = 70
 SCORE_WARN = 75  # scores globaux de fonctionnement : orange en dessous
@@ -77,7 +81,7 @@ EXPIRY_LATER_DAYS = 90
 OPERATION_HELP = {
     OperationKind.VERIF: 'Vérif d\'un lot : ses items scannés et comparés à ce qui est attendu.',
     OperationKind.STOCK_VERIF: 'Vérif d\'un rangement du stock (ou du stock sans rangement).',
-    OperationKind.RESTOCK: 'Items rangés dans un lot sans vérif complète (le lot passe en « vérif recommandée »).',
+    OperationKind.RESTOCK: 'Items rangés dans un lot sans vérif complète (réassort noté en poste ou ajout au lot).',
     OperationKind.REMOVE: 'Items sortis d\'un lot et remis dans le stock.',
     OperationKind.SEAL: 'Scellé posé sur un lot vérifié complet.',
     OperationKind.UNSEAL: 'Scellé d\'un lot ouvert (étiquette d\'ouverture, ajout ou retrait de matériel).',
@@ -283,6 +287,8 @@ def _restock_section(rows: list[dict[str, Any]], start: datetime, keys: list[str
     operations = list(Operation.objects.filter(kind=OperationKind.RESTOCK, at__gte=start, cancelled_by__isnull=True,
                                                lot__isnull=False, lot__lot_type__storage=False)
                       .order_by('at').values('id', 'at', 'lot_id', 'lot_name', 'details'))
+    # fin d'un reassort note : les items consommes retires du lot sont sur une ligne a part (rien de range)
+    operations = [row for row in operations if row['details'].get('count', 1) or not row['details'].get('consumed')]
     lot_ids = {row['lot_id'] for row in operations}
     verifs: defaultdict[str, list[Verifs]] = defaultdict(list)
     for verif in Verifs.objects.filter(lot_id__in=lot_ids, datetime__gte=start).order_by('datetime', 'id'):
@@ -322,12 +328,37 @@ def _restock_section(rows: list[dict[str, Any]], start: datetime, keys: list[str
         part['tiles'].append(tile(lost_total, pl(lost_total, 'item introuvable', 'items introuvables'),
                                   'réassortis puis absents à la vérif suivante', 'warn'))
     lost_share = percent(lost_total, sum(len(operation['details'].get('items', [])) for operation, _ in results))
-    # score global : reassorts complets ensuite, moins la part d'items reassortis introuvables
-    score(part, 'Réassorts', None if restock_score is None else max(0, restock_score - (lost_share or 0)),
-          'réassorts qui laissent le lot complet à la vérif suivante, moins les items réassortis introuvables',
+    # reassort note en poste (« Noter le réassort », restock_notes) : part des reassorts faits depuis une liste, et
+    # listes oubliees (reassort toujours pas fait RESTOCK_LATE apres la derniere note)
+    noted = sum(1 for row in operations if row['details'].get('noted_restock'))
+    noted_share = percent(noted, len(operations))
+    now = timezone.now()
+    todo: dict[str, datetime] = {}
+    for lot_id, updated in RestockNote.objects.filter(lot__active=True).values_list('lot_id', 'updated'):
+        todo[lot_id] = max(todo.get(lot_id, updated), updated)
+    late = sum(1 for updated in todo.values() if now - updated > RESTOCK_LATE)
+    late_share = percent(late, len(lot_ids | set(todo)))
+    if todo:
+        part['tiles'].append(tile(len(todo), 'réassort à faire' if len(todo) == 1 else 'réassorts à faire',
+                                  (f"dont {late} en retard (plus de {RESTOCK_LATE_HOURS} h)" if late
+                                   else 'listes notées en poste'), 'warn' if late else ''))
+    if operations:
+        part['tiles'].append(tile(f"{noted_share} %", 'réassorts notés',
+                                  f"{noted} sur {len(operations)} faits depuis la liste notée en poste"))
+    if late:
+        part['lines'].append(line(f"{plural(late, 'lot')} {pl(late, 'attend', 'attendent')} son réassort depuis plus de "
+                                  f"{RESTOCK_LATE_HOURS} h : la liste notée en poste n'a pas été remise dans le lot.",
+                                  'warn'))
+    # score global : reassorts complets ensuite, moins la part d'items reassortis introuvables et des reassorts
+    # notes oublies
+    score(part, 'Réassorts', None if restock_score is None else max(0, restock_score - (lost_share or 0) - (late_share or 0)),
+          'réassorts qui laissent le lot complet à la vérif suivante, moins les items réassortis introuvables et les '
+          'réassorts notés en poste pas encore faits',
           [f"{restock_score} % des réassorts complets à la vérif suivante" if restock_score is not None
            else 'pas encore de réassort suivi d\'une vérif']
-          + ([f"{lost_share} % des items réassortis introuvables ensuite"] if lost_share else []))
+          + ([f"{lost_share} % des items réassortis introuvables ensuite"] if lost_share else [])
+          + ([f"{late_share} % des lots avec un réassort noté en retard"] if late_share else [])
+          + ([f"{noted_share} % des réassorts faits depuis la liste notée"] if noted_share is not None else []))
     if restock_score is not None:
         failed = len(results) - len(useful)
         if failed:

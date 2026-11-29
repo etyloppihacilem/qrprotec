@@ -105,6 +105,8 @@
     <div id="info" class="info empty">Scannez l'étiquette d'un lot, un item ou votre badge.</div>
     <!-- Reassort d'une vérif incomplete, scan du reassort : ce qu'il reste a ranger, lot par lot (web/app/restock.js) -->
     <div id="restock-banner" class="restock-banner" hidden></div>
+    <!-- « Faire le réassort » : ce qui a ete note en poste, a scanner en le remettant (web/app/restock-notes.js) -->
+    <div id="restock-mode" class="restock-mode" hidden></div>
     <!-- Vérif à plusieurs : participants connectes, ou autre vérif en cours sur le meme lot -->
     <div id="team" class="team" hidden></div>
     <nav id="tabs" role="tablist">
@@ -143,7 +145,11 @@
     <div id="fiche-body"></div>
     <footer id="fiche-actions">
       <button id="fiche-add" class="secondary" type="button" hidden></button>
-      <button id="fiche-launch" class="primary big" type="button">Faire la vérif</button>
+      <!-- reassort note en poste : « Faire la vérif » se coupe en deux, « Faire le réassort » a cote (web/app/restock-notes.js) -->
+      <div id="fiche-launch-row">
+        <button id="fiche-launch" class="primary big" type="button">Faire la vérif</button>
+        <button id="fiche-restock" class="warning big" type="button" hidden>Faire le réassort</button>
+      </div>
       <!-- fiche d'un lot : « Partir avec ce lot » et « J'ai utilisé du matériel » sous la vérif (pas en haut de la
            fiche : le bouton de la vérif passait inaperçu tout en bas) -->
       <div id="fiche-more"></div>
@@ -498,6 +504,8 @@
   <dialog id="poste-qr"><div id="poste-qr-body"></div><button type="button" class="primary" id="poste-qr-close">Fermer</button></dialog>
   <!-- connexion d'un poste non kiosk par la passkey du navigateur de l'ordinateur (poste?r=...) -->
   <dialog id="poste-browser"><div id="poste-browser-body"></div><button type="button" id="poste-browser-close">Fermer</button></dialog>
+  <!-- « Noter le réassort » : liste partagee du materiel consomme en poste, en direct (web/app/restock-notes.js) -->
+  <dialog id="notes" class="notes-dialog"><div id="notes-body"></div></dialog>
   <dialog id="report"><div id="report-body"></div><button type="button" class="primary" id="report-close">OK</button></dialog>
   <!-- compte rendu d'une vérif passée (liste « Vérifs récentes ») -->
   <dialog id="verif-report"><div id="verif-report-body"></div><button type="button" class="primary" id="verif-report-close" autofocus>Fermer</button></dialog>
@@ -533,6 +541,7 @@
   <script src="web/app/gestion.js" defer></script>
   <script src="web/app/fiches.js" defer></script>
   <script src="web/app/reports.js" defer></script>
+  <script src="web/app/restock-notes.js" defer></script>
   <script src="web/app/lists.js" defer></script>
   <script src="web/app/depart.js" defer></script>
   <script src="web/app/list-detail.js" defer></script>

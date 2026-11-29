@@ -199,6 +199,8 @@ def clean_state(message: dict[str, Any]) -> dict[str, Any] | None:
         'count': _number(message.get('count')),
         'remaining': _number(message.get('remaining')),
         'optional': bool(message.get('optional')),  # du materiel facultatif dans la vérif
+        # ecran de scan ouvert pour « Faire le réassort » (restock_notes) : pas une vérif du lot
+        'restock': bool(message.get('restock')),
     }
 
 
@@ -403,6 +405,22 @@ class LiveHub:
             watchers = list(self.watchers)
         for websocket in watchers:
             websocket.send_json(message)
+        # vérifs en cours, pour les ecrans des lots (« Vérif en cours », plus de reassort pendant ce temps)
+        from .restock_notes import hub as notes_hub
+        notes_hub.live_changed(self.verifying())
+
+    def verifying(self) -> list[dict[str, Any]]:
+        """Vérifs en cours (pas terminees, pas un reassort) : [{"lots": [lot de depart, lots dont la cle est connue],
+        "who"}]. Un lot est en vérif si lui ou un lot qui le contient y figure."""
+        rows = []
+        with self.lock:
+            for session in self.sessions.values():
+                state = session.state
+                if session.done or not state or state.get('restock'):
+                    continue
+                lots = list(dict.fromkeys([state['lot']['id'], *session.lots]))
+                rows.append({'lots': lots, 'who': session.who})
+        return sorted(rows, key=lambda row: row['lots'])
 
     def _nearby(self, session: LiveSession) -> list[Any]:
         """Autres verifs en cours sur le meme lot global : on peut les rejoindre depuis le scanner."""

@@ -11,6 +11,7 @@ async function boot() {
     state.declaredAllowed = !!health.declared_identity;
     state.antennaName = health.antenna_name || ''; // case « Certifié par le TECH ... » des rapports d'etat
     state.restockRecommends = health.restock_verif_recommended !== false;
+    state.usedButtonManagers = !!health.used_button_managers;
     state.serverVersion = health.version || '';
     renderVersion();
     render();

@@ -262,6 +262,7 @@ add_executable(${PROJECT_NAME}
     src/app/hub.cpp
     src/app/feedback.cpp
     src/app/label_prints.cpp
+    src/app/restock_notes.cpp
     src/app/poste_actions.cpp
     src/app/labels.cpp
     src/app/print_queue.cpp

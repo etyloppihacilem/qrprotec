@@ -952,6 +952,9 @@ LotStatus lot_status(const Json &lot) {
   // lot d'un referentiel (B+) : des lignes de la liste ne sont dans aucun de ses sacs (serializers.lot_state)
   if (lot["unplaced"].size() > 0)
     return LotStatus::Unplaced;
+  // « Vérif nécessaire » demandee par la gestion ou un admin : rouge, meme scelle, jusqu'a la prochaine verif
+  if (lot["verif_required"].boolean())
+    return LotStatus::Required;
   if (lot["is_sealed"].boolean())
     return lot["expired_count"].integer() > 0 ? LotStatus::SealedExpired : LotStatus::Sealed;
   if (lot["last_verif"].is_null()) // sous-lot facultatif : son lot parent se valide sans lui
@@ -961,7 +964,14 @@ LotStatus lot_status(const Json &lot) {
   // type a scelle obligatoire : rouge tant qu'un nouveau scelle n'est pas pose
   if (lot["seal_required"].boolean())
     return lot["verif_recommended"].boolean() ? LotStatus::SealOpened : LotStatus::MustSeal;
+  // materiel consomme en poste, note : orange, le rouge l'emporte (il exige une vérif complete)
+  if (lot["restock_todo"].integer() > 0)
+    return LotStatus::RestockTodo;
   return lot["verif_recommended"].boolean() ? LotStatus::Recommended : LotStatus::Verified;
+}
+
+bool lot_warn(LotStatus status) {
+  return status == LotStatus::Recommended || status == LotStatus::RestockTodo;
 }
 
 bool lot_ok(LotStatus status) {
@@ -969,7 +979,7 @@ bool lot_ok(LotStatus status) {
 }
 
 StateKind lot_state_kind(LotStatus status) {
-  if (status == LotStatus::Recommended)
+  if (lot_warn(status))
     return StateKind::Warn;
   if (status == LotStatus::Optional)
     return StateKind::None;
@@ -977,7 +987,7 @@ StateKind lot_state_kind(LotStatus status) {
 }
 
 ImVec4 lot_status_color(LotStatus status) {
-  if (status == LotStatus::Recommended)
+  if (lot_warn(status))
     return colors::orange;
   if (status == LotStatus::Optional)
     return colors::grey; // facultatif : ni a faire ni un probleme
@@ -997,6 +1007,8 @@ const char *lot_status_label(LotStatus status) {
     case LotStatus::Optional: return "○ Facultatif";
     case LotStatus::Unusable: return "✘ Non utilisable (signalé)";
     case LotStatus::Unplaced: return "✘ Liste pas toute dans les sacs";
+    case LotStatus::Required: return "✘ Vérif nécessaire";
+    case LotStatus::RestockTodo: return "! Réassort à faire";
   }
   return "";
 }
@@ -1058,6 +1070,20 @@ std::string lot_status_banner(const Json &lot) {
       return banner;
     }
     case LotStatus::MustSeal: return "✘ LOT VÉRIFIÉ, DOIT ÊTRE SCELLÉ – posez un nouveau scellé";
+    case LotStatus::Required: {
+      banner = "✘ VÉRIF NÉCESSAIRE";
+      if (!lot["verif_required_by"].str().empty())
+        banner += " – demandée par " + lot["verif_required_by"].str();
+      if (const auto when = Date::parse(lot["verif_required_at"].str()))
+        banner += " le " + when->display();
+      return banner;
+    }
+    case LotStatus::RestockTodo: {
+      long long total = 0;
+      for (const Json &note : lot["restock_notes"].items())
+        total += note["quantity"].integer();
+      return "! RÉASSORT À FAIRE – " + nb(total, "item noté", "items notés") + " en poste, à remettre dans le lot";
+    }
     case LotStatus::Unusable: return "✘ LOT NON UTILISABLE – signalé, voir les signalements";
     case LotStatus::Unplaced:
       return "✘ " + nb(static_cast< long long >(lot["unplaced"].size()), "LIGNE", "LIGNES") + " DE LA LISTE DANS AUCUN SAC – onglet Répartition";

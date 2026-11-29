@@ -86,7 +86,12 @@ def server_settings(request: Request) -> Response:
             settings_row.restock_verif_recommended = bool(request.data['restock_verif_recommended'])
             changes.append('réassort : lot ' + ('en vérif recommandée' if settings_row.restock_verif_recommended
                                                 else 'au vert sous le crédit de confiance'))
-        for field, label, top in (('restock_credit_outings', 'sorties', 50), ('restock_credit_days', 'jours', 365)):
+        if 'used_button_managers' in request.data:
+            settings_row.used_button_managers = bool(request.data['used_button_managers'])
+            changes.append('bouton « Vérif recommandée » des fiches de lot ' + (
+                'affiché à la gestion et aux admins' if settings_row.used_button_managers else 'masqué'))
+        for field, label, top in (('restock_credit_outings', 'sorties', 50), ('restock_credit_days', 'jours', 365),
+                                  ('restock_credit_items', 'items réassortis', 500)):
             if field in request.data:
                 try:
                     value = int(request.data[field])
@@ -125,6 +130,8 @@ def server_settings(request: Request) -> Response:
                        restock_verif_recommended=settings_row.restock_verif_recommended,
                        restock_credit_outings=settings_row.restock_credit_outings,
                        restock_credit_days=settings_row.restock_credit_days,
+                       restock_credit_items=settings_row.restock_credit_items,
+                       used_button_managers=settings_row.used_button_managers,
                        storage_verif_outings=settings_row.storage_verif_outings)
     return Response(ser.server_settings_dict(settings_row))
 

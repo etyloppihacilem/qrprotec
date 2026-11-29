@@ -69,6 +69,7 @@ void App::refresh_server_rules() {
     // ancien serveur sans le reglage : verif recommandee (comportement d'avant)
     const Json &restock = result.data["restock_verif_recommended"];
     restock_verif_recommended = !restock.is_bool() || restock.boolean();
+    used_button_managers      = result.data["used_button_managers"].boolean();
     poste_key         = result.data["poste"].boolean();
     server_version    = result.data["version"].str();
     // code de l'antenne devant les codes imprimes : garde dans les reglages pour lire les etiquettes hors connexion

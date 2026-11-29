@@ -673,6 +673,8 @@ function render() {
       : 'Le réassort est fait : la vérif est complète.';
     $('#restock').hidden = true;
   }
+  // « Faire le réassort » (restock-notes.js) : bandeau de ce qui est note, bouton du reassort
+  if (!out) renderRestockMode(); else $('#restock-mode').hidden = true;
   live.publish(liveSnapshot(remaining));
   renderTeam();
   setTimeout(maybeVerifHelp, 0); // apres le rendu (et la fermeture eventuelle des popups de connexion)

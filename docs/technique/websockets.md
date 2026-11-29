@@ -496,6 +496,20 @@ quand les autres sont partis, fusion du même lot global, même personne sur deu
 enregistrée sans participant, état borné. Le transport lui-même (`WebSocket`, vrai serveur sur un port
 libre) est testé avec le téléphone-douchette.
 
+## Réassort noté en poste : `/ws/restock`
+
+`restock_notes.NotesWatchers` (`restock_notes.hub`), à part de `/ws/live` : tout client (web ou
+poste) s'y abonne sans s'identifier et ne fait que recevoir.
+
+- `{"type":"changed","lots":[...]}` : la liste de réassort de ces lots a changé (envoyé après le
+  commit) ; le client relit la fiche ouverte, la liste des lots, la liste de matériel ouverte.
+- `{"type":"verifs","verifs":[{"lots":[...],"who":"Jeanne"}]}` : vérifs en cours (`LiveHub.verifying`,
+  à chaque `broadcast`), sans les écrans de réassort (`state.restock`) ; envoyé aussi à la connexion.
+  Les clients en déduisent « Vérif en cours » sur la fiche ; hors connexion, ils se fient à
+  `verif_live` du lot.
+
+Un serveur plus ancien répond 404 : le poste arrête d'essayer et relit les lots toutes les 2 minutes.
+
 ## Modifier le protocole
 
 - Un nouveau champ publié par la page de scan doit être ajouté **à la fois** à `liveSnapshot`

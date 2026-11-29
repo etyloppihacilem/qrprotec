@@ -298,6 +298,37 @@ des lots). Il peut aussi cocher **Réserve** : ce rangement, et tout ce qu'il co
 proposé tant qu'un autre rangement a l'objet, pour que les secouristes prennent d'abord ailleurs.
 S'il n'en reste plus que dans la réserve, elle est proposée (« · réserve » après son nom).
 
+## Noter le réassort en poste
+
+Pendant le poste, chacun note ce qu'il prend dans un lot, au lieu d'essayer de s'en souvenir à la fin.
+La liste est **partagée** : tous les secouristes connectés voient la même, mise à jour en direct sur
+les téléphones et au poste.
+
+- **Noter le réassort** (fiche du lot, au téléphone ou au poste, fenêtre **Lots**) : cherchez l'item
+  utilisé et ajoutez-le ; − et + corrigent la quantité. Il faut être connecté. Les types du lot sont
+  proposés en premier, mais n'importe quel type d'item peut être noté.
+- Le lot passe en **orange « Réassort à faire »** tant que la liste n'est pas vide. Un état rouge
+  (incomplet, vérif nécessaire…) l'emporte toujours : il demande une vérif complète.
+- À la fin du poste, **Faire le réassort** (à côté de **Lancer une vérif**) ouvre l'écran de scan :
+  scannez chaque item remis dans le lot, puis **Valider le réassort**. Les items notés sont retirés de
+  l'inventaire, les nouveaux comptés dans le lot. Un item scanné qui n'était pas noté est ajouté
+  normalement. Ce qui n'a pas pu être remis reste sur la liste (le lot passe rouge s'il lui manque
+  quelque chose).
+- Un réassort ne demande jamais de vérif complète : en urgence, le lot repart. Qu'il redevienne vert
+  ou passe en vérif recommandée dépend du réglage **Réassort : vérif recommandée pour les suivants**
+  et du crédit de confiance (plus on a réassorti d'items depuis la dernière vérif complète, moins le
+  compte est fiable).
+- **Vérif en cours** : la fiche du lot l'indique (« Vérif en cours (Jeanne) »). Pendant ce temps, pas
+  de réassort ni de note : la vérif s'en charge. Une vérif incomplète remplace la liste par ce qui
+  manque vraiment ; une vérif complète la vide.
+- **Retour de poste** : la liste de matériel rentrée montre une étape **Réassort** qui reprend la liste
+  de chaque lot pris, avec **Faire le réassort** pour chacun.
+- Les réassorts apparaissent dans **Vérifs récentes**, avec leur résumé.
+
+La gestion et les admins ont aussi **Vérif nécessaire** sur la fiche : le lot passe rouge jusqu'à une
+vérif complète. Le bouton **Vérif recommandée** (lot utilisé) ne leur est montré que si le réglage
+**Bouton « Vérif recommandée » sur les fiches (gestion et admin)** est coché (Règles du serveur).
+
 ## Réassort : ajouter du matériel sans tout vérifier
 
 Au retour d'intervention, quand on remet dans le sac ce qui a été utilisé :
