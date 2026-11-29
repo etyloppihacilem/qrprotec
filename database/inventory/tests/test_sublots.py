@@ -883,6 +883,37 @@ class SubLotTests(SubLotCase):
         self.assertEqual(body['types']['inconn'], [])
         self.assertEqual(self.call('POST', '/api/stock/where/', {'types': 'compre'}, local=False)[0], 400)
 
+    def test_restock_where_skips_reserve(self) -> None:
+        """Une reserve (et ce qu'elle contient) n'est proposee pour un type que si aucun autre rangement n'en a."""
+        code, body = self.call('POST', '/api/lot-types/', {'type': 'reser1', 'name': 'Réserve', 'storage': True,
+                                                           'storage_kind': 'pièce', 'storage_reserve': True})
+        reserve = body['created_lot']
+        self.assertTrue(reserve['storage_reserve'])
+        code, body = self.call('POST', '/api/lot-types/', {'type': 'carto1', 'name': 'Carton 1', 'storage': True,
+                                                           'parent': reserve['id']})
+        carton = body['created_lot']
+        self.assertFalse(carton['storage_reserve'])
+        code, body = self.call('POST', '/api/lot-types/', {'type': 'armoi1', 'name': 'Armoire 1', 'storage': True})
+        armoire = body['created_lot']
+        soon = [item.iid for item in self.create(self.compresses, self.today + timedelta(days=20), 2)]
+        late = [item.iid for item in self.create(self.compresses, self.today + timedelta(days=400), 3)]
+        o2 = [item.iid for item in self.create(self.o2, None, 2)]
+        self.call('POST', f"/api/lots/{carton['id']}/add/", {'items': soon + o2, 'user': 'M001'})
+        self.call('POST', f"/api/lots/{armoire['id']}/add/", {'items': late, 'user': 'M001'})
+        code, body = self.call('POST', '/api/stock/where/', {'types': ['compre', 'bouo2x']}, local=False)
+        # compresses : l'armoire seule, meme si celles du carton de la reserve periment plus tot
+        self.assertEqual([row['name'] for row in body['types']['compre']], ['Armoire 1'])
+        # oxygene : seulement dans la reserve, elle est proposee (marquee reserve)
+        self.assertEqual([(row['name'], row['reserve']) for row in body['types']['bouo2x']], [('Carton 1', True)])
+        # plus une reserve : le carton revient en tete pour les compresses
+        code, body = self.call('PATCH', f"/api/lots/{reserve['id']}/update/", {'storage_reserve': False})
+        self.assertFalse(body['storage_reserve'])
+        code, body = self.call('POST', '/api/stock/where/', {'types': ['compre']}, local=False)
+        self.assertEqual([row['name'] for row in body['types']['compre']], ['Carton 1', 'Armoire 1'])
+        # un lot ordinaire n'est jamais une reserve
+        code, body = self.call('PATCH', f"/api/lots/{self.soin['id']}/update/", {'storage_reserve': True})
+        self.assertFalse(body['storage_reserve'])
+
     def test_storage_is_unique_without_requirements_nor_expiry(self) -> None:
         code, body = self.call('POST', '/api/lot-types/', {'type': 'armoi1', 'name': 'Armoire 1', 'storage': True})
         self.assertTrue(body['unique'])

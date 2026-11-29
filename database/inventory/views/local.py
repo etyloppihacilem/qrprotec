@@ -710,6 +710,7 @@ def lot_types(request: Request) -> Response:
             if storage:
                 lot.storage_kind = storage_kind_value(data.get('storage_kind'))
                 lot.storage_location = ' '.join(str(data.get('storage_location') or '').split())[:200]
+                lot.storage_reserve = bool(data.get('storage_reserve', False))
             lot.parent = parse_parent(lot, data.get('parent'))
             lot.save()
         journal.record(OperationKind.CATALOG, identity, f'type de lot créé : {lot_type}' + (' (lot unique)' if unique else ''),
@@ -1457,6 +1458,8 @@ def lot_update(request: Request, lot_id: str) -> Response:
         lot.storage_kind = storage_kind_value(data['storage_kind'])
     if 'storage_location' in data and lot.lot_type.storage and not lot.is_stock:
         lot.storage_location = ' '.join(str(data['storage_location'] or '').split())[:200]
+    if 'storage_reserve' in data and lot.lot_type.storage and not lot.is_stock:
+        lot.storage_reserve = bool(data['storage_reserve'])
     if 'spare' in data:
         lot.spare = bool(data['spare']) and lot.lot_type.part_of_id is not None
     if 'parent' in data or 'spare' in data:
@@ -1496,6 +1499,8 @@ def lot_update(request: Request, lot_id: str) -> Response:
         changes.append(f'genre : {lot.storage_kind}')
     if 'storage_location' in data and lot.lot_type.storage and not lot.is_stock:
         changes.append('où trouver le rangement')
+    if 'storage_reserve' in data and lot.lot_type.storage and not lot.is_stock:
+        changes.append('réserve' if lot.storage_reserve else 'plus une réserve')
     if 'optional' in data:
         changes.append('facultatif à la vérif' if lot.optional else 'obligatoire à la vérif')
     if 'hidden_in_verif' in data:

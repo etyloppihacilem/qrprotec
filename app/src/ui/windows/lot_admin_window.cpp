@@ -438,6 +438,16 @@ class LotAdminWindow final : public AppWindow {
       input_limited(id, value, 200, "ex : sous-sol, porte du fond à gauche");
     }
 
+    // Rangement de reserve (Lots.storage_reserve) : le reassort du front web n'y envoie que si aucun autre rangement
+    // n'a l'item, pour que les secouristes vident d'abord les autres
+    static void storage_reserve_field(const char *id, bool &value) {
+      ImGui::Checkbox(id, &value);
+      ImGui::SameLine();
+      help_marker("Pendant le réassort d'une vérif incomplète, le téléphone ne propose pas ce rangement (ni ce qu'il "
+                  "contient) tant qu'un autre rangement a l'item : les secouristes prennent d'abord ailleurs. S'il "
+                  "n'y en a plus que dans la réserve, elle est proposée.");
+    }
+
     // Une ligne de la liste des lots : pastille de l'etat, nom, type en gris. Les sous-lots sont decales sous leur
     // lot global ; a plat (recherche), le lot global est rappele en gris.
     void draw_lot_row(App &app, const Json &lot, bool flat) {
@@ -838,6 +848,7 @@ class LotAdminWindow final : public AppWindow {
           edit_key_location_ = lot_["key_location"].str();
           edit_storage_kind_ = lot_["storage_kind"].str();
           edit_storage_location_ = lot_["storage_location"].str();
+          edit_storage_reserve_  = lot_["storage_reserve"].boolean();
           edit_optional_     = lot_["optional"].boolean();
           edit_hidden_       = lot_["hidden_in_verif"].boolean();
           edit_spare_        = lot_["spare"].boolean();
@@ -1522,6 +1533,7 @@ class LotAdminWindow final : public AppWindow {
       if (storage && !lot_["storage_kind"].str().empty()) { // pas le stock lui-meme
         storage_kind_field(app, "##storage_kind", edit_storage_kind_);
         storage_location_field("##storage_location", edit_storage_location_);
+        storage_reserve_field("Réserve##storage_reserve", edit_storage_reserve_);
       }
       if (!lot_["virtual"].boolean()) { // lot de referentiel : pas d'etiquette
         ImGui::TextUnformatted("Emplacement de l'étiquette clé");
@@ -1557,6 +1569,7 @@ class LotAdminWindow final : public AppWindow {
         if (storage && !lot_["storage_kind"].str().empty()) {
           body["storage_kind"]     = edit_storage_kind_;
           body["storage_location"] = edit_storage_location_;
+          body["storage_reserve"]  = edit_storage_reserve_;
         }
         if (!lot_["storage"].boolean()) {
           body["optional"]        = edit_optional_ && !edit_parent_.empty();
@@ -2008,6 +2021,7 @@ class LotAdminWindow final : public AppWindow {
           if (type_storage_) {
             storage_kind_field(app, "##new_storage_kind", type_storage_kind_);
             storage_location_field("##new_storage_location", type_storage_location_);
+            storage_reserve_field("Réserve##new_storage_reserve", type_storage_reserve_);
             ImGui::TextUnformatted("Rangé dans");
             ImGui::SameLine();
             help_marker("Un rangement se range dans un autre : une pièce (la TECH, la réserve), ses armoires, leurs "
@@ -2041,6 +2055,7 @@ class LotAdminWindow final : public AppWindow {
           if (type_storage_) {
             body["storage_kind"]     = type_storage_kind_;
             body["storage_location"] = type_storage_location_;
+            body["storage_reserve"]  = type_storage_reserve_;
           }
           const bool print = type_unique_ && print_new_;
           app.api.post("/api/lot-types/", body, [this, &app, print](const ApiResult &result) {
@@ -2511,6 +2526,7 @@ class LotAdminWindow final : public AppWindow {
       type_lot_parent_.clear();
       type_storage_kind_ = "rangement";
       type_storage_location_.clear();
+      type_storage_reserve_ = false;
       requirements_.clear();
       locations_.clear();
       for (const Json &location : lot_type["locations"].items())
@@ -2546,6 +2562,7 @@ class LotAdminWindow final : public AppWindow {
     std::string edit_key_location_;
     std::string edit_storage_kind_;
     std::string edit_storage_location_;
+    bool        edit_storage_reserve_ = false; // rangement de reserve (pas propose au reassort s'il y a ailleurs)
     bool        edit_optional_ = false;
     bool        edit_hidden_   = false; // cache dans la hierarchie de la verif en cascade
     bool        edit_spare_    = false; // sac de rechange (rangement libre)
@@ -2611,6 +2628,7 @@ class LotAdminWindow final : public AppWindow {
     std::string                   type_lot_parent_; // creation d'un type unique : parent de son lot
     std::string                   type_storage_kind_ = "rangement"; // creation d'un rangement : son genre
     std::string                   type_storage_location_; // creation d'un rangement : ou le trouver
+    bool                          type_storage_reserve_ = false; // creation d'un rangement : reserve
     bool                          show_archived_types_ = false;
     std::string                   lot_type_search_;
     std::vector< RequirementRow > requirements_;

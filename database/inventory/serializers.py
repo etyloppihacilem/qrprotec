@@ -244,6 +244,11 @@ def storage_location(lot: Lots) -> str:
     return lot.storage_location
 
 
+def storage_reserve(lot: Lots) -> bool:
+    """Rangement de reserve (Lots.storage_reserve), faux pour un lot ordinaire et pour le stock."""
+    return bool(lot.lot_type.storage and lot.lot_type_id != STOCK_LOT_TYPE and lot.storage_reserve)
+
+
 def item_last_location(item: Items) -> dict[str, Any] | None:
     """Dernier emplacement connu d'un item (fiche d'item du front web) : son lot actuel, ou pour un item qui n'est
     plus actif (sorti, disparu, utilise...) le lot qu'il a quitte en dernier. None : en stock, ou jamais range."""
@@ -264,6 +269,7 @@ def item_last_location(item: Items) -> dict[str, Any] | None:
         'storage': lot.lot_type.storage,
         'storage_kind': storage_kind(lot),
         'storage_location': storage_location(lot),
+        'storage_reserve': storage_reserve(lot),
         'path': [{'id': parent.id, 'name': parent.name} for parent in reversed(lot.ancestors())],
         'current': item.location_id == lot.id,
         'at': _date(at),
@@ -451,6 +457,7 @@ def _lot_core(lot: Lots, today: date, items: list[Items] | None = None, preload:
         # genre d'un rangement du stock (pièce, armoire...), vide pour un lot ordinaire et pour le stock lui-meme
         'storage_kind': storage_kind(lot),
         'storage_location': storage_location(lot),
+        'storage_reserve': storage_reserve(lot),
         'seal_required': lot.lot_type.seal_required,
         'name': lot.name,
         'name_short': lot.name_short,
