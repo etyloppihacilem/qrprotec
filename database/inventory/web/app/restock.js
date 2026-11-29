@@ -207,7 +207,9 @@ function shoppingRow(need, multi) {
     } }, '🔍') : null;
   return el('li', { class: 'restock-row' + (checked ? ' checked' : '') },
     el('button', { type: 'button', class: 'restock-box', role: 'checkbox', 'aria-checked': String(checked),
-      'aria-label': `Pris au stock : ${needText(need)}`, onclick: toggle }, checked ? '☑' : '☐'),
+      'aria-label': `Pris au stock : ${needText(need)}`, onclick: toggle },
+      // meme case que la liste de materiel (list-box) : verte cochee, bordure marine a cocher a la main
+      el('span', { class: 'restock-tick' + (checked ? ' done' : '') }, checked ? '✓' : '')),
     el('div', { class: 'main', onclick: toggle },
       el('div', { class: 'name' }, needText(need)),
       multi || checked ? el('div', { class: 'sub' }, [
@@ -267,7 +269,7 @@ function renderRestockBanner() {
   const showNames = needs.length > 1 || restock.end;
   const chip = (lot, need) => (need.check
     ? el('button', { type: 'button', class: 'restock-chip check', title: 'Rangé dans le lot : cochez-le',
-      onclick: () => toggleCheck(lot, need.row) }, `☐ ${needText(need)}`)
+      onclick: () => toggleCheck(lot, need.row) }, el('span', { class: 'restock-tick' }), needText(need))
     : el('span', { class: 'restock-chip' }, needText(need)));
   const cards = needs.map(({ lot, rows }) => el('li', { class: 'restock-card' + (restock.last === lot.id ? ' last' : '') },
     showNames ? el('div', { class: 'restock-card-name' }, '📦 ' + lot.name) : '',
