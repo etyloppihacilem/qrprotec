@@ -79,6 +79,12 @@ dl.facts dd { margin: 0; }
 #viewfinder span { width: min(62vw, calc(var(--app-h) * .25)); aspect-ratio: 1; border-radius: 16px;
   box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .35); border: 3px solid rgba(255, 255, 255, .9); transition: border-color .15s; }
 #camera.hit #viewfinder span { border-color: #4ade80; }
+/* petit viseur en pointilles au centre : l'etiquette y tient de plus loin (trop pres, le telephone ne fait pas la
+   mise au point) ; la lecture reste celle du grand cadre */
+#viewfinder span { display: grid; place-items: center; }
+#viewfinder span::before { content: ''; width: 40%; aspect-ratio: 1; border-radius: 8px;
+  border: 2px dashed rgba(255, 255, 255, .95); filter: drop-shadow(0 0 1px rgba(0, 0, 0, .8)); transition: border-color .15s; }
+#camera.hit #viewfinder span::before { border-color: #4ade80; }
 #topbar { position: absolute; z-index: 1; top: calc(8px + env(safe-area-inset-top)); left: 8px; right: 8px;
   display: flex; justify-content: space-between; gap: 8px; }
 .chip { background: rgba(0, 0, 0, .55); color: #fff; border-radius: 999px; padding: 7px 12px; font-size: .9rem;
@@ -172,6 +178,7 @@ body.cam-mini #camera { position: fixed; z-index: 40; right: 12px; bottom: calc(
 body.cam-mini #camera.hit { outline-color: #4ade80; }
 body.cam-mini #topbar { display: none; }
 body.cam-mini #viewfinder span { width: 60%; box-shadow: none; border-width: 2px; }
+body.cam-mini #viewfinder span::before { border-width: 1.5px; border-radius: 4px; }
 body.cam-mini #scan-hint { font-size: .78rem; bottom: 6px; }
 body.cam-mini #start { padding: 6px; }
 body.cam-mini #start > p:first-child { display: none; }
@@ -409,6 +416,7 @@ a.field, button.field { color: var(--blue); text-decoration: underline; backgrou
 :is(body.home-mode, body.fiche-open).login-reader #camera.hit { outline-color: #4ade80; }
 :is(body.home-mode, body.fiche-open).login-reader #topbar { display: none; }
 :is(body.home-mode, body.fiche-open).login-reader #viewfinder span { width: 60%; box-shadow: none; border-width: 2px; }
+:is(body.home-mode, body.fiche-open).login-reader #viewfinder span::before { border-width: 1.5px; border-radius: 4px; }
 :is(body.home-mode, body.fiche-open).login-reader #scan-hint { font-size: .78rem; bottom: 6px; }
 :is(body.home-mode, body.fiche-open).login-reader #start { padding: 6px; }
 :is(body.home-mode, body.fiche-open).login-reader #start > p:first-child { display: none; }
