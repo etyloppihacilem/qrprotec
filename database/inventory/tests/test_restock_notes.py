@@ -207,10 +207,15 @@ class RestockNotesTests(ApiTestCase):
         code, body = self.note({'type': 'compre', 'add': -1})
         self.assertEqual(code, 400)
         self.assertIn('faites le réassort', body['error'])
+        self.assertFalse(body.get('confirm_undo'))
         code, body = self.note({'type': 'compre', 'quantity': 0})
         self.assertEqual(code, 400)
-        # gestion / admin (poste local) : libre
+        # gestion / admin (poste local) : permis, mais confirme
         code, body = self.call('POST', f'/api/lots/{self.lot.id}/restock-notes/', {'type': 'compre', 'add': -1})
+        self.assertEqual(code, 400)
+        self.assertTrue(body['confirm_undo'])
+        code, body = self.call('POST', f'/api/lots/{self.lot.id}/restock-notes/', {'type': 'compre', 'add': -1,
+                                                                                   'confirm': True})
         self.assertEqual(code, 200, body)
         self.assertTrue(body['free'])
         self.assertEqual(body['notes'], [])

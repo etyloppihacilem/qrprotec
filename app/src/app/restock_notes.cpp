@@ -68,16 +68,23 @@ std::string App::verif_elsewhere(const Json &lot) const {
   return "";
 }
 
-void App::change_restock_note(const std::string &lot_id, const std::string &type, int add) {
-  require_login("noter le réassort", [this, lot_id, type, add]() {
+void App::change_restock_note(const std::string &lot_id, const std::string &type, int add, bool confirm) {
+  require_login("noter le réassort", [this, lot_id, type, add, confirm]() {
     Json body = Json::object();
     add_identity(body);
     body["type"] = type;
     body["add"]  = add;
+    if (confirm)
+      body["confirm"] = true;
     ++restock_pending_;
-    api.post("/api/lots/" + url_encode(lot_id) + "/restock-notes/", body, [this](const ApiResult &result) {
+    api.post("/api/lots/" + url_encode(lot_id) + "/restock-notes/", body, [this, lot_id, type](const ApiResult &result) {
       restock_pending_ = std::max(0, restock_pending_ - 1);
-      if (!identity_refused(result) && !result.ok)
+      if (!result.ok && result.data["confirm_undo"].boolean()) { // gestion, admin : confirmer sur la fiche
+        restock_confirm            = Json::object();
+        restock_confirm["lot"]     = lot_id;
+        restock_confirm["type"]    = type;
+        restock_confirm["message"] = result.error;
+      } else if (!identity_refused(result) && !result.ok)
         notify("Réassort : " + result.error, true);
       if (restock_pending_ == 0) { // tout est arrive : on relit (la fiche reprend la liste du serveur)
         restock_deferred_ = false;
