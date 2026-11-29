@@ -352,6 +352,15 @@ class LotsWindow final : public AppWindow {
       app.change_restock_note(lot_id, type, add);
     }
 
+    // « Noté par Anne-Sophie à 20:38 » (aujourd'hui), « ... hier à 20:38 » : derniere action sur la ligne
+    static std::string noted_by(App &app, const Json &row) {
+      std::string when = row["at"].is_null() ? std::string() : relative_datetime(row["at"].str(), app.today(), false, true);
+      const std::string today_prefix = "aujourd'hui ";
+      if (when.rfind(today_prefix, 0) == 0)
+        when.erase(0, today_prefix.size());
+      return "Noté par " + row["by"].str() + (when.empty() ? "" : " " + when);
+    }
+
     int noted_quantity(const std::string &type) const {
       for (const Json &row : details_["restock_notes"].items())
         if (row["type"].str() == type)
@@ -394,7 +403,7 @@ class LotsWindow final : public AppWindow {
                              many ? (" (" + (*lot)["name"].str() + ")").c_str() : "");
           ImGui::SameLine();
           ImGui::TextDisabled("%s", row["from_verif"].boolean() ? "manquant à la vérif"
-                                                                : ("noté par " + row["by"].str()).c_str());
+                                                                : noted_by(app, row).c_str());
           ImGui::PopID();
           ImGui::PopID();
         }
