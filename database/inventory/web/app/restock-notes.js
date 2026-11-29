@@ -10,7 +10,7 @@
 // le bouton du reassort envoie les scans (POST lots/<id>/restock/). Pendant une vérif en cours du lot (ou d'un lot qui
 // le contient), pas de reassort : la vérif s'en charge, la fiche le dit.
 
-const notes = { lot: null, types: [], rows: [], query: '', refusal: '', pending: 0, stale: false, queue: Promise.resolve() };
+const notes = { lot: null, types: [], rows: [], query: '', refusal: '', pending: 0, stale: false, queue: Promise.resolve(), pinned: [], firstLoad: false };
 
 // -- direct ---------------------------------------------------------------------------------------------------------
 
@@ -168,6 +168,8 @@ async function openNotes(lot) {
   notes.pending = 0;
   notes.stale = false;
   notes.queue = Promise.resolve();
+  notes.pinned = notes.rows.map((row) => row.type); // deja notes a l'ouverture : en tete, jusqu'a la fermeture
+  notes.firstLoad = true;
   renderNotes();
   if (!$('#notes').open) $('#notes').showModal();
   const scroll = $('#notes-body .notes-scroll');
@@ -181,6 +183,7 @@ async function loadNotes(id, withTypes) {
     const result = await api(`lots/${encodeURIComponent(id)}/restock-notes/`, { user: badge() });
     if (!notes.lot || notes.lot.id !== id || notes.pending) return;
     notes.rows = result.notes;
+    if (notes.firstLoad) { notes.pinned = notes.rows.map((row) => row.type); notes.firstLoad = false; }
     if (withTypes || !notes.types.length) notes.types = result.types || notes.types;
     notes.refusal = result.refusal || '';
     notes.lot = result.lot;
@@ -238,12 +241,17 @@ function noteCandidates() {
     return notes.types.filter((row) => foldText(row.name).includes(query) || foldText(row.description || '').includes(query))
       .slice(0, 30);
   }
-  const shown = notes.types.filter((row) => row.used > 0 || row.expected);
-  const inList = new Set(shown.map((row) => row.type));
-  // note mais ni utilise ni prevu (ajoute par la recherche) : en tete
-  const extra = notes.rows.filter((row) => !inList.has(row.type))
-    .map((row) => byType.get(row.type) || { type: row.type, name: row.type_name, expected: false, used: 0 });
-  return [...extra, ...shown];
+  // deja notes a l'ouverture de l'ecran en tete (on voit d'un coup d'oeil ce qui est note) ; ce qu'on note pendant
+  // l'ecran reste a sa place pour pouvoir toucher + vite, et remontera a la prochaine ouverture
+  const pinned = new Set(notes.pinned);
+  const typeOf = (code, name) => byType.get(code) || { type: code, name: name || code, expected: false, used: 0 };
+  const names = Object.fromEntries(notes.rows.map((row) => [row.type, row.type_name]));
+  const head = notes.pinned.map((code) => typeOf(code, names[code]));
+  const shown = notes.types.filter((row) => (row.used > 0 || row.expected) && !pinned.has(row.type));
+  const inList = new Set([...pinned, ...shown.map((row) => row.type)]);
+  // note pendant l'ecran mais ni utilise ni prevu (ajoute par la recherche) : juste apres
+  const extra = notes.rows.filter((row) => !inList.has(row.type)).map((row) => typeOf(row.type, row.type_name));
+  return [...head, ...extra, ...shown];
 }
 
 function noteLine(type) {
