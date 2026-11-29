@@ -474,6 +474,10 @@ function stateWhen(lot, status) {
     const at = row.last_verif || (row.is_sealed ? row.sealed : null);
     return at ? line(at, row.last_verif ? row.last_verif_by : row.sealed_by) + ` (${row.name})` : `${row.name} jamais vérifié`;
   }
+  // « Vérif nécessaire » : quand et par qui elle a ete demandee (pas la derniere vérif)
+  if (lot.verif_required && status.kind === 'bad' && status.label.includes('Vérif nécessaire')) {
+    return line(lot.verif_required_at, lot.verif_required_by, 'Demandée ');
+  }
   if (lot.is_sealed) return line(lot.sealed, lot.sealed_by);
   if (lot.verif_recommended && status.kind === 'warn') {
     if (lot.restocked_count) return line(lot.restocked, lot.restocked_by, detailed() ? `${nb(lot.restocked_count, 'item')} · ` : '');

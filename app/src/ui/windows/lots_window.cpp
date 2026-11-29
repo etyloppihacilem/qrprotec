@@ -657,12 +657,11 @@ class LotsWindow final : public AppWindow {
         app.start_verif(details_["id"].str(), "", app.lot_label_scanned(details_["id"].str()));
       if (report_button("⚠ Signaler un problème sur ce lot", ImVec2(-1, 0)))
         app.report_problem({ details_["id"].str(), details_["name"].str(), "", "", details_["name"].str() });
-      // gestion et admins : « Vérif nécessaire » (rouge jusqu'a une vérif complete)
-      if (app.privileged() && details_["active"].boolean(true) && !details_["storage"].boolean()) {
-        if (details_["verif_required"].boolean()) {
-          if (button("Retirer « Vérif nécessaire »", ImVec2(-1, 0)))
-            app.mark_lot_required(details_["id"].str(), details_["name"].str(), false);
-        } else if (button("Vérif nécessaire (le lot passe en rouge)", ImVec2(-1, 0)))
+      // gestion et admins : « Vérif nécessaire » (rouge jusqu'a une vérif complete, seule a pouvoir la retirer, meme
+      // pour un admin)
+      if (app.privileged() && details_["active"].boolean(true) && !details_["storage"].boolean()
+          && !details_["verif_required"].boolean()) {
+        if (button("Vérif nécessaire (le lot passe en rouge)", ImVec2(-1, 0)))
           app.mark_lot_required(details_["id"].str(), details_["name"].str(), true);
       }
       // vérif recommandee pour les suivants (pas pour un lot scelle : etiquette d'ouverture) : plus pour les

@@ -138,6 +138,11 @@ class RestockNotesTests(ApiTestCase):
         self.assertEqual(code, 200, body)
         self.assertEqual(body['state']['code'], 'required')
         self.assertEqual(body['state']['kind'], 'bad')
+        self.assertEqual(self.lot_data()['verif_required_by'], self.operator.prenom)  # qui l'a demandée (web : prénom)
+        # seule une vérif complète la retire, même pour un admin
+        code, body = self.call('POST', f'/api/lots/{self.lot.id}/required/', {'on': False})
+        self.assertEqual(code, 400)
+        self.assertIn('vérif complète', body['error'])
         self.call('POST', f'/api/lots/{self.lot.id}/verif/', {'items': [item.iid for item in self.inside]})
         self.assertFalse(Lots.objects.get(id=self.lot.id).verif_required)
 
