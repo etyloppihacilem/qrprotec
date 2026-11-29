@@ -102,7 +102,7 @@ function ficheRestockParts(lot, current) {
       el('h3', {}, '🧾 Réassort à faire', editable ? el('span', { class: 'edit' }, '✎ Modifier') : ''),
       el('ul', {}, ...groups.flatMap((group) => group.notes.map((row) => el('li', {},
         el('span', {}, `${row.quantity} × ${row.type_name}` + (many ? ` (${group.lot.name})` : '')),
-        el('span', { class: 'who' }, row.from_verif ? 'manquant à la vérif' : row.by)))))));
+        el('span', { class: 'who' }, row.from_verif ? 'manquant à la vérif' : notedBy(row))))))));
   }
   return parts;
 }
@@ -202,9 +202,9 @@ function changeNote(type, add, name) {
   const after = Math.max(0, Math.min(999, before + add));
   if (after === before) return;
   if (!after) notes.rows = notes.rows.filter((other) => other !== row);
-  else if (row) row.quantity = after;
+  else if (row) { row.quantity = after; row.by = state.user ? state.user.prenom : row.by; row.at = new Date().toISOString(); }
   else notes.rows.push({ type, type_name: name || type, quantity: after, from_verif: false,
-    by: state.user ? state.user.prenom : 'moi' });
+    by: state.user ? state.user.prenom : 'moi', at: new Date().toISOString() });
   feedback.good();
   renderNotes();
   notes.pending += 1;
@@ -257,7 +257,7 @@ function noteCandidates() {
 function noteLine(type) {
   const row = notes.rows.find((other) => other.type === type.type);
   const quantity = row ? row.quantity : 0;
-  const sub = row ? (row.from_verif ? 'manquant à la dernière vérif' : `noté par ${row.by}`)
+  const sub = row ? (row.from_verif ? 'manquant à la dernière vérif' : `Noté par ${notedBy(row)}`)
     : type.expected ? '' : 'pas prévu dans ce lot';
   return el('li', { class: quantity ? 'noted' : '' },
     el('div', { class: 'name', onclick: () => changeNote(type.type, 1, type.name) }, type.name, sub ? el('small', {}, sub) : ''),
@@ -307,6 +307,9 @@ $('#notes').addEventListener('close', () => {
   // la fiche derriere n'est relue qu'ici, une fois les changements envoyes
   if (lot && ficheOpen() && fiche.kind === 'lot') notes.queue.then(() => { state.lots = null; refreshFiche(); });
 });
+
+// « Anne-Sophie à 20:38 » (aujourd'hui), « Anne-Sophie hier à 20:38 » : qui a touche la ligne en dernier, et quand
+const notedBy = (row) => (row.at ? `${row.by} ${fmtOn(row.at).replace(/^aujourd'hui /, '')}` : row.by);
 
 // texte sans accents ni majuscules, pour chercher
 const foldText = (text) => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
