@@ -190,3 +190,27 @@ class RestockNotesTests(ApiTestCase):
         self.assertEqual(body['types'][0]['used'], 3)
         self.assertEqual(body['types'][1]['type'], 'compre')  # puis le materiel prevu dans le lot
         self.assertGreater(body['types'][1]['planned'], 0)  # contenu prevu : au-dela, « N en plus »
+
+    def test_minus_only_own_recent_adds(self) -> None:
+        # un secouriste ne retire que ses propres ajouts des 5 dernieres minutes ; la gestion, tout
+        code, body = self.note({'type': 'compre', 'add': 2})
+        self.assertEqual(body['notes'][0]['undoable'], 2)
+        self.assertFalse(body['free'])
+        code, body = self.note({'type': 'compre', 'add': -1})  # erreur de saisie : permis
+        self.assertEqual(code, 200, body)
+        self.assertEqual(body['notes'][0]['quantity'], 1)
+        # plus tard : le « − » ne sert pas a dire qu'on a reassorti
+        note = RestockNote.objects.get(lot=self.lot)
+        old = (timezone.now() - timedelta(minutes=restock_notes.UNDO_MINUTES + 1)).isoformat()
+        note.recent = [[entry[0], old, entry[2]] for entry in note.recent]
+        note.save()
+        code, body = self.note({'type': 'compre', 'add': -1})
+        self.assertEqual(code, 400)
+        self.assertIn('faites le réassort', body['error'])
+        code, body = self.note({'type': 'compre', 'quantity': 0})
+        self.assertEqual(code, 400)
+        # gestion / admin (poste local) : libre
+        code, body = self.call('POST', f'/api/lots/{self.lot.id}/restock-notes/', {'type': 'compre', 'add': -1})
+        self.assertEqual(code, 200, body)
+        self.assertTrue(body['free'])
+        self.assertEqual(body['notes'], [])

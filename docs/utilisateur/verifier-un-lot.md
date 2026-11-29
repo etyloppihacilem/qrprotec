@@ -308,7 +308,7 @@ les téléphones et au poste.
   aussi la liste orange « Réassort à faire » de la fiche) : un écran en plein écran liste le matériel le
   plus utilisé dans ce lot en haut (calculé par le serveur au démarrage puis chaque jour, d'après
   l'année passée), puis le reste du matériel prévu ; + et − sur chaque ligne, qui changent tout de suite.
-  Ce qui est déjà noté est en tête à l'ouverture ; ce qu'on note pendant l'écran reste à sa place, pour enchaîner les +, et remonte à la prochaine ouverture. Un autre item se trouve par la recherche. Il faut être connecté.
+  Ce qui est déjà noté est en tête à l'ouverture ; ce qu'on note pendant l'écran reste à sa place, pour enchaîner les +, et remonte à la prochaine ouverture. Un autre item se trouve par la recherche. Il faut être connecté. Le **−** ne sert qu'à corriger une erreur de saisie : il n'annule que vos propres ajouts des 5 dernières minutes. Pour retirer du matériel remis dans le lot, faites le réassort (scan). La gestion et les admins gardent le − libre.
 - Le lot passe en **orange « Réassort à faire »** tant que la liste n'est pas vide. Un état rouge
   (incomplet, vérif nécessaire…) l'emporte toujours : il demande une vérif complète.
 - À la fin du poste, **Faire le réassort** (à côté de **Lancer une vérif**) ouvre la **liste de courses**

@@ -1420,6 +1420,9 @@ class RestockNote(models.Model):
     from_verif = models.BooleanField(default=False)
     by = models.CharField(max_length=64, blank=True, default='')
     updated = models.DateTimeField(default=timezone.now)
+    # changements recents [[identite, horodatage ISO, +n / -n]] (restock_notes.UNDO_MINUTES) : un secouriste ne peut
+    # retirer que ses propres ajouts recents (erreur de saisie) ; remettre du materiel, c'est le reassort scanne
+    recent = models.JSONField(default=list, blank=True)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['lot', 'item_type'], name='restock_note_lot_type')]

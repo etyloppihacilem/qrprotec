@@ -55,6 +55,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 MAX_QUANTITY = 999
+UNDO_MINUTES = 5      # un secouriste peut retirer ses propres ajouts de moins de 5 min (erreur de saisie)
+UNDO_REFUSED = ("Pour retirer du matériel noté, faites le réassort : scannez ce que vous remettez dans le lot. "
+                f"Le « − » n'annule que vos propres ajouts des {UNDO_MINUTES} dernières minutes.")
 USAGE_DAYS = 365      # consommation comptee pour l'ordre du materiel le plus utilise
 USAGE_TOP = 40        # types gardes par lot
 USAGE_EVERY = 86400   # recalcul quotidien (et au demarrage)
@@ -216,9 +219,24 @@ def edit_refusal(lot: Lots) -> str:
     return ''
 
 
-def set_note(lot: Lots, item_type: ItemType, quantity: int, identity: str) -> None:
+def _recent(note: RestockNote | None, now: datetime) -> list[list[Any]]:
+    """Changements de la ligne de moins de UNDO_MINUTES."""
+    cutoff = (now - timedelta(minutes=UNDO_MINUTES)).isoformat()
+    return [entry for entry in (note.recent if note is not None else []) or []
+            if isinstance(entry, list) and len(entry) == 3 and str(entry[1]) >= cutoff]
+
+
+def undoable(note: RestockNote | None, identity: str, now: datetime | None = None) -> int:
+    """Items de la ligne que cette personne peut encore retirer : ses ajouts recents, moins ses retraits."""
+    total = sum(int(entry[2]) for entry in _recent(note, now or timezone.now()) if entry[0] == identity)
+    return max(0, min(total, note.quantity if note is not None else 0))
+
+
+def set_note(lot: Lots, item_type: ItemType, quantity: int, identity: str, free: bool = False) -> None:
     """Quantite a reassortir d'un type dans le lot (0 : la ligne est retiree). Les items consommes suivent la
-    quantite : en ajouter, c'est aussi des items consommes de plus a retirer du lot au reassort."""
+    quantite : en ajouter, c'est aussi des items consommes de plus a retirer du lot au reassort. Baisser la quantite
+    n'est permis (sauf free : gestion, admin) que sur ses propres ajouts recents : une erreur de saisie se corrige
+    tout de suite ; du materiel remis passe par le reassort scanne, pas par le « − »."""
     refusal = edit_refusal(lot)
     if refusal:
         raise ValueError(refusal)
@@ -228,6 +246,9 @@ def set_note(lot: Lots, item_type: ItemType, quantity: int, identity: str) -> No
     now = timezone.now()
     with transaction.atomic():
         note = RestockNote.objects.select_for_update().filter(lot=lot, item_type=item_type).first()
+        before = note.quantity if note is not None else 0
+        if quantity < before and not free and before - quantity > undoable(note, identity, now):
+            raise ValueError(UNDO_REFUSED)
         if quantity == 0:
             if note is not None:
                 note.delete()
@@ -239,6 +260,8 @@ def set_note(lot: Lots, item_type: ItemType, quantity: int, identity: str) -> No
             note.quantity = quantity
             note.by = identity
             note.updated = now
+            if delta:
+                note.recent = [*_recent(note, now), [identity, now.isoformat(), delta]]
             note.save()
         hub.changed([lot.id])
 

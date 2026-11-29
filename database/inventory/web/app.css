@@ -1365,6 +1365,7 @@ dialog.notes-dialog:not([open]) { display: none; }
 .notes-rows .qty { min-width: 2.2em; text-align: center; font-weight: 700; font-size: 1.2rem; }
 .notes-rows button.step { width: 48px; height: 48px; padding: 0; font-size: 1.5rem; font-weight: 700; touch-action: manipulation; }
 .notes-rows button.step:disabled { opacity: .35; }
+.notes-rows button.step.locked { opacity: .35; } /* touchable : dit pourquoi */
 .notes-rows.locked { pointer-events: none; opacity: .6; }
 .notes-empty { color: var(--muted); padding: 12px 0; }
 .notes-search { width: 100%; box-sizing: border-box; padding: 10px; font: inherit; border: 1px solid var(--line); border-radius: 10px; }
