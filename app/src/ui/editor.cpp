@@ -312,7 +312,7 @@ bool Editor::apply_label_type_to_models(int index) {
       return false;
     }
     document.label_type = entry.type;
-    apply_label_type(document.media, entry.type);
+    apply_label_type(document); // sens du modele garde
     if (!save_template(document, path.string(), error)) {
       label_types_message_ = listed.path + " : " + error;
       error_log(label_types_message_, "éditeur d'étiquettes");
@@ -324,7 +324,7 @@ bool Editor::apply_label_type_to_models(int index) {
   if (document_.label_type && document_.label_type->name == entry.saved.name) {
     const bool was_clean = !dirty_;
     document_.label_type = entry.type;
-    apply_label_type(document_.media, entry.type);
+    apply_label_type(document_);
     preview_dirty_ = fit_pending_ = true;
     if (was_clean && !template_path_.empty())
       saved_serial_ = serialize_template(document_); // deja enregistre ci-dessus avec les autres modeles
@@ -342,7 +342,7 @@ void Editor::draw_label_type_combo() {
       const std::string label = entry.type.name + "  (" + entry.type.summary() + ")";
       if (ImGui::Selectable(label.c_str(), document_.label_type && document_.label_type->name == entry.type.name)) {
         document_.label_type = entry.type;
-        apply_label_type(document_.media, entry.type);
+        apply_label_type(document_);
         preview_dirty_ = fit_pending_ = true;
       }
     }
@@ -358,7 +358,7 @@ void Editor::draw_label_type_combo() {
       ImGui::SameLine();
       if (small_button("Mettre à jour")) {
         document_.label_type = label_types_[index].type;
-        apply_label_type(document_.media, *document_.label_type);
+        apply_label_type(document_);
         preview_dirty_ = fit_pending_ = true;
       }
     }
@@ -508,7 +508,7 @@ void Editor::draw_label_types() {
     ImGui::TextWrapped("En mémoire : choisissez ce type pour un modèle, puis enregistrez le modèle.");
     if (button("Utiliser pour l'étiquette ouverte")) {
       document_.label_type = type;
-      apply_label_type(document_.media, type);
+      apply_label_type(document_);
       preview_dirty_ = fit_pending_ = true;
       show_editor_tab_ = true;
     }
@@ -1562,7 +1562,7 @@ void Editor::draw_canvas() {
   draw->AddRect(label, label_end, IM_COL32(120, 120, 120, 255));
   // cadre des marges du type d'etiquette : rien n'est imprime en dehors (bande grisee), le modele est centre dessus
   if (document_.label_type) {
-    const LabelMargins margins = document_.label_type->design_margins(); // cotes du modele (orientation appliquee)
+    const LabelMargins margins = printed_label_type(document_)->design_margins(); // cotes du modele (orientation appliquee)
     if (margins.top > 0.0 || margins.bottom > 0.0 || margins.left > 0.0 || margins.right > 0.0) {
       const ImU32  shade = IM_COL32(120, 120, 120, 70);
       const ImVec2 in_min = screen(static_cast< float >(margins.left), static_cast< float >(margins.top));
@@ -1735,12 +1735,16 @@ void Editor::draw_document_properties() {
     document_.media.height_mm = std::clamp(height, 1.0f, 300.0f);
     preview_dirty_ = fit_pending_ = true;
   }
-  int orientation = document_.media.orientation == Orientation::Portrait ? 0 : 1;
-  if (ImGui::Combo("Orientation", &orientation, "Portrait\0Paysage\0")) {
-    document_.media.orientation = orientation == 0 ? Orientation::Portrait : Orientation::Landscape;
-    preview_dirty_ = fit_pending_ = true;
+  if (!document_.label_type) {
+    int orientation = document_.media.orientation == Orientation::Portrait ? 0 : 1;
+    if (ImGui::Combo("Orientation", &orientation, "Portrait\0Paysage\0")) {
+      document_.media.orientation = orientation == 0 ? Orientation::Portrait : Orientation::Landscape;
+      preview_dirty_ = fit_pending_ = true;
+    }
   }
   ImGui::EndDisabled();
+  if (document_.label_type)
+    draw_design_rotation();
   if (ImGui::InputFloat("Pixels / mm", &ppmm, 1.0f, 1.0f, "%.1f")) {
     document_.media.pixels_per_mm = std::clamp(ppmm, 1.0f, 20.0f);
     preview_dirty_ = fit_pending_ = true;
@@ -1763,6 +1767,38 @@ void Editor::draw_document_properties() {
   if (placeholder_names_.empty())
     ImGui::TextDisabled("Aucun placeholder dans ce modèle.");
   ImGui::PopID();
+}
+
+// Sens du modele sur son type d'etiquette : propre au modele, le type (rouleau) ne change pas
+void Editor::draw_design_rotation() {
+  const LabelType &type    = *document_.label_type;
+  const auto       format  = [&](int quarter, const char *name) {
+    const bool  turned = quarter % 2 == 1;
+    const double w     = turned ? type.design_height_mm() : type.design_width_mm();
+    const double h     = turned ? type.design_width_mm() : type.design_height_mm();
+    char         text[96];
+    std::snprintf(text, sizeof(text), "%s (%s %g x %g mm)", name, w < h ? "portrait" : w > h ? "paysage" : "carré",
+                  std::round(w * 10.0) / 10.0, std::round(h * 10.0) / 10.0);
+    return std::string(text);
+  };
+  const std::string labels[] = { format(0, "Comme le type"), format(1, "Quart de tour horaire"),
+                                 format(2, "Retourné"), format(3, "Quart de tour anti-horaire") };
+  int quarter = normalize_rotation(document_.design_rotation) / 90;
+  if (ImGui::BeginCombo("Sens du modèle", labels[quarter].c_str())) {
+    for (int option = 0; option < 4; ++option)
+      if (ImGui::Selectable(labels[option].c_str(), option == quarter) && option != quarter) {
+        document_.design_rotation = option * 90;
+        apply_label_type(document_);
+        preview_dirty_ = fit_pending_ = true;
+      }
+    ImGui::EndCombo();
+  }
+  ImGui::SetItemTooltip("Pour ce modèle seulement : le modèle se dessine dans ce sens et il est tourné à l'impression "
+                        "pour tenir sur le même rouleau, dans le même sens de défilement. Le type d'étiquette ne "
+                        "change pas (même rouleau chargé, mêmes autres modèles). Quart de tour horaire : le haut "
+                        "du modèle se retrouve à droite de l'étiquette telle que le type la dessine.");
+  if (quarter % 2 == 1 && !validate(document_).empty())
+    ImGui::TextColored(colors::orange, "Vérifiez qu'aucun élément ne dépasse du nouveau format.");
 }
 
 void Editor::draw_properties(TemplateElement &element) {

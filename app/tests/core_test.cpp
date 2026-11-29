@@ -364,6 +364,41 @@ int main()
         for (int y = 0; y < image.height; ++y)
             for (int x = 0; x < image.width; ++x)
                 assert(out.at(y, image.width - 1 - x) == image.at(x, y));
+        // sens du modele : portrait sur le meme type (meme rouleau), le type ne change pas
+        {
+            assert(qrprotec::serialize_template(reloaded).find("design_rotation") == std::string::npos);
+            qrprotec::TemplateDocument portrait = reloaded;
+            portrait.design_rotation = 90;
+            qrprotec::apply_label_type(portrait);
+            assert(portrait.media.oriented_width_mm() == 30.0 && portrait.media.oriented_height_mm() == 40.0);
+            assert(portrait.label_type && *portrait.label_type == type); // type intact
+            const std::optional<qrprotec::LabelType> printed = qrprotec::printed_label_type(portrait);
+            assert(printed && printed->name == type.name && printed->rotation == 0); // 270 + 90
+            assert(qrprotec::save_template(portrait, "/tmp/qrprotec-design-rotation.json", error));
+            qrprotec::TemplateDocument back;
+            assert(qrprotec::load_template(back, "/tmp/qrprotec-design-rotation.json", error));
+            std::remove("/tmp/qrprotec-design-rotation.json");
+            assert(back.design_rotation == 90 && back.label_type && *back.label_type == type);
+            assert(back.media.width_mm == 30.0 && back.media.height_mm == 40.0);
+            assert(back.elements.size() == 1 && back.elements[0].rotation == 0); // pas pris pour un element
+            // impression : 30 x 40 pose droit sur l'etiquette 30 x 40, meme sens de defilement
+            const qrprotec::RasterImage tall = qrprotec::render_template(back);
+            assert(tall.width == 240 && tall.height == 320);
+            qrprotec::RasterImage tall_out;
+            assert(qrprotec::fit_to_label(tall, qrprotec::physical_label_for(*qrprotec::printed_label_type(back), 8.0),
+                                          tall_out, media, error));
+            assert(tall_out.width == 240 && tall_out.height == 320);
+            // marges vues sur le modele : celles de l'etiquette sans tour
+            assert(qrprotec::printed_label_type(back)->design_margins() == type.effective_margins());
+            // anti-horaire : 270 + 270 = 180, format portrait aussi
+            back.design_rotation = 270;
+            qrprotec::apply_label_type(back);
+            assert(qrprotec::printed_label_type(back)->rotation == 180 && back.media.width_mm == 30.0);
+            // sans type, le sens du modele ne fait rien
+            qrprotec::TemplateDocument free_format;
+            free_format.design_rotation = 90;
+            assert(!qrprotec::printed_label_type(free_format));
+        }
         // modele plus grand que son type : refuse
         type.width_mm = 20.0;
         assert(!qrprotec::fit_to_label(image, qrprotec::physical_label_for(type, 8.0), out, media, error));

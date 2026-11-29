@@ -131,6 +131,18 @@ void apply_label_type(MediaSettings &media, const LabelType &type) {
   media.orientation = Orientation::Landscape; // largeur et hauteur deja dans le sens du modele
 }
 
+std::optional< LabelType > printed_label_type(const TemplateDocument &document) {
+  std::optional< LabelType > type = document.label_type;
+  if (type)
+    type->rotation = normalize_rotation(type->rotation + document.design_rotation);
+  return type;
+}
+
+void apply_label_type(TemplateDocument &document) {
+  if (const std::optional< LabelType > type = printed_label_type(document))
+    apply_label_type(document.media, *type);
+}
+
 int MediaSettings::width_pixels() const {
   return pixels(oriented_width_mm(), pixels_per_mm);
 }

@@ -220,6 +220,16 @@ thermique direct au transfert ou l'inverse) ou la première fois.
     pas sur la barre de découpe ; si l'arrêt est décalé à chaque étiquette, réglez la **Position
     de découpe**.
 
+## Un modèle en portrait sur le même rouleau
+
+L'orientation d'impression d'un **type d'étiquette** vaut pour tous les modèles de ce rouleau. Pour
+dessiner un seul modèle en portrait (ou retourné), éditeur d'étiquettes, onglet **Édition**,
+section **Format** : choisissez **Sens du modèle** (quart de tour horaire ou anti-horaire). Le
+canevas passe en portrait, le modèle est tourné à l'impression et sort sur le même rouleau, dans
+le même sens de défilement : rien à changer dans l'imprimante, ni dans les Réglages (« Type
+chargé »), ni dans les autres modèles. Les éléments déjà placés ne bougent pas : vérifiez qu'aucun
+ne dépasse du nouveau format.
+
 ## Aligner l'impression avec l'étiquette d'étalonnage
 
 À faire **après** un calibrage : un décalage ne corrige pas une imprimante qui ne connaît pas la

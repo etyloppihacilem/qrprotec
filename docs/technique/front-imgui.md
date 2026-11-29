@@ -304,6 +304,13 @@ PrintQueue (thread) ── AnyPrinter ─┬─ RawLabelPrinter ── TSPL (BIT
   repris par le cadre plein de `calibration_image`), le ruban suit le
   support, et la file se met en pause si le type n'est pas celui chargé (Réglages > « Type chargé ») ; un
   front d'un autre ordinateur envoie le type avec l'étiquette rendue (`label_prints._check_label_type`).
+- **Sens du modèle** (`TemplateDocument::design_rotation`, 0/90/180/270 sens horaire, clé `design_rotation`
+  du `.qr` écrite seulement si non nulle) : quart de tour propre au modèle, ajouté à l'orientation de son type.
+  Un modèle peut ainsi se dessiner en portrait sur un rouleau paysage sans changer de type : même nom, même
+  rouleau chargé, les autres modèles du type ne bougent pas. `printed_label_type(document)` donne le type
+  avec l'orientation totale ; c'est lui qui sert au format du canevas (`apply_label_type(TemplateDocument&)`),
+  au cadre des marges, à `physical_label_for` (file, aperçu) et à la `rotation` envoyée par un front distant.
+  Éditeur : combo « Sens du modèle » sous le type d'étiquette (Édition > Étiquette).
 - **Dossier des modèles** (`core/paths.cpp`) : réglage de l'application, sinon
   `$QRPROTEC_TEMPLATES_DIR`, sinon `app/templates` du dépôt (chemin compilé), sinon le dossier
   courant. Les images (logos) vont dans `images/`.
