@@ -89,6 +89,13 @@ const char* label_rotation_label(int rotation); // « droite », « quart de tou
 // Donne au modele le format de son type (largeur, hauteur, sens du canevas)
 void apply_label_type(MediaSettings& media, const LabelType& type);
 
+struct TemplateDocument;
+// Type d'etiquette tel que le modele s'y imprime : celui du modele, orientation d'impression augmentee du sens
+// du modele (design_rotation). Meme nom et meme rouleau ; seule la pose du modele sur l'etiquette change.
+std::optional<LabelType> printed_label_type(const TemplateDocument& document);
+// Donne au modele le format de son type, dans le sens du modele (sans type : rien ne change)
+void apply_label_type(TemplateDocument& document);
+
 enum class TextAlign { Left, Center, Right };
 
 struct TextElement {
@@ -161,6 +168,11 @@ struct TemplateDocument {
     TemplateCategory category = TemplateCategory::Generic;
     MediaSettings media;
     std::optional<LabelType> label_type; // absent : format libre, imprime selon les Reglages (etiquettes chargees)
+    // Sens du modele sur son type d'etiquette : quart de tour horaire (0, 90, 180, 270) ajoute a l'orientation
+    // d'impression du type, pour ce modele seulement. A 90 et 270, le modele se dessine en portrait sur un rouleau
+    // paysage (ou l'inverse) et s'imprime sur le meme rouleau, dans le meme sens de defilement. Le type ne change
+    // pas : meme nom, meme rouleau charge. Ecrit dans le .qr (« design_rotation ») seulement si non nul.
+    int design_rotation = 0;
     std::vector<TemplateElement> elements;
     std::unordered_map<std::string, std::string> parameters;
 };

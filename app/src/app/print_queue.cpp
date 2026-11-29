@@ -275,7 +275,8 @@ void PrintQueue::run() {
         }
         continue;
       }
-      label = physical_label_for(*type, job.document.media.pixels_per_mm);
+      // pose sur l'etiquette : orientation du type + sens du modele (meme rouleau)
+      label = physical_label_for(*printed_label_type(job.document), job.document.media.pixels_per_mm);
       settings.raw.ribbon = type->support == LabelSupport::Transfer;
       counted_width       = type->width_mm;
       counted_height      = type->height_mm;

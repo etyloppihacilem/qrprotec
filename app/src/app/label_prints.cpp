@@ -66,7 +66,8 @@ Json encode_label(const PrintJob &job) {
     label_type["name"]       = type->name;
     label_type["width_mm"]   = type->width_mm;
     label_type["height_mm"]  = type->height_mm;
-    label_type["rotation"]   = normalize_rotation(type->rotation);
+    // pose du modele sur le rouleau : orientation du type + sens du modele (le nom, donc le rouleau, ne change pas)
+    label_type["rotation"]   = normalize_rotation(type->rotation + job.document.design_rotation);
     label_type["support"]    = label_support_id(type->support);
     write_label_margins(label_type, type->margins);
     label["label_type"]      = label_type;

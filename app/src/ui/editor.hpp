@@ -89,6 +89,7 @@ private:
     void rebuild_label_types();
     void draw_label_types();
     void draw_label_type_combo();
+    void draw_design_rotation();
     int find_label_type(const std::string &name) const;
     bool apply_label_type_to_models(int index); // enregistre le type modifie dans les modeles qui l'utilisent
 

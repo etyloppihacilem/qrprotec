@@ -165,6 +165,9 @@ std::string serialize_template(const TemplateDocument& document)
                    << ", \"margin_left_mm\": " << margins.left << ", \"margin_right_mm\": " << margins.right;
         }
         output << "},\n";
+        // sens du modele sur son type : ecrit seulement s'il est tourne (modeles existants inchanges)
+        if (normalize_rotation(document.design_rotation) != 0)
+            output << "  \"design_rotation\": " << normalize_rotation(document.design_rotation) << ",\n";
     }
     output << "  \"parameters\": {";
     // ordre stable : deux documents egaux donnent le meme texte (detection des modifications)
@@ -283,6 +286,10 @@ bool load_template(TemplateDocument& document, const std::string& path, std::str
         type.support = label_support_from_id(label_type["support"].str());
         type.margins = read_label_margins(label_type);
         loaded.label_type = type;
+        // sens du modele sur son type (absent : 0, comme le type)
+        double design_rotation = 0.0;
+        if (find_number(json, "design_rotation", design_rotation))
+            loaded.design_rotation = normalize_rotation(static_cast<int>(std::lround(design_rotation)));
     }
     // valeurs d'apercu des placeholders : objet JSON {"nom": "valeur", ...}
     const Json parameters = Json::parse(object_for_key(json, "parameters"));
