@@ -1686,7 +1686,8 @@ def mark_used(lot: Lots, identity: str) -> list[Lots]:
 
 def mark_required(lot: Lots, identity: str, on: bool = True) -> list[Lots]:
     """Bouton « Vérif nécessaire » (gestion, admin) : le lot et ses sous-lots (pas les rangements du stock) passent en
-    rouge jusqu'a leur prochaine verif, scelles compris ; on=False retire la demande. Renvoie les lots changes."""
+    rouge jusqu'a leur prochaine verif, scelles compris. Seule une verif complete la retire (l'API refuse on=False, meme pour un admin). Renvoie les lots
+    changes."""
     if not lot.active:
         raise ValueError('Lot inactif')
     now = timezone.now()

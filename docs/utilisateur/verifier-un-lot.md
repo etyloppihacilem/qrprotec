@@ -330,7 +330,7 @@ les téléphones et au poste.
 - Les réassorts apparaissent dans **Vérifs récentes**, avec leur résumé.
 
 La gestion et les admins ont aussi **Vérif nécessaire** sur la fiche : le lot passe rouge jusqu'à une
-vérif complète. Le bouton **Vérif recommandée** (lot utilisé) ne leur est montré que si le réglage
+vérif complète, la seule à pouvoir la retirer (même pour un admin). La fiche dit qui l'a demandée et quand. Le bouton **Vérif recommandée** (lot utilisé) ne leur est montré que si le réglage
 **Bouton « Vérif recommandée » sur les fiches (gestion et admin)** est coché (Règles du serveur).
 
 ## Réassort : ajouter du matériel sans tout vérifier

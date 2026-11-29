@@ -120,11 +120,8 @@ function ficheRestockButtons(lot, current, noVerif) {
   const buttons = [];
   if (can && !who) buttons.push(notesButton(lot));
   if (canSeeStock() && lot.active && !lot.storage) {
-    buttons.push(lot.verif_required
-      ? el('button', { type: 'button', class: 'used-btn', onclick: () => markRequired(lot, false) }, icon('undo'),
-        el('span', { class: 'used-text' }, el('span', {}, 'Retirer « Vérif nécessaire »'),
-          el('span', { class: 'used-sub' }, `(demandée${lot.verif_required_by ? ' par ' + lot.verif_required_by : ''})`)))
-      : el('button', { type: 'button', class: 'used-btn', onclick: () => markRequired(lot, true) }, icon('verif'),
+    // « Vérif nécessaire » : seule une vérif complète la retire, même pour un admin (pas de bouton pour l'enlever)
+    if (!lot.verif_required) buttons.push(el('button', { type: 'button', class: 'used-btn', onclick: () => markRequired(lot, true) }, icon('verif'),
         el('span', { class: 'used-text' }, el('span', {}, 'Vérif nécessaire'),
           el('span', { class: 'used-sub' }, '(le lot passe en rouge jusqu\'à une vérif complète)'))));
     if (state.usedButtonManagers && !lot.is_sealed) buttons.push(usedButton(lot));

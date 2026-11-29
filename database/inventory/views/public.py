@@ -1405,9 +1405,11 @@ def lot_required(request: Request, lot_id: str) -> Response:
     rouge jusqu'a leur prochaine vérif."""
     user = connected_user(request, GESTION)
     lot = get_object_or_404(Lots.objects.select_related('lot_type'), id=lot_id)
+    if not request.data.get('on', True):
+        raise ApiError("Seule une vérif complète retire « Vérif nécessaire », même pour un admin")
     try:
         with transaction.atomic():
-            marked = services.mark_required(lot, f'{SOURCE_VERIFIED}:{user.matricule}', bool(request.data.get('on', True)))
+            marked = services.mark_required(lot, f'{SOURCE_VERIFIED}:{user.matricule}')
     except ValueError as exc:
         raise ApiError(str(exc))
     lot.refresh_from_db()
