@@ -1341,7 +1341,11 @@ def lot_restock_notes(request: Request, lot_id: str) -> Response:
         else:
             quantity = parse_int(data.get('quantity', 0), 'quantity', 0, restock_notes.MAX_QUANTITY)
         try:
-            restock_notes.set_note(lot, item_type, max(0, quantity), identity, free=free)
+            restock_notes.set_note(lot, item_type, max(0, quantity), identity, free=free,
+                                   confirmed=bool(data.get('confirm')))
+        except restock_notes.UndoRefused as exc:
+            # gestion, admin : le front demande confirmation puis renvoie avec "confirm"
+            raise ApiError(str(exc), confirm_undo=exc.needs_confirm)
         except ValueError as exc:
             raise ApiError(str(exc))
     else:
@@ -1365,6 +1369,7 @@ def lot_restock_notes(request: Request, lot_id: str) -> Response:
     owned = {note.item_type_id: restock_notes.undoable(note, identity) for note in lot.restock_notes.all()}
     for row in response['notes']:
         row['undoable'] = row['quantity'] if free else owned.get(row['type'], 0)
+        row['own'] = owned.get(row['type'], 0)  # sans confirmation (gestion, admin : au-dela, on confirme)
     lot.refresh_from_db()
     response['lot'] = ser.lot_dict(lot, local=is_privileged(request), with_items=True)
     return Response(response)

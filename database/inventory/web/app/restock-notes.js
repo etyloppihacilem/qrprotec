@@ -10,7 +10,7 @@
 // le bouton du reassort envoie les scans (POST lots/<id>/restock/). Pendant une vérif en cours du lot (ou d'un lot qui
 // le contient), pas de reassort : la vérif s'en charge, la fiche le dit.
 
-const notes = { lot: null, types: [], rows: [], query: '', refusal: '', pending: 0, stale: false, queue: Promise.resolve(), pinned: [], firstLoad: false, free: false };
+const notes = { lot: null, types: [], rows: [], query: '', refusal: '', pending: 0, stale: false, queue: Promise.resolve(), pinned: [], firstLoad: false, free: false, confirmed: new Set() };
 
 // -- direct ---------------------------------------------------------------------------------------------------------
 
@@ -170,6 +170,7 @@ async function openNotes(lot) {
   notes.queue = Promise.resolve();
   notes.pinned = notes.rows.map((row) => row.type); // deja notes a l'ouverture : en tete, jusqu'a la fermeture
   notes.firstLoad = true;
+  notes.confirmed = new Set();
   renderNotes();
   if (!$('#notes').open) $('#notes').showModal();
   const scroll = $('#notes-body .notes-scroll');
@@ -195,27 +196,40 @@ async function loadNotes(id, withTypes) {
 }
 
 // − / + : la liste change tout de suite, le changement part a la suite des autres
-function changeNote(type, add, name) {
+async function changeNote(type, add, name) {
   const lot = notes.lot;
   if (!lot || notes.refusal) return;
   const row = notes.rows.find((other) => other.type === type);
   // « − » : seulement ses propres ajouts des 5 dernieres minutes (erreur de saisie), sauf gestion et admin ; du
   // materiel remis, c'est « Faire le réassort » (scan), pas le « − »
   if (add < 0 && row && !canUndo(row)) { feedback.bad(); toast(UNDO_HINT, true); return; }
+  // gestion, admin : au-dela de leurs ajouts recents (la ou le « − » serait grise), ils confirment, une fois par ligne
+  // et par ouverture de l'ecran
+  if (add < 0 && row && notes.free && !(row.own > 0) && !notes.confirmed.has(type)) {
+    if (!await confirmDialog(`Retirer ${row.type_name} de la liste ?`, "Ce n'est pas un de vos ajouts des 5 dernières "
+      + 'minutes : pour un secouriste, le « − » serait grisé. Du matériel remis se note par le réassort (scan).',
+    'Retirer quand même', 'warning')) return;
+    notes.confirmed.add(type);
+    if (notes.lot !== lot) return;
+  }
   const before = row ? row.quantity : 0;
   const after = Math.max(0, Math.min(999, before + add));
   if (after === before) return;
   if (!after) notes.rows = notes.rows.filter((other) => other !== row);
-  else if (row) { row.quantity = after; row.undoable = Math.max(0, (row.undoable || 0) + (after - before)); row.by = state.user ? state.user.prenom : row.by; row.at = new Date().toISOString(); }
+  else if (row) {
+    row.quantity = after;
+    row.undoable = Math.max(0, (row.undoable || 0) + (after - before));
+    row.own = Math.max(0, (row.own || 0) + (after - before)); row.by = state.user ? state.user.prenom : row.by; row.at = new Date().toISOString(); }
   else notes.rows.push({ type, type_name: name || type, quantity: after, from_verif: false,
-    by: state.user ? state.user.prenom : 'moi', at: new Date().toISOString(), undoable: after });
+    by: state.user ? state.user.prenom : 'moi', at: new Date().toISOString(), undoable: after, own: after });
   feedback.good();
   renderNotes();
   notes.pending += 1;
   const delta = after - before;
   notes.queue = notes.queue.then(async () => {
     try {
-      const result = await api(`lots/${encodeURIComponent(lot.id)}/restock-notes/`, { user: badge(), type, add: delta });
+      const result = await api(`lots/${encodeURIComponent(lot.id)}/restock-notes/`, { user: badge(), type, add: delta,
+        confirm: notes.confirmed.has(type) || undefined });
       notes.pending -= 1;
       if (notes.lot && notes.lot.id === lot.id && !notes.pending) {
         notes.rows = result.notes;

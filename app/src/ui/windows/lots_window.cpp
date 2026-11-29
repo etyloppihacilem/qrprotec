@@ -377,6 +377,23 @@ class LotsWindow final : public AppWindow {
         return;
       if (!groups.empty())
         ImGui::SeparatorText("Réassort à faire");
+      // « − » de la gestion ou d'un admin la ou il serait grise pour un secouriste : confirmation
+      if (app.restock_confirm.is_object()) {
+        const std::string lot_id = app.restock_confirm["lot"].str();
+        bool              here   = lot_id == details_["id"].str();
+        for (const Json &row : details_["descendants"].items())
+          here = here || row["id"].str() == lot_id;
+        if (here) {
+          ImGui::TextColored(colors::orange, "%s", app.restock_confirm["message"].str().c_str());
+          if (warning_button("Retirer quand même##undo")) {
+            app.change_restock_note(lot_id, app.restock_confirm["type"].str(), -1, true);
+            app.restock_confirm = Json();
+          }
+          ImGui::SameLine();
+          if (button("Annuler##undo"))
+            app.restock_confirm = Json();
+        }
+      }
       const bool many = groups.size() > 1 || (!groups.empty() && groups[0].first != &details_);
       for (const auto &[lot, rows] : groups) {
         for (const Json &row : rows->items()) {

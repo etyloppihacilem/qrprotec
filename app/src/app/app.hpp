@@ -652,7 +652,7 @@ class App {
     // (WebSocket /ws/restock) ; « Faire le réassort » ouvre la fenetre Vérif en mode reassort
     // la fiche change sa liste tout de suite (sans attendre le serveur) ; la liste des lots n'est relue qu'une fois
     // tous les changements envoyes
-    void        change_restock_note(const std::string &lot_id, const std::string &type, int add);
+    void        change_restock_note(const std::string &lot_id, const std::string &type, int add, bool confirm = false);
     // types d'items proposes a « Noter le réassort » : le plus utilise du lot en tete (ordre du serveur), puis le prevu
     void        load_restock_types(const std::string &lot_id, std::function< void(const Json &types) > done);
     void        start_restock(const std::string &lot_id);
@@ -753,6 +753,9 @@ class App {
     bool                         poste_key         = false; // cle de ce front marquee poste principal (serveur)
     // lecture des codes-barres par le front web : activee par la premiere impression d'un code-barres
     bool                         web_barcodes = false;
+    // « − » de la gestion ou d'un admin au-dela de ses ajouts recents (grise pour un secouriste) : {lot, type, message}
+    // a confirmer sur la fiche du lot, null sinon
+    Json                         restock_confirm;
     bool                         restock_verif_recommended = true; // reglage du serveur : reassort → verif recommandee
     // reglage du serveur (/api/health/) : volume de la douchette des utilisateurs qui n'en ont pas choisi (-1 : inconnu)
     int                          scanner_volume_default = -1;
