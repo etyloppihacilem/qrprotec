@@ -406,6 +406,9 @@ class LotsWindow final : public AppWindow {
           noting_ = true;
           note_filter_.clear();
           note_types_ = Json();
+          note_pinned_.clear(); // deja notes a l'ouverture : en tete jusqu'a « Terminé »
+          for (const Json &row : details_["restock_notes"].items())
+            note_pinned_.push_back({ row["type"].str(), row["type_name"].str() });
           if (app.catalog.item_types.size() == 0)
             app.refresh_item_types();
           const std::string id = details_["id"].str();
@@ -447,6 +450,21 @@ class LotsWindow final : public AppWindow {
       }
       if (!query.empty() && candidates.size() > 30)
         candidates.resize(30);
+      if (query.empty() && !note_pinned_.empty()) {
+        // deja notes a l'ouverture en tete ; ce qu'on note ensuite reste a sa place (on peut toucher + vite) et
+        // remontera a la prochaine ouverture
+        std::vector< Candidate > ordered;
+        std::set< std::string >  pinned;
+        for (const auto &[code, name] : note_pinned_) {
+          pinned.insert(code);
+          auto found = std::find_if(candidates.begin(), candidates.end(), [&](const Candidate &c) { return c.type == code; });
+          ordered.push_back(found != candidates.end() ? *found : Candidate{ code, name, expected.count(code) > 0 });
+        }
+        for (const Candidate &candidate : candidates)
+          if (!pinned.count(candidate.type))
+            ordered.push_back(candidate);
+        candidates = std::move(ordered);
+      }
       if (ImGui::BeginChild("##note_types", ImVec2(0, std::min(320.0f, ImGui::GetFrameHeightWithSpacing() * (candidates.size() + 0.5f))),
                             ImGuiChildFlags_Borders)) {
         for (const Candidate &type : candidates) {
@@ -958,6 +976,7 @@ class LotsWindow final : public AppWindow {
     bool        confirm_used_      = false; // « Marquer ce lot comme utilisé » : confirmation affichee
     bool        noting_            = false; // « Noter le réassort » : recherche d'un item ouverte
     std::string note_filter_;
+    std::vector< std::pair< std::string, std::string > > note_pinned_; // notes a l'ouverture (type, nom)
     Json        note_types_; // types proposes a « Noter le réassort » (ordre du serveur), null tant que pas recus
     Json        details_;
     std::string seal_check_; // resultat du QR de scelle scanne ("valid", "wrong", "unsealed")
