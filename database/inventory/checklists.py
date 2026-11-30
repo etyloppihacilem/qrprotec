@@ -135,7 +135,8 @@ def _clean_text(value: str, length: int) -> str:
 
 def set_lines(checklist: Checklist, lines: list[dict[str, Any]]) -> None:
     """Remplace les lignes : [{"lot": id} | {"lot_types": [codes], "quantity": n} | {"type": code, "quantity": n} |
-    {"task": texte}], dans l'ordre. lot_types : n'importe quel lot d'un de ces types, choisi en scannant son etiquette. Un lot, un
+    {"task": texte}], dans l'ordre. lot_types : n'importe quel lot d'un de ces types, choisi en scannant son etiquette ;
+    un lot de referentiel (B+, sans etiquette) y est decompose en ses sacs au choix (referentiel_parts). Un lot, un
     type ou une tache n'apparait qu'une fois (les quantites d'un meme type s'ajoutent). Une tache deja cochee le reste."""
     if not isinstance(lines, list):
         raise ValueError('lines : liste de lignes attendue')
@@ -174,6 +175,17 @@ def set_lines(checklist: Checklist, lines: list[dict[str, Any]]) -> None:
                 raise ValueError('quantity : entier attendu')
             if quantity < 1 or quantity > 99:
                 raise ValueError('Entre 1 et 99 lots')
+            parts = _choice_parts(accepted)
+            if parts:  # lot de referentiel (B+) : un sac de soin et un sac O2 au choix, chacun a scanner
+                for part_type, count in parts:
+                    part_key = (part_type.type,)
+                    if part_key in lot_types:
+                        lot_types[part_key].quantity = min(99, lot_types[part_key].quantity + quantity * count)
+                    else:
+                        lot_types[part_key] = ChecklistLine(checklist=checklist, lot_types=[part_type.type],
+                                                            quantity=min(99, quantity * count))
+                        rows.append(lot_types[part_key])
+                continue
             key = tuple(sorted(accepted))
             if key in lot_types:
                 lot_types[key].quantity = min(99, lot_types[key].quantity + quantity)
@@ -354,6 +366,64 @@ def lot_unit(lot: Lots) -> Lots:
     return unit
 
 
+def referentiel_parts(lot_type: LotType) -> list[tuple[LotType, int]]:
+    """Ce que demande un lot au choix d'un type de referentiel sans etiquette (B+) : ses sacs, chacun au choix
+    (n'importe quel sac de soin et n'importe quel sac O2, Hippolyte 2026-11-30), [(type de sac, nombre)]. La
+    composition la plus courante de ses lots (services.virtual_lot, sacs facultatifs a part, comme lot_parts) ; sans
+    lot, ses rangements, un de chaque. [] pour un autre type (un VPS unique, un referentiel avec du contenu a lui)."""
+    if not lot_type.referentiel or lot_type.storage or lot_type.unique:
+        return []
+    found: dict[tuple[str, ...], list[Lots]] = {}
+    counts: dict[tuple[str, ...], int] = {}
+    for lot in Lots.objects.select_related('lot_type', 'parent__lot_type').filter(lot_type=lot_type, active=True):
+        if not services.virtual_lot(lot):
+            continue
+        parts = lot_parts(lot)
+        if any(part.id == lot.id for part in parts):
+            continue
+        key = tuple(sorted(part.lot_type_id for part in parts))
+        found.setdefault(key, parts)
+        counts[key] = counts.get(key, 0) + 1
+    if counts:
+        parts = found[max(counts, key=lambda key: counts[key])]  # a egalite, la premiere vue
+        result: dict[str, tuple[LotType, int]] = {}
+        for part in parts:
+            known = result.get(part.lot_type_id)
+            result[part.lot_type_id] = (part.lot_type, known[1] + 1 if known else 1)
+        return list(result.values())
+    if Lots.objects.filter(lot_type=lot_type, active=True).exists() or not services.carried_by_rangements(lot_type):
+        return []  # ses lots ont du contenu a eux : on les prend entiers
+    return [(rangement, 1) for rangement in lot_type.rangements.filter(archived=False, storage=False).order_by('name')]
+
+
+def _choice_parts(codes: list[str]) -> list[tuple[LotType, int]]:
+    """Ligne « lot au choix » d'un seul type de referentiel sans etiquette : ses sacs au choix (referentiel_parts),
+    [] sinon (la ligne reste telle quelle)."""
+    if len(codes) != 1:
+        return []
+    lot_type = LotType.objects.filter(type=codes[0]).first()
+    return referentiel_parts(lot_type) if lot_type is not None else []
+
+
+def choice_unit(lot: Lots, codes: set[str]) -> Lots:
+    """Lot pris pour une ligne « lot au choix » quand on scanne cette etiquette : le lot lui-meme si une ligne accepte
+    son type (un sac de soin pour « n'importe quel sac de soin »), sinon un lot de referentiel sans etiquette au-dessus
+    accepte (le B+ d'une ancienne ligne « n'importe quel B+ »), sinon lot_unit."""
+    unit = lot
+    while True:
+        if unit.lot_type_id in codes:
+            return unit
+        if not (unit.parent_id and services.virtual_lot(unit.parent)):
+            return lot_unit(lot)
+        unit = unit.parent
+
+
+def fixed_choice(lot: Lots) -> bool:
+    """Lot jamais pris pour un lot au choix : il tient une place fixe, lui ou son B+ (le sac de soin du B+ du VPS)."""
+    unit = lot_unit(lot)
+    return services.fixed_place(lot) or (unit.id != lot.id and services.fixed_place(unit))
+
+
 def unit_complete(unit: Lots, unit_scans: list[ChecklistScan]) -> bool:
     """Lot pris en entier : son etiquette, ou celles de tous ses sacs pour un lot de referentiel sans etiquette."""
     scanned = {scan.lot_id for scan in unit_scans}
@@ -390,11 +460,12 @@ def lot_type_units(lines: list[ChecklistLine], scans: list[ChecklistScan]
         return result
     fixed = {line.lot_id for line in lines if line.lot_id}
     fixed |= {part.id for line in lines if line.lot_id for part in lot_parts(line.lot)}
+    codes = {code for line in lines for code in line.lot_types or []}
     units: dict[str, tuple[Lots, list[ChecklistScan]]] = {}
     for scan in scans:
         if not scan.lot_id or scan.lot_id in fixed:
             continue
-        unit = lot_unit(scan.lot)
+        unit = choice_unit(scan.lot, codes)
         units.setdefault(unit.id, (unit, []))[1].append(scan)
     for unit, unit_scans in units.values():
         for line in lines:
@@ -562,7 +633,7 @@ def _scan_any_lot(checklist: Checklist, lines: list[ChecklistLine], scans: list[
     lot = Lots.objects.select_related('lot_type', 'parent__lot_type').filter(id=lot_id, active=True).first()
     if lot is None:
         raise ValueError('Lot inconnu ou archivé')
-    unit = lot_unit(lot)
+    unit = choice_unit(lot, {code for line in lines for code in line.lot_types or []})
     accepting = [line for line in lines if line.lot_types and unit.lot_type_id in line.lot_types]
     if not accepting:
         raise _not_in_list(checklist, user, lines, scans, lot)
@@ -571,8 +642,9 @@ def _scan_any_lot(checklist: Checklist, lines: list[ChecklistLine], scans: list[
     scanned = {row.lot_id for row in scans}
     if unit.id in scanned or all(part.id in scanned for part in wanted):
         return f'{lot.name} : déjà pris'
-    if services.fixed_place(unit):
-        raise ValueError(f'{unit.name} est rangé pour de bon dans {unit.parent.name} : prenez un autre '
+    if fixed_choice(unit):
+        place = unit if services.fixed_place(unit) else lot_unit(unit)
+        raise ValueError(f'{place.name} est rangé pour de bon dans {place.parent.name} : prenez un autre '
                          f'{unit.lot_type.name}')
     other = lot_taken_by(unit, checklist)
     if other is not None:
@@ -1188,7 +1260,7 @@ def available_lots(codes: list[str], checklist: Checklist | None = None, limit: 
     today = timezone.localdate()
     rows = []
     for lot in Lots.objects.select_related('lot_type', 'parent__lot_type').filter(active=True, lot_type_id__in=codes):
-        if services.fixed_place(lot) or lot_taken_by(lot, checklist) is not None:
+        if fixed_choice(lot) or lot_taken_by(lot, checklist) is not None:
             continue
         state = _lot_core(lot, today)['state']
         rows.append({'id': lot.id, 'name': lot.name, 'state': state})
@@ -1203,7 +1275,10 @@ def departure_lines(lot_type: LotType) -> list[dict[str, Any]]:
     d'un type accepte), ses rangements s'ils portent sa liste, sinon les items de sa liste (les items a cocher en
     taches)."""
     if lot_type.lots_set.filter(active=True).exists():
-        return [{'lot_types': [lot_type.type], 'quantity': 1}]
+        # B+ (referentiel sans etiquette) : un sac de soin et un sac O2 au choix
+        parts = referentiel_parts(lot_type)
+        return ([{'lot_types': [part.type], 'quantity': count} for part, count in parts] if parts
+                else [{'lot_types': [lot_type.type], 'quantity': 1}])
     lines = [{'lot_types': list(slot.accepted), 'quantity': slot.quantity}
              for slot in lot_type.slots.all() if not slot.optional]
     rangements = list(lot_type.rangements.filter(archived=False, storage=False).order_by('name'))

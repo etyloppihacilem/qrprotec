@@ -672,10 +672,16 @@ function listEditor(edit) {
   // une seule recherche pour tout ce qui se scanne : lots precis, lots au choix (« 1 lot B+ », n'importe lequel
   // de ce type, choisi en scannant son etiquette) et materiel (type d'item, avec quantite)
   const KIND_LOT_TYPE = { id: 'lot-type', label: 'Lot au choix', order: 0 };
+  // ligne « lot au choix » d'un type : quantite augmentee si elle existe deja
+  const addLotType = (type, name, quantity) => {
+    const line = edit.lines.find((row) => row.lot_types && row.lot_types.length === 1 && row.lot_types[0] === type);
+    if (line) line.quantity = Math.min(99, line.quantity + quantity);
+    else edit.lines.push({ lot_types: [type], label: name, sub: 'Lot au choix', quantity });
+  };
   const KIND_LOT = { id: 'lot', label: 'Lot', order: 1 };
   const KIND_TYPE = { id: 'type', label: 'Matériel', order: 2 };
   const addSelect = searchPicker('Rechercher un lot ou du matériel…', [
-    ...(options ? options.lot_types || [] : []).filter((type) => !taken.has('lots:' + type.type))
+    ...(options ? options.lot_types || [] : []).filter((type) => (type.parts && type.parts.length) || !taken.has('lots:' + type.type))
       .map((type) => ({ key: type.type, label: type.name, kind: KIND_LOT_TYPE, description: type.description, row: type })),
     ...(options ? options.lots : []).filter((lot) => !taken.has(lot.id))
       .map((lot) => ({ key: lot.id, label: lot.name, sub: lot.lot_type_name, kind: KIND_LOT, description: lot.description, row: lot })),
@@ -692,7 +698,14 @@ function listEditor(edit) {
         .map((row) => ({ lot: row.id, label: row.name, sub: row.lot_type_name }));
       if (!edit.lines.some((line) => line.lot === lot.id)) edit.lines.push({ lot: lot.id, label: lot.name, sub: lot.lot_type_name, parts });
     }
-    else if (pick.kind === KIND_LOT_TYPE) edit.lines.push({ lot_types: [pick.row.type], label: pick.row.name, sub: 'Lot au choix', quantity: 1 });
+    else if (pick.kind === KIND_LOT_TYPE && pick.row.parts && pick.row.parts.length) {
+      // lot de referentiel sans etiquette (B+) : un sac de soin et un sac O2 au choix, n'importe lesquels, chacun a
+      // scanner (le B+ n'a pas d'etiquette)
+      for (const part of pick.row.parts) addLotType(part.type, part.name, part.quantity);
+      toast(`${pick.row.name} : ${pick.row.parts.map((part) => (part.quantity > 1 ? part.quantity + ' × ' : '') + part.name).join(' et ')}`
+        + ' au choix, chacun à scanner.');
+    }
+    else if (pick.kind === KIND_LOT_TYPE) addLotType(pick.row.type, pick.row.name, 1);
     else edit.lines.push({ type: pick.row.type, label: pick.row.name, quantity: 1, unit: pick.row.unit || '' });
     redraw();
   }, 12);

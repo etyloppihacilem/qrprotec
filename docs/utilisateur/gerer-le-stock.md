@@ -500,14 +500,20 @@ pour de bon dans un autre (une place fixe des lots exigés : on ne part pas avec
 pris par une autre liste pas encore rentrée. La ligne montre les lots disponibles, les valides en
 premier ; un lot pris qui n'est pas valide est signalé au scan.
 
+Un lot de référentiel sans étiquette (un B+ fait d'un sac de soin et d'un sac O2) ne se scanne pas :
+choisi en lot au choix, il est décomposé en ses sacs, une ligne « Sac de soin » et une ligne « Sac O2 »
+au choix. On scanne n'importe quel sac de soin et n'importe quel sac O2, même de deux B+ différents. Deux
+B+ demandent deux sacs de chaque.
+
 ### Partir avec un lot
 
 Tout le monde, secouristes compris : **Listes de matériel** > **🚑 Partir avec un lot** (téléphone) ou
 **Partir avec un lot** (poste), puis le type de lot (« Lot C », « B+ »…). Le serveur crée la liste de
 départ, attribuée à celui qui part :
 
-- s'il existe des lots de ce type (un lot C scellé prêt au départ, des B+), une ligne « 1 lot au
-  choix » : on prend le lot entier, avec ses sous-lots ;
+- s'il existe des lots de ce type (un lot C scellé prêt au départ), une ligne « 1 lot au
+  choix » : on prend le lot entier, avec ses sous-lots ; pour un B+ (sans étiquette), un sac de soin
+  et un sac O2 au choix ;
 - sinon, le contenu du type : ses lots exigés (lots au choix), ses rangements s'ils portent sa liste,
   ou les items de sa liste (les items à cocher deviennent des tâches).
 

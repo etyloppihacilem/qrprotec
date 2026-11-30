@@ -1335,7 +1335,7 @@ class ListsWindow final : public AppWindow {
           else if (pick.rfind("type:", 0) == 0)
             add_line(false, pick.substr(5), 1);
           else if (pick.rfind("lots:", 0) == 0)
-            add_lot_type(pick.substr(5));
+            pick_lot_type(app, pick.substr(5));
         }
         ImGui::SameLine();
         help_marker("Lot : ce lot-là précisément. Lot au choix : n'importe quel lot de ce type, choisi en scannant "
@@ -1396,23 +1396,41 @@ class ListsWindow final : public AppWindow {
         choice("type:" + option["type"].str(), option, "matériel, " + option["type"].str());
     }
 
-    // ligne « lot au choix » d'un type de lot : une de plus si la ligne existe deja
-    void add_lot_type(const std::string &code) {
+    // « lot au choix » choisi dans la recherche ; un lot de referentiel sans etiquette (B+) s'ajoute en ses sacs au
+    // choix (`parts` : un sac de soin et un sac O2, n'importe lesquels, chacun a scanner)
+    void pick_lot_type(App &app, const std::string &code) {
+      for (const Json &option : options_["lot_types"].items()) {
+        if (option["type"].str() != code)
+          continue;
+        if (!option.contains("parts") || option["parts"].items().empty()) {
+          add_lot_type(code, option["name"].str(), 1);
+          return;
+        }
+        std::string names;
+        for (const Json &part : option["parts"].items()) {
+          const int quantity = static_cast< int >(part["quantity"].integer());
+          add_lot_type(part["type"].str(), part["name"].str(), quantity);
+          names += (names.empty() ? "" : " et ") + (quantity > 1 ? std::to_string(quantity) + " × " : std::string())
+                 + part["name"].str();
+        }
+        app.notify(option["name"].str() + " : " + names + " au choix, chacun à scanner.");
+        return;
+      }
+    }
+
+    // ligne « lot au choix » d'un type de lot : quantite augmentee si la ligne existe deja
+    void add_lot_type(const std::string &code, const std::string &name, int quantity) {
       for (Json &line : edit_lines_.items())
         if (line.contains("lot_types") && line["lot_types"].size() == 1 && line["lot_types"][std::size_t{ 0 }].str() == code) {
-          line["quantity"] = std::min(99, static_cast< int >(line["quantity"].integer()) + 1);
+          line["quantity"] = std::min(99, static_cast< int >(line["quantity"].integer()) + quantity);
           return;
         }
-      for (const Json &option : options_["lot_types"].items())
-        if (option["type"].str() == code) {
-          Json row;
-          row["lot_types"] = Json::array();
-          row["lot_types"].push_back(code);
-          row["label"]    = option["name"].str() + " (lot au choix)";
-          row["quantity"] = 1;
-          edit_lines_.push_back(row);
-          return;
-        }
+      Json row;
+      row["lot_types"] = Json::array();
+      row["lot_types"].push_back(code);
+      row["label"]    = name + " (lot au choix)";
+      row["quantity"] = quantity;
+      edit_lines_.push_back(row);
     }
 
     void add_line(bool lot, const std::string &key, int quantity) {
