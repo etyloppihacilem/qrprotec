@@ -4,16 +4,19 @@
 #
 #   packaging/build-rpm.sh                 # installe les dependances de build si root, puis construit
 #   RPMBUILD_ARGS="--without kiosk" packaging/build-rpm.sh
+#   QRPROTEC_RPM_TOPDIR=/tmp/rpmbuild packaging/build-rpm.sh   # arbre rpmbuild ailleurs (make rpm BUILD_DIR=...)
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 dist=$root/dist
-topdir=$dist/rpmbuild
+topdir=${QRPROTEC_RPM_TOPDIR:-$dist/rpmbuild}
 spec=packaging/qrprotec.spec
 read -r -a extra_args <<<"${RPMBUILD_ARGS:-}"
 
-rm -rf "$topdir"
+# Vide sans supprimer le dossier lui-meme : avec make rpm BUILD_DIR=..., c'est un point de montage du conteneur
+mkdir -p "$dist" "$topdir"
+find "$topdir" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
 mkdir -p "$topdir"/{SOURCES,SPECS,BUILD,RPMS,SRPMS}
 
 version=$(packaging/make-sources.sh "$topdir/SOURCES" | tail -n 1)
