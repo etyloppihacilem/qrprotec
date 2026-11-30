@@ -62,6 +62,8 @@ def health(request: Request) -> Response:
         'restock_verif_recommended': ServerSettings.get().restock_verif_recommended,
         # bouton « Vérif recommandée » (lot utilise) des fiches : affiche a la gestion et aux admins si coche
         'used_button_managers': ServerSettings.get().used_button_managers,
+        # suivi de l'ergonomie du web (ux_monitor.py) : coupe, le front ne charge pas web/ux-monitor.js
+        'ux_monitoring': ServerSettings.get().ux_monitoring,
         # version de release du serveur (tag du RPM), vide hors paquet : affichee dans les Reglages
         'version': release_version(),
     })

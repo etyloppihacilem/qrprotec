@@ -1785,11 +1785,45 @@ class ServerSettings(models.Model):
     # Cartes d'invites : duree de vie apres la premiere connexion (heures), reprise par chaque nouvelle carte et
     # modifiable carte par carte au poste
     guest_hours = models.PositiveSmallIntegerField(default=48)
+    # Suivi de l'ergonomie du front web (ux_monitor.py), reserve aux admins (onglet UX de l'outil de debug) : decoche
+    # (defaut), le front ne charge meme pas le script qui ecoute les clics, et le serveur refuse tout evenement.
+    # Les evenements (nominatifs) sont effaces au bout de ux_retention_days jours.
+    ux_monitoring = models.BooleanField(default=False)
+    ux_retention_days = models.PositiveSmallIntegerField(default=30)
 
     @classmethod
     def get(cls) -> ServerSettings:
         settings_row, _ = cls.objects.get_or_create(pk=1)
         return settings_row
+
+
+class UxEventKind(models.TextChoices):
+    """Signaux du suivi de l'ergonomie du web (ux_monitor.py)."""
+    VIEW = 'view', 'Visite'                  # temps passe sur un ecran (value : millisecondes)
+    DEAD = 'dead', 'Clic sans effet'         # clic sur un element qui ne reagit pas (texte, icone, jauge...)
+    RAGE = 'rage', 'Clics répétés'           # 3 clics ou plus en une seconde au meme endroit (value : nombre)
+    BOUNCE = 'bounce', 'Aller-retour'        # ecran ouvert puis quitte aussitot pour revenir au precedent
+    ABANDON = 'abandon', 'Tâche abandonnée'  # vérif, liste, reassort, signalement commence puis laisse (value : ms)
+    DONE = 'done', 'Tâche terminée'          # la meme tache menee a son terme (value : ms)
+    SEARCH = 'search', 'Recherche sans résultat'
+    ERROR = 'error', 'Erreur affichée'       # message d'erreur montre a l'utilisateur, ou erreur du script
+
+
+class UxEvent(models.Model):
+    """Un signal du suivi de l'ergonomie du web, nominatif (utilisateur connecte, sinon personne), garde
+    ServerSettings.ux_retention_days jours."""
+    at = models.DateTimeField(default=timezone.now, db_index=True)
+    session = models.CharField(max_length=16)  # ouverture de la page (au hasard), pour suivre un parcours
+    user = models.ForeignKey(Secouristes, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    role = models.CharField(max_length=8, blank=True, default='')
+    kind = models.CharField(max_length=8, choices=UxEventKind.choices)
+    screen = models.CharField(max_length=64)   # ecran (page de l'accueil, fiche, popup, lecteur...)
+    target = models.CharField(max_length=120, blank=True, default='')  # element touche, tache ou champ
+    detail = models.CharField(max_length=160, blank=True, default='')  # texte cherche, message d'erreur, etape
+    value = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        indexes = [models.Index(fields=['screen', 'kind'])]
 
 
 class SmsRecipient(models.Model):

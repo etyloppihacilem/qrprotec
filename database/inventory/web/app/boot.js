@@ -13,6 +13,7 @@ async function boot() {
     state.restockRecommends = health.restock_verif_recommended !== false;
     state.usedButtonManagers = !!health.used_button_managers;
     state.serverVersion = health.version || '';
+    if (health.ux_monitoring) loadUxMonitor(); // suivi de l'ergonomie, coupe par defaut : rien de charge
     renderVersion();
     render();
     if (fiche.lot) renderFiche(); // encadre de l'etiquette cle
@@ -91,6 +92,13 @@ async function boot() {
   if (state.user && canSeeStock()) loadStock();
   if (state.user) loadReports(true);
   registerAppWorker();
+}
+
+// Suivi de l'ergonomie (web/ux-monitor.js, reglage du serveur active dans l'onglet UX de l'outil de debug) : le
+// script n'est telecharge que s'il est active, sinon la page n'ecoute rien et n'envoie rien.
+function loadUxMonitor() {
+  if (window.uxMonitor || document.querySelector('script[data-ux-monitor]')) return;
+  document.head.append(el('script', { src: 'web/ux-monitor.js', 'data-ux-monitor': '' }));
 }
 
 // Rechargement du lecteur (ou retour dans un onglet que le telephone avait decharge) : le secouriste a pu quitter le

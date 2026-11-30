@@ -43,6 +43,8 @@ ASSETS = {
     'scanner.js': 'text/javascript; charset=utf-8',
     'douchette.js': 'text/javascript; charset=utf-8',  # easter egg (web/app/ et scanner.js)
     'viewport.js': 'text/javascript; charset=utf-8',  # hauteur de la fenetre visible (--app-h d'app.css)
+    # suivi de l'ergonomie (ux_monitor.py) : charge par la page seulement quand un admin l'a active
+    'ux-monitor.js': 'text/javascript; charset=utf-8',
     'manifest.webmanifest': 'application/manifest+json',
     'sw.js': 'text/javascript; charset=utf-8',  # service worker des notifications web (portee web/)
     'favicon.png': 'image/png',
@@ -159,8 +161,8 @@ PAGES = ('', 'verif', 'badge', 'item', 'task', 'liste', 'pack', 'seal', 'unseal'
 
 def offline_files() -> list[str]:
     """Fichiers gardes par le telephone pour ouvrir l'appli sans reseau : la page et tout ASSETS (sauf le service
-    worker des notifications). Un nouveau fichier du front n'a qu'a etre ajoute a ASSETS."""
-    return ['./'] + [f'web/{name}' for name in ASSETS if name != 'sw.js']
+    worker des notifications et le suivi de l'ergonomie, telecharge seulement s'il est active). Un nouveau fichier du front n'a qu'a etre ajoute a ASSETS."""
+    return ['./'] + [f'web/{name}' for name in ASSETS if name not in ('sw.js', 'ux-monitor.js')]
 
 
 def offline_version() -> str:
