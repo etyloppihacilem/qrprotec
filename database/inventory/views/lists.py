@@ -92,7 +92,10 @@ def checklists_options(request: Request) -> Response:
     counts: dict[str, int] = {}
     for code in Lots.objects.filter(active=True, lot_type__storage=False).values_list('lot_type_id', flat=True):
         counts[code] = counts.get(code, 0) + 1
-    lot_types = [row for row in lot_types if not row.unique and counts.get(row.type, 0) != 1]
+    # un lot de referentiel sans etiquette (B+) : toujours propose, il s'ajoute en ses sacs au choix (`parts` : un sac
+    # de soin et un sac O2, n'importe lesquels, chacun a scanner)
+    parts = {row.type: checklists.referentiel_parts(row) for row in lot_types}
+    lot_types = [row for row in lot_types if parts[row.type] or (not row.unique and counts.get(row.type, 0) != 1)]
     return Response({
         # description : cherchee aussi, apres les noms (marques, autres noms) ; un lot prend celle de son type
         'lots': [_option_lot(lot) for lot in lots],
@@ -101,7 +104,9 @@ def checklists_options(request: Request) -> Response:
                    'search_hidden': row.web_search_hidden}  # pas propose par la recherche (le scan l'ajoute toujours)
                   for row in types],
         # lignes « n'importe quel lot de ce type »
-        'lot_types': [{'type': row.type, 'name': row.name, 'description': row.description} for row in lot_types],
+        'lot_types': [{'type': row.type, 'name': row.name, 'description': row.description,
+                       'parts': [{'type': part.type, 'name': part.name, 'quantity': count}
+                                 for part, count in parts[row.type]]} for row in lot_types],
     })
 
 

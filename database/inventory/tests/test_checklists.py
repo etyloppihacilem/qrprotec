@@ -425,15 +425,17 @@ class ChecklistTests(ApiTestCase):
         self.assertEqual(code, 400)  # plus dans la liste
 
     def test_any_reference_lot_bag_by_bag(self) -> None:
-        """Ligne « n'importe quel B+ » : l'etiquette d'un sac prend son B+ (sans etiquette), complet avec ses deux
-        sacs ; pris sans scanner, tous ses sacs ; ✕ retire le B+ entier."""
+        """Ancienne ligne « n'importe quel B+ » (deja en base) : l'etiquette d'un sac prend son B+ (sans etiquette),
+        complet avec ses deux sacs ; pris sans scanner, tous ses sacs ; ✕ retire le B+ entier."""
         b1, soin1, o21 = self.reference_bplus('Lot B+ 1')
+        from ..models import ChecklistLine
         b2, soin2, o22 = self.reference_bplus('Lot B+ 2')
-        code, created = self.as_(self.chief, '/api/checklists/', {
-            'name': 'Poste', 'lines': [{'lot_types': ['bplusx'], 'quantity': 1}]})
+        code, created = self.as_(self.chief, '/api/checklists/', {'name': 'Poste', 'lines': []})
         self.assertEqual(code, 201, created)
-        self.assertEqual({row['id'] for row in created['lines'][0]['available']}, {b1.id, b2.id})
+        ChecklistLine.objects.create(checklist_id=created['id'], lot_types=['bplusx'], quantity=1, position=0)
         path = f"/api/checklists/{created['id']}/"
+        code, body = self.as_(self.chief, path)
+        self.assertEqual({row['id'] for row in body['lines'][0]['available']}, {b1.id, b2.id})
         code, body = self.as_(self.chief, path + 'scan/', {'lot': soin1.id})
         self.assertEqual((code, body['message']),
                          (200, 'Sac de soin Lot B+ 1 : pris pour Lot B+ 1, reste à scanner : Sac O2 Lot B+ 1'))
@@ -451,6 +453,51 @@ class ChecklistTests(ApiTestCase):
         self.assertEqual((code, body['message'], body['complete']), (200, 'Lot B+ 2 : 1/1 (⚠ Jamais vérifié)', True))
         self.assertEqual(set(models.ChecklistScan.objects.filter(checklist_id=created['id']).values_list('lot_id', flat=True)),
                          {soin2.id, o22.id})
+
+    def test_reference_lot_choice_split_into_bags(self) -> None:
+        """B+ au choix (lot de referentiel sans etiquette) : la liste demande un sac de soin et un sac O2, n'importe
+        lesquels, chacun a scanner, meme de deux B+ differents ; aussi « Partir avec » et un modele duplique
+        (Hippolyte, 2026-11-30)."""
+        b1, soin1, o21 = self.reference_bplus('Lot B+ 1')
+        code, options = self.as_(self.chief, '/api/checklists/options/')
+        choice = {row['type']: row for row in options['lot_types']}['bplusx']  # propose meme avec un seul B+
+        self.assertEqual([(part['type'], part['quantity']) for part in choice['parts']], [('saco2x', 1), ('sacsoi', 1)])  # par nom
+        b2, soin2, o22 = self.reference_bplus('Lot B+ 2')
+        code, created = self.as_(self.chief, '/api/checklists/', {
+            'name': 'Poste', 'lines': [{'lot_types': ['bplusx'], 'quantity': 2}, {'lot_types': ['sacsoi'], 'quantity': 1}]})
+        self.assertEqual(code, 201, created)
+        self.assertEqual([(line['lot_types'], line['quantity']) for line in created['lines']],
+                         [(['saco2x'], 2), (['sacsoi'], 3)])
+        self.assertEqual({row['id'] for row in created['lines'][1]['available']}, {soin1.id, soin2.id})
+        path = f"/api/checklists/{created['id']}/"
+        code, body = self.as_(self.chief, path + 'scan/', {'lot': soin1.id})
+        self.assertEqual((code, body['message']), (200, 'Sac de soin Lot B+ 1 : 1/3 (⚠ Jamais vérifié)'))
+        self.assertEqual(body['lines'][1]['scans'][0]['lot'], soin1.id)
+        code, body = self.as_(self.chief, path + 'scan/', {'lot': o22.id})  # sac O2 d'un autre B+
+        self.assertEqual((code, body['message']), (200, 'Sac O2 Lot B+ 2 : 1/2 (⚠ Jamais vérifié)'))
+        code, body = self.as_(self.chief, path + 'scan/', {'lot': b1.id})  # le B+ lui-meme : pas demande
+        self.assertEqual((code, body['message'], body['ask_add']['unit']), (200, 'Lot B+ 1 : pas demandé dans cette liste', b1.id))
+        # « Partir avec » le B+ : ses sacs au choix
+        code, depart = self.as_(self.other, '/api/checklists/departure/', {'lot_type': 'bplusx'})
+        self.assertEqual(code, 201, depart)
+        self.assertEqual([(line['lot_types'], line['quantity']) for line in depart['lines']],
+                         [(['saco2x'], 1), (['sacsoi'], 1)])
+
+    def test_reference_lot_choice_fixed_bag(self) -> None:
+        """Le sac d'un B+ qui tient une place fixe (B+ du VPS) n'est jamais pris pour un sac au choix."""
+        b1, soin1, o21 = self.reference_bplus('Lot B+ 1')
+        b2, soin2, o22 = self.reference_bplus('Lot B+ 2')
+        vps_type = LotType.objects.create(type='vpsxxx', name='VPS')
+        from ..models import LotTypeSlot
+        LotTypeSlot.objects.create(lot_type=vps_type, name='B+', accepted=['bplusx'])
+        vps = Lots.objects.create(lot_type=vps_type, name='VPS', name_short='VPS', created_by='M001')
+        Lots.objects.filter(id=b2.id).update(parent=vps)
+        code, created = self.as_(self.chief, '/api/checklists/', {
+            'name': 'Poste', 'lines': [{'lot_types': ['sacsoi'], 'quantity': 1}]})
+        self.assertEqual({row['id'] for row in created['lines'][0]['available']}, {soin1.id})
+        code, body = self.as_(self.chief, f"/api/checklists/{created['id']}/scan/", {'lot': soin2.id})
+        self.assertEqual(code, 400, body)
+        self.assertIn('Lot B+ 2 est rangé pour de bon dans VPS', body['error'])
 
     def test_verif_recommended_lots(self) -> None:
         """Lots en vérif recommandée dans une liste à préparer (lot fixe pris ou non, lot au choix pris) : signalés pour
