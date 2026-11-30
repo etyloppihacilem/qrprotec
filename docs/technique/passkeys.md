@@ -32,7 +32,7 @@ Fichiers concernés :
   et PIN, la clé du poste suffisant à protéger le code. **La carte reste valable**, avec son PIN s'il est
   demandé à chaque connexion. Le QR code de dépannage du TECH marche toujours.
 - **Suppression** : par l'utilisateur (⚙ Réglages), par un admin dans l'outil de debug du web (toucher
-  le nom du secouriste dans « Cartes des secouristes ») ou au poste (Utilisateurs > Passkeys). Sans
+  le nom du secouriste dans l'onglet Cartes, « Connexion de dépannage ») ou au poste (Utilisateurs > Passkeys). Sans
   passkey, le nom et le PIN remarchent. Le journal note chaque création et suppression. Les passkeys
   ne passent pas par l'annulation du journal (`undo.IGNORED_MODELS`) : une passkey supprimée ne revient
   jamais.

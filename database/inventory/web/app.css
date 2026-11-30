@@ -910,6 +910,14 @@ button > .icon { vertical-align: -0.2em; margin-right: 6px; }
 /* Outil de debug des codes (admins, 5 appuis sur « État des stocks ») */
 .debug-search { display: block; width: 100%; font: inherit; padding: 9px 12px; margin: 8px 0; border: 1px solid var(--line);
   border-radius: 10px; background: var(--panel); }
+.debug-top { display: flex; align-items: center; gap: 8px; margin: 2px 0 6px; }
+.debug-top .debug-tabs { flex: 1; margin: 0; }
+.debug-tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-weight: 600; }
+.debug-count { display: inline-block; min-width: 1.4em; padding: 0 5px; border-radius: 999px; background: var(--green);
+  color: #fff; font-size: .75rem; line-height: 1.4em; }
+.debug-refresh { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 7px 10px; }
+button.debug-to-cards { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; margin: 6px 0;
+  padding: 8px 10px; font-size: .88rem; }
 .debug-lot { padding: 6px 0 6px calc(var(--depth, 0) * 14px); border-bottom: 1px solid var(--line); }
 .debug-lot.off { opacity: .7; }
 /* cartes d'invites de l'outil de debug : une ligne par carte, bouton Désactiver a droite */

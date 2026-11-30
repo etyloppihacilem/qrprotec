@@ -362,9 +362,14 @@ Sur le téléphone, la vue **État des stocks** de la page **Gestion de la TECH*
 état en lecture seule, les types les plus critiques en premier. Pratique pour préparer une commande.
 
 Pour les administrateurs, 5 appuis rapides sur **État des stocks** ouvrent l'**outil de debug des
-codes** : le code de toutes les étiquettes (items, lots, scellés, paquets, listes ; jamais les badges),
-à afficher en grand et à scanner à la douchette, un par un ou à la suite (tout le contenu d'un lot ou
-d'un sous-lot). Le champ de recherche accepte un nom, un iid ou un code scanné.
+codes**, en deux onglets :
+
+- **Étiquettes** : le code de toutes les étiquettes (items, lots, scellés, paquets, listes ; jamais les
+  badges), à afficher en grand et à scanner à la douchette, un par un ou à la suite (tout le contenu d'un
+  lot ou d'un sous-lot). Le champ de recherche accepte un nom, un iid ou un code scanné.
+- **Cartes** : les cartes d'invités (« Créer une carte », désactiver, reprendre, réactiver) et la
+  **connexion de dépannage** (QR code de connexion d'un secouriste qui a oublié sa carte, ses passkeys).
+  Le chiffre sur l'onglet compte les cartes d'invités en cours.
 
 ## Anticiper les péremptions et les commandes
 

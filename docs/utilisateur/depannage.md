@@ -171,6 +171,6 @@ s'arrête aussi au redémarrage de la borne. Il faut une carte wifi capable de d
 USB wifi suffit) ; sinon le poste affiche pourquoi il ne démarre pas.
 
 **J'ai oublié ma carte.**
-Demandez au TECH (un administrateur) : dans l'outil de debug des codes, il touche votre nom sous
-« Cartes des secouristes » et vous montre un QR code. Scannez-le avec votre téléphone (dans QRprotec ou avec
+Demandez au TECH (un administrateur) : dans l'outil de debug des codes, onglet **Cartes**, il touche votre
+nom sous « Connexion de dépannage » et vous montre un QR code. Scannez-le avec votre téléphone (dans QRprotec ou avec
 l'appareil photo) : vous êtes connecté pour 24h, sans carte ni code PIN. Le QR code ne vaut qu'une heure.
