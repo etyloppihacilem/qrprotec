@@ -21,6 +21,7 @@
 #include <cctype>
 #include <map>
 #include <sstream>
+#include <unordered_map>
 #include <utility>
 
 namespace qrprotec {
@@ -662,19 +663,46 @@ class InventoryWindow final : public AppWindow {
       input_limited("##item_type_search", type_search_, 64, "Rechercher un type d'item (nom, code)…");
       ImGui::SameLine();
       ImGui::Checkbox("Types archivés", &show_archived_);
-      // par nom, archives en dernier
-      std::vector< const Json * > types;
-      for (const Json &item_type : app.catalog.item_types.items())
-        if ((show_archived_ || !item_type["archived"].boolean())
-            && (type_search_.empty() || search_matches(type_search_, item_type["name"].str())
-                || search_matches(type_search_, item_type["type"].str())))
-          types.push_back(&item_type);
-      std::stable_sort(types.begin(), types.end(), [](const Json *a, const Json *b) {
+      // Hierarchie : chaque type parent (is_group) suivi de ses sous-types, decales sous lui. Par nom, archives en
+      // dernier, a chaque niveau. Un sous-type trouve par la recherche ramene son parent (pour le situer) ; un parent
+      // trouve ramene tous ses sous-types. Un sous-type dont le parent est cache (archive) reste au premier niveau.
+      const auto matches = [this](const Json &item_type) {
+        return type_search_.empty() || search_matches(type_search_, item_type["name"].str())
+            || search_matches(type_search_, item_type["type"].str());
+      };
+      const auto by_name = [](const Json *a, const Json *b) {
         const bool archived_a = (*a)["archived"].boolean(), archived_b = (*b)["archived"].boolean();
         if (archived_a != archived_b)
           return archived_b;
         return name_key((*a)["name"].str()) < name_key((*b)["name"].str());
-      });
+      };
+      std::vector< const Json * >                                       roots;
+      std::unordered_map< std::string, std::vector< const Json * > > children; // code du parent -> sous-types
+      std::unordered_map< std::string, const Json * >                  shown;    // types visibles, par code
+      for (const Json &item_type : app.catalog.item_types.items())
+        if (show_archived_ || !item_type["archived"].boolean())
+          shown[item_type["type"].str()] = &item_type;
+      for (const auto &[code, item_type] : shown) {
+        const std::string &group = (*item_type)["group"].str();
+        if (!group.empty() && shown.count(group))
+          children[group].push_back(item_type);
+        else
+          roots.push_back(item_type);
+      }
+      std::sort(roots.begin(), roots.end(), by_name);
+      std::vector< std::pair< const Json *, int > > types; // type, profondeur (0 ou 1)
+      for (const Json *root : roots) {
+        std::vector< const Json * > subtypes = children[(*root)["type"].str()];
+        std::sort(subtypes.begin(), subtypes.end(), by_name);
+        const bool root_matches = matches(*root);
+        if (!root_matches
+            && std::none_of(subtypes.begin(), subtypes.end(), [&](const Json *t) { return matches(*t); }))
+          continue;
+        types.emplace_back(root, 0);
+        for (const Json *subtype : subtypes)
+          if (root_matches || matches(*subtype))
+            types.emplace_back(subtype, 1);
+      }
       if (types.empty())
         ImGui::TextDisabled(type_search_.empty() ? "Aucun type d'item." : "Aucun type d'item trouvé.");
       if (ImGui::BeginTable("types", 9,
@@ -692,7 +720,7 @@ class InventoryWindow final : public AppWindow {
         ImGui::TableSetupColumn("Tâches", ImGuiTableColumnFlags_WidthFixed, 55.0f);
         ImGui::TableSetupColumn("Entretien", ImGuiTableColumnFlags_WidthFixed, 110.0f); // revision, desinfection
         ImGui::TableHeadersRow();
-        for (const Json *row : types) {
+        for (const auto &[row, depth] : types) {
           const Json       &item_type = *row;
           const bool        archived  = item_type["archived"].boolean();
           const std::string code = item_type["type"].str();
@@ -706,10 +734,16 @@ class InventoryWindow final : public AppWindow {
                                 ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap))
             edit_type(item_type);
           ImGui::SameLine();
-          ImGui::SetCursorPosX(start);
+          // sous-type decale sous son parent, avec le meme « └ » que les sous-lots
+          ImGui::SetCursorPosX(start + depth * 18.0f);
+          if (depth > 0) {
+            ImGui::TextDisabled("└");
+            ImGui::SameLine();
+          }
           ImGui::TextUnformatted(item_type["name"].str().c_str());
           ImGui::SameLine();
-          ImGui::TextDisabled("%s%s%s", code.c_str(), archived ? " - archivé" : "", unit_summary(app, item_type).c_str());
+          ImGui::TextDisabled("%s%s%s", code.c_str(), archived ? " - archivé" : "",
+                              unit_summary(app, item_type, depth > 0).c_str());
           ImGui::TableNextColumn();
           ImGui::Text("%d", item_type["min_quantity"].integer());
           ImGui::TableNextColumn();
@@ -1098,16 +1132,18 @@ class InventoryWindow final : public AppWindow {
     }
 
     // « - en mL » pour un type a unites, « - 25 mL de Sérum phy » pour un de ses sous-types
-    static std::string unit_summary(const App &app, const Json &item_type) {
+    // under_parent : sous-type affiche sous son parent dans la liste, qui n'a pas besoin d'etre renomme
+    static std::string unit_summary(const App &app, const Json &item_type, bool under_parent = false) {
       if (!item_type["unit"].str().empty())
         return " - en " + item_type["unit"].str() + ", sans étiquette";
       if (item_type["is_group"].boolean())
         return " - type parent, sans étiquette";
-      if (const Json *group = item_type["group"].str().empty() ? nullptr : find_type(app, item_type["group"].str()))
-        return (*group)["unit"].str().empty()
-                 ? " - sous-type de " + (*group)["name"].str()
-                 : " - " + std::to_string(item_type["fills"].integer(1)) + " " + (*group)["unit"].str() + " de "
-                     + (*group)["name"].str();
+      if (const Json *group = item_type["group"].str().empty() ? nullptr : find_type(app, item_type["group"].str())) {
+        if ((*group)["unit"].str().empty())
+          return under_parent ? "" : " - sous-type de " + (*group)["name"].str();
+        const std::string fills = " - " + std::to_string(item_type["fills"].integer(1)) + " " + (*group)["unit"].str();
+        return under_parent ? fills : fills + " de " + (*group)["name"].str();
+      }
       return "";
     }
 
