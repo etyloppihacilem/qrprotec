@@ -61,9 +61,9 @@ class LotSheetTests(ApiTestCase):
         self.assertIn('(\xc9cran)', texts[1])
         self.assertNotIn('Signature', texts[0])  # liste de controle, pas de trace de verification
         # legende : le sablier seulement si un item du lot a une date de peremption (compresses du sac, pas le garrot)
-        self.assertIn('(V\xe9rifier la p\xe9remption)', texts[0])
+        self.assertIn('(Date de p\xe9remption \xe0 v\xe9rifier)', texts[0])
         self.assertNotIn('p\xe9remption', texts[1])
-        self.assertNotIn('(Facultatif)', texts[0])
+        self.assertNotIn('Cocher', texts[0])  # rien a cocher : la fiche reste dans le lot, rien n'est remonte
         # un sous-lot seul : sa page uniquement ; le B+ seul sans sous-lot actif : une page « aucun item »
         self.assertEqual(self.pages(self.client.get(f'/api/lots/{o2.id}/sheet.pdf')), 1)
         Lots.objects.filter(parent=root).update(active=False)
@@ -101,6 +101,18 @@ class LotSheetTests(ApiTestCase):
             for index in range(count, 3):
                 item_type = ItemType.objects.create(type=f'ar{index:04d}', name=f'Item {index}')
                 LotRequirements.objects.create(lot_type=lot_type, item_type=item_type)
+
+    def test_tasks_and_items_without_label(self) -> None:
+        """Taches de l'item sous son nom, item sans etiquette (gobelets) signale, legende des taches."""
+        self.garrot.tasks = ['Sangle intacte']
+        self.garrot.save()
+        gobelets = ItemType.objects.create(type='gobele', name='Gobelets', physical=False)
+        LotRequirements.objects.create(lot_type=self.lot_type, item_type=self.garrot, quantity=1)
+        LotRequirements.objects.create(lot_type=self.lot_type, item_type=gobelets, quantity=5)
+        text = self.page_texts(self.client.get(f'/api/lots/{self.lot.id}/sheet.pdf').content)[0]
+        self.assertIn('(Sangle intacte)', text)
+        self.assertIn('(T\xe2che \xe0 faire \xe0 chaque v\xe9rif)', text)
+        self.assertEqual(text.count('(Sans \xe9tiquette : \xe0 v\xe9rifier \xe0 la main)'), 1)
 
     def test_public_qr_and_key_frame(self) -> None:
         """Premiere page du lot : QR code de l'etiquette publique et cadre de l'etiquette cle ; pas sur la suite."""
