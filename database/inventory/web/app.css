@@ -916,6 +916,18 @@ button > .icon { vertical-align: -0.2em; margin-right: 6px; }
 .debug-count { display: inline-block; min-width: 1.4em; padding: 0 5px; border-radius: 999px; background: var(--green);
   color: #fff; font-size: .75rem; line-height: 1.4em; }
 .debug-refresh { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 7px 10px; }
+/* secouristes de la connexion de depannage : liste triee, defilante, pour garder les cartes d'invites en vue */
+.debug-user-count { margin: -2px 0 4px; }
+.debug-users { max-height: min(55dvh, 26rem); overflow-y: auto; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel); margin-bottom: 22px; }
+button.debug-user { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border-radius: 0;
+  background: transparent; padding: 8px 12px; border-bottom: 1px solid var(--line); color: inherit; }
+button.debug-user:last-child { border-bottom: 0; }
+button.debug-user.off { opacity: .55; }
+.debug-user-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.debug-user-name .hint { font-size: .8rem; }
+.debug-user-go { flex: none; color: var(--muted); font-size: 1.3rem; line-height: 1; }
+.debug-users > p { margin: 10px 12px; }
 button.debug-to-cards { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; margin: 6px 0;
   padding: 8px 10px; font-size: .88rem; }
 .debug-lot { padding: 6px 0 6px calc(var(--depth, 0) * 14px); border-bottom: 1px solid var(--line); }

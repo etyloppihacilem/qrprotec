@@ -19,8 +19,8 @@ const debug = {
   loading: false,
   error: '',
   query: '',          // recherche de l'onglet Étiquettes
-  cardQuery: '',      // recherche de l'onglet Cartes (secouristes, cartes d'invites)
-  tab: 'codes',       // onglet affiche : 'codes' (etiquettes des lots, items...) ou 'cards' (cartes)
+  cardQuery: '',      // recherche des secouristes de l'onglet Cartes (connexion de depannage)
+  tab: 'cards',       // onglet affiche : 'cards' (cartes, en premier) ou 'codes' (etiquettes des lots, items...)
   open: new Set(),    // lots et groupes deplies (liste de leurs items)
   built: '',          // etat de la page deja dessine (le champ de recherche garde le focus aux autres render())
   player: null,       // {title, entries, index, auto, barcode} : code affiche en grand
@@ -31,7 +31,7 @@ const debug = {
 };
 let debugTaps = { count: 0, at: 0 };
 const DEBUG_TAB_KEY = 'qrprotec.debug-tab';
-try { if (localStorage.getItem(DEBUG_TAB_KEY) === 'cards') debug.tab = 'cards'; } catch (e) { /* stockage bloque */ }
+try { if (localStorage.getItem(DEBUG_TAB_KEY) === 'codes') debug.tab = 'codes'; } catch (e) { /* stockage bloque */ }
 
 function debugTap() {
   if (!isAdmin()) return;
@@ -319,17 +319,57 @@ function groupBy(items, keyOf) {
   return groups;
 }
 
-// Connexion de depannage : un QR code temporaire par secouriste (pas sa carte), cree a la demande
-function debugUsersParts(users, filtered = false) {
+// Connexion de depannage : un QR code temporaire par secouriste (pas sa carte), cree a la demande. Les secouristes
+// (souvent 40 et plus) en liste triee par ordre alphabetique, avec sa recherche : seule la liste se redessine a la
+// frappe, le champ garde le focus.
+const debugCollator = new Intl.Collator('fr', { sensitivity: 'base', numeric: true });
+const debugFold = (text) => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const debugUserMatch = (user, needle) => !needle || [user.name, user.matricule, user.fonction]
+  .some((field) => debugFold(field).includes(debugFold(needle)));
+
+function debugUserRow(user) {
+  return el('button', { type: 'button', class: 'debug-user' + (user.pin_blocked ? ' off' : ''),
+    disabled: user.pin_blocked ? '' : null, title: user.pin_blocked ? 'PIN bloqué : réinitialisez-le d\'abord' : '',
+    onclick: () => showTempLogin(user) },
+  icon('badge'),
+  el('span', { class: 'debug-user-name' }, el('b', {}, user.name),
+    el('span', { class: 'hint' }, [user.fonction, user.matricule].filter(Boolean).join(' · ')
+      + (user.pin_blocked ? ' · PIN bloqué' : ''))),
+  el('span', { class: 'debug-user-go', 'aria-hidden': 'true' }, '›'));
+}
+
+function debugUsersList(box, count, users) {
+  const needle = debug.cardQuery.trim();
+  const shown = users.filter((user) => debugUserMatch(user, needle));
+  box.replaceChildren(...(shown.length ? shown.map(debugUserRow)
+    : [el('p', { class: 'hint' }, needle ? 'Aucun secouriste trouvé.' : 'Aucun secouriste.')]));
+  count.textContent = needle ? `${nb(shown.length, 'trouvé', 'trouvés')} sur ${users.length}` : nb(users.length, 'secouriste');
+}
+
+function debugUsersParts() {
+  const users = [...(debug.data.users || [])].sort((a, b) => debugCollator.compare(a.name, b.name)
+    || debugCollator.compare(a.matricule, b.matricule));
+  const count = el('div', { class: 'hint debug-user-count' });
+  const box = el('div', { class: 'debug-users' });
+  const search = el('input', { type: 'search', class: 'debug-search', enterkeyhint: 'search', autocomplete: 'off',
+    placeholder: 'Chercher un secouriste (prénom, fonction, matricule)' });
+  search.value = debug.cardQuery;
+  search.addEventListener('input', () => { debug.cardQuery = search.value; debugUsersList(box, count, users); box.scrollTop = 0; });
+  // Entree : un seul secouriste trouve, son QR code s'affiche
+  search.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    const needle = debug.cardQuery.trim();
+    const found = users.filter((user) => debugUserMatch(user, needle) && !user.pin_blocked);
+    if (needle && found.length === 1) showTempLogin(found[0]);
+  });
   const parts = [el('h3', {}, 'Connexion de dépannage'),
     el('p', { class: 'hint' }, 'Un secouriste a oublié sa carte : touchez son nom et faites-lui scanner le QR code. '
       + 'Il vaut 1h ; le téléphone qui le scanne reste connecté 24h. Pas de QR code pour les administrateurs. '
-      + 'Ses passkeys s\'y affichent aussi, pour les supprimer.')];
-  if (!users.length) return [...parts, el('p', { class: 'hint' }, filtered ? 'Aucun secouriste trouvé.' : 'Aucun secouriste.')];
-  return [...parts,
-    el('div', { class: 'debug-chips' }, ...users.map((user) => el('button', { type: 'button',
-      disabled: user.pin_blocked ? '' : null, title: user.pin_blocked ? 'PIN bloqué : réinitialisez-le d\'abord' : '',
-      onclick: () => showTempLogin(user) }, icon('badge'), user.name)))];
+      + 'Ses passkeys s\'y affichent aussi, pour les supprimer.'),
+    search, count, box];
+  debugUsersList(box, count, users);
+  return parts;
 }
 
 async function showTempLogin(user) {
@@ -408,21 +448,20 @@ function guestCardLine(card) {
 
 const debugLiveGuests = () => (debug.guests || []).filter((card) => ['active', 'unused'].includes(card.state));
 
-function debugGuestParts(needle = '') {
+function debugGuestParts() {
   const parts = [el('div', { class: 'row-head' }, el('h3', {}, "Cartes d'invités"),
     el('button', { type: 'button', class: 'primary', onclick: createGuestCard }, icon('badge'), 'Créer une carte')),
   el('p', { class: 'hint' }, "Pour un secouriste d'une autre antenne sans compte : il scanne le QR code avec son "
     + 'téléphone et donne son nom, son prénom et son antenne. La carte est à activer dans les 24h, puis vaut 48h. '
     + "Le numéro d'une carte jamais activée se reprend ; un invité qui revient se réactive.")];
   if (debug.guests == null) return [...parts, el('p', { class: 'pin-error' }, 'Liste des cartes indisponible : Actualiser.')];
-  const shown = debug.guests.filter((card) => !needle || debugMatch(needle, card.name, card.matricule, card.antenna));
-  const live = debugLiveGuests().filter((card) => shown.includes(card));
-  const old = shown.filter((card) => !live.includes(card));
-  if (!live.length) parts.push(el('p', { class: 'hint' }, needle ? 'Aucune carte en cours trouvée.' : 'Aucune carte en cours.'));
+  const live = debugLiveGuests();
+  const old = debug.guests.filter((card) => !live.includes(card));
+  if (!live.length) parts.push(el('p', { class: 'hint' }, 'Aucune carte en cours.'));
   live.forEach((card) => parts.push(guestCardLine(card)));
   if (old.length) {
     const key = 'guests:old';
-    const open = debug.open.has(key) || !!needle;
+    const open = debug.open.has(key);
     parts.push(el('button', { type: 'button', class: 'debug-name', onclick: () => debugToggle(key) },
       open ? '▾ ' : '▸ ', 'Cartes terminées', el('span', { class: 'hint' }, ` ${nb(old.length, 'carte')}`)));
     if (open) old.forEach((card) => parts.push(guestCardLine(card)));
@@ -586,11 +625,10 @@ function debugSearchParts(needle) {
   return parts;
 }
 
-// Onglet Cartes : cartes d'invites puis connexion de depannage des secouristes (la recherche filtre les deux)
+// Onglet Cartes : d'abord la connexion de depannage des secouristes (le cas le plus frequent), puis les cartes
+// d'invites
 function debugCardsParts() {
-  const needle = debug.cardQuery.trim().toLowerCase();
-  const users = (debug.data.users || []).filter((user) => !needle || debugMatch(needle, user.name, user.matricule));
-  return [...debugGuestParts(needle), ...debugUsersParts(users, !!needle)];
+  return [...debugUsersParts(), ...debugGuestParts()];
 }
 
 function renderDebugResults() {
@@ -618,8 +656,8 @@ function debugSearchEnter(input) {
   if (items.length === 1) playDebug('Recherche', [debugItemEntry(items[0])]);
 }
 
-// Deux onglets : « Étiquettes » (codes des lots, items, paquets, listes, a passer a la douchette) et « Cartes »
-// (cartes d'invites, connexion de depannage des secouristes) : la gestion des cartes ne se perd plus entre les lots.
+// Deux onglets : « Cartes » (connexion de depannage des secouristes, cartes d'invites), ouvert par defaut, et
+// « Étiquettes » (codes des lots, items, paquets, listes, a passer a la douchette) : la gestion des cartes ne se perd plus entre les lots.
 function renderDebugPage() {
   const view = $('#home-debug');
   const live = debugLiveGuests().length;
@@ -636,12 +674,12 @@ function renderDebugPage() {
   const parts = [
     el('div', { class: 'debug-top' },
       el('div', { class: 'segmented debug-tabs', role: 'tablist', 'aria-label': 'Outil de debug' },
-        tab('codes', icon('qr'), 'Étiquettes'),
-        tab('cards', icon('badge'), 'Cartes', live ? el('span', { class: 'debug-count' }, String(live)) : '')),
+        tab('cards', icon('badge'), 'Cartes', live ? el('span', { class: 'debug-count' }, String(live)) : ''),
+        tab('codes', icon('qr'), 'Étiquettes')),
       el('button', { type: 'button', class: 'debug-refresh', 'aria-label': 'Actualiser', title: 'Actualiser', onclick: loadDebug },
         icon('refresh'), debug.loading ? '…' : '')),
     el('p', { class: 'hint' }, cards
-      ? "Cartes d'invités à créer et à suivre, et QR codes de connexion de dépannage pour un secouriste sans sa carte."
+      ? "QR codes de connexion de dépannage pour un secouriste sans sa carte, puis cartes d'invités à créer et à suivre."
       : 'Le code de toutes les étiquettes imprimables (lots, items, paquets, listes). Touchez un code pour l\'afficher '
         + 'en grand, ou ▶ pour enchaîner un contenu : touchez le code, Suivant ou la flèche → pour passer au suivant.'),
   ];
@@ -651,17 +689,17 @@ function renderDebugPage() {
     view.replaceChildren(...parts);
     return;
   }
-  const search = el('input', { type: 'search', class: 'debug-search', enterkeyhint: 'search', autocomplete: 'off',
-    placeholder: cards ? 'Chercher un secouriste ou une carte' : 'Chercher (nom, type, iid, lot) ou scanner un code' });
-  search.value = cards ? debug.cardQuery : debug.query;
-  search.addEventListener('input', () => {
-    if (cards) debug.cardQuery = search.value; else debug.query = search.value;
-    renderDebugResults();
-  });
-  search.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') { event.preventDefault(); if (!cards) debugSearchEnter(search); }
-  });
-  parts.push(search, el('div', { id: 'debug-results' }));
+  if (!cards) {
+    const search = el('input', { type: 'search', class: 'debug-search', enterkeyhint: 'search', autocomplete: 'off',
+      placeholder: 'Chercher (nom, type, iid, lot) ou scanner un code' });
+    search.value = debug.query;
+    search.addEventListener('input', () => { debug.query = search.value; renderDebugResults(); });
+    search.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') { event.preventDefault(); debugSearchEnter(search); }
+    });
+    parts.push(search);
+  }
+  parts.push(el('div', { id: 'debug-results' }));
   view.replaceChildren(...parts);
   renderDebugResults();
 }
