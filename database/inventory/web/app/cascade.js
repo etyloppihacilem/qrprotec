@@ -724,7 +724,7 @@ function loggedIn(user) {
   state.pushDevices = null;
   feedback.info();
   showInfo('ok', `Bonjour ${user.prenom}`,
-    user.guest && user.guest_expires ? `Carte d'invité valable jusqu'à ${fmtDateTime(user.guest_expires)}.` : canSeeStock() ? `Rôle ${ROLE_LABELS[user.role] || 'gestion'} : la gestion de la TECH est sur l'accueil.` : 'Vous êtes connecté.');
+    user.guest && user.guest_expires ? `Carte d'invité valable jusqu'à ${fmtDateTime(user.guest_expires)}.` : canSeeStock() ? `Rôle ${ROLE_LABELS[user.role] || 'gestion'}.` : 'Vous êtes connecté.');
   save();
   render();
   loadLots();
