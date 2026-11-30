@@ -100,6 +100,10 @@ Conseils :
   pour la personne qui l'a trouvé : pas d'état vert, pas de lot, pas d'informations sur les vérifs.
   Le message est **le même pour tous les objets** : il se modifie sous la case cochée (**Enregistrer
   le message**, rôles gestion et admin). Mettez-y de quoi vous joindre.
+- **Masqué des recherches du web** (ex : sérum phy (mL), qu'on ne choisit jamais à la main) : le
+  type n'est plus proposé par les barres de recherche du web (ajout à une liste de matériel, réassort
+  noté, étiquettes demandées). Il reste partout ailleurs : état des stocks, contenu des lots, vérifs,
+  scan, et au poste.
 - **Révision tous les (mois)** (matériel non consommable, ex : aspirateur de mucosités tous les
   3 mois) : 0 pour pas de révision. Chaque item a une date de prochaine révision : à la réception,
   puis à chaque révision, elle vaut la date du jour + ce nombre de mois (modifiable au moment de la

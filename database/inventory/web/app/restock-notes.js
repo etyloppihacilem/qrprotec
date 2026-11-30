@@ -254,7 +254,9 @@ function noteCandidates() {
   const query = foldText(notes.query.trim());
   const byType = new Map(notes.types.map((row) => [row.type, row]));
   if (query) {
-    return notes.types.filter((row) => foldText(row.name).includes(query) || foldText(row.description || '').includes(query))
+    // types masques des recherches du web : pas trouves ici, mais gardes dans la liste sans recherche s'ils sont
+    // prevus dans le lot ou utilises
+    return notes.types.filter((row) => !row.search_hidden).filter((row) => foldText(row.name).includes(query) || foldText(row.description || '').includes(query))
       .slice(0, 30);
   }
   // deja notes a l'ouverture de l'ecran en tete (on voit d'un coup d'oeil ce qui est note) ; ce qu'on note pendant

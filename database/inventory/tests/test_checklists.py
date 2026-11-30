@@ -53,6 +53,14 @@ class ChecklistTests(ApiTestCase):
         self.assertEqual({row['type']: row['description'] for row in body['lot_types']}[self.lot.lot_type.type],
                          'Sac rouge de premiers secours')
 
+    def test_options_search_hidden(self) -> None:
+        """Type masque des recherches du web : signale dans les options, le front ne le propose pas."""
+        code, body = self.as_(self.chief, '/api/checklists/options/')
+        self.assertFalse({row['type']: row['search_hidden'] for row in body['types']}['compre'])
+        ItemType.objects.filter(type='compre').update(web_search_hidden=True)
+        code, body = self.as_(self.chief, '/api/checklists/options/')
+        self.assertTrue({row['type']: row['search_hidden'] for row in body['types']}['compre'])
+
     def test_options_single_lot_not_a_choice(self) -> None:
         """Un type de lot unique (un VPS, meme referentiel) ou qui n'a qu'un lot n'est pas propose en « lot au choix » :
         seulement son lot (Hippolyte, 2026-11-11)."""

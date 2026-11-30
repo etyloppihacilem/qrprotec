@@ -89,6 +89,8 @@ def item_type_dict(item_type: ItemType) -> dict[str, Any]:
         'default_subtype': item_type.default_subtype_id or '',
         # objet qu'on peut perdre (ordinateur...) : fiche avec le message « objet perdu », sans etat, lot ni verifs
         'lost_object': item_type.lost_object,
+        # jamais propose par les barres de recherche du web (liste de materiel, reassort note, etiquettes demandees)
+        'web_search_hidden': item_type.web_search_hidden,
     }
 
 

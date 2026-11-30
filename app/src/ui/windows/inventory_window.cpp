@@ -805,6 +805,10 @@ class InventoryWindow final : public AppWindow {
                   "stock, il manque comme les autres items.");
       ImGui::EndDisabled();
       draw_lost_object(app);
+      ImGui::Checkbox("Masqué des recherches du web", &form_web_search_hidden_);
+      help_marker("Ex : sérum phy (mL), qu'on ne choisit jamais à la main. Le type n'est plus proposé par les "
+                  "barres de recherche du web (ajout à une liste de matériel, réassort noté, étiquettes demandées). "
+                  "Il reste partout ailleurs : état des stocks, contenu des lots, vérifs, scan, et ici au poste.");
       ImGui::TextUnformatted("Tâches à la vérif (une par ligne)");
       help_marker("Ex : DAE « Voyant vert allumé », « Électrodes dans leur date ». Les items de ce type ont une "
                   "étiquette de tâches : la scanner pendant une vérif ouvre la liste à cocher, et l'item n'est "
@@ -860,6 +864,7 @@ class InventoryWindow final : public AppWindow {
       body["label_style"]       = kLabelStyles[form_label_style_];
       body["consumable"]        = !form_non_consumable_;
       body["lost_object"]       = form_lost_object_ && !form_to_check_;
+      body["web_search_hidden"] = form_web_search_hidden_;
       body["tasks"]             = Json::array();
       for (const std::string &task : form_task_list())
         body["tasks"].push_back(task);
@@ -1129,6 +1134,7 @@ class InventoryWindow final : public AppWindow {
       form_label_style_ = label_style_index(item_type["label_style"].str());
       form_non_consumable_ = !item_type["consumable"].boolean(true);
       form_lost_object_    = item_type["lost_object"].boolean();
+      form_web_search_hidden_ = item_type["web_search_hidden"].boolean();
       form_to_check_       = !item_type["physical"].boolean(true);
       form_tasks_.clear();
       for (const std::string &task : tasks_of(item_type))
@@ -1163,6 +1169,7 @@ class InventoryWindow final : public AppWindow {
       form_label_style_ = 0;
       form_non_consumable_ = false;
       form_lost_object_    = false;
+      form_web_search_hidden_ = false;
       form_to_check_       = false;
       form_tasks_.clear();
       form_revision_months_ = 0;
@@ -1981,6 +1988,7 @@ class InventoryWindow final : public AppWindow {
     int         form_label_style_ = 0; // index dans kLabelStyles
     bool        form_non_consumable_ = false;
     bool        form_lost_object_    = false; // message « objet perdu » sur la fiche (ItemType.lost_object)
+    bool        form_web_search_hidden_ = false; // masque des recherches du web (ItemType.web_search_hidden)
     bool        form_to_check_       = false; // item a cocher (ItemType.physical faux)
     // message « objet perdu », le meme pour tous les types coches (charge a la premiere case cochee affichee)
     std::string lost_message_;

@@ -679,7 +679,8 @@ function listEditor(edit) {
       .map((type) => ({ key: type.type, label: type.name, kind: KIND_LOT_TYPE, description: type.description, row: type })),
     ...(options ? options.lots : []).filter((lot) => !taken.has(lot.id))
       .map((lot) => ({ key: lot.id, label: lot.name, sub: lot.lot_type_name, kind: KIND_LOT, description: lot.description, row: lot })),
-    ...(options ? options.types : []).filter((type) => !taken.has('type:' + type.type))
+    // types masques des recherches du web (Gestion des types au poste) : jamais proposes, le scan les ajoute toujours
+    ...(options ? options.types : []).filter((type) => !taken.has('type:' + type.type) && !type.search_hidden)
       .map((type) => ({ key: type.type, label: type.name + (type.unit ? ` (${type.unit})` : ''), sub: type.type, kind: KIND_TYPE,
         description: type.description, row: type })),
   ], (pick) => {
