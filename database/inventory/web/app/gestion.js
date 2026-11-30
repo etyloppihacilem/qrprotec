@@ -655,7 +655,8 @@ function renderLabelPrintPicker() {
   if (labelPrints.picker === signature && box.firstChild) return;
   labelPrints.picker = signature;
   if (data && !data.types.some((type) => type.type === labelPrints.type)) labelPrints.type = '';
-  const items = (data ? data.types : []).map((type) => ({ key: type.type, label: type.name, description: type.description, type }));
+  // types masques des recherches du web (Gestion des types au poste) : pas proposes
+  const items = (data ? data.types : []).filter((type) => !type.search_hidden).map((type) => ({ key: type.type, label: type.name, description: type.description, type }));
   const picker = searchPicker(data ? 'Rechercher un type d\'item (ex : comp, sérum)' : 'Chargement…', items, (item) => {
     labelPrints.type = item.key;
     input.value = item.label;

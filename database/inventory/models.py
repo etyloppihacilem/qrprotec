@@ -359,6 +359,9 @@ class ItemType(models.Model):
     # « objet perdu » (ServerSettings.lost_object_message, le meme pour tous), sans etat vert, sans lot et sans
     # informations de verif (ces objets ne sont souvent dans aucune verif).
     lost_object = models.BooleanField(default=False)
+    # Masque des barres de recherche du web (liste de materiel, reassort note, etiquettes demandees) : type qu'on n'y
+    # choisit jamais (ex : serum phy unite (mL)). Il reste partout ailleurs : etat des stocks, lots, verifs, poste.
+    web_search_hidden = models.BooleanField(default=False)
 
     @property
     def is_unit_group(self) -> bool:

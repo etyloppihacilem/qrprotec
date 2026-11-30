@@ -76,6 +76,7 @@ def _create_item_type(request: Request, data: dict[str, Any], code: str, name: s
         disinfection_tasks=parse_tasks(data.get('disinfection_tasks')),
         disinfection_usable=bool(data.get('disinfection_usable', True)),
         lost_object=bool(data.get('lost_object', False)),
+        web_search_hidden=bool(data.get('web_search_hidden', False)),
     )
     if any(key in data for key in ('is_group', 'unit', 'group', 'fills', 'default_subtype')):
         apply_units(item_type, data)
@@ -119,6 +120,8 @@ def item_type_detail(request: Request, type_code: str) -> Response:
             item_type.tasks = parse_tasks(data['tasks'])
         if 'lost_object' in data:
             item_type.lost_object = bool(data['lost_object'])
+        if 'web_search_hidden' in data:
+            item_type.web_search_hidden = bool(data['web_search_hidden'])
         check_tear_off_tasks(item_type.tear_off, item_type.tasks)
         if 'physical' in data and bool(data['physical']) != item_type.physical:
             if not data['physical'] and ItemsPacks.objects.filter(item_type=item_type).exists():
@@ -179,6 +182,7 @@ ITEM_TYPE_FIELDS = {
     'disinfection_usable': 'utilisable en retard de désinfection',
     'archived': 'archivage', 'is_group': 'type parent', 'unit': 'unité', 'group': 'sous-type de', 'fills': 'unités remplies',
     'default_subtype': 'sous-type par défaut', 'lost_object': 'message objet perdu',
+    'web_search_hidden': 'masqué des recherches du web',
 }
 LOT_TYPE_FIELDS = {'name': 'nom', 'description': 'description', 'storage': 'rangement', 'unique': 'lot unique',
                    'seal_required': 'scellé obligatoire', 'archived': 'archivage', 'referentiel': 'référentiel',

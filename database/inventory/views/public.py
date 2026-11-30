@@ -1360,7 +1360,8 @@ def lot_restock_notes(request: Request, lot_id: str) -> Response:
         usage = restock_notes.usage_of(lot)
         response['types'] = sorted(
             ({'type': row.type, 'name': row.name, 'description': row.description, 'expected': row.type in rank,
-              'planned': planned.get(row.type, 0), 'used': usage.get(row.type, 0)}
+              'planned': planned.get(row.type, 0), 'used': usage.get(row.type, 0),
+              'search_hidden': row.web_search_hidden}  # hors recherche, garde s'il est prevu ou utilise
              for row in ItemType.objects.filter(archived=False, physical=True)),
             key=lambda row: (-row['used'], not row['expected'], rank.get(row['type'], 0), row['name'].lower()))
         response['refusal'] = restock_notes.edit_refusal(lot)

@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from .base import *  # noqa: F401,F403
 from .base import setUpModule, tearDownModule  # noqa: F401 (PIN facultatif pendant ces tests)
-from .. import tasks
+from .. import label_prints, tasks
 from ..mincostflow import MinCostFlow
 from ..models import LabelLoss, StockOrder
 
@@ -44,6 +44,20 @@ class LostObjectTests(ApiTestCase):
         self.assertEqual(self.call('PATCH', '/api/lost-object-message/', {'message': 'x' * 2001})[0], 400)
         # modification reservee a la gestion
         self.assertEqual(self.call('PATCH', '/api/lost-object-message/', {'message': 'a'}, session=False)[0], 403)
+
+
+class WebSearchHiddenTests(ApiTestCase):
+    def test_hidden_type_flagged_for_web_searches(self) -> None:
+        """Type masque des recherches du web (serum phy en mL) : coche au poste, signale aux barres de recherche du web
+        (liste de materiel, etiquettes demandees) qui ne le proposent plus ; il reste dans les reponses."""
+        code, body = self.call('GET', '/api/item-types/compre/')
+        self.assertFalse(body['web_search_hidden'])
+        code, body = self.call('PATCH', '/api/item-types/compre/', {'web_search_hidden': True})
+        self.assertEqual(code, 200, body)
+        self.assertTrue(body['web_search_hidden'])
+        self.compresses.refresh_from_db()
+        self.assertTrue(self.compresses.web_search_hidden)
+        self.assertTrue({row['type']: row['search_hidden'] for row in label_prints.web_list()['types']}['compre'])
         # creation directe avec la case
         code, body = self.call('POST', '/api/item-types/', {'type': 'tablet', 'name': 'Tablette', 'lost_object': True})
         self.assertEqual(code, 201, body)
