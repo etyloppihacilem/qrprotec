@@ -77,7 +77,7 @@ Laissez-en 2 ou 3 aux équipes qui peuvent recevoir des secouristes non enregist
 - Dans le Journal, annuler la ligne « carte d'invité activée » (ou réactivée) annule aussi tout ce que
   l'invité a fait ensuite, jusqu'à la réactivation suivante.
 - La liste dit qui a créé chaque carte et quand. Depuis le web, un admin crée aussi une carte à
-  montrer à l'écran (outil de debug des codes, « Créer une carte ») : à activer dans les 24h, puis
+  montrer à l'écran (outil de debug des codes, onglet Cartes, « Créer une carte ») : à activer dans les 24h, puis
   valable 48h.
 
 ### Ordinateurs connectés
