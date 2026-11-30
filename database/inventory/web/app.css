@@ -910,6 +910,59 @@ button > .icon { vertical-align: -0.2em; margin-right: 6px; }
 /* Outil de debug des codes (admins, 5 appuis sur « État des stocks ») */
 .debug-search { display: block; width: 100%; font: inherit; padding: 9px 12px; margin: 8px 0; border: 1px solid var(--line);
   border-radius: 10px; background: var(--panel); }
+/* Onglet UX de l'outil de debug (ux-report.js) : ecrans a revoir classes par friction */
+.ux-settings { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; margin: 6px 0 10px; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--panel); }
+.ux-settings.on { border-color: var(--green); box-shadow: inset 4px 0 0 var(--green); }
+.ux-toggle { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.ux-toggle input { flex: none; width: 1.3rem; height: 1.3rem; margin: 2px 0 0; accent-color: var(--green); }
+.ux-toggle > span { display: flex; flex-direction: column; gap: 2px; }
+.ux-keep { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.ux-keep select, .ux-filters select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); }
+button.ux-clear { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; font-size: .85rem; }
+.ux-filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ux-filters .ux-period { flex: 1 1 14rem; margin: 0; }
+.ux-filters select { flex: 1 1 10rem; min-width: 0; }
+.ux-totals { margin: 8px 0 2px; }
+.ux-screens { display: flex; flex-direction: column; gap: 6px; }
+.ux-screen { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; }
+.ux-screen.bad { box-shadow: inset 4px 0 0 var(--red); }
+.ux-screen.warn { box-shadow: inset 4px 0 0 var(--orange); }
+button.ux-screen-head { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: none; padding: 9px 10px 6px 12px; border-radius: 0; }
+.ux-rank { flex: none; width: 1.6em; color: var(--muted); font-weight: 700; }
+.ux-screen-name { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.ux-score { flex: none; display: flex; flex-direction: column; align-items: center; min-width: 3.2em; padding: 3px 6px; border-radius: 8px;
+  font-weight: 700; font-size: 1.05rem; line-height: 1.1; }
+.ux-score small { font-weight: 400; font-size: .65rem; }
+.ux-score.bad { background: var(--red-bg); color: var(--red); }
+.ux-score.warn { background: var(--orange-bg); color: #9a5200; }
+.ux-score.ok { background: var(--green-bg); color: var(--green); }
+.ux-fold { flex: none; width: 1.4em; height: 1.4em; display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--muted); border-radius: 3px; color: var(--muted); font-weight: 700; }
+.ux-chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 10px 8px calc(1.6em + 22px); }
+.ux-chip { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: .75rem; background: var(--button); color: var(--text); white-space: nowrap; }
+.ux-chip.dead { background: var(--yellow-bg); color: #6b5600; }
+.ux-chip.rage, .ux-chip.error { background: var(--red-bg); color: var(--red); }
+.ux-chip.bounce, .ux-chip.slow { background: var(--blue-bg); color: var(--blue); }
+.ux-chip.abandon { background: var(--orange-bg); color: #9a5200; }
+.ux-chip.search { background: var(--navy-bg); color: var(--navy); }
+.ux-element { border-top: 1px solid var(--line); padding: 7px 12px; display: flex; flex-direction: column; gap: 3px; }
+.ux-element-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.ux-element-head b { flex: 1; min-width: 8em; overflow-wrap: anywhere; }
+.ux-count { margin-left: auto; font-weight: 700; color: var(--muted); }
+.ux-samples { display: flex; flex-wrap: wrap; gap: 4px; }
+.ux-samples code, .ux-recent code { background: var(--bg); border-radius: 4px; padding: 0 5px; font-size: .8rem; overflow-wrap: anywhere; }
+.ux-tasks { display: flex; flex-direction: column; gap: 6px; }
+.ux-task { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 8px 12px; }
+.ux-task.bad { box-shadow: inset 4px 0 0 var(--red); }
+.ux-task.warn { box-shadow: inset 4px 0 0 var(--orange); }
+.ux-steps { margin: 4px 0 0; padding-left: 1.2em; font-size: .9rem; }
+.ux-calm { margin-top: 10px; }
+button.ux-more { display: block; margin: 10px 0 4px; background: none; padding: 4px 0; color: var(--muted); font-weight: 600; }
+.ux-recent { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.ux-recent-row { display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.ux-recent-row:last-child { border-bottom: 0; }
+.ux-recent-row .ux-chip { align-self: flex-start; }
 .debug-top { display: flex; align-items: center; gap: 8px; margin: 2px 0 6px; }
 .debug-top .debug-tabs { flex: 1; margin: 0; }
 .debug-tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-weight: 600; }

@@ -83,6 +83,7 @@ Deux règles :
 | `lists.js`, `list-detail.js` | Listes de matériel (chargement, scans, détail, éditeur, recherches) |
 | `depart.js` | Page Départ |
 | `debug-codes.js` | Outil de debug des codes (admins) |
+| `ux-report.js` | Onglet UX de l'outil de debug : écrans à revoir, réglages du suivi de l'ergonomie |
 | `boot.js` | `boot()` : lecture de l'URL et démarrage, toujours chargé en dernier |
 
 - **État** : utilisateur (badge), lot en cours et sa clé, lots ajoutés (`extra`, vérif groupée),
@@ -187,6 +188,21 @@ Deux règles :
   suivant. Dans la cascade, un sous-lot scellé ne donne que l'étiquette de son scellé (ni clé ni contenu),
   un lot de référentiel (B+) ou caché dans la vérif n'a pas d'étiquette, seulement ses sous-lots. Code
   suivant d'un appui, par Suivant, les flèches du clavier ou en automatique.
+- **Suivi de l'ergonomie** (onglet **UX** de l'outil de debug, admins) : repère les écrans peu clairs.
+  Désactivé par défaut (`ServerSettings.ux_monitoring`) : `api/health/` le dit (`ux_monitoring`) et la page ne
+  télécharge même pas `web/ux-monitor.js` (aucun écouteur, rien d'enregistré, jamais gardé pour le hors
+  connexion). Activé, ce script (chargé par `loadUxMonitor` de `boot.js`) envoie par paquets à
+  `POST api/ux/events/` des signaux plutôt que des clics bruts : clic sans effet (élément non actif qui ne change
+  rien à la page en 0,7 s), clics répétés (3 en 1 s au même endroit), aller-retour (écran quitté en moins de
+  4 s pour revenir au précédent, avec le bouton qui l'a ouvert), tâche terminée ou abandonnée (vérif, réassort,
+  listes, signalement, avec l'écran où elle s'arrête), recherche sans résultat (le texte cherché), erreur
+  affichée (toast ou bandeau rouge, refus du serveur, erreur du script) et temps passé sur chaque écran. Jamais
+  le contenu d'un champ, sauf une recherche sans résultat. Nominatif (`UxEvent.user`, nom court à l'affichage),
+  effacé après `ux_retention_days` jours (réglable de 1 à 365). `POST api/debug/ux/` (`ux_monitor.report`)
+  classe les écrans par friction : signaux pondérés (abandon 4, clics répétés 3, aller-retour 2, erreur 2, clic
+  sans effet 1, recherche vide 1, visite plus de 3 fois plus longue que la médiane hors tâche 1), avec les
+  éléments en cause et qui les a rencontrés, puis les taux d'abandon des tâches. Coupé par un admin, le
+  script se retire (`uxMonitor.stop`) à l'envoi suivant de chaque page ouverte.
 - **Suivi des vérifs en direct** : `live` publie la vérif en cours de la page de scan (lot, scans,
   reste à scanner) sur `/ws/live/scanner`, avec une session conservée dans `sessionStorage` pour
   survivre à un rechargement ; la page de suivi ouvre `/ws/live/watch` (badge exigé) et reçoit les

@@ -384,6 +384,23 @@ enregistré dans les données du site. Sur cet appareil, une connexion n'est plu
 téléphone personnel : elle s'arrête à la fermeture de l'appli et après **1h sans activité**. Les
 secouristes voient la case grisée ; seuls la gestion et les admins peuvent la décocher.
 
+## Écrans du web à revoir (suivi de l'ergonomie)
+
+Pour repérer les écrans du web qui ne sont pas clairs : outil de debug des codes du web (5 appuis rapides sur
+« État des stocks »), onglet **UX**, réservé aux admins.
+
+- **Désactivé par défaut** : rien n'est chargé ni enregistré sur les téléphones. Cochez **Suivi activé** pour
+  commencer ; décochez pour arrêter (les pages ouvertes s'arrêtent d'elles-mêmes).
+- Le suivi est **nominatif** (prénom de la personne connectée) et n'est visible que des admins. Les
+  évènements sont effacés au bout de la **conservation** choisie (30 jours par défaut, de 7 jours à un an),
+  ou tout de suite avec **Tout effacer**.
+- **Écrans à revoir** : les écrans classés par friction, avec pour chacun ce qui pose problème : clics sans
+  effet (on touche ce qu'on croit cliquable), clics répétés (rien ne semble se passer), allers-retours (écran
+  quitté aussitôt), tâches abandonnées, recherches sans résultat (le texte cherché), erreurs affichées et
+  visites anormalement longues. Touchez un écran pour voir les éléments en cause et qui les a rencontrés.
+- **Tâches** : vérifs, réassorts, listes et signalements terminés ou abandonnés, et l'écran où l'on abandonne.
+- Filtrez sur 24 h, 7 ou 30 jours, et sur une personne.
+
 ## Documentation au poste
 
 **Administration > Documentation** (admins, en mode gestion) ouvre cette documentation sur le poste,

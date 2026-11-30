@@ -131,7 +131,8 @@ class WebFrontTests(ApiTestCase):
         self.assertEqual(pages, list(PAGES))
         self.assertIn('./', files)
         self.assertNotIn('web/sw.js', files)  # service worker des notifications : a part
-        self.assertEqual(set(files), {'./'} | {f'web/{name}' for name in ASSETS if name != 'sw.js'})
+        # suivi de l'ergonomie : telecharge seulement quand il est active, jamais garde hors connexion
+        self.assertEqual(set(files), {'./'} | {f'web/{name}' for name in ASSETS if name not in ('sw.js', 'ux-monitor.js')})
         for path in files:
             self.assertEqual(self.client.get('/' + path.removeprefix('./')).status_code, 200, path)
         for page in PAGES:
