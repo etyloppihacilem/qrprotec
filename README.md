@@ -281,6 +281,25 @@ version vient du tag git (`packaging/version.sh`) : `v1.2.0` → `1.2.0`, et ent
 `1.2.0^3.gabc1234`. Le RPM est spécifique à une version de Fedora (Python embarqué pour sa version
 de Python).
 
+### Fichiers de build ailleurs (ramfs)
+
+`BUILD_DIR` envoie les fichiers de build de `make app`, `make rpm` / `rpm-local` et `make flatpak`
+dans `BUILD_DIR/qrprotec-build/` (`app/`, `rpmbuild/`, `flatpak/`), par exemple sur un ramfs ou un
+tmpfs. Les produits finis (RPM, `.flatpak`) restent dans `dist/`. Sans `BUILD_DIR`, rien ne change
+(`app/build`, `dist/rpmbuild`, `dist/flatpak`).
+
+```sh
+make app BUILD_DIR=~/tmp                # front poste dans ~/tmp/qrprotec-build/app
+make app-test BUILD_DIR=~/tmp           # idem + ctest
+make rpm BUILD_DIR=/mnt/ram             # arbre rpmbuild dans /mnt/ram/qrprotec-build/rpmbuild
+make clean BUILD_DIR=~/tmp              # dist/ + ~/tmp/qrprotec-build, jamais le reste de ~/tmp
+export BUILD_DIR=~/tmp                  # ou une fois pour toutes dans le shell
+```
+
+`~` marche même quand le shell ne le développe pas (zsh), un chemin relatif part de la racine du
+dépôt. `make app CMAKE_ARGS="-G Ninja"` passe des options à cmake, `JOBS=N` règle le parallélisme
+(`nproc` par défaut).
+
 ### Publier une nouvelle version
 
 ```sh

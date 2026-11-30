@@ -9,7 +9,17 @@
 #   make icon ICON=image.png     icone du site web et de l'application (ImageMagick)
 #   make doc                     documentation en PDF A4 a imprimer dans dist/doc (pandoc + weasyprint)
 #   make flatpak                 front seul (application de bureau) en Flatpak : dist/QRProtec-front.flatpak
+#   make app                     front poste (ImGui) dans app/build, sans empaqueter
+#   make app-test                idem, puis tests C++ (ctest)
 #   make clean
+#
+# Fichiers de build ailleurs (ramfs, tmpfs, autre disque) : BUILD_DIR, pour toutes les cibles qui compilent.
+#
+#   make app BUILD_DIR=~/tmp     build du poste dans ~/tmp/qrprotec-build/app
+#   make rpm BUILD_DIR=/tmp/rb   arbre rpmbuild dans /tmp/rb/qrprotec-build/rpmbuild
+#   make clean BUILD_DIR=~/tmp   supprime ~/tmp/qrprotec-build (et dist/), jamais le reste de ~/tmp
+#
+# Les produits finis (RPM, .flatpak, PDF) restent dans dist/. Chemin relatif : depuis la racine du depot.
 
 FEDORA_VERSION ?= 43
 CONTAINER_ENGINE ?= $(shell command -v podman 2>/dev/null || command -v docker 2>/dev/null)
@@ -20,7 +30,27 @@ SHELL_SCRIPTS := bootstrap.sh packaging/*.sh packaging/files/qrprotec-manage \
                  packaging/files/qrprotec-kiosk-session packaging/files/qrprotec-front \
                  packaging/files/qrprotec-hotspot
 
-.PHONY: rpm rpm-local image sources lint clean version icon doc flatpak flatpak-umount
+.PHONY: rpm rpm-local image sources lint clean version icon doc flatpak flatpak-umount app app-test
+
+# Dossier de build. Vide (defaut) : emplacements habituels, app/build, dist/rpmbuild, dist/flatpak.
+# Sinon tout va dans BUILD_DIR/qrprotec-build/ (un sous-dossier a nous, pour que make clean ne supprime
+# jamais autre chose que nos fichiers, meme avec BUILD_DIR=~ ou BUILD_DIR=..).
+# « ~ » est developpe ici aussi : zsh (et bash entre guillemets) le passent tel quel a make.
+BUILD_DIR ?=
+BUILD_DIR_EXPANDED := $(patsubst ~/%,$(HOME)/%,$(patsubst ~,$(HOME),$(strip $(BUILD_DIR))))
+ifneq ($(BUILD_DIR_EXPANDED),)
+BUILD_ROOT := $(abspath $(BUILD_DIR_EXPANDED)/qrprotec-build)
+APP_BUILD_DIR ?= $(BUILD_ROOT)/app
+RPM_TOPDIR := $(BUILD_ROOT)/rpmbuild
+FLATPAK_BUILD_DIR := $(BUILD_ROOT)/flatpak
+else
+APP_BUILD_DIR ?= app/build
+RPM_TOPDIR := $(CURDIR)/dist/rpmbuild
+FLATPAK_BUILD_DIR := dist/flatpak
+endif
+# Options de plus pour cmake (make app CMAKE_ARGS="-G Ninja -DCMAKE_BUILD_TYPE=Release")
+CMAKE_ARGS ?=
+JOBS ?= $(shell nproc 2>/dev/null || echo 4)
 
 # Proprietaire de dist/ a la fin de la construction, vu depuis le conteneur. En podman rootless
 # (defaut sur Fedora), root du conteneur est deja l'utilisateur courant : chown vers son uid le
@@ -32,13 +62,17 @@ ROOTLESS = $(shell { $(CONTAINER_ENGINE) info --format '{{.Host.Security.Rootles
                && echo true; } | grep -qx true && echo true)
 DIST_OWNER ?= $(if $(ROOTLESS),0:0,$(or $(SUDO_UID),$(shell id -u)):$(or $(SUDO_GID),$(shell id -g)))
 
+# Avec BUILD_DIR, l'arbre rpmbuild est monte a part dans le conteneur (seul ce sous-dossier, pour que :Z ne
+# reetiquette rien d'autre) et rendu a l'utilisateur comme dist/.
 rpm: image
+	$(if $(BUILD_ROOT),mkdir -p "$(RPM_TOPDIR)")
 	$(CONTAINER_ENGINE) run --rm \
 		-v "$(CURDIR):/src:Z" \
+		$(if $(BUILD_ROOT),-v "$(RPM_TOPDIR):/rpmbuild:Z" -e QRPROTEC_RPM_TOPDIR=/rpmbuild) \
 		-e RPMBUILD_ARGS="$(RPMBUILD_ARGS)" \
 		-e QRPROTEC_VERSION="$(QRPROTEC_VERSION)" \
 		$(IMAGE) \
-		bash -c 'packaging/build-rpm.sh; status=$$?; chown -R $(DIST_OWNER) dist; exit $$status'
+		bash -c 'packaging/build-rpm.sh; status=$$?; chown -R $(DIST_OWNER) dist $(if $(BUILD_ROOT),/rpmbuild); exit $$status'
 
 image:
 	@test -n "$(CONTAINER_ENGINE)" || { echo "podman ou docker requis (ou : make rpm-local)"; exit 1; }
@@ -46,7 +80,17 @@ image:
 		-t $(IMAGE) -f packaging/Containerfile packaging
 
 rpm-local:
-	RPMBUILD_ARGS="$(RPMBUILD_ARGS)" packaging/build-rpm.sh
+	RPMBUILD_ARGS="$(RPMBUILD_ARGS)" QRPROTEC_RPM_TOPDIR="$(RPM_TOPDIR)" packaging/build-rpm.sh
+
+# Front poste seul, pour developper (ImGui et ImPlot sont des bibliotheques a part, lancees en premier).
+app:
+	git submodule update --init app/imgui app/implot app/scanner_lib
+	cmake -S app -B "$(APP_BUILD_DIR)" $(CMAKE_ARGS)
+	cmake --build "$(APP_BUILD_DIR)" --parallel $(JOBS)
+	@echo "Executable : $(APP_BUILD_DIR)/QRProtecApp"
+
+app-test: app
+	ctest --test-dir "$(APP_BUILD_DIR)" --output-on-failure
 
 sources:
 	packaging/make-sources.sh
@@ -152,7 +196,7 @@ endif
 
 # Montages rofiles-fuse laisses par un flatpak-builder interrompu (sinon rm : « Device or resource busy »)
 flatpak-umount:
-	@for mount in dist/flatpak/state/rofiles/rofiles-*; do \
+	@for mount in "$(FLATPAK_BUILD_DIR)"/state/rofiles/rofiles-*; do \
 		[ -d "$$mount" ] || continue; \
 		fusermount3 -u "$$mount" 2>/dev/null || fusermount3 -uz "$$mount" 2>/dev/null \
 			|| fusermount -uz "$$mount" 2>/dev/null || :; \
@@ -183,8 +227,18 @@ flatpak: flatpak-umount
 	fi; \
 	set -x; \
 	$(FLATPAK_HOST) $$builder --user --install-deps-from=flathub --force-clean --ccache --disable-rofiles-fuse \
-		--state-dir=dist/flatpak/state --repo=dist/flatpak/repo dist/flatpak/build $(FLATPAK_MANIFEST)
-	$(FLATPAK_HOST) flatpak build-bundle --runtime-repo=$(FLATHUB) dist/flatpak/repo dist/QRProtec-front.flatpak $(FLATPAK_ID)
+		--state-dir="$(FLATPAK_BUILD_DIR)/state" --repo="$(FLATPAK_BUILD_DIR)/repo" "$(FLATPAK_BUILD_DIR)/build" \
+		$(FLATPAK_MANIFEST)
+	@mkdir -p dist
+	$(FLATPAK_HOST) flatpak build-bundle --runtime-repo=$(FLATHUB) "$(FLATPAK_BUILD_DIR)/repo" \
+		dist/QRProtec-front.flatpak $(FLATPAK_ID)
 
+# Sans BUILD_DIR : dist/ et app/build. Avec : dist/ et BUILD_DIR/qrprotec-build seulement.
 clean: flatpak-umount
 	rm -rf dist
+ifneq ($(BUILD_ROOT),)
+	@case "$(CURDIR)/" in "$(BUILD_ROOT)/"*) echo "BUILD_DIR contient le depot : $(BUILD_ROOT) non supprime"; exit 1;; esac
+	rm -rf "$(BUILD_ROOT)"
+else
+	rm -rf app/build
+endif

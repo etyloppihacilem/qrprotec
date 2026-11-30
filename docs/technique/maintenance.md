@@ -24,6 +24,9 @@ cmake -S . -B build && cmake --build build -j && (cd build && ctest)
 ./build/QRProtecApp --verbose     # se connecte à http://127.0.0.1:8001 par défaut
 ```
 
+Depuis la racine du dépôt, `make app` (ou `make app-test`, avec `ctest`) fait la même chose ;
+`make app BUILD_DIR=~/tmp` construit dans `~/tmp/qrprotec-build/app` (ramfs, tmpfs).
+
 Sans douchette : la fenêtre Pile de scans permet de saisir un code à la main ; on peut aussi taper un
 code très vite (mode HID). Sans imprimante : l'aperçu montre l'étiquette et « Exporter PNG » dans
 l'éditeur produit l'image. Avec un téléphone : `serve --https` (voir [front-web.md](front-web.md)).

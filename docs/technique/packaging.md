@@ -136,7 +136,12 @@ make rpm FEDORA_VERSION=42
 make rpm-local                # sur une machine Fedora
 make rpm RPMBUILD_ARGS="--without kiosk"
 make lint                     # shellcheck + rpmlint
+make rpm BUILD_DIR=/mnt/ram   # arbre rpmbuild dans /mnt/ram/qrprotec-build/rpmbuild (ramfs), RPM dans dist/
 ```
+
+`BUILD_DIR` vaut aussi pour `make app` (front poste seul, `BUILD_DIR/qrprotec-build/app`) et `make flatpak`
+(`BUILD_DIR/qrprotec-build/flatpak`) ; `make clean BUILD_DIR=...` ne supprime que `qrprotec-build/` dedans.
+`~` et les chemins relatifs (depuis la racine du dépôt) sont acceptés.
 
 `%check` lance `ctest` et les tests Django : un test rouge empêche le paquet d'exister.
 

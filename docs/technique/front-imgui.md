@@ -462,6 +462,9 @@ cmake -S . -B build && cmake --build build -j
 ./build/QRProtecApp --verbose
 ```
 
+Depuis la racine du dépôt, `make app` (ou `make app-test`, avec `ctest`) fait la même chose ;
+`make app BUILD_DIR=~/tmp` construit dans `~/tmp/qrprotec-build/app` (ramfs, tmpfs).
+
 Dépendances système : GLFW 3, OpenGL, libpng, FreeType, OpenSSL, et libxdo si la bibliothèque du SDK Inateck
 est présente (`-DINATECK_SDK_LIBRARY=` vide pour s'en passer, par exemple sur aarch64).
 
