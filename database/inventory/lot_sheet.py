@@ -17,10 +17,12 @@ page par sous-lot (en profondeur d'abord, comme partout ailleurs) ; un lot de re
 de page a lui. En haut de la premiere page de chaque lot : le QR code de son etiquette publique et un cadre de
 40 x 30 mm ou coller son etiquette cle.
 
-Mise en page aux couleurs de la Protection Civile, lisible aussi imprimee en noir et blanc : barre marine et filet
-orange en tete, bandeaux d'emplacement teintes, une ligne sur deux grisee, cases a cocher et quantites en marine. Un
-sablier signale les items a date de peremption, une case en pointilles les items facultatifs ; une legende les
-explique sur la premiere page du lot. Aucune information ne repose sur la couleur seule.
+La fiche reste dans le lot au cas ou : elle se lit, rien ne s'y coche ni ne se remonte. Mise en page aux couleurs
+de la Protection Civile, lisible aussi imprimee en noir et blanc : barre marine et filet orange en tete, bandeaux
+d'emplacement teintes, quantites en marine. Les items a date de peremption ont une ligne ambree, un trait a gauche et
+un sablier ; les taches a faire a chaque verif (ItemType.tasks) sont listees sous l'item, et un item sans etiquette
+(ItemType.physical faux, ex : gobelets) le dit sous son nom. Une legende explique les marques sur la premiere page du
+lot. Aucune information ne repose sur la couleur seule.
 
 Le PDF est ecrit a la main (polices standard Helvetica, encodage WinAnsi) pour ne pas ajouter de dependance.
 """
@@ -86,8 +88,8 @@ _HELVETICA_BOLD = [
     556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611, 611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389,
     280, 389, 584,
 ]
-_SPECIAL_WIDTHS = {'«': 556, '»': 556, '’': 222, '‘': 222, '–': 556, '—': 1000, '…': 1000, '°': 400, '€': 556,
-                   'œ': 944, 'Œ': 1000, '·': 278, '›': 333, ' ': 278}
+_SPECIAL_WIDTHS = {'•': 350, '«': 556, '»': 556, '’': 222, '‘': 222, '–': 556, '—': 1000, '…': 1000, '°': 400,
+                   '€': 556, 'œ': 944, 'Œ': 1000, '·': 278, '›': 333, ' ': 278}
 
 
 def _char_width(character: str, bold: bool) -> int:
@@ -176,10 +178,12 @@ def rgb(hex_color: str) -> tuple[float, float, float]:
 NAVY = rgb('#14284b')      # barre du haut, titres, bandeaux, cases et quantites
 ORANGE = rgb('#f39200')    # orange de marque : seulement le filet sous la barre, comme sur le web
 BAND = rgb('#e2e8f2')      # fond des bandeaux d'emplacement
-STRIPE = rgb('#f2f4f8')    # fond d'une ligne d'item sur deux
+PERISHABLE_FILL = rgb('#fcecc9')  # fond ambre d'un item a date de peremption
+PERISHABLE_BAR = rgb('#d4861a')   # trait a gauche d'un item a date de peremption
 RULE = rgb('#bcc6d6')      # filets discrets (entre les colonnes, pied de page)
-ICON = rgb('#5a6b88')      # sablier des items a date de peremption
-OPTIONAL = 0.45            # texte et case des items facultatifs
+ICON = rgb('#7a4a08')      # sablier des items a date de peremption
+OPTIONAL = 0.45            # texte des items facultatifs
+NOTE = rgb('#3d5276')      # taches et mentions sous le nom d'un item
 
 BAR_HEIGHT = 20            # barre marine en haut de chaque page
 ACCENT_WIDTH = 3           # trait marine a gauche des bandeaux d'emplacement
@@ -319,9 +323,9 @@ def requirement_groups(lot: Lots) -> list[tuple[str, list[Requirement]]]:
     return [(labels[key] or NO_LOCATION, rows) for key, rows in groups.items()]
 
 
-# Entree de la liste : (« location », emplacement, hauteur) ou (« item », (exigence, lignes du nom, ligne grisee),
-# hauteur)
-ItemLine = tuple['Requirement', list[str], bool]
+# Entree de la liste : (« location », emplacement, hauteur) ou (« item », (exigence, lignes du nom, lignes sous le
+# nom : taches, « sans etiquette »), hauteur)
+ItemLine = tuple['Requirement', list[str], list[str]]
 Entry = tuple[str, str | ItemLine, int]
 Scale = tuple[int, int, int]
 
@@ -391,26 +395,26 @@ class SheetWriter:
     def legend(self, page: Page | None, lot: Lots, y: float, width: float) -> float:
         """Legende des marques de la liste, sous le titre ; renvoie le bas de la legende."""
         rows = [row for _, rows in self.groups(lot) for row in rows]
-        marks = [('box', 'Cocher quand tout y est')]
+        marks = []
         if any(row.item_type.perissable for row in rows):
-            marks.append(('hourglass', 'Vérifier la péremption'))
-        if any(row.optional for row in rows):
-            marks.append(('optional', 'Facultatif'))
-        size, icon, gap = 8, 8.0, 14
+            marks.append(('perishable', 'Date de péremption à vérifier'))
+        if any(row.item_type.tasks for row in rows):
+            marks.append(('task', 'Tâche à faire à chaque vérif'))
+        size, icon, gap = 8, 8.0, 16
         x, baseline = MARGIN, y + 8
         for kind, label in marks:
-            needed = icon + 4 + text_width(label, size)
+            needed = icon + 5 + text_width(label, size)
             if x > MARGIN and x + needed > MARGIN + width:
-                x, baseline = MARGIN, baseline + 12
+                x, baseline = MARGIN, baseline + 13
             if page is not None:
                 top = baseline - icon * 0.85
-                if kind == 'hourglass':
-                    page.hourglass(x + 1, top, icon)
-                elif kind == 'optional':
-                    page.rect(x, top, icon, icon, fill=WHITE, line_width=0.8, dash=(1.5, 1.2), stroke_shade=OPTIONAL)
+                if kind == 'perishable':
+                    page.rect(x - 1, top - 1.5, icon + 2, icon + 3, fill=PERISHABLE_FILL, stroke=False)
+                    page.rect(x - 1, top - 1.5, 1.5, icon + 3, fill=PERISHABLE_BAR, stroke=False)
+                    page.hourglass(x + 2, top, icon)
                 else:
-                    page.rect(x, top, icon, icon, fill=WHITE, line_width=0.9, stroke_shade=NAVY)
-                page.text(x + icon + 4, baseline, label, size=size, grey=GREY_TEXT)
+                    page.text(x + 1, baseline, '•', size=size + 2, bold=True, grey=NOTE)
+                page.text(x + icon + 5, baseline, label, size=size, grey=GREY_TEXT)
             x += needed + gap
         return baseline + 4
 
@@ -430,12 +434,12 @@ class SheetWriter:
 
     @staticmethod
     def entries(groups: list[tuple[str, list[Requirement]]], scale: Scale) -> list[Entry]:
-        """Bandeau d'emplacement puis ses items (une ligne sur deux grisee), le nom sur deux lignes au plus."""
+        """Bandeau d'emplacement puis ses items, le nom sur deux lignes au plus, suivi de ses taches."""
         size, line_height, band = scale
         result: list[Entry] = []
         for location, rows in groups:
             result.append(('location', location, band + 3))
-            for index, requirement in enumerate(rows):
+            for requirement in rows:
                 name = requirement.item_type.name + (' (facultatif)' if requirement.optional else '')
                 if requirement.unit:
                     # type a unites : « 200 × Sérum phy (mL, sachets ou flacons) »
@@ -448,8 +452,9 @@ class SheetWriter:
                         row.item_type_id == requirement.item_type.group_id for _, other in groups for row in other):
                     name = 'dont ' + name  # minimum d'un sous-type compris dans son type a unites
                 lines = wrap(name, name_width(size), size, max_lines=2)
-                result.append(('item', (requirement, lines, index % 2 == 1),
-                               line_height + (len(lines) - 1) * (size + 1)))
+                notes = item_notes(requirement, size)
+                result.append(('item', (requirement, lines, notes),
+                               line_height + (len(lines) - 1) * (size + 1) + (len(notes) * (note_size(size) + 2) + 2 if notes else 0)))
         return result
 
     def layout(self, lot: Lots, entries: list[Entry], scale: Scale, bottom: int | float = BODY_BOTTOM
@@ -553,28 +558,36 @@ class SheetWriter:
                       fit(content, COLUMN_WIDTH - ACCENT_WIDTH - 12, size, True), size=size, bold=True, grey=NAVY)
             return
         assert isinstance(content, tuple)
-        requirement, lines, striped = content
-        if striped:
-            page.rect(x, y, COLUMN_WIDTH, height, fill=STRIPE, stroke=False)
+        requirement, lines, notes = content
+        perishable = requirement.item_type.perissable
+        if perishable:  # a date de peremption : ligne ambree, trait a gauche et sablier a la place de la case
+            page.rect(x, y + 1, COLUMN_WIDTH, height - 2, fill=PERISHABLE_FILL, stroke=False)
+            page.rect(x, y + 1, ACCENT_WIDTH, height - 2, fill=PERISHABLE_BAR, stroke=False)
         baseline = y + (line_height + size * 0.72) / 2
-        box = size * 0.95
-        if requirement.optional:  # facultatif : case en pointilles, texte gris
-            page.rect(x + 4, baseline - box * 0.85, box, box, fill=WHITE, line_width=0.8, dash=(1.5, 1.2),
-                      stroke_shade=OPTIONAL)
-        else:
-            page.rect(x + 4, baseline - box * 0.85, box, box, fill=WHITE, line_width=0.9, stroke_shade=NAVY)
-        shade: Shade = OPTIONAL if requirement.optional else 0.0
-        quantity_right = x + 4 + box + 6 + text_width('000', size, True)
+        if perishable:
+            icon = size * 0.9
+            page.hourglass(x + ACCENT_WIDTH + 3, baseline - icon * 0.85, icon)
+        optional = requirement.optional
+        quantity_right = x + lead_width(size) - text_width(' ×', size) - 6
         page.text(quantity_right, baseline, f'{requirement.quantity}', size=size, bold=True,
-                  grey=OPTIONAL if requirement.optional else NAVY, align='right')
+                  grey=OPTIONAL if optional else NAVY, align='right')
         page.text(quantity_right + 2, baseline, '×', size=size * 0.8, grey=GREY_TEXT)
-        name_x = x + 4 + box + 6 + text_width('000', size, True) + text_width(' ×', size) + 6
+        name_x = x + lead_width(size)
         for line in lines:
-            page.text(name_x, baseline, line, size=size, grey=shade)
+            page.text(name_x, baseline, line, size=size, grey=OPTIONAL if optional else 0.0)
             baseline += size + 1
-        if requirement.item_type.perissable:  # a date de peremption : sablier au bout de la ligne
-            icon = size * 0.85
-            page.hourglass(x + COLUMN_WIDTH - icon * 0.7 - 5, y + (line_height - icon) / 2, icon)
+        small = note_size(size)
+        baseline += small + 3 - (size + 1)
+        for note in notes:
+            if note.startswith(('• ', '  ')):  # tache : puce marine (sauf la suite d'une tache), texte en retrait
+                if note.startswith('•'):
+                    page.text(name_x + 1, baseline, '•', size=small, bold=True, grey=NOTE)
+                page.text(name_x + 1 + NOTE_INDENT, baseline, note[2:], size=small, grey=NOTE)
+            else:
+                page.text(name_x, baseline, note, size=small, grey=NOTE)
+            baseline += small + 2
+        if not perishable:  # filet discret sous l'item
+            page.line(name_x, y + height, x + COLUMN_WIDTH, y + height, line_width=0.3, grey=RULE)
 
     def write(self) -> bytes:
         for lot in self.lots:
@@ -595,15 +608,37 @@ class SheetWriter:
         return build_pdf([page for page, _ in self.pages], title=f"Fiche d'inventaire - {self.root.name}")
 
 
+NOTE_INDENT = 7  # retrait du texte d'une tache apres sa puce
+
+
+def lead_width(size: int) -> float:
+    """Debut du nom d'un item dans sa colonne : place du sablier, puis la quantite et « × »."""
+    return ACCENT_WIDTH + 3 + size * 0.9 * 0.7 + 6 + text_width('000', size, True) + text_width(' ×', size) + 6
+
+
 def name_width(size: int) -> float:
-    """Largeur du nom d'un item : la colonne moins la case, la quantite et la place du sablier."""
-    return COLUMN_WIDTH - (4 + size * 0.95 + 6 + text_width('000', size, True) + text_width(' ×', size) + 6) \
-        - hourglass_space(size)
+    """Largeur du nom d'un item : la colonne moins le sablier et la quantite."""
+    return COLUMN_WIDTH - lead_width(size) - 4
 
 
-def hourglass_space(size: int) -> float:
-    """Place gardee au bout de chaque ligne pour le sablier des items a date de peremption."""
-    return size * 0.85 * 0.7 + 8
+def note_size(size: int) -> float:
+    """Taille du texte sous le nom d'un item (taches, « sans etiquette »)."""
+    return size - 2
+
+
+def item_notes(requirement: Requirement, size: int) -> list[str]:
+    """Lignes sous le nom d'un item : « Sans étiquette » pour un item a compter a la main (gobelets), puis ses taches
+    a faire a chaque verif, une puce chacune (une tache longue continue sur la ligne suivante, sans puce)."""
+    small = note_size(size)
+    width = name_width(size)
+    notes: list[str] = []
+    if not requirement.item_type.physical:
+        notes.append(fit('Sans étiquette : à vérifier à la main', width, small))
+    for task in requirement.item_type.tasks or []:
+        lines = wrap(str(task), width - 1 - NOTE_INDENT, small, max_lines=2)
+        if lines:
+            notes += ['• ' + lines[0]] + ['  ' + line for line in lines[1:]]
+    return notes
 
 
 def lot_sheet_pdf(lot: Lots) -> bytes:
