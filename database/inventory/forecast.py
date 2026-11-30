@@ -15,8 +15,11 @@ Modele :
   des mouvements) sur la periode d'historique. Le stock (hors lot et rangements) consomme ce que ses lots consomment
   (il les reassortit) plus ce qui en sort directement ;
 - chaque lieu est simule en « premier perime, premier utilise » : a chaque utilisation prevue, l'item valide le plus
-  ancien est pris. Un item qui atteint sa date sans avoir ete pris est perdu. Un item perdu dans un lot est remplace
-  depuis le stock ;
+  ancien est pris. Un item qui atteint sa date sans avoir ete pris est perdu ;
+- reassort : chaque item qu'un lot utilise ou perd est remplace aussitot par l'item valide le plus ancien du stock,
+  qui vit ensuite dans le lot jusqu'a son tour, et peut y perimer si le lot consomme peu (simulate_network) ;
+- echanges suggeres : optimum global d'un flot max a cout min, verifie par la simulation du reassort
+  (plan_transfers) ;
 - les items non confirmes (manques a la derniere verif) ne comptent pas : ils sont deja comptes comme utilises, et
   ils reviennent dans les calculs s'ils sont retrouves.
 
@@ -27,7 +30,9 @@ lendemain de sa date de peremption.
 from __future__ import annotations
 
 import calendar
+import heapq
 import math
+from bisect import bisect_left
 from collections import defaultdict
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any
@@ -35,6 +40,7 @@ from typing import TYPE_CHECKING, Any
 from django.db.models import Min
 from django.utils import timezone
 
+from .mincostflow import INFINITE, MinCostFlow
 from .models import (
     ItemMovement, ItemStatus, Items, ItemType, Lots, MovementKind, Verifs, qrprotec_setting,
 )
@@ -46,6 +52,10 @@ DAYS_PER_MONTH = 30.44
 INFINITY = math.inf
 MAX_DEMANDS = 20000  # garde-fou : nombre d'utilisations simulees par lieu
 TRANSFER_MARGIN_DAYS = 14  # un echange doit permettre d'utiliser l'item au moins 2 semaines avant sa date
+
+Fate = tuple[str, float | None]  # ('used', instant), ('lost', limite) ou ('kept', None)
+Unit = tuple[str, int]  # un item des echanges : (lieu d'origine, indice dans ce lieu)
+Move = tuple[str, Unit, str]  # (lieu de depart, item, lieu d'arrivee)
 
 
 def add_months(day: date, months: int) -> date:
@@ -124,6 +134,111 @@ def latest_arrival(limits: list[float], demands: list[float], limit: float) -> i
 def lost_count(limits: list[float], demands: list[float], horizon: int) -> int:
     fates, _ = simulate(sorted(limits), demands, horizon)
     return sum(1 for fate, when in fates if fate == 'lost' and when > 0)
+
+
+def simulate_network(held: dict[str, list[float]], lot_rates: dict[str, float], stock_rate: float, horizon: int
+                     ) -> tuple[dict[str, list[Fate]], list[Fate], list[float]]:
+    """Tous les lieux d'un type ensemble, avec le reassort des lots par le stock.
+
+    Chaque lieu prend son item valide le plus ancien a chaque utilisation. Chaque item qu'un lot utilise ou perd est
+    remplace aussitot par l'item valide le plus ancien du stock, qui vit ensuite dans le lot (il peut y perimer si le
+    lot consomme peu). Un lot vide prend directement dans le stock. `held` : limites triees par lieu ('stock' et lots),
+    `lot_rates` : debit de chaque lot, `stock_rate` : ce qui sort directement du stock.
+
+    Retourne (sorts, sorties du stock, ruptures) : `sorts[lieu][i]` est la sorte finale du i-eme item de `held[lieu]`
+    (('used', t), ('lost', limite) ou ('kept', None), ou qu'il soit a ce moment), `sorties[i]` dit quand le i-eme item
+    du stock en sort (('used', t) qu'il soit utilise ou parti dans un lot, ('lost', limite) ou ('kept', None)), et les
+    ruptures sont les instants ou une utilisation ou un reassort n'a trouve aucun item valide.
+    """
+    origins: list[tuple[str, int]] = []
+    limits: list[float] = []
+    fates: list[Fate | None] = []
+    stock: list[tuple[float, int]] = []
+    in_lot: defaultdict[str, list[tuple[float, int]]] = defaultdict(list)
+    exits: dict[int, Fate] = {}
+    events: list[tuple[float, int, str, int]] = []  # (instant, 0 = peremption dans un lot / 1 = utilisation, lieu, item)
+    for place, place_limits in held.items():
+        for index, limit in enumerate(place_limits):
+            unit = len(limits)
+            origins.append((place, index))
+            limits.append(limit)
+            fates.append(None)
+            if place == 'stock':
+                stock.append((limit, unit))
+            else:
+                in_lot[place].append((limit, unit))
+                if limit <= horizon:
+                    events.append((max(limit, 0.0), 0, place, unit))
+    heapq.heapify(stock)
+    for queue in in_lot.values():
+        heapq.heapify(queue)
+    for place, rate in lot_rates.items():
+        events += [(when, 1, place, -1) for when in demand_times(rate, horizon)]
+    events += [(when, 1, 'stock', -1) for when in demand_times(stock_rate, horizon)]
+    heapq.heapify(events)
+    shortages: list[float] = []
+
+    def from_stock(when: float) -> int | None:
+        """Item valide le plus ancien du stock a l'instant `when` (sorti du stock), en perdant les perimes."""
+        while stock:
+            limit, unit = heapq.heappop(stock)
+            if limit > when:
+                exits[unit] = ('used', when)
+                return unit
+            fates[unit] = exits[unit] = ('lost', limit)
+        return None
+
+    def refill(place: str, when: float) -> None:
+        unit = from_stock(when)
+        if unit is None:
+            shortages.append(when)
+            return
+        heapq.heappush(in_lot[place], (limits[unit], unit))
+        if limits[unit] <= horizon:
+            heapq.heappush(events, (limits[unit], 0, place, unit))
+
+    while events:
+        when, kind, place, unit = heapq.heappop(events)
+        if kind == 0:  # un item atteint sa date dans un lot : perdu, remplace depuis le stock
+            if fates[unit] is None:
+                fates[unit] = ('lost', limits[unit])
+                refill(place, when)
+            continue
+        if place == 'stock':
+            unit = from_stock(when)
+            if unit is None:
+                shortages.append(when)
+            else:
+                fates[unit] = ('used', when)
+            continue
+        queue = in_lot[place]
+        while queue and (fates[queue[0][1]] is not None or queue[0][0] <= when):
+            heapq.heappop(queue)
+        if queue:
+            fates[heapq.heappop(queue)[1]] = ('used', when)
+            refill(place, when)
+            continue
+        unit = from_stock(when)  # lot vide : pris directement dans le stock
+        if unit is None:
+            shortages.append(when)
+        else:
+            fates[unit] = ('used', when)
+
+    result: dict[str, list[Fate]] = {place: [] for place in held}
+    stock_exits: list[Fate] = []
+    for unit, (place, _) in enumerate(origins):
+        fate = fates[unit]
+        if fate is None:
+            fate = ('lost', limits[unit]) if limits[unit] <= horizon else ('kept', None)
+        result[place].append(fate)
+        if place == 'stock':
+            stock_exits.append(exits.get(unit, fate))
+    return result, stock_exits, sorted(shortages)
+
+
+def losses(fates: dict[str, list[Fate]]) -> int:
+    """Items perdus d'ici l'horizon (hors deja perimes)."""
+    return sum(1 for place_fates in fates.values() for kind, when in place_fates if kind == 'lost' and when > 0)
 
 
 def present_at(fate: tuple[str, float | None], limit: float, when: int | float) -> bool:
@@ -293,22 +408,15 @@ def _type_forecast(item_type: ItemType, by_place: defaultdict[str, list[tuple[fl
     lot_rates = _lot_rates(rates, type_id, places)
     stock_rate = rates.get(('stock', type_id), 0.0) + sum(lot_rates.values())
 
-    # lots : chaque lot consomme ses propres items, ceux qu'il perd sont remplaces depuis le stock
-    lot_units = []  # (limite, sort, lieu)
-    replacements = []
-    for place, held in by_place.items():
-        if place == 'stock':
-            continue
-        limits = [limit for limit, _ in held]
-        fates, _ = simulate(limits, demand_times(lot_rates.get(place, 0.0), horizon), horizon)
-        for limit, fate in zip(limits, fates):
-            lot_units.append((limit, fate, place))
-            if fate[0] == 'lost':
-                replacements.append(max(fate[1], 0.0))
-
-    stock_limits = [limit for limit, _ in by_place.get('stock', [])]
-    demands = sorted(demand_times(stock_rate, horizon) + [when for when in replacements if when <= horizon])
-    stock_fates, shortages = simulate(stock_limits, demands, horizon)
+    # tous les lieux ensemble : chaque lot consomme ses propres items, ce qu'il utilise ou perd est remplace depuis le
+    # stock (simulate_network) ; un item du stock parti dans un lot peut encore y perimer
+    held_limits = {place: [limit for limit, _ in held] for place, held in by_place.items()}
+    final, stock_fates, shortages = simulate_network(held_limits, lot_rates, rates.get(('stock', type_id), 0.0),
+                                                     horizon)
+    lot_units = [(limit, fate, place) for place, limits in held_limits.items() if place != 'stock'
+                 for limit, fate in zip(limits, final[place])]  # (limite, sort, lieu)
+    stock_limits = held_limits.get('stock', [])
+    stock_final = final.get('stock', [])  # sort de chaque item du stock, ou qu'il finisse ; stock_fates : sa sortie
 
     stock_now = sum(1 for limit in stock_limits if limit > 0)
     lots_now = sum(1 for limit, _, _ in lot_units if limit > 0)
@@ -329,7 +437,7 @@ def _type_forecast(item_type: ItemType, by_place: defaultdict[str, list[tuple[fl
             'lots_static': sum(1 for limit, _, _ in lot_units if limit > when),
             'expiring': sum(1 for limit in stock_limits if in_window(limit, 0, when))
                         + sum(1 for limit, _, _ in lot_units if in_window(limit, 0, when)),
-            'lost': sum(1 for fate in stock_fates if fate[0] == 'lost' and in_window(fate[1], 0, when))
+            'lost': sum(1 for fate in stock_final if fate[0] == 'lost' and in_window(fate[1], 0, when))
                     + sum(1 for _, fate, _ in lot_units if fate[0] == 'lost' and in_window(fate[1], 0, when)),
             'shortage': missing,
         }
@@ -342,7 +450,7 @@ def _type_forecast(item_type: ItemType, by_place: defaultdict[str, list[tuple[fl
         stop = (month_starts[index + 1] - today).days
         expiring = {'stock': 0, 'lots': 0, 'sealed': 0}
         lost = {'stock': 0, 'lots': 0, 'sealed': 0}
-        for limit, fate in zip(stock_limits, stock_fates):
+        for limit, fate in zip(stock_limits, stock_final):
             if start < limit <= stop:
                 expiring['stock'] += 1
                 if fate[0] == 'lost':
@@ -388,10 +496,7 @@ def _type_forecast(item_type: ItemType, by_place: defaultdict[str, list[tuple[fl
     ]
     batches: defaultdict[tuple[date | None, str], dict[str, int]] = defaultdict(lambda: {'count': 0, 'used': 0, 'lost': 0})
     for place, held in by_place.items():
-        fates = stock_fates if place == 'stock' else None
-        if fates is None:
-            fates = [fate for _, fate, unit_place in lot_units if unit_place == place]
-        for (limit, item), fate in zip(held, fates):
+        for (limit, item), fate in zip(held, final[place]):
             batch = batches[(item.pack.peremption, place)]
             batch['count'] += 1
             if fate[0] in ('used', 'lost') and limit > 0:
@@ -427,79 +532,295 @@ def _type_forecast(item_type: ItemType, by_place: defaultdict[str, list[tuple[fl
     }
 
 
-def _transfers(item_type: ItemType, by_place: defaultdict[str, list[tuple[float, Items]]],
-               rates: dict[tuple[str, str], float], places: Places, today: date, horizon: int) -> list[dict[str, Any]]:
-    """Echanges qui evitent des pertes : un item qui perimera dans son lieu part la ou il sera utilise a temps, et
-    l'item le plus frais de ce lieu prend sa place (les deux lieux gardent le meme contenu)."""
-    type_id = item_type.type
-    lot_rates = _lot_rates(rates, type_id, places)
-    demand = {'stock': demand_times(rates.get(('stock', type_id), 0.0) + sum(lot_rates.values()), horizon)}
-    for place in set(by_place) | set(lot_rates):
+def _place_demands(held: dict[str, list[float]], lot_rates: dict[str, float], stock_rate: float, horizon: int,
+                   waiting: bool) -> dict[str, list[float]]:
+    """Utilisations a venir de chaque lieu (triees), pour un modele par lieu : un lot utilise les siens, et chaque
+    utilisation d'un lot est remplacee depuis le stock, qui sert donc aussi celles de ses lots.
+
+    waiting=False : l'item du stock compte comme utilise des qu'il part dans le lot (l'ancien modele).
+    waiting=True : il attend son tour dans le lot, apres les N items qui y sont deja ; seules les utilisations du lot
+    au-dela des N premieres comptent pour le stock."""
+    demands: dict[str, list[float]] = {}
+    stock = demand_times(stock_rate, horizon) if waiting else demand_times(stock_rate + sum(lot_rates.values()), horizon)
+    for place in set(held) | set(lot_rates):
         if place != 'stock':
-            demand[place] = demand_times(lot_rates.get(place, 0.0), horizon)
-    held = {place: list(units) for place, units in by_place.items()}
-    destinations = [place for place in demand if demand[place] and not places.sealed(place)]
+            demands[place] = demand_times(lot_rates.get(place, 0.0), horizon)
+            if waiting:
+                stock += demands[place][len(held.get(place, [])):]
+    demands['stock'] = sorted(stock)
+    return demands
 
-    def losses(place: str, units: list[tuple[float, Items]]) -> int:
-        return lost_count([limit for limit, _ in units], demand.get(place, []), horizon)
 
-    def at_risk() -> list[tuple[float, str, Items]]:
+def plan_transfers(held: dict[str, list[float]], lot_rates: dict[str, float], stock_rate: float, horizon: int,
+                   sealed: set[str]) -> list[list[Move]]:
+    """Echanges qui evitent le plus de pertes, avec le moins de deplacements possible.
+
+    `held` : limites triees par lieu. Retourne des cycles de deplacements (lieu, item, lieu d'arrivee), l'item etant
+    (lieu d'origine, indice dans held) : chaque cycle garde le meme nombre d'items dans chaque lieu (A -> B et B -> A
+    pour un echange simple, A -> B -> C -> A parfois).
+
+    Le reassort tel qu'il se fait (le stock donne toujours son plus ancien, qui vit ensuite dans le lot jusqu'a son
+    tour) ne rentre pas dans un flot. Le flot donne donc l'optimum global (_flow_transfers) de deux modeles par lieu
+    (_place_demands : l'item du stock compte comme utilise des qu'il part dans un lot, ou seulement a son tour dans le
+    lot), et chaque proposition est jugee par simulate_network, qui simule le reassort : les cycles qui n'y evitent
+    aucune perte sont retires. L'ancien calcul echange par echange (_swap_transfers) reste en concurrence. On garde
+    la proposition qui perd le moins dans la simulation, puis celle qui deplace le moins d'items.
+    """
+
+    def lost_with(chosen: list[list[Move]]) -> int:
+        return losses(simulate_network(after_moves(held, chosen), lot_rates, stock_rate, horizon)[0])
+
+    baseline = lost_with([])
+    if not baseline:
+        return []
+    demands = _place_demands(held, lot_rates, stock_rate, horizon, waiting=False)
+    waiting = _place_demands(held, lot_rates, stock_rate, horizon, waiting=True)
+    best: tuple[int, int, list[list[Move]]] = (baseline, 0, [])
+    for cycles, prune in ((_flow_transfers(held, demands, horizon, sealed), True),
+                          (_flow_transfers(held, waiting, horizon, sealed), True),
+                          (_swap_transfers(held, demands, horizon, sealed), False)):
+        value = lost_with(cycles)
+        for cycle in sorted(cycles, key=len, reverse=True) if prune else []:
+            trial = [other for other in cycles if other is not cycle]
+            trial_value = lost_with(trial)
+            if trial_value <= value:
+                cycles, value = trial, trial_value
+        candidate = (value, sum(len(cycle) for cycle in cycles), cycles)
+        if candidate[:2] < best[:2]:
+            best = candidate
+    return best[2]
+
+
+def _flow_transfers(held: dict[str, list[float]], demands: dict[str, list[float]], horizon: int, sealed: set[str]
+                    ) -> list[list[Move]]:
+    """Optimum global du modele par lieu, par un flot max a cout min.
+
+    Chaque item va dans un lieu (autant d'items qu'avant dans chaque lieu) ; il est sauve s'il sert une utilisation
+    de ce lieu avant sa date, chaque lieu servant ses utilisations du plus ancien au plus recent. Le flot sauve le
+    plus d'items possible, puis deplace le moins d'items possible. Un lieu scelle ne recoit un item qu'en remplacement
+    de ce qu'on en sort, jamais pour qu'il y serve.
+
+    Graphe : source -> classe (items d'un lieu et d'une meme limite) -> place dans un lieu -> puits (autant de places
+    que d'items dans le lieu). Une classe reste sur place (cout 0) ou sort (cout 1 en sortant, 1 en entrant) ; un item
+    a risque qui sert une utilisation rapporte `reward`. Les utilisations d'un lieu sont une chaine (l'entree « k »
+    sert l'une des k premieres) et les items deplaces aussi (un item plus frais sert tout ce que sert un plus ancien) :
+    le graphe reste petit.
+    """
+    places = sorted(demands)
+    classes: defaultdict[tuple[str, float], list[int]] = defaultdict(list)  # (lieu, limite) -> indices des items
+    for place, limits in held.items():
+        for index, limit in enumerate(limits):
+            classes[(place, limit)].append(index)
+    reward = 2 * sum(len(limits) for limits in held.values()) + 1  # un item sauve vaut plus que tous les deplacements
+
+    def risky(limit: float) -> bool:
+        return 0 < limit <= horizon
+
+    flow = MinCostFlow()
+    source, sink, out = flow.node(), flow.node(), flow.node()
+    seats: dict[str, int] = {}
+    fill: dict[str, int] = {}
+    for place in places:
+        seats[place], fill[place] = flow.node(), flow.node()
+        flow.edge(seats[place], sink, len(held.get(place, [])), 0)
+        flow.edge(fill[place], seats[place], INFINITE, 0)
+        flow.edge(out, fill[place], INFINITE, 1)
+    open_places = [place for place in places if place not in sealed]
+    limits = sorted({limit for _, limit in classes if risky(limit)})
+    counts: defaultdict[str, set[int]] = defaultdict(set)
+    for place, limit in classes:
+        if risky(limit):
+            counts[place].add(bisect_left(demands[place], limit))
+    for place in open_places:
+        counts[place].update(bisect_left(demands[place], limit) for limit in limits)
+    chains: dict[str, dict[int, int]] = {}
+    for place, place_counts in counts.items():
+        chains[place] = {}
+        previous, previous_count = None, 0
+        for count in sorted(place_counts - {0}):
+            node = flow.node()
+            flow.edge(node, seats[place], count - previous_count, 0)
+            if previous is not None:
+                flow.edge(node, previous, INFINITE, 0)
+            chains[place][count] = node
+            previous, previous_count = node, count
+    moving: dict[float, int] = {}
+    linked: dict[str, int] = {}
+    previous = None
+    for limit in limits:
+        node = moving[limit] = flow.node()
+        if previous is not None:
+            flow.edge(node, previous, INFINITE, 0)
+        for place in open_places:
+            count = bisect_left(demands[place], limit)
+            if count > linked.get(place, 0):
+                flow.edge(node, chains[place][count], INFINITE, 1 - reward)
+                linked[place] = count
+        previous = node
+    class_nodes: list[tuple[str, list[int], int]] = []
+    for (origin, limit), indices in classes.items():
+        node = flow.node()
+        flow.edge(source, node, len(indices), 0)
+        flow.edge(node, fill[origin], INFINITE, 0)
+        if risky(limit):
+            if count := bisect_left(demands[origin], limit):
+                flow.edge(node, chains[origin][count], INFINITE, -reward)
+            flow.edge(node, moving[limit], INFINITE, 1)
+        if limit > 0:
+            flow.edge(node, out, INFINITE, 1)
+        class_nodes.append((origin, indices, node))
+    flow.run(source, sink)
+
+    # chaque item suit un chemin du flot jusqu'a sa place : deplace s'il passe par la sortie
+    place_of = {node: place for place, node in seats.items()}
+    leaving = {out, *moving.values()}
+    remaining = flow.flows()
+    pending: defaultdict[str, list[tuple[int, str]]] = defaultdict(list)
+    for origin, indices, node in class_nodes:
+        for index in indices:
+            current, moved = node, False
+            while current not in place_of:
+                edge = next(edge for edge in flow.forward(current) if remaining[edge] > 0)
+                remaining[edge] -= 1
+                current = flow.target[edge]
+                moved = moved or current in leaving
+            if moved and place_of[current] != origin:
+                pending[origin].append((index, place_of[current]))
+
+    # deplacements en cycles simples, les plus courts possible
+    cycles: list[list[Move]] = []
+    for start in places:
+        while pending[start]:
+            path: list[Move] = []
+            position: dict[str, int] = {}
+            place = start
+            while True:
+                position[place] = len(path)
+                moves = pending[place]
+                pick = max(range(len(moves)), key=lambda pick: position.get(moves[pick][1], -1))
+                index, target = moves.pop(pick)
+                path.append((place, (place, index), target))
+                if target not in position:
+                    place = target
+                    continue
+                cut = position[target]
+                cycles.append(path[cut:])
+                path = path[:cut]
+                position = {other: at for other, at in position.items() if at < cut}
+                if not path:
+                    break
+                place = target
+    return cycles
+
+
+def _swap_transfers(held: dict[str, list[float]], demands: dict[str, list[float]], horizon: int, sealed: set[str]
+                    ) -> list[list[Move]]:
+    """Ancien calcul, echange par echange : l'item a risque le plus ancien part la ou l'echange avec le plus frais
+    du lieu d'arrivee evite le plus de pertes (puis la ou l'on consomme le plus)."""
+    places = {place: [(limit, (place, index)) for index, limit in enumerate(limits)] for place, limits in held.items()}
+    destinations = [place for place in demands if demands[place] and place not in sealed]
+
+    def lost(place: str, units: list[tuple[float, Unit]]) -> int:
+        return lost_count([limit for limit, _ in units], demands.get(place, []), horizon)
+
+    def at_risk() -> list[tuple[float, str, Unit]]:
         risky = []
-        for place, units in held.items():
-            limits = [limit for limit, _ in units]
-            fates, _ = simulate(limits, demand.get(place, []), horizon)
-            risky += [(limit, place, item) for (limit, item), (fate, when) in zip(units, fates)
+        for place, units in places.items():
+            fates, _ = simulate([limit for limit, _ in units], demands.get(place, []), horizon)
+            risky += [(limit, place, unit) for (limit, unit), (fate, when) in zip(units, fates)
                       if fate == 'lost' and when > 0]
-        return sorted(risky, key=lambda unit: (unit[0], unit[2].iid))
+        return sorted(risky)
 
-    suggestions = []
-    done = set()
+    swaps: list[list[Move]] = []
+    done: set[Unit] = set()
     while True:
         best = None
-        for limit, source, item in at_risk():
-            if item.iid in done:
+        for limit, source, unit in at_risk():
+            if unit in done:
                 continue
             for target in destinations:
-                if target == source or not held.get(target):
+                if target == source or not places.get(target):
                     continue
-                back_limit, back = held[target][-1]  # le plus frais du lieu d'arrivee
+                back_limit, back = places[target][-1]  # le plus frais du lieu d'arrivee
                 if back_limit <= limit:
                     continue
-                source_after = sorted([unit for unit in held[source] if unit[1] is not item] + [(back_limit, back)],
-                                      key=lambda unit: (unit[0], unit[1].iid))
-                target_after = sorted([unit for unit in held[target] if unit[1] is not back] + [(limit, item)],
-                                      key=lambda unit: (unit[0], unit[1].iid))
-                gain = (losses(source, held[source]) + losses(target, held[target])
-                        - losses(source, source_after) - losses(target, target_after))
-                if gain <= 0:
-                    continue
-                # date limite : dernier jour ou l'item peut arriver et etre utilise avant sa peremption
-                # (avec une marge : la consommation reelle n'est pas reguliere)
-                remaining = [unit[0] for unit in target_after if unit[1] is not item]
-                deadline = latest_arrival(remaining, demand[target], limit - TRANSFER_MARGIN_DAYS)
-                if deadline is None:
-                    deadline = latest_arrival(remaining, demand[target], limit)
-                if deadline is None:
-                    continue
-                score = (gain, len(demand[target]))
-                if best is None or score > best[0]:
-                    best = (score, source, target, item, back, source_after, target_after, deadline)
+                source_after = sorted([entry for entry in places[source] if entry[1] != unit] + [(back_limit, back)])
+                target_after = sorted([entry for entry in places[target] if entry[1] != back] + [(limit, unit)])
+                gain = (lost(source, places[source]) + lost(target, places[target])
+                        - lost(source, source_after) - lost(target, target_after))
+                if gain > 0 and (best is None or (gain, len(demands[target])) > best[0]):
+                    best = ((gain, len(demands[target])), source, target, unit, back, source_after, target_after)
             if best is not None:
                 break
-            done.add(item.iid)
+            done.add(unit)
         if best is None:
-            break
-        _, source, target, item, back, source_after, target_after, deadline = best
-        held[source] = source_after
-        held[target] = target_after
-        done.update({item.iid, back.iid})
-        suggestions.append({
-            'source': source, 'target': target, 'type': type_id, 'type_name': item_type.name,
-            'take': item.iid, 'take_peremption': item.pack.peremption,
-            'back': back.iid, 'back_peremption': back.pack.peremption,
-            'before': today + timedelta(days=deadline),
-            'places': places,
-        })
+            return swaps
+        _, source, target, unit, back, source_after, target_after = best
+        places[source], places[target] = source_after, target_after
+        done.update({unit, back})
+        swaps.append([(source, unit, target), (target, back, source)])
+
+
+def after_moves(held: dict[str, list[float]], cycles: list[list[Move]]) -> dict[str, list[float]]:
+    """Limites triees de chaque lieu une fois les cycles faits, dans l'ordre."""
+    moved = {unit: target for cycle in cycles for _, unit, target in cycle}
+    result: defaultdict[str, list[float]] = defaultdict(list)
+    for place, limits in held.items():
+        result.setdefault(place, [])  # un lieu vide reste dans le resultat
+        for index, limit in enumerate(limits):
+            result[moved.get((place, index), place)].append(limit)
+    for limits in result.values():
+        limits.sort()
+    return dict(result)
+
+
+def _transfers(item_type: ItemType, by_place: dict[str, list[tuple[float, Items]]],
+               rates: dict[tuple[str, str], float], places: Places, today: date, horizon: int) -> list[dict[str, Any]]:
+    """Echanges qui evitent des pertes (plan_transfers), en gestes : chaque cycle devient des echanges deux a deux
+    autour du lieu de son item le plus ancien (A -> B -> C -> A : A <-> B puis A <-> C). Un type a unites n'en a pas :
+    ses sous-types (les flacons) ont les leurs."""
+    if item_type.is_unit_group:
+        return []
+    type_id = item_type.type
+    lot_rates = _lot_rates(rates, type_id, places)
+    stock_rate = rates.get(('stock', type_id), 0.0)
+    held = {place: [limit for limit, _ in units] for place, units in by_place.items()}
+    sealed = {place for place in set(held) | set(lot_rates) if places.sealed(place)}
+    cycles = plan_transfers(held, lot_rates, stock_rate, horizon, sealed)
+    if not cycles:
+        return []
+    final = after_moves(held, cycles)
+    demands = _place_demands(held, lot_rates, stock_rate, horizon, waiting=False)
+
+    def limit_of(unit: Unit) -> float:
+        return held[unit[0]][unit[1]]
+
+    def deadline(place: str, limit: float) -> int | None:
+        """Dernier jour ou l'item peut arriver dans `place` et y servir avant sa date (14 jours de marge si possible)."""
+        if not 0 < limit <= horizon:
+            return None
+        remaining = list(final.get(place, []))
+        remaining.remove(limit)
+        day = latest_arrival(remaining, demands.get(place, []), limit - TRANSFER_MARGIN_DAYS)
+        return day if day is not None else latest_arrival(remaining, demands.get(place, []), limit)
+
+    suggestions: list[dict[str, Any]] = []
+    for cycle in cycles:
+        first = min(range(len(cycle)), key=lambda step: limit_of(cycle[step][1]))
+        cycle = cycle[first:] + cycle[:first]  # on commence par sortir le plus ancien, la ou il perimerait
+        days = [day for _, unit, target in cycle if (day := deadline(target, limit_of(unit))) is not None]
+        before = today + timedelta(days=min(days, default=0))
+        pivot = cycle[0][0]
+        for step in range(1, len(cycle)):
+            (_, take_unit, _), (target, back_unit, _) = cycle[step - 1], cycle[step]
+            take, back = by_place[take_unit[0]][take_unit[1]][1], by_place[back_unit[0]][back_unit[1]][1]
+            suggestions.append({
+                'source': pivot, 'target': target, 'type': type_id, 'type_name': item_type.name,
+                'take': take.iid, 'take_peremption': take.pack.peremption,
+                'back': back.iid, 'back_peremption': back.pack.peremption,
+                'older': len(cycle) == 2 and limit_of(take_unit) < limit_of(back_unit),
+                'before': before, 'order': len(suggestions), 'places': places,
+            })
     return suggestions
 
 
@@ -532,7 +853,9 @@ def _transfer_wording(source: dict[str, Any], move: dict[str, Any]) -> dict[str,
         ],
         'reason': (f"Pourquoi : {in_source}, {'ces items périmeraient' if many else 'cet item périmerait'} sans servir ; "
                    f"{in_target}, {'ils seront utilisés avant leur date' if many else 'il sera utilisé avant sa date'}. "
-                   f"Le plus récent prend sa place, le contenu reste complet."),
+                   f"Le plus récent prend sa place, le contenu reste complet.") if move['older'] else
+                  ("Pourquoi : cet échange fait partie d'une rotation entre plusieurs lieux pour qu'aucun item ne "
+                   "périme sans servir ; faire les échanges de ce lieu dans l'ordre. Le contenu reste complet."),
     }
 
 
@@ -550,16 +873,18 @@ def _group_transfers(suggestions: list[dict[str, Any]]) -> list[dict[str, Any]]:
             'target': places.describe(suggestion['target']),
             'take': [], 'take_peremption': suggestion['take_peremption'],
             'back': [], 'back_peremption': suggestion['back_peremption'],
-            'before': suggestion['before'],
+            'before': suggestion['before'], 'older': suggestion['older'], 'order': suggestion['order'],
         })
         move['take'].append(suggestion['take'])
         move['back'].append(suggestion['back'])
         move['before'] = min(move['before'], suggestion['before'])
     result = []
     for group in sorted(groups.values(), key=lambda group: (group['before'], group['source']['path'])):
-        group['moves'] = sorted(group['moves'].values(), key=lambda move: (move['before'], move['type_name']))
+        group['moves'] = sorted(group['moves'].values(),
+                                key=lambda move: (move['before'], move['type_name'], move['order']))
         for move in group['moves']:
             move.update(_transfer_wording(group['source'], move))
+            del move['older'], move['order']
         group['count'] = sum(len(move['take']) for move in group['moves'])
         result.append(group)
     return result

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from .base import *  # noqa: F401,F403
 from .base import setUpModule, tearDownModule  # noqa: F401 (PIN facultatif pendant ces tests)
 from .. import tasks
+from ..mincostflow import MinCostFlow
 from ..models import LabelLoss, StockOrder
 
 if TYPE_CHECKING:
@@ -293,6 +294,57 @@ class ForecastTests(ApiTestCase):
         # un item plus ancien deja sur place passe avant lui le jour 10
         self.assertEqual(forecast.latest_arrival([12.0], [10.0, 20.0, 30.0], 25.0), 20)
         self.assertIsNone(forecast.latest_arrival([], [30.0], 25.0))
+
+    def test_network_restock_can_expire_in_lot(self) -> None:
+        """Reassort : l'item du stock qui remplace ce qu'un lot a utilise vit ensuite dans le lot et peut y perimer
+        si le lot consomme peu (avant, il etait compte comme utilise des sa sortie du stock)."""
+        # le lot A utilise un item tous les 80 jours ; le stock a un item qui perime au jour 100
+        fates, exits, shortages = forecast.simulate_network({'stock': [100.0], 'A': [1000.0]}, {'A': 0.0125}, 0.0, 180)
+        self.assertEqual(fates['A'], [('used', 80.0)])
+        self.assertEqual(exits, [('used', 80.0)])  # sorti du stock au jour 80 pour reassortir A...
+        self.assertEqual(fates['stock'], [('lost', 100.0)])  # ... et perime dans A avant sa prochaine utilisation
+        self.assertEqual(shortages, [100.0, 160.0])  # plus rien pour le remplacer, ni pour l'utilisation du jour 160
+        self.assertEqual(forecast.losses(fates), 1)
+        # un lot vide prend directement dans le stock
+        fates, exits, _ = forecast.simulate_network({'stock': [100.0], 'A': []}, {'A': 0.0125}, 0.0, 180)
+        self.assertEqual(fates['stock'], [('used', 80.0)])
+
+    def test_plan_transfers_global_optimum(self) -> None:
+        """Seul un echange a trois lieux sauve l'item du lot S (qui ne consomme rien) : il part dans A (qui consomme
+        tous les 10 jours), l'item de A part dans B (premiere utilisation au jour 40), celui de B revient dans S.
+        L'ancien calcul, echange par echange, ne trouvait rien : chaque echange simple perdait autant qu'il sauvait."""
+        held = {'S': [30.0], 'A': [60.0], 'B': [400.0]}
+        rates = {'A': 0.1, 'B': 0.025}
+        self.assertEqual(forecast.losses(forecast.simulate_network(held, rates, 0.0, 180)[0]), 1)
+        cycles = forecast.plan_transfers(held, rates, 0.0, 180, set())
+        self.assertEqual(len(cycles), 1)
+        self.assertEqual(set(cycles[0]), {('S', ('S', 0), 'A'), ('A', ('A', 0), 'B'), ('B', ('B', 0), 'S')})
+        after = forecast.after_moves(held, cycles)
+        self.assertEqual(forecast.losses(forecast.simulate_network(after, rates, 0.0, 180)[0]), 0)
+        # B scelle : on ne lui envoie rien pour qu'il y serve, plus d'echange possible
+        self.assertEqual(forecast.plan_transfers(held, rates, 0.0, 180, {'B'}), [])
+
+    def test_plan_transfers_with_restock(self) -> None:
+        """Reassort : l'item du stock qui perime au jour 45 partirait dans A au jour 25 (premiere utilisation de A),
+        mais A ne le reutiliserait qu'au jour 50. Echange avec l'item de A, un seul echange de deux items."""
+        held = {'stock': [45.0, 500.0], 'A': [300.0]}
+        rates = {'A': 0.04}  # A utilise un item tous les 25 jours, le stock ne sert qu'a le reassortir
+        self.assertEqual(forecast.losses(forecast.simulate_network(held, rates, 0.0, 180)[0]), 1)
+        cycles = forecast.plan_transfers(held, rates, 0.0, 180, set())
+        self.assertEqual(cycles, [[('A', ('A', 0), 'stock'), ('stock', ('stock', 0), 'A')]])
+
+    def test_min_cost_flow(self) -> None:
+        """Flot max a cout min : tout le flot passe, par les arcs les moins chers, recompenses (couts negatifs)
+        comprises."""
+        flow = MinCostFlow()
+        source, left, right, sink = (flow.node() for _ in range(4))
+        cheap = flow.edge(source, left, 2, 1)
+        flow.edge(source, right, 5, 4)
+        flow.edge(left, sink, 3, -3)
+        flow.edge(right, sink, 2, 0)
+        flow.edge(left, right, 1, 0)
+        self.assertEqual(flow.run(source, sink), (4, 2 * (1 - 3) + 2 * 4))
+        self.assertEqual(flow.flow(cheap), 2)
 
     def test_projection_order_and_below_min(self) -> None:
         self.compresses.min_quantity = 10
