@@ -42,6 +42,12 @@ class LotSheetTests(ApiTestCase):
         streams = re.findall(rb'stream\n(.*?)\nendstream', pdf, re.S)
         return [zlib.decompress(stream).decode('cp1252') for stream in streams]
 
+    @staticmethod
+    def column_rule() -> str:
+        """Debut du trace du filet entre les deux colonnes."""
+        from .. import lot_sheet
+        return (lot_sheet._shade(lot_sheet.RULE, stroke=True) + b' 0.45 w').decode()
+
     def test_one_page_per_sub_lot(self) -> None:
         root, o2 = self.sub_lots()
         response = self.client.get(f'/api/lots/{root.id}/sheet.pdf')
@@ -54,6 +60,10 @@ class LotSheetTests(ApiTestCase):
         self.assertIn('dans B+ 1', texts[1])
         self.assertIn('(\xc9cran)', texts[1])
         self.assertNotIn('Signature', texts[0])  # liste de controle, pas de trace de verification
+        # legende : le sablier seulement si un item du lot a une date de peremption (compresses du sac, pas le garrot)
+        self.assertIn('(V\xe9rifier la p\xe9remption)', texts[0])
+        self.assertNotIn('p\xe9remption', texts[1])
+        self.assertNotIn('(Facultatif)', texts[0])
         # un sous-lot seul : sa page uniquement ; le B+ seul sans sous-lot actif : une page « aucun item »
         self.assertEqual(self.pages(self.client.get(f'/api/lots/{o2.id}/sheet.pdf')), 1)
         Lots.objects.filter(parent=root).update(active=False)
@@ -67,6 +77,7 @@ class LotSheetTests(ApiTestCase):
             LotRequirements.objects.create(lot_type=self.lot_type, item_type=item_type, location=f'Poche {index // 10}')
         response = self.client.get(f'/api/lots/{self.lot.id}/sheet.pdf')
         self.assertEqual(self.pages(response), 1)  # deux colonnes, texte reduit
+        self.assertIn(self.column_rule(), self.page_texts(response.content)[0])
         for index in range(70, 200):
             item_type = ItemType.objects.create(type=f'it{index:04d}', name=f'Item {index}')
             LotRequirements.objects.create(lot_type=self.lot_type, item_type=item_type, location=f'Poche {index // 10}')
@@ -86,7 +97,7 @@ class LotSheetTests(ApiTestCase):
             text = self.page_texts(response.content)[0]
             self.assertEqual(text.count('(Sans emplacement'), 1)
             self.assertNotIn('suite', text)
-            self.assertNotIn('0.7 G 0.4 w', text)  # pas de filet entre deux colonnes
+            self.assertNotIn(self.column_rule(), text)  # pas de filet entre deux colonnes
             for index in range(count, 3):
                 item_type = ItemType.objects.create(type=f'ar{index:04d}', name=f'Item {index}')
                 LotRequirements.objects.create(lot_type=lot_type, item_type=item_type)

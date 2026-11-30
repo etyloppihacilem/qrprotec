@@ -17,6 +17,11 @@ page par sous-lot (en profondeur d'abord, comme partout ailleurs) ; un lot de re
 de page a lui. En haut de la premiere page de chaque lot : le QR code de son etiquette publique et un cadre de
 40 x 30 mm ou coller son etiquette cle.
 
+Mise en page aux couleurs de la Protection Civile, lisible aussi imprimee en noir et blanc : barre marine et filet
+orange en tete, bandeaux d'emplacement teintes, une ligne sur deux grisee, cases a cocher et quantites en marine. Un
+sablier signale les items a date de peremption, une case en pointilles les items facultatifs ; une legende les
+explique sur la premiere page du lot. Aucune information ne repose sur la couleur seule.
+
 Le PDF est ecrit a la main (polices standard Helvetica, encodage WinAnsi) pour ne pas ajouter de dependance.
 """
 
@@ -53,7 +58,8 @@ NO_LOCATION = 'Sans emplacement'
 SCALES = [(11, 19, 20), (10, 17, 18), (9, 15, 16), (8, 13, 14)]
 
 GREY_TEXT = 0.42
-GREY_BAND = 0.88
+GREY_BAND = 0.88   # bandeaux gris du rapport d'etat (lot_report)
+WHITE = 1.0
 
 MM = 72 / 25.4
 QR_SIZE = 25 * MM          # QR code de l'etiquette publique, en haut a droite de la premiere page du lot
@@ -165,6 +171,20 @@ def rgb(hex_color: str) -> tuple[float, float, float]:
     return (int(value[0:2], 16) / 255, int(value[2:4], 16) / 255, int(value[4:6], 16) / 255)
 
 
+# Couleurs de la fiche (identite Protection Civile du web) : le marine s'imprime presque noir et les teintes claires
+# en gris clair, la fiche reste lisible sur une imprimante noir et blanc
+NAVY = rgb('#14284b')      # barre du haut, titres, bandeaux, cases et quantites
+ORANGE = rgb('#f39200')    # orange de marque : seulement le filet sous la barre, comme sur le web
+BAND = rgb('#e2e8f2')      # fond des bandeaux d'emplacement
+STRIPE = rgb('#f2f4f8')    # fond d'une ligne d'item sur deux
+RULE = rgb('#bcc6d6')      # filets discrets (entre les colonnes, pied de page)
+ICON = rgb('#5a6b88')      # sablier des items a date de peremption
+OPTIONAL = 0.45            # texte et case des items facultatifs
+
+BAR_HEIGHT = 20            # barre marine en haut de chaque page
+ACCENT_WIDTH = 3           # trait marine a gauche des bandeaux d'emplacement
+
+
 class Page:
     """Operations de dessin d'une page, en coordonnees « depuis le haut » (y croit vers le bas)."""
 
@@ -183,7 +203,7 @@ class Page:
             _pdf_string(text)))
 
     def rect(self, x: int | float, y: int | float, width: float, height: int | float, fill: Shade | None = None,
-             stroke: bool = True, line_width: int | float = 0.6, dash: tuple[int, int] | None = None,
+             stroke: bool = True, line_width: int | float = 0.6, dash: tuple[float, float] | None = None,
              stroke_shade: Shade = 0.0) -> None:
         """Rectangle de coin superieur gauche (x, y). fill : niveau de gris ou couleur, ou None. dash : (trait,
         espace). stroke_shade : teinte du trait."""
@@ -199,7 +219,25 @@ class Page:
             ops.append(b'[] 0 d')
         self.ops.append(_shade(stroke_shade, stroke=True) + b' ' + b' '.join(ops))
 
-    def qr(self, x: float, y: int, size: float, text: str) -> None:
+    def polygon(self, points: list[tuple[float, float]], fill: Shade) -> None:
+        """Polygone plein (coordonnees depuis le haut)."""
+        path = [b'%s %s %s' % (_num(x).encode(), _num(PAGE_HEIGHT - y).encode(), b'l' if index else b'm')
+                for index, (x, y) in enumerate(points)]
+        self.ops.append(_shade(fill) + b' ' + b' '.join(path) + b' h f')
+
+    def hourglass(self, x: float, y: float, height: float, shade: Shade = ICON) -> None:
+        """Petit sablier (item a date de peremption), coin superieur gauche (x, y)."""
+        width = height * 0.7
+        bar = height * 0.12
+        self.rect(x, y, width, bar, fill=shade, stroke=False)
+        self.rect(x, y + height - bar, width, bar, fill=shade, stroke=False)
+        middle = y + height / 2
+        inset = width * 0.12
+        self.polygon([(x + inset, y + bar), (x + width - inset, y + bar), (x + width / 2, middle)], shade)
+        self.polygon([(x + width / 2, middle), (x + width - inset, y + height - bar), (x + inset, y + height - bar)],
+                     shade)
+
+    def qr(self, x: float, y: int | float, size: float, text: str) -> None:
         """QR code de text, carre de cote size depuis (x, y), modules noirs fusionnes par ligne."""
         modules = qr_matrix(text)
         unit = size / len(modules)
@@ -281,6 +319,13 @@ def requirement_groups(lot: Lots) -> list[tuple[str, list[Requirement]]]:
     return [(labels[key] or NO_LOCATION, rows) for key, rows in groups.items()]
 
 
+# Entree de la liste : (« location », emplacement, hauteur) ou (« item », (exigence, lignes du nom, ligne grisee),
+# hauteur)
+ItemLine = tuple['Requirement', list[str], bool]
+Entry = tuple[str, str | ItemLine, int]
+Scale = tuple[int, int, int]
+
+
 class SheetWriter:
     def __init__(self, root: Lots) -> None:
         self.root = root
@@ -302,27 +347,33 @@ class SheetWriter:
             if page is not None:
                 page.text(*args, **kwargs)
 
-        y = MARGIN
+        y: float = MARGIN
+        # barre marine et filet orange, comme les barres du web
+        edited = 'Éditée le ' + self.edited.strftime('%d/%m/%Y')
+        if page is not None:
+            page.rect(MARGIN, y, CONTENT_WIDTH, BAR_HEIGHT, fill=NAVY, stroke=False)
+            page.rect(MARGIN, y + BAR_HEIGHT, CONTENT_WIDTH, 2.5, fill=ORANGE, stroke=False)
+        text(MARGIN + 8, y + 13.5, "FICHE D'INVENTAIRE", size=9.5, bold=True, grey=WHITE)
+        text(PAGE_WIDTH - MARGIN - 8, y + 13.5, edited, size=8.5, grey=WHITE, align='right')
+        y += BAR_HEIGHT + 2.5 + 10
         # premiere page du lot : QR code de l'etiquette publique dans le coin, cadre de l'etiquette cle a cote
         corner = not continued
+        top = y
         width = CONTENT_WIDTH - (CORNER_WIDTH + 12 if corner else 0)
-        edited = 'Éditée le ' + self.edited.strftime('%d/%m/%Y')
-        if corner:
-            text(MARGIN, y + 8, f"FICHE D'INVENTAIRE · {edited}", size=8, bold=True, grey=GREY_TEXT)
-            if page is not None:
-                self.corner(page, lot)
-        else:
-            text(MARGIN, y + 8, "FICHE D'INVENTAIRE", size=8, bold=True, grey=GREY_TEXT)
-            text(PAGE_WIDTH - MARGIN, y + 8, edited, size=8, grey=GREY_TEXT, align='right')
-        y += 28
+        if corner and page is not None:
+            self.corner(page, lot, top)
         # items a cocher sur la fiche (un attendu en unites, ex : 200 mL de serum phy, n'est pas un nombre d'items ;
         # un type parent sans unite, ex : 4 bandes, si)
-        count = sum(requirement.quantity for _, rows in self.groups(lot) for requirement in rows if not requirement.unit)
+        groups = self.groups(lot)
+        count = sum(requirement.quantity for _, rows in groups for requirement in rows if not requirement.unit)
         title = lot.name + (' (suite)' if continued else '')
-        text(MARGIN, y, fit(title, width, 18, True), size=18, bold=True)
+        y += 17
+        text(MARGIN, y, fit(title, width, 20, True), size=20, bold=True, grey=NAVY)
         y += 15
         ancestors = lot.ancestors()
         details = [lot.lot_type.name, lot.id, f'{count} item' + ('s' if count > 1 else '')]
+        if len(groups) > 1:
+            details.append(f'{len(groups)} emplacements')
         if ancestors:
             details.insert(0, 'dans ' + ' › '.join(parent.name for parent in reversed(ancestors)))
         text(MARGIN, y, fit(' · '.join(details), width, 9.5), size=9.5, grey=GREY_TEXT)
@@ -332,35 +383,59 @@ class SheetWriter:
             names = ', '.join(sub.name for sub in children)
             text(MARGIN, y, fit('Sous-lots (une page chacun) : ' + names, width, 9.5), size=9.5)
             y += 13
-        y += 4
         if corner:
-            y = max(y, MARGIN + KEY_HEIGHT + 10)
-        if page is not None:
-            page.line(MARGIN, y, PAGE_WIDTH - MARGIN, y, line_width=0.8)
-        return y + 10
+            y = self.legend(page, lot, y + 4, width)
+            y = max(y, top + KEY_HEIGHT)
+        return y + 12
+
+    def legend(self, page: Page | None, lot: Lots, y: float, width: float) -> float:
+        """Legende des marques de la liste, sous le titre ; renvoie le bas de la legende."""
+        rows = [row for _, rows in self.groups(lot) for row in rows]
+        marks = [('box', 'Cocher quand tout y est')]
+        if any(row.item_type.perissable for row in rows):
+            marks.append(('hourglass', 'Vérifier la péremption'))
+        if any(row.optional for row in rows):
+            marks.append(('optional', 'Facultatif'))
+        size, icon, gap = 8, 8.0, 14
+        x, baseline = MARGIN, y + 8
+        for kind, label in marks:
+            needed = icon + 4 + text_width(label, size)
+            if x > MARGIN and x + needed > MARGIN + width:
+                x, baseline = MARGIN, baseline + 12
+            if page is not None:
+                top = baseline - icon * 0.85
+                if kind == 'hourglass':
+                    page.hourglass(x + 1, top, icon)
+                elif kind == 'optional':
+                    page.rect(x, top, icon, icon, fill=WHITE, line_width=0.8, dash=(1.5, 1.2), stroke_shade=OPTIONAL)
+                else:
+                    page.rect(x, top, icon, icon, fill=WHITE, line_width=0.9, stroke_shade=NAVY)
+                page.text(x + icon + 4, baseline, label, size=size, grey=GREY_TEXT)
+            x += needed + gap
+        return baseline + 4
 
     @staticmethod
-    def corner(page: Page, lot: Lots) -> None:
+    def corner(page: Page, lot: Lots, top: float) -> None:
         right = PAGE_WIDTH - MARGIN
-        page.qr(right - QR_SIZE, MARGIN, QR_SIZE, public_url('verif', lot=lot_code(lot.id)))
-        page.text(right - QR_SIZE / 2, MARGIN + QR_SIZE + 9, 'Étiquette publique', size=7, grey=GREY_TEXT,
+        page.qr(right - QR_SIZE, top, QR_SIZE, public_url('verif', lot=lot_code(lot.id)))
+        page.text(right - QR_SIZE / 2, top + QR_SIZE + 9, 'Étiquette publique', size=7, grey=GREY_TEXT,
                   align='center')
         x = right - CORNER_WIDTH
-        page.rect(x, MARGIN, KEY_WIDTH, KEY_HEIGHT, line_width=0.6, dash=(3, 2))
-        page.text(x + KEY_WIDTH / 2, MARGIN + KEY_HEIGHT / 2 - 2, 'Étiquette clé', size=8, bold=True, grey=0.6,
+        page.rect(x, top, KEY_WIDTH, KEY_HEIGHT, line_width=0.6, dash=(3, 2), stroke_shade=NAVY)
+        page.text(x + KEY_WIDTH / 2, top + KEY_HEIGHT / 2 - 2, 'Étiquette clé', size=8, bold=True, grey=NAVY,
                   align='center')
-        page.text(x + KEY_WIDTH / 2, MARGIN + KEY_HEIGHT / 2 + 9, '40 × 30 mm', size=7, grey=0.6, align='center')
+        page.text(x + KEY_WIDTH / 2, top + KEY_HEIGHT / 2 + 9, '40 × 30 mm', size=7, grey=GREY_TEXT, align='center')
 
     # -- liste ----------------------------------------------------------------------------------------------------
 
     @staticmethod
-    def entries(groups: list[tuple[str, list[Requirement]]], scale: tuple[int, int, int]) -> list[tuple[str, Any, int]]:
-        """[(type, contenu, hauteur)] : bandeau d'emplacement puis ses items, le nom sur deux lignes au plus."""
+    def entries(groups: list[tuple[str, list[Requirement]]], scale: Scale) -> list[Entry]:
+        """Bandeau d'emplacement puis ses items (une ligne sur deux grisee), le nom sur deux lignes au plus."""
         size, line_height, band = scale
-        result: list[tuple[str, Any, int]] = []
+        result: list[Entry] = []
         for location, rows in groups:
             result.append(('location', location, band + 3))
-            for requirement in rows:
+            for index, requirement in enumerate(rows):
                 name = requirement.item_type.name + (' (facultatif)' if requirement.optional else '')
                 if requirement.unit:
                     # type a unites : « 200 × Sérum phy (mL, sachets ou flacons) »
@@ -373,19 +448,19 @@ class SheetWriter:
                         row.item_type_id == requirement.item_type.group_id for _, other in groups for row in other):
                     name = 'dont ' + name  # minimum d'un sous-type compris dans son type a unites
                 lines = wrap(name, name_width(size), size, max_lines=2)
-                result.append(('item', (requirement, lines), line_height + (len(lines) - 1) * (size + 1)))
+                result.append(('item', (requirement, lines, index % 2 == 1),
+                               line_height + (len(lines) - 1) * (size + 1)))
         return result
 
-    def layout(self, lot: Lots, entries: list[tuple[str, str | tuple[Requirement, list[str]], int]],
-               scale: tuple[int, int, int], bottom: int | float = BODY_BOTTOM
-              ) -> list[list[tuple[int, float | int, tuple[str, str | tuple[Requirement, list[str]], int]]]]:
+    def layout(self, lot: Lots, entries: list[Entry], scale: Scale, bottom: int | float = BODY_BOTTOM
+              ) -> list[list[tuple[int, float, Entry]]]:
         """Place les entrees colonne par colonne : [[(colonne, y, entree)] par page]. Un emplacement ne commence pas
         en bas de colonne sans son premier item ; coupe, il est repete en tete de la colonne suivante (« suite »)."""
         band = scale[2] + 3
-        pages: list[list[Any]] = []
+        pages: list[list[tuple[int, float, Entry]]] = []
         top = self.header(lot, False)
         column, y = 0, top
-        location = None
+        location: str | None = None
         pages.append([])
 
         def next_column() -> None:
@@ -400,6 +475,7 @@ class SheetWriter:
         for index, entry in enumerate(entries):
             kind, content, height = entry
             if kind == 'location':
+                assert isinstance(content, str)
                 location = content
                 following = entries[index + 1][2] if index + 1 < len(entries) else 0
                 if y + height + following > bottom and y > top:
@@ -430,30 +506,30 @@ class SheetWriter:
                 if len(placed) == 1 and self.balanced(placed[0], bottom):
                     layouts = placed
                     break
-        for number, placed in enumerate(layouts):
+        for number, placed_page in enumerate(layouts):
             page = Page()
             self.pages.append((page, lot))
-            self.header(lot, number > 0, page)
-            for column, y, entry in placed:
-                self.draw(page, MARGIN + column * (COLUMN_WIDTH + COLUMN_GAP), y, entry, scale)
-            if not placed:
-                page.text(MARGIN, self.header(lot, False) + 12, 'Aucun item attendu dans ce lot.', size=11, bold=True)
-            elif any(column == 1 for column, _, _ in placed):  # filet entre les deux colonnes
+            top = self.header(lot, number > 0, page)
+            if any(column == 1 for column, _, _ in placed_page):  # filet entre les deux colonnes, sous les lignes
                 x = MARGIN + COLUMN_WIDTH + COLUMN_GAP / 2
-                bottom = max(y + height for _, y, (_, _, height) in placed)
-                page.line(x, self.header(lot, number > 0), x, bottom, line_width=0.4, grey=0.7)
+                bottom_y = max(y + height for _, y, (_, _, height) in placed_page)
+                page.line(x, top, x, bottom_y, line_width=0.45, grey=RULE)
+            for column, y, entry in placed_page:
+                self.draw(page, MARGIN + column * (COLUMN_WIDTH + COLUMN_GAP), y, entry, scale)
+            if not placed_page:
+                page.text(MARGIN, top + 12, 'Aucun item attendu dans ce lot.', size=11, bold=True, grey=NAVY)
 
     @staticmethod
-    def balanced(placed: list[tuple[int, float, tuple[str, str | tuple[Requirement, list[str]], int]]], bottom: int
-                ) -> bool:
+    def balanced(placed: list[tuple[int, float, Entry]], bottom: int) -> bool:
         """Repartition acceptable : tout tient au-dessus de bottom, chaque colonne a au moins un item, et un emplacement
         coupe garde au moins deux items de chaque cote."""
         if any(y + height > bottom for _, y, (_, _, height) in placed):
             return False
-        counts: dict[tuple[int, str], int] = {}  # (colonne, emplacement) -> nombre d'items
-        location = None
+        counts: dict[tuple[int, str | None], int] = {}  # (colonne, emplacement) -> nombre d'items
+        location: str | None = None
         for column, _, (kind, content, _) in placed:
             if kind == 'location':
+                assert isinstance(content, str)
                 location = content.removesuffix(' (suite)')
                 counts.setdefault((column, location), 0)
             else:
@@ -465,27 +541,40 @@ class SheetWriter:
         return all(count >= 2 for (_, location), count in counts.items() if locations.count(location) > 1)
 
     @staticmethod
-    def draw(page: Page, x: float, y: int | float, entry: tuple[str, tuple[Requirement, list[str]] | str, int],
-             scale: tuple[int, int, int]) -> None:
+    def draw(page: Page, x: float, y: float, entry: Entry, scale: Scale) -> None:
         size, line_height, _ = scale
         kind, content, height = entry
         if kind == 'location':
-            page.rect(x, y, COLUMN_WIDTH, height - 3, fill=GREY_BAND, stroke=False)
-            page.text(x + 5, y + (height - 3) / 2 + size * 0.36, fit(content, COLUMN_WIDTH - 10, size, True),
-                      size=size, bold=True)
+            assert isinstance(content, str)
+            band = height - 3
+            page.rect(x, y, COLUMN_WIDTH, band, fill=BAND, stroke=False)
+            page.rect(x, y, ACCENT_WIDTH, band, fill=NAVY, stroke=False)
+            page.text(x + ACCENT_WIDTH + 6, y + band / 2 + size * 0.36,
+                      fit(content, COLUMN_WIDTH - ACCENT_WIDTH - 12, size, True), size=size, bold=True, grey=NAVY)
             return
-        requirement, lines = content
+        assert isinstance(content, tuple)
+        requirement, lines, striped = content
+        if striped:
+            page.rect(x, y, COLUMN_WIDTH, height, fill=STRIPE, stroke=False)
         baseline = y + (line_height + size * 0.72) / 2
         box = size * 0.95
-        page.rect(x + 3, baseline - box * 0.85, box, box, line_width=0.8)
-        quantity_right = x + 3 + box + 6 + text_width('000', size, True)
-        page.text(quantity_right, baseline, f'{requirement.quantity}', size=size, bold=True, align='right')
+        if requirement.optional:  # facultatif : case en pointilles, texte gris
+            page.rect(x + 4, baseline - box * 0.85, box, box, fill=WHITE, line_width=0.8, dash=(1.5, 1.2),
+                      stroke_shade=OPTIONAL)
+        else:
+            page.rect(x + 4, baseline - box * 0.85, box, box, fill=WHITE, line_width=0.9, stroke_shade=NAVY)
+        shade: Shade = OPTIONAL if requirement.optional else 0.0
+        quantity_right = x + 4 + box + 6 + text_width('000', size, True)
+        page.text(quantity_right, baseline, f'{requirement.quantity}', size=size, bold=True,
+                  grey=OPTIONAL if requirement.optional else NAVY, align='right')
         page.text(quantity_right + 2, baseline, '×', size=size * 0.8, grey=GREY_TEXT)
-        name_x = x + COLUMN_WIDTH - name_width(size)
+        name_x = x + 4 + box + 6 + text_width('000', size, True) + text_width(' ×', size) + 6
         for line in lines:
-            page.text(name_x, baseline, line, size=size)
+            page.text(name_x, baseline, line, size=size, grey=shade)
             baseline += size + 1
-        page.line(name_x, y + height, x + COLUMN_WIDTH, y + height, line_width=0.3, grey=0.8)
+        if requirement.item_type.perissable:  # a date de peremption : sablier au bout de la ligne
+            icon = size * 0.85
+            page.hourglass(x + COLUMN_WIDTH - icon * 0.7 - 5, y + (line_height - icon) / 2, icon)
 
     def write(self) -> bytes:
         for lot in self.lots:
@@ -496,17 +585,25 @@ class SheetWriter:
             self.lot_pages(self.root)
         total = len(self.pages)
         for number, (page, lot) in enumerate(self.pages, start=1):
-            page.line(MARGIN, FOOTER_Y - 10, PAGE_WIDTH - MARGIN, FOOTER_Y - 10, line_width=0.4, grey=0.6)
+            page.line(MARGIN, FOOTER_Y - 10, PAGE_WIDTH - MARGIN, FOOTER_Y - 10, line_width=0.5, grey=RULE)
             where = f'{self.root.name} › {lot.name}' if lot is not self.root else lot.name
-            page.text(MARGIN, FOOTER_Y, fit(f'QRProtec · {where} ({lot.id}) · version {lot.version}',
-                                            CONTENT_WIDTH - 80, 8), size=8, grey=GREY_TEXT)
+            page.text(MARGIN, FOOTER_Y, 'QRProtec', size=8, bold=True, grey=NAVY)
+            page.text(MARGIN + text_width('QRProtec ', 8, True), FOOTER_Y,
+                      fit(f'· {where} ({lot.id}) · version {lot.version}', CONTENT_WIDTH - 120, 8), size=8,
+                      grey=GREY_TEXT)
             page.text(PAGE_WIDTH - MARGIN, FOOTER_Y, f'page {number}/{total}', size=8, grey=GREY_TEXT, align='right')
         return build_pdf([page for page, _ in self.pages], title=f"Fiche d'inventaire - {self.root.name}")
 
 
 def name_width(size: int) -> float:
-    """Largeur du nom d'un item : la colonne moins la case et la quantite."""
-    return COLUMN_WIDTH - (3 + size * 0.95 + 6 + text_width('000', size, True) + text_width(' ×', size) + 6)
+    """Largeur du nom d'un item : la colonne moins la case, la quantite et la place du sablier."""
+    return COLUMN_WIDTH - (4 + size * 0.95 + 6 + text_width('000', size, True) + text_width(' ×', size) + 6) \
+        - hourglass_space(size)
+
+
+def hourglass_space(size: int) -> float:
+    """Place gardee au bout de chaque ligne pour le sablier des items a date de peremption."""
+    return size * 0.85 * 0.7 + 8
 
 
 def lot_sheet_pdf(lot: Lots) -> bytes:
