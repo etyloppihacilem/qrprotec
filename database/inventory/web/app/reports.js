@@ -71,19 +71,20 @@ function departButton(lot) {
   const departure = lot.departure || { blocked: '', list: null };
   const taken = departure.list;
   if (lot.storage || !lot.active || (departure.blocked && !taken)) return '';
-  const button = (emoji, title, sub, onclick) => el('button', { type: 'button', class: 'used-btn depart-btn', onclick },
-    el('span', { class: 'depart-emoji', 'aria-hidden': 'true' }, emoji),
+  // meme icone au trait que les boutons voisins (réassort, vérif nécessaire), pas un emoji en couleur
+  const button = (name, title, sub, onclick) => el('button', { type: 'button', class: 'used-btn depart-btn', onclick },
+    icon(name),
     el('span', { class: 'used-text' }, el('span', {}, title), el('span', { class: 'used-sub' }, sub)));
   if (taken && taken.out) {
     const gone = taken.gone && taken.gone.id !== lot.id ? taken.gone.name : ''; // parti avec le lot au-dessus
-    return button('↩', gone ? `Retour de ${gone}` : 'Retour de ce lot', '(le lot est en poste)',
+    return button('undo', gone ? `Retour de ${gone}` : 'Retour de ce lot', '(le lot est en poste)',
       () => requireLogin('noter le retour de ce lot', () => returnLot(lot, gone || lot.name)));
   }
   if (taken) {
-    return button('🎒', 'Continuer le départ', `(liste « ${taken.name} »)`,
+    return button('backpack', 'Continuer le départ', `(liste « ${taken.name} »)`,
       () => requireLogin('continuer le départ', () => openList(taken.id)));
   }
-  return button('🎒', 'Partir avec ce lot', '(noter sa sortie en poste de secours)', () => departWithLot(lot));
+  return button('backpack', 'Partir avec ce lot', '(noter sa sortie en poste de secours)', () => departWithLot(lot));
 }
 
 // « Retour de ce lot » : le lot en poste est scanne rentre sur sa liste (vérif recommandee) ; tout rentre, le
