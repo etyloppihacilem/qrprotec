@@ -59,7 +59,7 @@ function dashScores(data) {
     el('div', { class: 'dash-score-list' }, ...data.scores.map((row) => el('button', {
       type: 'button', class: 'dash-score', title: row.detail,
       onclick: () => { dash.open[row.key] = true; renderDashboard(); const node = $('#dash-' + row.key); if (node) node.scrollIntoView({ behavior: 'smooth' }); },
-    }, dashRing(row.value, row.level), el('b', {}, row.title),
+    }, dashRing(row.value, row.level), el('b', {}, `${row.emoji} ${row.title}`),
     el('small', {}, row.parts.join(' · ') || row.detail)))));
 }
 
@@ -142,7 +142,7 @@ function dashSection(part) {
   const open = dash.open[part.key] !== undefined ? dash.open[part.key] : true;
   const body = [el('p', { class: 'hint' }, part.help), dashTiles(part.tiles)];
   if (part.lines.length) {
-    body.push(el('ul', { class: 'dash-lines' }, ...part.lines.map((row) => el('li', { class: row.level || '' }, row.text))));
+    body.push(el('ul', { class: 'dash-lines' }, ...part.lines.map((row) => el('li', { class: row.level || '' }, row.emoji ? `${row.emoji} ${row.text}` : row.text))));
   }
   for (const chart of part.charts) { const node = dashChart(chart); if (node) body.push(node); }
   body.push(...part.tables.map(dashTable));
@@ -156,7 +156,7 @@ function dashSection(part) {
   return el('section', { class: 'dash-section', id: 'dash-' + part.key },
     el('button', { type: 'button', class: 'dash-head', 'aria-expanded': String(open),
       onclick: () => { dash.open[part.key] = !open; renderDashboard(); } },
-    el('span', { class: 'fold' }, open ? '−' : '+'), el('h4', {}, part.title),
+    el('span', { class: 'fold' }, open ? '−' : '+'), el('h4', {}, `${part.emoji} ${part.title}`),
     score ? el('span', { class: 'dash-badge ' + (score.level || 'none') }, score.value == null ? '–' : String(score.value)) : null),
     open ? el('div', {}, ...body) : null);
 }
@@ -169,7 +169,7 @@ function renderDashboard() {
     return;
   }
   const data = dash.data;
-  const parts = [el('div', { class: 'row-head' }, el('h3', {}, 'Tableau de bord'),
+  const parts = [el('div', { class: 'row-head' }, el('h3', {}, 'Tableau de bord 📊'),
     el('div', { class: 'buttons' }, el('button', { type: 'button', onclick: loadDashboard }, icon('refresh'),
       dash.loading ? 'Chargement…' : 'Actualiser')))];
   if (dash.error) parts.push(el('p', { class: 'pin-error' }, dash.error));
@@ -184,7 +184,7 @@ function renderDashboard() {
   if (scores) parts.push(scores);
   if (data.alerts.length) {
     parts.push(el('section', { class: 'dash-alerts' }, el('h4', {}, 'À surveiller'),
-      el('ul', { class: 'dash-lines' }, ...data.alerts.map((row) => el('li', { class: row.level }, row.text)))));
+      el('ul', { class: 'dash-lines' }, ...data.alerts.map((row) => el('li', { class: row.level }, `${row.emoji} ${row.text}`)))));
   }
   parts.push(...data.sections.map(dashSection));
   view.replaceChildren(...parts);

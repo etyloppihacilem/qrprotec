@@ -432,20 +432,20 @@ async function closeListReturn() {
   const steps = [];
   if (preview.lots.length) {
     const many = preview.lots.length > 1;
-    steps.push([`${preview.lots.join(', ')} : ${many ? 'passent' : 'passe'} en vérif recommandée, `
+    steps.push(['🔍', `${preview.lots.join(', ')} : ${many ? 'passent' : 'passe'} en vérif recommandée, `
       + `${many ? 'leur' : 'son'} contenu a pu servir.`]);
   }
   if (preview.used.length) {
-    steps.push([`${groupedNames(preview.used)} : consommable pas rentré, compté comme utilisé.`]);
+    steps.push(['🩹', `${groupedNames(preview.used)} : consommable pas rentré, compté comme utilisé.`]);
   }
   if (preview.still_out.length) {
-    steps.push([`${groupedNames(preview.still_out)} : matériel pas rentré, il reste sorti et rentrera en stock au prochain scan.`]);
+    steps.push(['📤', `${groupedNames(preview.still_out)} : matériel pas rentré, il reste sorti et rentrera en stock au prochain scan.`]);
   }
   const ok = await askDialog({
     title: steps.length ? 'Clôturer le retour sans tout ?' : 'Clôturer le retour ?',
     text: steps.length ? "Pas encore rentré :" : `Tout est rentré${preview.back ? ` (${nb(preview.back, 'scan')})` : ''}.`,
     body: el('div', {},
-      steps.length ? el('ul', { class: 'sent-review' }, ...steps.map(([line]) => el('li', {}, line))) : '',
+      steps.length ? el('ul', { class: 'verif-help-steps' }, ...steps.map(([emoji, line]) => el('li', {}, el('span', {}, emoji), el('div', {}, line)))) : '',
       el('p', { class: 'hint' }, (steps.length ? 'Du matériel est revenu ? Annulez et scannez-le avant de clôturer. ' : '')
         + 'La liste est ensuite terminée.')),
     choices: [{ label: steps.length ? 'Clôturer sans tout' : 'Clôturer le retour', value: true, cls: steps.length ? 'warning' : 'primary' }],

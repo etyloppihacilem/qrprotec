@@ -65,7 +65,7 @@ const live = (() => {
         if (message.merged) {
           joined = true;
           feedback.info();
-          showInfo('lot', `Vérif commune avec ${message.who || 'un autre secouriste'}`,
+          showInfo('lot', `👥 Vérif commune avec ${message.who || 'un autre secouriste'}`,
             'Une vérif était déjà en cours sur ce lot : vos scans s\'y ajoutent automatiquement.');
         }
         solo = false;
@@ -333,7 +333,7 @@ function renderTeam() {
   const others = live.others();
   const parts = [];
   if (others.length) {
-    parts.push(el('span', {}, `Vérif à ${team.participants.length} :`),
+    parts.push(el('span', {}, `👥 Vérif à ${team.participants.length} :`),
       ...team.participants.map((row) => el('span', { class: (row.me ? 'who' : '') + (row.connected ? '' : ' off'),
         title: row.connected ? (row.validated ? 'A validé sa partie' : 'Connecté') : 'Déconnecté' },
       (row.me ? 'vous' : row.who || 'Invité') + (row.validated ? ' ✔' : ''))),
@@ -344,10 +344,10 @@ function renderTeam() {
         render();
       } }, 'Quitter'));
   } else if (live.joining()) {
-    parts.push(el('span', {}, 'Connexion à la vérif commune…'));
+    parts.push(el('span', {}, '👥 Connexion à la vérif commune…'));
   } else if (team && team.nearby.length && state.lot) {
     const other = team.nearby[0];
-    parts.push(el('span', {}, `${other.who || 'Quelqu\'un'} vérifie aussi ${other.lot ? other.lot.name : 'ce lot'}.`),
+    parts.push(el('span', {}, `👥 ${other.who || 'Quelqu\'un'} vérifie aussi ${other.lot ? other.lot.name : 'ce lot'}.`),
       el('button', { type: 'button', onclick: async () => {
         if (!state.user) { toast('Scannez votre badge pour rejoindre sa vérif.', true); return; }
         if (!await confirmDialog(`Rejoindre la vérif de ${other.who || 'cette personne'} ?`, "Vos scans s'ajoutent à la sienne.", 'Rejoindre')) return;
@@ -362,7 +362,7 @@ function renderTeam() {
   if (inCascade()) {
     // vérif en cascade : le fil du lot en cours est dans la liste « À scanner »
   } else if (state.askPlace && places.length > 1) {
-    parts.push(el('div', { class: 'place' }, el('b', {}, 'Où êtes-vous ? '),
+    parts.push(el('div', { class: 'place' }, el('b', {}, '📍 Où êtes-vous ? '),
       "Scannez l'étiquette de celui où vous êtes, ou choisissez : ",
       ...places.map((lot) => el('button', { type: 'button', onclick: () => {
         state.current = lot.id;
@@ -373,7 +373,7 @@ function renderTeam() {
   } else if (!state.askPlace && places.length > 1 && checkRunning() && state.current) {
     const current = places.find((lot) => lot.id === currentPlace());
     if (current) parts.push(el('span', { title: 'Les items venus du stock scannés maintenant y sont rangés. Scannez l\'étiquette d\'un autre lot pour changer.' },
-      current.name));
+      `📍 ${current.name}`));
   }
   box.hidden = !parts.length;
   box.replaceChildren(...parts);
@@ -552,9 +552,9 @@ const timeOf = (value) => new Date(value).toLocaleTimeString('fr-FR', { hour: '2
 // durée d'une vérif à la seconde, avec ses heures de début et de fin
 const durationText = (start, end) => {
   const time = (value) => new Date(value).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  return `Durée : ${fmtDuration((new Date(end) - new Date(start)) / 1000)} (de ${time(start)} à ${time(end)})`;
+  return `⏱ Durée : ${fmtDuration((new Date(end) - new Date(start)) / 1000)} (de ${time(start)} à ${time(end)})`;
 };
-const sentText = (sent) => `Faite hors connexion · reçue par le serveur ${fmtOn(sent)}`;
+const sentText = (sent) => `📶 Faite hors connexion · reçue par le serveur ${fmtOn(sent)}`;
 
 
 function liveCard(row) {
@@ -580,12 +580,12 @@ function liveCard(row) {
     } : null },
     // vérif terminée : les lots qui la nomment (serveur, comme « Vérifs récentes ») : un seul rangement du Stock
     // → son nom, pas « Stock »
-    el('div', { class: 'name' }, done && (done.names || []).length ? done.names.join(', ')
+    el('div', { class: 'name' }, '📦 ', done && (done.names || []).length ? done.names.join(', ')
       : [verifs.length ? lot.name : lotLink(lot), row.lots.length ? ' + ' + row.lots.join(', ') : '']),
-    el('div', { class: 'sub' }, people.map((person) => (person.who || 'Invité')
+    el('div', { class: 'sub' }, (people.length > 1 ? '👥 ' : '') + people.map((person) => (person.who || 'Invité')
       + (person.who && !person.verified && !/invité/i.test(person.who) ? ' (nom déclaré)' : '') + (people.length > 1 && !done && person.validated ? ' ✔' : '')
       + (people.length > 1 && !done && !person.connected ? ' (déconnecté)' : '')
-      + (!done && person.level && person.level.id !== lot.id ? ` (${person.level.name})` : '')).join(', ')
+      + (!done && person.level && person.level.id !== lot.id ? ` 📍 ${person.level.name}` : '')).join(', ')
       + ` · commencée à ${timeOf(row.started)}`),
     el('div', { class: 'sub' }, status),
     // vérif en cascade : avancement de tout le lot verifie (cascadeProgress), pas les scans du lot en cours
@@ -603,7 +603,7 @@ function liveCard(row) {
     } }, open ? 'Réduire' : `Voir les ${row.scanned.length} scans`) : null,
     // vérif à plusieurs : rejoindre la vérif, ses scans s'ajoutent a ceux de ce telephone
     !done && row.lot && !mine ? el('div', { class: 'join' },
-      el('button', { type: 'button', onclick: () => joinLiveVerif(row) }, 'Rejoindre cette vérif')) : null,
+      el('button', { type: 'button', onclick: () => joinLiveVerif(row) }, '👥 Rejoindre cette vérif')) : null,
     mine && !done ? el('div', { class: 'sub' }, 'Vous participez à cette vérif.') : null,
     // « vérif complète » : items et sous-lots facultatifs obligatoires pour tous les participants (gestion et admins)
     !done && row.full ? el('div', { class: 'sub' }, '✔ Vérif complète : le facultatif est obligatoire'
@@ -791,7 +791,7 @@ function renderVerifReport() {
     el('div', { class: 'vr-head ' + kind },
       el('div', { class: 'vr-title' }, el('span', { class: 'vr-ico', 'aria-hidden': 'true' },
         kind === 'ok' ? '✓' : kind === 'partial' ? '↷' : '!'), title),
-      el('div', { class: 'vr-sub' }, `${cap(fmtDateTime(report.at))} · ${people.join(', ')}`),
+      el('div', { class: 'vr-sub' }, `${cap(fmtDateTime(report.at))} · ${people.length > 1 ? '👥 ' : ''}${people.join(', ')}`),
       report.started ? el('div', { class: 'vr-sub vr-duration' }, durationText(report.started, report.at)) : null,
       report.sent ? el('div', { class: 'vr-sub offline-sent' }, sentText(report.sent)) : null,
       stats.length ? el('div', { class: 'vr-stats' }, ...stats.map(([count, one, many, tone]) =>

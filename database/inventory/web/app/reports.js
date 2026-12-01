@@ -72,7 +72,7 @@ function departButton(lot) {
   const taken = departure.list;
   if (lot.storage || !lot.active || (departure.blocked && !taken)) return '';
   const button = (emoji, title, sub, onclick) => el('button', { type: 'button', class: 'used-btn depart-btn', onclick },
-    emoji ? el('span', { class: 'depart-emoji', 'aria-hidden': 'true' }, emoji) : '',
+    el('span', { class: 'depart-emoji', 'aria-hidden': 'true' }, emoji),
     el('span', { class: 'used-text' }, el('span', {}, title), el('span', { class: 'used-sub' }, sub)));
   if (taken && taken.out) {
     const gone = taken.gone && taken.gone.id !== lot.id ? taken.gone.name : ''; // parti avec le lot au-dessus
@@ -80,10 +80,10 @@ function departButton(lot) {
       () => requireLogin('noter le retour de ce lot', () => returnLot(lot, gone || lot.name)));
   }
   if (taken) {
-    return button('', 'Continuer le départ', `(liste « ${taken.name} »)`,
+    return button('🎒', 'Continuer le départ', `(liste « ${taken.name} »)`,
       () => requireLogin('continuer le départ', () => openList(taken.id)));
   }
-  return button('', 'Partir avec ce lot', '(noter sa sortie en poste de secours)', () => departWithLot(lot));
+  return button('🎒', 'Partir avec ce lot', '(noter sa sortie en poste de secours)', () => departWithLot(lot));
 }
 
 // « Retour de ce lot » : le lot en poste est scanne rentre sur sa liste (vérif recommandee) ; tout rentre, le
