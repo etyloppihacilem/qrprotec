@@ -329,10 +329,10 @@ function renderLotFiche(body, lot) {
       // fiche PDF et rapport date : gestion et admin seulement
       full ? el('div', { class: 'pdf-links' },
         el('a', { class: 'pdf-link', href: new URL(`lots/${encodeURIComponent(lot.id)}/sheet.pdf`, API).href,
-          target: '_blank', rel: 'noopener', title: "Fiche d'inventaire papier (PDF)" }, 'Fiche PDF'),
+          target: '_blank', rel: 'noopener', title: "Fiche d'inventaire papier (PDF)" }, '📄 Fiche PDF'),
         // admins : rapport d'etat du lot a une date donnee (PDF a certifier et signer)
         isAdmin() ? el('a', { class: 'pdf-link', href: '#', title: "État du lot à une date donnée (PDF A4 à certifier)",
-          onclick: (event) => { event.preventDefault(); openStateReport(lot); } }, 'Rapport daté') : '') : ''),
+          onclick: (event) => { event.preventDefault(); openStateReport(lot); } }, '📋 Rapport daté') : '') : ''),
     (lot.path || []).length ? el('p', { class: 'sub' }, 'Dans : ',
       ...lot.path.filter((parent) => !parent.hidden) // lot cache dans la hierarchie (B+ du VPS) : saute
         .flatMap((parent, index) => [index ? ' › ' : '', lotLink(parent)])) : '',
@@ -495,7 +495,7 @@ function ownLines(sub) {
       const required = list.reduce((sum, line) => sum + need(line.row), 0);
       const lacking = list.some((line) => line.row.present < line.row.required);
       content.push(el('div', { class: 'place-title' + (lacking ? ' incomplete' : '') },
-        el('span', {}, where || 'Sans emplacement'), el('span', { class: 'count' }, `${present}/${required}`)));
+        el('span', {}, '📍 ' + (where || 'Sans emplacement')), el('span', { class: 'count' }, `${present}/${required}`)));
       for (const line of byRank(list)) content.push(...line.rows);
     }
     for (const line of byRank(extraLines)) content.push(...line.rows);
@@ -1117,7 +1117,7 @@ function openStateReport(lot) {
       const name = (/filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') || '') || [])[1] || 'rapport.pdf';
       const [day, time] = [$('#state-report-day').value, $('#state-report-time').value];
       $('#state-report-ready').replaceChildren(
-        el('a', { class: 'button-link', href: stateReportUrl, target: '_blank', rel: 'noopener' }, `Ouvrir le rapport au ${fmtDate(day)} à ${time}`),
+        el('a', { class: 'button-link', href: stateReportUrl, target: '_blank', rel: 'noopener' }, `📋 Ouvrir le rapport au ${fmtDate(day)} à ${time}`),
         el('a', { class: 'link', href: stateReportUrl, download: name }, 'Télécharger'));
       $('#state-report-ready').hidden = false;
       feedback.info();
@@ -1149,7 +1149,7 @@ function reportsBlock(entries) {
 // cours, puis celle de la resolution
 function repliesBlock(report) {
   return [
-    report.note ? el('p', { class: 'note' }, report.note) : '',
+    report.note ? el('p', { class: 'note' }, '💬 ' + report.note) : '',
     report.resolution_note ? el('p', { class: 'note' }, '✔ ' + report.resolution_note) : '',
   ];
 }

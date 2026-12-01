@@ -551,7 +551,8 @@ function stockParts(view) {
       el('button', { type: 'button', onclick: loadStock }, icon('refresh'), state.loading === 'stock' ? 'Chargement…' : 'Actualiser')));
   // tableau de bord : bien visible en haut de la page (pas caché comme les stats de l'AG)
   const board = el('button', { type: 'button', class: 'dash-open', onclick: () => showHome('dashboard') },
-    el('b', {}, 'Tableau de bord de la TECH'), el('span', { class: 'dash-open-arrow', 'aria-hidden': 'true' }, '›'));
+    el('span', { class: 'tile-icon' }, '📊'), el('span', {}, el('b', {}, 'Tableau de bord de la TECH'),
+      el('small', {}, 'Scores, dépenses, consommation, réassorts, signalements, listes, fun facts')));
   const parts = [board, toggle, head];
   if (view === 'tasks') {
     renderTasks(parts);

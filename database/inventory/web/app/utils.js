@@ -65,14 +65,14 @@ function fmtDuration(seconds) {
   return `${s} s`;
 }
 
-// Date d'une liste de materiel (jour du poste) : « aujourd'hui », « demain », « hier », sinon « lun. 23/11/2026 »
+// Date d'une liste de materiel (jour du poste) : « 📅 aujourd'hui », « demain », « hier », sinon « lun. 23/11/2026 »
 function fmtListDate(value) {
   const d = parseDate(value);
   if (!d) return '';
   const diff = Math.round((d - today()) / 86400000);
   const day = diff === 0 ? "aujourd'hui" : diff === 1 ? 'demain' : diff === -1 ? 'hier'
     : d.toLocaleDateString('fr-FR', { weekday: 'short' }) + ' ' + d.toLocaleDateString('fr-FR');
-  return day;
+  return '📅 ' + day;
 }
 
 // Valeur d'un champ date (AAAA-MM-JJ) pour aujourd'hui, dans le fuseau du navigateur

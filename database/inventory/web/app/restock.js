@@ -188,14 +188,14 @@ function whereLines(need) {
     return [el('div', { class: 'restock-where none' }, unknown === 'loading' ? 'Recherche dans le stock…'
       : unknown ? 'Emplacement dans le stock inconnu (hors connexion)' : 'Plus rien dans le stock : prévenez le TECH')];
   }
-  const short = el('div', { class: 'restock-where' }, `${placeName(places[0])} · ${places[0].count} dispo`,
+  const short = el('div', { class: 'restock-where' }, `📦 ${placeName(places[0])} · ${places[0].count} dispo`,
     places.length > 1 ? el('span', { class: 'more' }, ` · ou ${places.slice(1, 3).map(placeName).join(', ')}`
       + (places.length > 3 ? '…' : '')) : '');
   if (!restockLoupes.has(need.type)) return [short];
   return [short, el('ul', { class: 'restock-places' }, ...places.map((place) => el('li', {},
     el('div', { class: 'name' }, placeName(place), place.kind ? el('span', { class: 'kind' }, ` · ${place.kind}`) : ''),
     place.path.length ? el('div', { class: 'sub' }, `Dans : ${['Stock', ...place.path].join(' › ')}`) : '',
-    ...(place.hints || []).map((hint) => el('div', { class: 'where-hint' }, `${hint.name} : ${hint.location}`)),
+    ...(place.hints || []).map((hint) => el('div', { class: 'where-hint' }, `📍 ${hint.name} : ${hint.location}`)),
     el('div', { class: 'sub' }, `${place.count} dispo` + (place.next_expiry ? ` · le plus tôt périmé : ${fmtDate(place.next_expiry)}` : '')))))];
 }
 
@@ -245,7 +245,7 @@ function renderRestock() {
   const taken = list.filter((need) => state.restockChecked[need.type]).length;
   const noted = !!restock.noted;
   $('#restock-body').replaceChildren(
-    el('h2', {}, `Réassort ${restock.end ? 'de la vérif de ' + state.lot.name : deName(level.name)}`),
+    el('h2', {}, `🛒 Réassort ${restock.end ? 'de la vérif de ' + state.lot.name : deName(level.name)}`),
     el('p', { class: 'restock-intro' }, list.length
       ? `${nb(list.length, 'chose manque', 'choses manquent')}${multi ? ` dans ${nb(needs.length, 'lot')}` : ''}. `
         + 'Allez les chercher au stock en cochant au fur et à mesure, puis scannez-les en les mettant dans le lot.'
@@ -279,11 +279,11 @@ function renderRestockBanner() {
       onclick: () => toggleCheck(lot, need.row) }, el('span', { class: 'restock-tick' }), needText(need))
     : el('span', { class: 'restock-chip' }, needText(need)));
   const cards = needs.map(({ lot, rows }) => el('li', { class: 'restock-card' + (restock.last === lot.id ? ' last' : '') },
-    showNames ? el('div', { class: 'restock-card-name' }, lot.name) : '',
+    showNames ? el('div', { class: 'restock-card-name' }, '📦 ' + lot.name) : '',
     el('div', { class: 'restock-chips' }, ...rows.map((need) => chip(lot, need)))));
   banner.replaceChildren(
     el('div', { class: 'restock-banner-head' },
-      el('div', { class: 'name' }, needs.length ? 'Réassort' : 'Réassort fait'),
+      el('div', { class: 'name' }, needs.length ? '🛒 Réassort' : '✅ Réassort fait'),
       el('div', { class: 'restock-progress' }, needs.length ? `${restock.total - left} / ${restock.total} rangés`
         : restock.noted ? 'validez le réassort' : 'validez la vérif'),
       el('button', { type: 'button', class: 'secondary', onclick: () => { restock.stage = 'list'; save(); render(); } }, 'Liste')),
@@ -372,7 +372,7 @@ function restockAtEnd() {
   state.restock = null;
   if (levelId() === restock.level) { state.path.pop(); state.current = levelId(); }
   feedback.info();
-  showInfo('lot', `${lot ? lot.name : 'Lot'} : réassort à la fin`, `Le réassort se fera à la validation de ${state.lot.name}, `
+  showInfo('lot', `🛒 ${lot ? lot.name : 'Lot'} : réassort à la fin`, `Le réassort se fera à la validation de ${state.lot.name}, `
     + 'en une seule fois pour tous les lots.', 'Continuez la vérif.');
   save();
   render();
@@ -401,7 +401,7 @@ $('#restock-have').addEventListener('click', () => {
   if (!restockNeeds(restockLots()).length) { restockValidate(false); return; }
   state.restock.stage = 'scan';
   feedback.info();
-  showInfo('lot', 'Scannez chaque item en le rangeant', state.restock.end ? "L'écran dit dans quel lot le mettre." : '');
+  showInfo('lot', '🛒 Scannez chaque item en le rangeant', state.restock.end ? "L'écran dit dans quel lot le mettre." : '');
   switchTab('todo');
   save();
   render();

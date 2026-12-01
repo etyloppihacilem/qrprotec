@@ -32,14 +32,14 @@ function showOffline() {
     chip.classList.toggle('pending', !offline && waiting > 0);
     chip.classList.toggle('waiting', offline && waiting > 0);
     const state = maintenance ? 'Maintenance en cours' : 'Hors connexion';
-    chip.textContent = offline ? (waiting ? `${nb(count, 'vérif', 'vérifs')} à envoyer` : state)
+    chip.textContent = offline ? (waiting ? `📶 ${nb(count, 'vérif', 'vérifs')} à envoyer` : state)
       : `Envoi en cours… (${count})`;
   }
   // accueil : bandeau tant qu'une vérif attend, pour aller la ou il y a du reseau
   if (banner) {
     banner.hidden = !waiting;
     if (waiting) {
-      banner.replaceChildren(el('div', {}, pendingText(count)),
+      banner.replaceChildren(el('div', {}, `📶 ${pendingText(count)}`),
         el('div', { class: 'sub' }, `Faite hors connexion ${fmtOn(outbox[0].at)}. ${GO_TO_NETWORK}`),
         el('button', { type: 'button', class: 'secondary', disabled: outboxBusy || null, onclick: sendNow },
           outboxBusy ? 'Envoi en cours…' : 'Envoyer maintenant'));
@@ -67,7 +67,7 @@ async function explainOutbox() {
   }
   const labels = [...new Map(outbox.map((entry) => [entry.group || entry.at, entry])).values()];
   const choice = await askDialog({
-    title: pendingText(labels.length),
+    title: `📶 ${pendingText(labels.length)}`,
     text: GO_TO_NETWORK,
     body: el('ul', { class: 'sent-review' }, labels.map((entry) => el('li', {}, `${entry.label} · faite ${fmtOn(entry.at)}`))),
     choices: [{ label: 'Envoyer maintenant', value: true, cls: 'primary' }],
@@ -130,7 +130,7 @@ async function sendVerif(body, label) {
   if (first) {
     // premiere vérif en attente : on le dit en grand, une fois (pas a chaque etape de la cascade)
     feedback.warn();
-    askDialog({ title: 'Pas de réseau : vérif pas encore envoyée', cancel: 'Compris', choices: [],
+    askDialog({ title: '📶 Pas de réseau : vérif pas encore envoyée', cancel: 'Compris', choices: [],
       text: `La vérif est gardée sur ce téléphone. ${GO_TO_NETWORK} Tant qu'elle n'est pas envoyée, le TECH ne la voit pas.` });
   }
   return null;
@@ -232,7 +232,7 @@ function sentIssues(entry, report) {
       if (shown.has(fresh.id)) continue;
       shown.add(fresh.id);
       if (fresh.type_name) { if (fresh.comment) typeOf(fresh.type_name).comments.push(fresh.comment); else typeOf(fresh.type_name); }
-      else lines.push(`${lot.name} signalé${fresh.comment ? ` : « ${fresh.comment} »` : ''}.`);
+      else lines.push(`📪 ${lot.name} signalé${fresh.comment ? ` : « ${fresh.comment} »` : ''}.`);
     }
   }
   const typeLines = [];
@@ -245,7 +245,7 @@ function sentIssues(entry, report) {
       + (type.lack.lot ? ` dans ${type.lack.lot}` : ''));
     const signaled = type.comments.length ? ` signalé (« ${type.comments.join(' », « ')} »)` : '';
     if (!signaled && !parts.length) continue;
-    typeLines.push(`${parts.length ? '✘ ' : ''}${type.name}${signaled}${parts.length ? ' : ' + parts.join(', ') : ''}.`);
+    typeLines.push(`${parts.length ? '✘' : '📪'} ${type.name}${signaled}${parts.length ? ' : ' + parts.join(', ') : ''}.`);
   }
   // lot incomplet sans manque nomme (cas rare) : on le dit quand meme
   if (!typeLines.length) for (const row of verified) if (row.complete === false) typeLines.push(`✘ ${row.name} incomplet.`);
