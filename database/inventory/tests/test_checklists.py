@@ -825,6 +825,8 @@ class TasksTests(ApiTestCase):
         detail = invalid[0]['detail']
         self.assertIn('à remplacer : 1 périmé (Compresses), 1 désactivé (Compresses)', detail)
         self.assertNotIn('inutilisable ou désactivé', detail)
+        # l'item a remplacer n'est pas compte une 2e fois dans « manque »
+        self.assertNotIn('manque', detail, detail)
         Items.objects.filter(iid=items[1].iid).update(disabled=True, disabled_reason='test')
         code, body = self.call('GET', '/api/tasks/')
         detail = [row for row in body['tasks'] if row['category'] == 'invalid'][0]['detail']
