@@ -812,6 +812,24 @@ class TasksTests(ApiTestCase):
         self.assertEqual([row['key'] for row in body['categories']][:4], ['reports', 'seal', 'invalid', 'recommended'])
         self.assertEqual(body['categories'][0]['count'], 1)
 
+    def test_invalid_lot_replace_cases(self) -> None:
+        # le cas exact de chaque item a remplacer, par type, plutot que « périmé, inutilisable ou désactivé »
+        items = self.fill_lot()
+        items += self.create(self.compresses, self.today - timedelta(days=1), 1)
+        Items.objects.filter(iid=items[2].iid).update(location=self.lot)
+        Items.objects.filter(iid=items[0].iid).update(disabled=True, disabled_reason='test')
+        code, body = self.call('GET', '/api/tasks/')
+        self.assertEqual(code, 200)
+        invalid = [row for row in body['tasks'] if row['category'] == 'invalid']
+        self.assertEqual(len(invalid), 1)
+        detail = invalid[0]['detail']
+        self.assertIn('à remplacer : 1 périmé (Compresses), 1 désactivé (Compresses)', detail)
+        self.assertNotIn('inutilisable ou désactivé', detail)
+        Items.objects.filter(iid=items[1].iid).update(disabled=True, disabled_reason='test')
+        code, body = self.call('GET', '/api/tasks/')
+        detail = [row for row in body['tasks'] if row['category'] == 'invalid'][0]['detail']
+        self.assertIn('1 périmé (Compresses), 2 désactivés (2 × Compresses)', detail)
+
     def test_mark_used_and_stock_verif(self) -> None:
         self.fill_lot()
         code, body = self.call('GET', '/api/tasks/')

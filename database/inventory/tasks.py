@@ -130,6 +130,28 @@ def _missing_text(row: dict[str, Any]) -> str:
     return f'manque {text}' if parts else ''
 
 
+def _replace_text(row: dict[str, Any]) -> str:
+    """Items a remplacer d'un lot, cause par cause : « à remplacer : 1 périmé (Compresse), 2 désactivés (2 × Sérum) ».
+    Serveur sans replace_cases (ne devrait pas arriver) : le nombre seul."""
+    cases = row.get('replace_cases')
+    if not cases:
+        return f"{plural(row['expired_count'], 'item')} à remplacer" if row['expired_count'] else ''
+    by_case: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for entry in cases:
+        by_case[entry['case']].append(entry)
+    parts = []
+    for case, (one, many) in ser.REPLACE_CASES.items():
+        entries = by_case.get(case)
+        if not entries:
+            continue
+        count = sum(entry['count'] for entry in entries)
+        names = [entry['type_name'] if entry['count'] == 1 else f"{entry['count']} × {entry['type_name']}"
+                 for entry in entries]
+        types = ', '.join(names[:3]) + (f" et {plural(len(names) - 3, 'autre')}" if len(names) > 3 else '')
+        parts.append(f'{plural(count, one, many)} ({types})')
+    return 'à remplacer : ' + ', '.join(parts)
+
+
 def _recommended_reason(row: dict[str, Any]) -> tuple[str, str | None]:
     if row.get('restock_todo'):
         notes = row.get('restock_notes') or []
@@ -174,12 +196,12 @@ def _lot_tasks(rows: list[dict[str, Any]], today: date) -> list[dict[str, Any]]:
                 parts.append('vérif nécessaire' + (f" (demandée par {row['verif_required_by']})"
                                                    if row.get('verif_required_by') else ''))
             elif code == 'sealed_expired':
-                parts.append('scellé, contient des périmés : ouvrir et remplacer')
+                parts.append('scellé : à ouvrir')
             missing = _missing_text(row)
             if missing:
                 parts.append(missing)
-            if row['expired_count'] and code != 'sealed_expired':
-                parts.append(f"{plural(row['expired_count'], 'item')} à remplacer (périmé, inutilisable ou désactivé)")
+            if row['expired_count']:
+                parts.append(_replace_text(row))
             tasks.append(task('invalid', 'bad', where, ' · '.join(parts) or state['label'], row['last_verif'],
                               **common, sort=INVALID_ORDER.get(code, 3)))
         elif state['kind'] == 'warn':
