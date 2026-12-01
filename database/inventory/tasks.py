@@ -125,22 +125,28 @@ def _report_tasks() -> list[dict[str, Any]]:
 
 
 def _missing_text(row: dict[str, Any]) -> str:
-    # un item a remplacer ne compte plus dans le lot : il manque deja a son type. Il est ecrit une fois, dans « à
-    # remplacer » (_replace_text), « manque » ne garde que ce qui n'est pas dans le lot du tout
-    to_replace: Counter[str] = Counter()
-    for entry in row.get('replace_cases') or []:
-        to_replace[entry['type']] += entry['count']
+    # un item a remplacer ne compte plus dans le lot : il manque deja a son attendu. Il est ecrit une fois, dans « à
+    # remplacer » (_replace_text), « manque » ne garde que ce qui n'est pas dans le lot du tout. req['expired'] : ces
+    # items comptes comme req['present'] (unites des sous-types pour un type a unites)
     parts = []
     for req in row['requirements']:
         lacking = req['required'] - req['present']
-        if lacking <= 0:
-            continue
-        known = 0 if req.get('is_group') and not req.get('within') else min(lacking, to_replace[req['type']])
-        to_replace[req['type']] -= known
+        known = min(lacking, req.get('expired', 0))
         if lacking > known:
-            parts.append(services.lacking_text({**req, 'present': req['present'] + known}))
+            parts.append(services.lacking_text(_without_replaced(req, known)))
     text = ', '.join(parts[:4]) + (f" et {plural(len(parts) - 4, 'autre')}" if len(parts) > 4 else '')
     return f'manque {text}' if parts else ''
+
+
+def _without_replaced(req: dict[str, Any], known: int) -> dict[str, Any]:
+    """Ligne d'attendu ou les items a remplacer comptent comme presents : il ne manque que le reste, sous-type a
+    proposer recompte pour ce reste."""
+    lacking = req['required'] - req['present'] - known
+    result = {**req, 'present': req['present'] + known}
+    suggest = req.get('suggest')
+    if suggest and known:
+        result['suggest'] = {**suggest, 'count': -(-lacking // req['fills'][suggest['type']])}
+    return result
 
 
 def _replace_text(row: dict[str, Any]) -> str:
