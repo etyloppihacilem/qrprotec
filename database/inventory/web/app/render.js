@@ -222,7 +222,7 @@ function lotGroupRows(lot, groups, others, lastScan) {
       el('span', { class: 'checkbox' }, group.ticked ? '☑' : '☐'),
       el('div', { class: 'main' },
         el('div', { class: 'name' }, `${group.expected} × ${group.row.type_name}`),
-        el('div', { class: 'sub' }, [!placed && group.row.location ? '📍 ' + group.row.location : '',
+        el('div', { class: 'sub' }, [!placed && group.row.location ? group.row.location : '',
           group.ticked ? 'coché' + (entry && entry.who ? ' par ' + entry.who : '') : 'à vérifier à la main, puis cochez',
           tasks.join(', ')].filter(Boolean).join(' · '))),
       el('span', { class: 'count' }, ...countText(group.scanned, need(group), 0)))];
@@ -237,7 +237,7 @@ function lotGroupRows(lot, groups, others, lastScan) {
       return groupHead(`${lot.id}:${group.row.type}`, cls, group.items,
         el('div', { class: 'main' },
           el('div', { class: 'name' }, reqName(group.row)),
-          el('div', { class: 'sub' }, [!placed && group.row.location ? '📍 ' + group.row.location : '',
+          el('div', { class: 'sub' }, [!placed && group.row.location ? group.row.location : '',
             units.missing > 0 ? `encore ${units.missing}${unitText} à scanner` : 'complet',
             units.extra ? `${units.extra}${unitText} en plus` : '',
             expired ? nb(expired, 'périmé') : '',
@@ -249,7 +249,7 @@ function lotGroupRows(lot, groups, others, lastScan) {
       el('div', { class: 'main' },
         el('div', { class: 'name' }, reqName(group.row), group.optional ? el('span', { class: 'tag optional',
           title: 'Facultatif : le lot se valide sans, mais scannez-les pour savoir où ils sont' }, 'facultatif') : null),
-        el('div', { class: 'sub' }, [!placed && group.row.location ? '📍 ' + group.row.location : '',
+        el('div', { class: 'sub' }, [!placed && group.row.location ? group.row.location : '',
           group.pending > 0 ? (group.scanned ? `${group.pending} de plus si vous les voyez` : 'validable sans, scannez ceux que vous voyez')
             : group.missing > 0 ? `encore ${group.missing} à scanner` : need(group) ? 'complet' : '',
           group.extra ? `${group.extra} en plus` : '',
@@ -299,7 +299,7 @@ function lotGroupRows(lot, groups, others, lastScan) {
       'aria-expanded': String(open),
       onclick: () => { placeFolds.set(key, { open: !open, complete: !missing, last }); renderTodo(); } },
     el('span', { class: 'chevron' }, open ? '▾' : '▸'),
-    el('div', { class: 'main name' }, '📍 ' + (place || 'Sans emplacement')),
+    el('div', { class: 'main name' }, place || 'Sans emplacement'),
     el('span', { class: 'count' }, ...countText(scanned, required, extra))));
     if (open) for (const group of sorted(list)) rows.push(...groupRows(group));
   }
@@ -361,7 +361,7 @@ function renderTodo() {
       if (!groups.length && !others.length && !(lot.items || []).length) continue;
       rows.push(el('li', { class: 'lot-head ' + (complete ? 'ok' : left ? 'bad' : 'partial'), style: `margin-left:${(lot.depth || 0) * 12}px` },
         el('div', { class: 'main' },
-          el('div', { class: 'name' }, '📦 ' + lot.name),
+          el('div', { class: 'name' }, lot.name),
           el('div', { class: 'sub' }, complete ? 'complet avec les scans' : `encore ${left} à scanner`))));
     }
     rows.push(...lotGroupRows(lot, groups, others, lastScan));
@@ -407,7 +407,7 @@ function renderCascade(list) {
     if (later) {
       // reassort a la fin de la vérif du lot global : pas encore valide, ses scans sont gardes
       cls = 'partial';
-      sub = `🛒 Réassort à la fin de la vérif · ${nb(scanned, 'scanné')}`;
+      sub = `Réassort à la fin de la vérif · ${nb(scanned, 'scanné')}`;
     } else if (done) {
       cls = done.complete || done.sealed ? 'ok' : 'bad';
       sub = done.sealed ? `🔒 Scellé intact constaté ${fmtOn(done.at)}`
@@ -441,7 +441,7 @@ function renderCascade(list) {
       render();
     } },
     el('div', { class: 'main' },
-      el('div', { class: 'name' }, (child.is_sealed ? '🔒 ' : '📦 ') + child.name),
+      el('div', { class: 'name' }, (child.is_sealed ? '🔒 ' : '') + child.name),
       el('div', { class: 'sub' }, sub, subs ? ` · ${nb(subs, 'sous-lot')}` : '')),
     el('span', { class: 'chevron' }, '›')) });
   }
@@ -563,7 +563,7 @@ const incompleteFirst = (requirements, present) => [...(requirements || [])]
 // Fiche d'inventaire papier (PDF A4) : liste de controle par emplacement, une page par sous-lot
 function sheetLink(id, label) {
   return el('a', { class: 'button-link', href: new URL(`lots/${encodeURIComponent(id)}/sheet.pdf`, API).href,
-    target: '_blank', rel: 'noopener' }, '📄 ' + label);
+    target: '_blank', rel: 'noopener' }, label);
 }
 
 // Lot global (depuis n'importe lequel de ses sous-lots) : etat de l'ensemble et de chaque lot. Vu depuis le lot global
@@ -621,9 +621,9 @@ function render() {
   renderHomePage();
   renderStock();
   const chip = $('#user-chip');
-  chip.textContent = state.user ? `👤 ${state.user.prenom}`
-    : declared() ? `👤 ${state.declaredName} (sans badge)` : guestInTeam() ? `👤 ${state.guest || 'Invité'}${state.guest ? ' (invité)' : ''}`
-      : '👤 Non connecté';
+  chip.textContent = state.user ? state.user.prenom
+    : declared() ? `${state.declaredName} (sans badge)` : guestInTeam() ? `${state.guest || 'Invité'}${state.guest ? ' (invité)' : ''}`
+      : 'Non connecté';
   chip.classList.toggle('ok', !!state.user);
   chip.title = state.user && state.user.fonction ? state.user.fonction : '';
   // reassort, ou verif partielle (verif groupee dont certains lots sont complets) : bouton orange a cote de la validation

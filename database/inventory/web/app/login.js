@@ -258,7 +258,7 @@ function renderHomePage() {
   $('#home-back').hidden = page === 'menu';
   $('#home-settings').hidden = page === 'settings';
   const userButton = $('#home-user');
-  userButton.textContent = state.user ? `👤 ${state.user.prenom}` : readerOpen() ? 'Annuler' : 'Se connecter';
+  userButton.textContent = state.user ? state.user.prenom : readerOpen() ? 'Annuler' : 'Se connecter';
   userButton.classList.toggle('ok', !!state.user);
   // connecte avec une passkey : petit bouton du QR code de connexion au poste (web/app/passkey.js)
   const posteQr = $('#home-poste-qr');
@@ -275,10 +275,6 @@ function renderHomePage() {
     : counts && isAdmin() && counts.new ? `${nb(counts.new, 'nouveau', 'nouveaux')} à traiter`
       : counts && counts.new + counts.progress ? `${counts.new + counts.progress} en cours` : 'En cours et résolus';
   $('#tile-reports').classList.toggle('alert', !!(counts && isAdmin() && counts.new));
-  // boite aux lettres : fermee sans connexion, ouverte et vide sans signalement, drapeau leve pour de nouveaux
-  // signalements a traiter (admin), lettre dedans pour des signalements en cours
-  $('#tile-reports-icon').textContent = !state.user ? '📪' : counts && isAdmin() && counts.new ? '📫'
-    : counts && counts.new + counts.progress ? '📬' : '📭';
   stockTile.classList.toggle('alert', !!(canSeeStock() && state.tasks && state.tasks.categories.some((row) => row.level === 'bad')));
   if (page === 'lots') renderLotsPage();
   if (page === 'live') renderLive();

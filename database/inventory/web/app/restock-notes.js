@@ -99,7 +99,7 @@ function ficheRestockParts(lot, current) {
     parts.push(el('div', { class: 'notes-box' + (editable ? ' editable' : ''), role: editable ? 'button' : null,
       title: editable ? 'Modifier la liste du réassort' : null,
       onclick: editable ? () => requireLogin('noter le réassort', () => openNotes(lot)) : null },
-      el('h3', {}, '🧾 Réassort à faire', editable ? el('span', { class: 'edit' }, '✎ Modifier') : ''),
+      el('h3', {}, 'Réassort à faire', editable ? el('span', { class: 'edit' }, '✎ Modifier') : ''),
       el('ul', {}, ...groups.flatMap((group) => group.notes.map((row) => el('li', {},
         el('span', {}, `${row.quantity} × ${row.type_name}` + (many ? ` (${group.lot.name})` : '')),
         el('span', { class: 'who' }, row.from_verif ? 'manquant à la vérif' : notedBy(row))))))));
@@ -304,7 +304,7 @@ function renderNotes() {
     el('header', { class: 'notes-bar' },
       el('button', { type: 'button', class: 'chip', onclick: () => $('#notes').close() }, '← Terminé')),
     el('div', { class: 'notes-head' },
-      el('h2', {}, `🧾 Réassort de ${lot.name}`),
+      el('h2', {}, `Réassort de ${lot.name}`),
       el('p', {}, total ? `${nb(total, 'item noté', 'items notés')}. Liste partagée : les autres secouristes la voient et la complètent en direct.`
         : 'Ce qui a servi pendant le poste, à remettre dans le lot. Liste partagée avec les autres secouristes, en direct.'),
       notes.refusal ? '' : search),
@@ -409,7 +409,7 @@ function renderRestockMode() {
   }));
   const added = Object.values(scanned).reduce((sum, n) => sum + n, 0);
   box.replaceChildren(
-    el('b', {}, `🧾 Réassort : scannez chaque item que vous ajoutez`),
+    el('b', {}, 'Réassort : scannez chaque item que vous ajoutez'),
     lines.length ? el('ul', {}, ...lines) : el('p', {}, 'Plus rien de noté : scannez ce que vous ajoutez au lot.'),
     el('button', { type: 'button', class: 'secondary', onclick: quitRestockMode }, 'Quitter le réassort'));
   if (state.busy || state.restock) return; // liste de courses : « Valider le réassort » est le bouton de la vérif
@@ -473,7 +473,7 @@ function listRestockStep(list) {
   if (list.template || !list.went_out) return '';
   const total = rows.reduce((sum, row) => sum + row.todo, 0);
   return el('div', { class: 'list-restock' },
-    el('h3', {}, total ? `🧾 Réassort à faire (${nb(total, 'item')})` : '🧾 Réassort'),
+    el('h3', {}, total ? `Réassort à faire (${nb(total, 'item')})` : 'Réassort'),
     rows.length ? '' : el('p', { class: 'hint' }, 'Rien de noté. Si du matériel a servi, notez-le sur la fiche du lot (« Noter le réassort »), puis faites le réassort.'),
     ...rows.map((row) => el('div', { class: 'lot-notes' },
       el('b', {}, row.lot_name),

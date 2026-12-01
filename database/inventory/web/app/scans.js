@@ -246,7 +246,7 @@ async function addItem(entry, scan, loaded = !!entry.info || !!entry.error) {
   if (where && where.id !== levelId() && isUnder(where.id, levelId())) {
     enterLevel(where.id, true);
     entry.place = where.id;
-    showInfo('lot', `📦 Entrée dans ${where.name}`, `${info.type_name} est rangé dans ${where.name}.`,
+    showInfo('lot', `Entrée dans ${where.name}`, `${info.type_name} est rangé dans ${where.name}.`,
       `Scannez son contenu, puis validez-le pour revenir à ${(lotById(parentIdOf(where)) || state.lot).name}.`,
       discardAdvice(entry));
     save();
@@ -375,9 +375,9 @@ function discardAdvice(entry) {
   const need = row ? row.required[type] || 0 : 0;
   const have = row ? row.fresh[type] || 0 : 0;
   const inLot = row && [...(row.lot.items || []), ...(row.lot.missing_items || [])].some((item) => item.iid === entry.iid);
-  if (row && !inLot) return '🗑 Ne le mettez pas dans le lot : jetez-le.';
-  if (have >= need) return '🗑 Retirez-le du lot et jetez-le : le lot a son compte sans lui.';
-  return `🗑 À remplacer : jetez-le dès qu'un item non périmé le remplace (non ${pl(need, 'périmé')} : ${have}/${need}).`;
+  if (row && !inLot) return 'Ne le mettez pas dans le lot : jetez-le.';
+  if (have >= need) return 'Retirez-le du lot et jetez-le : le lot a son compte sans lui.';
+  return `À remplacer : jetez-le dès qu'un item non périmé le remplace (non ${pl(need, 'périmé')} : ${have}/${need}).`;
 }
 
 // Scan (item ou paquet) perime que la vérif retirera du lot, a jeter (planSession().discard)
@@ -533,12 +533,12 @@ async function joinVerif(scan) {
     if (scan.code) addLabel(scan.id);
     // etiquette d'un lot hors de celui ou l'on est, alors que celui-ci est complet : il est valide automatiquement
     const left = lot.id === levelId() || isUnder(lot.id, levelId()) ? { names: [] } : await leaveCompleteLevels(lot.id, true);
-    if (left.stay) { showInfo('lot', `📦 ${levelLot().name}`, 'Vous restez dans ce lot.'); save(); render(); return true; }
+    if (left.stay) { showInfo('lot', levelLot().name, 'Vous restez dans ce lot.'); save(); render(); return true; }
     const closed = left.names;
     const reopened = state.done[lot.id];
     enterLevel(lot.id);
     feedback.info();
-    showInfo('lot', `📦 ${lot.name}`, reopened ? `Déjà validé ${fmtOn(reopened.at)} : vous le refaites.`
+    showInfo('lot', lot.name, reopened ? `Déjà validé ${fmtOn(reopened.at)} : vous le refaites.`
       : lot.id === state.lotId ? `Scannez l'étiquette ${childrenDe(lot.id)} pour y entrer.`
         : `Scannez son contenu, puis validez-le pour revenir à ${(lotById(parentIdOf(lot)) || state.lot).name}.`,
     closed.length ? `✔ ${closed.join(', ')} : validé.` : '',
@@ -749,7 +749,7 @@ function showOpening(result, fromUrl = false) {
         el('p', {}, 'Vérifiez les dates avant d\'utiliser un item (en rouge ci-dessous).'),
         sealedLine ? el('p', { class: 'sub' }, sealedLine) : ''),
     el('div', { class: 'opening-box tech' },
-      el('b', {}, '🛠 Le TECH est au courant'),
+      el('b', {}, 'Le TECH est au courant'),
       el('p', {}, 'L\'ouverture est enregistrée et le TECH en est informé. '
         + (lot.seal_required ? 'Le lot sera vérifié puis scellé à nouveau plus tard.' : 'Le lot sera vérifié plus tard.')),
       openedLine ? el('p', { class: 'sub' }, openedLine) : ''),
@@ -771,7 +771,7 @@ function showOpening(result, fromUrl = false) {
     any = true;
     if (lots.length > 1) {
       parts.push(el('div', { class: 'opening-lot', style: `padding-left:${Math.max(0, (sub.depth || 0) - 1) * 12}px` },
-        '📦 ' + sub.name));
+        sub.name));
     }
     const rows = [...groups.values()].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
     parts.push(el('ul', { class: 'opening-items' }, ...rows.map((group) => el('li', { class: group.expired ? 'expired' : '' },
