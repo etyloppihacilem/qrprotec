@@ -443,6 +443,42 @@ def replace_reason(data: dict[str, Any]) -> str:
     return ', '.join(parts)
 
 
+# cas exacts d'un item a remplacer, dans l'ordre d'affichage (une seule cause par item, la premiere qui s'applique)
+REPLACE_CASES: dict[str, tuple[str, str]] = {
+    'outdated': ('périmé', 'périmés'),
+    'unusable': ('signalé inutilisable', 'signalés inutilisables'),
+    'disabled': ('désactivé', 'désactivés'),
+    'revision': ('en retard de révision', 'en retard de révision'),
+    'disinfection': ('en retard de désinfection', 'en retard de désinfection'),
+}
+
+
+def replace_case(item: Items, today: date) -> str:
+    """Cause exacte pour laquelle un item (needs_replacement) est a remplacer : une cle de REPLACE_CASES."""
+    if item.is_expired(today):
+        return 'outdated'
+    if item.unusable:
+        return 'unusable'
+    if item.disabled:
+        return 'disabled'
+    for kind, fields in MAINTENANCE.items():
+        if item.maintenance_late(kind, today) and not getattr(item.item_type, fields['usable']):
+            return kind
+    return 'disabled'
+
+
+def replace_cases(items: list[Items], today: date) -> list[dict[str, Any]]:
+    """Items a remplacer d'un lot par cause puis par type : [{'case', 'type_name', 'count'}], causes dans l'ordre de
+    REPLACE_CASES, types dans l'ordre d'apparition (Gestion de la TECH : « 1 périmé (Compresse) · 2 désactivés »)."""
+    counts: dict[tuple[str, str], int] = {}
+    for item in items:
+        key = (replace_case(item, today), item.pack.item_type.name)
+        counts[key] = counts.get(key, 0) + 1
+    order = list(REPLACE_CASES)
+    return [{'case': case, 'type_name': name, 'count': count}
+            for (case, name), count in sorted(counts.items(), key=lambda entry: order.index(entry[0][0]))]
+
+
 def _credit_dict(credit: dict[str, Any] | None) -> dict[str, Any] | None:
     return None if credit is None else {'outings_left': credit['outings_left'], 'items_left': credit['items_left'],
                                         'until': _date(credit['until'])}
@@ -520,6 +556,8 @@ def _lot_core(lot: Lots, today: date, items: list[Items] | None = None, preload:
         # « (périmés) ») : perimes par la date, signales inutilisables, le reste (desactives, revision bloquante)
         'outdated_count': sum(1 for item in expired if item.is_expired(today)),
         'unusable_count': sum(1 for item in expired if item.unusable and not item.is_expired(today)),
+        # cas exacts, par type (Gestion de la TECH, lots invalides) : voir replace_cases
+        'replace_cases': replace_cases(expired, today),
         'expiring_soon_count': len(soon),
         # materiel a reviser : prochaine revision, revisions en retard et dans les 30 jours
         'next_revision': _date(min((item.revision_due for item in revised), default=None)),
