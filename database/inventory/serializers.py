@@ -468,15 +468,15 @@ def replace_case(item: Items, today: date) -> str:
 
 
 def replace_cases(items: list[Items], today: date) -> list[dict[str, Any]]:
-    """Items a remplacer d'un lot par cause puis par type : [{'case', 'type_name', 'count'}], causes dans l'ordre de
+    """Items a remplacer d'un lot par cause puis par type : [{'case', 'type', 'type_name', 'count'}], causes dans l'ordre de
     REPLACE_CASES, types dans l'ordre d'apparition (Gestion de la TECH : « 1 périmé (Compresse) · 2 désactivés »)."""
     counts: dict[tuple[str, str], int] = {}
     for item in items:
-        key = (replace_case(item, today), item.pack.item_type.name)
+        key = (replace_case(item, today), item.pack.item_type_id, item.pack.item_type.name)
         counts[key] = counts.get(key, 0) + 1
     order = list(REPLACE_CASES)
-    return [{'case': case, 'type_name': name, 'count': count}
-            for (case, name), count in sorted(counts.items(), key=lambda entry: order.index(entry[0][0]))]
+    return [{'case': case, 'type': type_id, 'type_name': name, 'count': count}
+            for (case, type_id, name), count in sorted(counts.items(), key=lambda entry: order.index(entry[0][0]))]
 
 
 def _credit_dict(credit: dict[str, Any] | None) -> dict[str, Any] | None:

@@ -125,7 +125,20 @@ def _report_tasks() -> list[dict[str, Any]]:
 
 
 def _missing_text(row: dict[str, Any]) -> str:
-    parts = [services.lacking_text(req) for req in row['requirements'] if req['present'] < req['required']]
+    # un item a remplacer ne compte plus dans le lot : il manque deja a son type. Il est ecrit une fois, dans « à
+    # remplacer » (_replace_text), « manque » ne garde que ce qui n'est pas dans le lot du tout
+    to_replace: Counter[str] = Counter()
+    for entry in row.get('replace_cases') or []:
+        to_replace[entry['type']] += entry['count']
+    parts = []
+    for req in row['requirements']:
+        lacking = req['required'] - req['present']
+        if lacking <= 0:
+            continue
+        known = 0 if req.get('is_group') and not req.get('within') else min(lacking, to_replace[req['type']])
+        to_replace[req['type']] -= known
+        if lacking > known:
+            parts.append(services.lacking_text({**req, 'present': req['present'] + known}))
     text = ', '.join(parts[:4]) + (f" et {plural(len(parts) - 4, 'autre')}" if len(parts) > 4 else '')
     return f'manque {text}' if parts else ''
 
