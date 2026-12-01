@@ -16,10 +16,10 @@ function listIndex() {
       data.can_see_all
         ? el('button', { type: 'button', class: lists.show === 'all' ? 'active' : '', onclick: () => choose('all') }, 'Toutes') : '') : '',
     canCreate ? el('button', { type: 'button', class: 'primary list-new', onclick: () => editList() },
-      lists.show === 'templates' ? '＋ Créer un modèle' : '＋ Créer une liste') : '',
+      lists.show === 'templates' ? 'Créer un modèle' : 'Créer une liste') : '',
     // tout le monde : liste de depart generee depuis un type de lot (un lot C, un B+…)
     lists.show === 'templates' ? '' : el('button', { type: 'button', class: 'secondary list-new', onclick: openDeparture },
-      '🚑 Partir avec un lot'),
+      'Partir avec un lot'),
     lists.departure ? departurePicker() : '',
     el('p', { class: 'hint' }, canCreate || !data
       ? 'Une liste sert à demander à des secouristes de prendre du matériel précis pour un '
@@ -353,7 +353,7 @@ function listDetail() {
       : `${list.done_count}/${nb(list.line_count, 'ligne prête', 'lignes prêtes')}. Scannez l'étiquette des lots (ou touchez leur case), le matériel pris dans le stock, cochez les tâches.`));
     buttons.push(lists.mode
       ? el('button', { type: 'button', class: 'secondary', onclick: stopListScan }, 'Arrêter le scan')
-      : el('button', { type: 'button', class: 'primary navy', onclick: startListScan }, '📷 Scanner'));
+      : el('button', { type: 'button', class: 'primary navy', onclick: startListScan }, icon('camera'), 'Scanner'));
     buttons.push(el('button', { type: 'button', class: list.complete ? 'primary' : 'warning', disabled: busy || null, onclick: validateList },
       icon('check'), list.complete ? 'Prêt au départ' : 'Partir sans tout'));
     if (list.can_edit) {
@@ -370,7 +370,7 @@ function listDetail() {
     parts.push(listRestockStep(list)); // etape du reassort : ce qui a ete note en poste, lot par lot
     buttons.push(lists.mode
       ? el('button', { type: 'button', class: 'secondary', onclick: stopListScan }, 'Arrêter le scan')
-      : el('button', { type: 'button', class: 'primary', onclick: startListScan }, '📷 Retour : scanner'));
+      : el('button', { type: 'button', class: 'primary', onclick: startListScan }, icon('camera'), 'Retour : scanner'));
     buttons.push(el('button', { type: 'button', class: 'warning', disabled: busy || null, onclick: closeListReturn }, icon('lock'), 'Clôturer le retour'));
     if (list.can_reopen) buttons.push(reopenLink(busy));
   } else {

@@ -156,7 +156,7 @@ function departLotResults() {
 
 function departLotsTab() {
   if (!depart.input) {
-    depart.input = el('input', { type: 'search', class: 'depart-search', placeholder: '🔍 Rechercher un lot : nom, type…',
+    depart.input = el('input', { type: 'search', class: 'depart-search', placeholder: 'Rechercher un lot : nom, type…',
       autocomplete: 'off', 'aria-label': 'Rechercher un lot' });
     depart.input.addEventListener('input', () => {
       depart.query = depart.input.value;
@@ -172,7 +172,7 @@ function departLotsTab() {
     el('div', { id: 'depart-results' }, departLotResults()),
     departCount() ? el('div', { class: 'depart-go' },
       el('button', { type: 'button', class: 'primary', onclick: departGo },
-        depart.busy ? 'Création de la liste…' : `🎒 Partir avec ${nb(departCount(), 'lot')}`),
+        depart.busy ? 'Création de la liste…' : `Partir avec ${nb(departCount(), 'lot')}`),
       el('button', { type: 'button', class: 'secondary', onclick: () => { depart.selected.clear(); renderDepartPage(true); } },
         'Tout décocher')) : '',
   ];

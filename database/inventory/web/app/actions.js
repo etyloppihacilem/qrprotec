@@ -420,7 +420,7 @@ async function validateStep(partial = false, confirmed = false) {
       done.length > 1 ? `Lots vérifiés : ${done.map((row) => row.name).join(', ')}` : '',
       report.missing && report.missing.length ? `${nb(report.missing.length, 'item manquant', 'items manquants')}` : '',
       atRoot && finished ? '' : finished ? `Retour à ${(lotById(parentIdOf(top)) || state.lot).name}.` : '',
-      report.offline ? '📶 Hors connexion : gardé sur ce téléphone, envoyé dès le retour du réseau.' : '');
+      report.offline ? 'Hors connexion : gardé sur ce téléphone, envoyé dès le retour du réseau.' : '');
     if (!report.offline && (incomplete.length || (report.unknown || []).length)) showReport(report);
     // kit a scelle obligatoire dont on a lance la vérif (scanne dans le VPS) : valide complet, la vérif s'arrete la,
     // sur le compte rendu ; le lot est a resceller (on n'a vu que l'etiquette exterieure des autres lots)
@@ -628,7 +628,7 @@ function showReport(report) {
       report.complete ? ((report.lots || []).length > 1 ? '✅ Lots complets' : '✅ Lot complet')
         : report.partial ? '↷ Vérif partielle enregistrée' : '⚠️ Lot NON complet'),
     !report.present.length && (report.sealed_lots || []).length ? '' : el('p', {}, `${nb(report.present.length, 'item présent', 'items présents')}.`),
-    (report.participants || []).length > 1 ? el('p', {}, `👥 Vérif à plusieurs : ${report.participants.join(', ')}.`) : '',
+    (report.participants || []).length > 1 ? el('p', {}, `Vérif à plusieurs : ${report.participants.join(', ')}.`) : '',
     (report.sealed_lots || []).length ? el('p', {}, `🔒 Scellé intact, compté comme vérifié : ${report.sealed_lots.join(', ')}.`) : '',
     report.unsealed ? el('p', { style: 'color:var(--orange)' },
       `🔓 Scellé brisé par cette vérif : ${(report.unsealed_lots || []).join(', ') || 'lot'}.`) : '',

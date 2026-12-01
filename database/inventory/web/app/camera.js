@@ -159,7 +159,8 @@ document.addEventListener('freeze', stopCamera);
 document.addEventListener('resume', syncCamera);
 
 // icones des boutons fixes de la page
-for (const [id, name] of [['start-button', 'camera'], ['undo', 'undo'], ['clear', 'trash'], ['fiche-home', 'home'],
+for (const [id, name] of [['start-button', 'camera'], ['tile-scan', 'camera'], ['go-home', 'home'],
+  ['login-gate-passkey', 'key'], ['name-login-passkey', 'key'], ['undo', 'undo'], ['clear', 'trash'], ['fiche-home', 'home'],
   ['login-needed-badge', 'badge'], ['login-needed-name', 'keypad'], ['login-gate-name', 'keypad'], ['problem-send', 'send'], ['revision-ok', 'check']]) {
   const button = document.getElementById(id);
   if (button) button.prepend(icon(name));

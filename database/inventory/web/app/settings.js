@@ -61,7 +61,7 @@ function deviceKind() {
 
 const INSTALL_STEPS = {
   android: {
-    title: '🤖 Android',
+    title: 'Android',
     steps: [
       'Ouvrez cette page dans Chrome.',
       ['Touchez le menu ', el('b', {}, '⋮'), ' en haut à droite.'],
@@ -71,7 +71,7 @@ const INSTALL_STEPS = {
     note: 'Samsung Internet : menu ≡ > Ajouter la page à > Écran d\'accueil. Firefox : menu ⋮ > Installer.',
   },
   ios: {
-    title: '📱 iPhone et iPad',
+    title: 'iPhone et iPad',
     steps: [
       'Ouvrez cette page dans Safari.',
       ['Touchez le bouton ', el('b', {}, 'Partager'), ' (carré avec une flèche vers le haut), en bas de l\'écran.'],
@@ -82,7 +82,7 @@ const INSTALL_STEPS = {
       + 'Elle permet aussi de recevoir les notifications sur iPhone.',
   },
   desktop: {
-    title: '💻 Ordinateur',
+    title: 'Ordinateur',
     steps: [
       'Ouvrez cette page dans Chrome ou Edge.',
       ['Cliquez sur l\'icône d\'installation ', el('b', {}, '⊕'), ' à droite de la barre d\'adresse, ou menu ',
@@ -123,7 +123,7 @@ function renderInstallSettings() {
   if (!box) return;
   const kind = deviceKind();
   const installed = installedApp();
-  const parts = [el('h3', {}, '📲 Installer l\'appli')];
+  const parts = [el('h3', {}, 'Installer l\'appli')];
   parts.push(el('p', { class: 'hint' }, installed ? '✓ Vous utilisez l\'appli QRprotec installée.'
     : 'Ajoutez QRprotec à l\'écran d\'accueil : elle s\'ouvre en plein écran, comme une vraie appli, sans passer '
       + 'par le navigateur.'));
