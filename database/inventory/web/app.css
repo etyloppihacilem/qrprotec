@@ -44,10 +44,11 @@ button:disabled { opacity: .45; }
 .primary { background: var(--green); color: #fff; font-weight: 600; }
 .warning { background: var(--orange); color: #fff; font-weight: 600; }
 .warning[hidden], .secondary[hidden] { display: none; }
-#pin h2, #name-login h2, #guest-name h2 { margin: 0 0 6px; font-size: 1.2rem; }
-#pin input { display: block; width: 100%; font-size: 1.4rem; letter-spacing: .3em; text-align: center; padding: 10px;
+#pin h2, #name-login h2, #guest-name h2, .verify-dialog h2 { margin: 0 0 6px; font-size: 1.2rem; }
+#pin input, .verify-dialog input.pin { display: block; width: 100%; font-size: 1.4rem; letter-spacing: .3em; text-align: center; padding: 10px;
   margin: 8px 0; border: 1px solid var(--line); border-radius: 10px; }
 #pin input[hidden] { display: none; }
+.verify-dialog .dialog-stack, .verify-dialog > form > button { display: block; width: 100%; margin: 8px 0; }
 #settings-pin input { display: block; width: 100%; box-sizing: border-box; font-size: 1.1rem; text-align: center; padding: 8px;
   margin: 6px 0; border: 1px solid var(--line); border-radius: 8px; }
 #settings-pin input::placeholder { letter-spacing: normal; }

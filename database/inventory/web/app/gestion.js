@@ -630,7 +630,7 @@ async function loadLabelPrints() {
     labelPrints.data = await api('label-prints/list/', { user: badge() });
   } catch (e) {
     $('#label-print-error').textContent = e.message;
-    if (e.data && e.data.pin_required) { state.user = null; save(); render(); }
+    if (sessionLost(e)) { state.user = null; save(); render(); }
   }
   renderLabelPrints();
 }
@@ -752,7 +752,7 @@ async function labelQueueAction(queue, action) {
     loadStock();
   } catch (e) {
     $('#label-print-error').textContent = e.message;
-    if (e.data && e.data.pin_required) { state.user = null; save(); render(); }
+    if (sessionLost(e)) { state.user = null; save(); render(); }
   }
   labelPrints.busy = false;
   await loadLabelPrints();
@@ -781,7 +781,7 @@ async function sendLabelPrint(event) {
     loadStock();
   } catch (e) {
     error.textContent = e.message;
-    if (e.data && e.data.pin_required) { state.user = null; save(); render(); }
+    if (sessionLost(e)) { state.user = null; save(); render(); }
   }
   labelPrints.busy = false;
   await loadLabelPrints();

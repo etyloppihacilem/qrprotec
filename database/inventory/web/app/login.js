@@ -83,7 +83,9 @@ function afterLogin() {
   else if (inHome()) showHome(state.homePage || 'menu', false);
 }
 
-function logout(message) {
+// local : la session est deja finie cote serveur (sinon elle y est fermee, et la cle de l'appareil effacee)
+function logout(message, { local = false } = {}) {
+  if (!local) closeDeviceSession(state.user);
   state.user = null;
   toast(message || 'Déconnecté.');
   save();
@@ -212,7 +214,7 @@ async function loadStock() {
     state.events = events;
   } catch (e) {
     toast('Gestion : ' + e.message, true);
-    if (e.data && e.data.pin_required) { state.user = null; save(); } // session expiree : rescanner le badge
+    if (sessionLost(e)) { state.user = null; save(); } // session expiree : rescanner le badge
   } finally {
     state.loading = '';
     render();

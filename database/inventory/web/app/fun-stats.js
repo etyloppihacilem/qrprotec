@@ -44,7 +44,7 @@ async function loadFunStats() {
     fun.data = await api('stats/fun/', { user: badge(), period: fun.period });
   } catch (e) {
     fun.error = e.message;
-    if (e.data && e.data.pin_required) { state.user = null; save(); }
+    if (sessionLost(e)) { state.user = null; save(); }
   } finally {
     fun.loading = false;
     render();

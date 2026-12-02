@@ -59,7 +59,7 @@ async function loadDebug() {
     debugIndex();
   } catch (e) {
     debug.error = e.message;
-    if (e.data && e.data.pin_required) { state.user = null; save(); }
+    if (sessionLost(e)) { state.user = null; save(); }
   } finally {
     debug.loading = false;
     render();

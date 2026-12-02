@@ -1678,7 +1678,9 @@ def users(request: Request) -> Response:
         require_front(request, ADMIN)
     if request.method == 'GET':
         users_list = (Secouristes.objects.filter(guest=False).select_related('pin_contact').annotate(push_device_count=Count('push_subscriptions', distinct=True),
-                                passkey_count=Count('passkeys', distinct=True))
+                                passkey_count=Count('passkeys', distinct=True),
+                                web_session_count=Count('web_sessions', distinct=True,
+                                                        filter=web_sessions.open_filter('web_sessions__')))
                       .order_by('nom', 'prenom'))
         settings_row = ServerSettings.get()  # lu une fois pour toute la liste
         for user in users_list:
@@ -1763,6 +1765,8 @@ def user_detail(request: Request, matricule: str) -> Response:
             user.save()
             if data.get('delete_passkeys'):  # la connexion par nom et PIN redevient possible
                 user.passkeys.all().delete()
+            if data.get('logout_web'):  # appareils connectes au front web : deconnectes (web_sessions.py)
+                user.web_sessions.all().delete()
             journal.record(OperationKind.USER, front_identity(request),
                            f'compte modifié : {user} ({user.matricule}) : {user_changes(data, user)}',
                            matricule=user.matricule, fields=sorted(data.keys()))
@@ -1854,6 +1858,7 @@ def parse_fonction(value: str) -> str:
 USER_FIELDS = {'nom': 'nom', 'prenom': 'prénom', 'fonction': 'rôle', 'pin': 'PIN', 'pin_reset': 'PIN réinitialisé', 'pin_mode': 'mode du PIN', 'pin_at_login': 'PIN demandé à chaque connexion',
                'pin_contact': 'admin à contacter', 'push_disabled': 'notifications', 'default_contact': 'contact par défaut',
                'web_prefs': 'réglages du web', 'delete_passkeys': 'passkeys supprimées (nom + PIN rétabli)',
+               'logout_web': 'déconnecté du web sur tous ses appareils',
                'scanner_volume': 'volume de la douchette'}
 
 

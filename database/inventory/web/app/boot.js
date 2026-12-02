@@ -6,6 +6,9 @@
 async function boot() {
   restore();
   render();
+  // connexion liee a l'appareil (web/app/device.js) : premier jeton court ; appareil connecte avant : passage une fois
+  if (state.user && state.user.device) ensureDeviceAccess().catch(() => {});
+  else if (state.user) bindDeviceSession();
   // reglage du serveur : identite declaree (nom sans badge) acceptee ou non
   api('health/').then((health) => {
     state.declaredAllowed = !!health.declared_identity;

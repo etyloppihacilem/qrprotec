@@ -647,6 +647,24 @@ class UsersWindow final : public AppWindow {
                   "les supprimer si le téléphone est perdu ou changé.");
     }
 
+    // Appareils connectes au front web (sessions liees a l'appareil) : un telephone perdu se deconnecte d'ici, sans
+    // renouveler la carte.
+    void draw_web_sessions(App &app) {
+      const int count = static_cast< int >(user_["web_sessions"].integer());
+      if (count == 0)
+        return;
+      ImGui::SeparatorText("Connexions au web");
+      ImGui::Text("Connecté au web sur %d appareil%s.", count, count > 1 ? "s" : "");
+      if (confirm_button("Déconnecter du web", "Il devra se reconnecter au web sur tous ses appareils. Continuer ?",
+                         "web_sessions_logout")) {
+        Json body;
+        body["logout_web"] = Json(true);
+        patch_user(app, body, "Déconnecté du web sur tous ses appareils.");
+      }
+      help_marker("Téléphone perdu ou prêté : le déconnecter du web sans renouveler sa carte. Le poste n'est pas "
+                  "concerné. Il peut aussi le faire lui-même dans les réglages du web (Appareils connectés).");
+    }
+
     // Reglages personnels de l'utilisateur (ceux qu'il regle lui-meme au poste ou dans le ⚙ du web) : un admin les
     // modifie ici pour lui, par exemple pour remettre un message qu'il a choisi de ne plus afficher.
     void draw_user_settings(App &app) {
@@ -915,6 +933,7 @@ class UsersWindow final : public AppWindow {
       }
 
       draw_passkeys(app);
+      draw_web_sessions(app);
       draw_user_settings(app);
       draw_notifications(app);
 

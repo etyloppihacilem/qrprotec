@@ -1098,16 +1098,20 @@ function openStateReport(lot) {
     const at = `${$('#state-report-day').value}T${$('#state-report-time').value}`;
     try {
       let response;
-      try {
-        response = await fetch(new URL(`lots/${encodeURIComponent(lot.id)}/state-report/`, API), {
-          method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/pdf, application/json' },
-          body: JSON.stringify({ user: credentials(), at, antenna }) });
-      } catch (e) {
-        throw Object.assign(new Error('Serveur injoignable, vérifiez le réseau.'), { status: 0 });
-      }
-      if (!response.ok) {
+      for (let attempt = 0; ; attempt += 1) {
+        await ensureDeviceAccess(); // jeton court a jour (connexion liee a l'appareil, web/app/device.js)
+        try {
+          response = await fetch(new URL(`lots/${encodeURIComponent(lot.id)}/state-report/`, API), {
+            method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/pdf, application/json' },
+            body: JSON.stringify({ user: credentials(), at, antenna }) });
+        } catch (e) {
+          throw Object.assign(new Error('Serveur injoignable, vérifiez le réseau.'), { status: 0 });
+        }
+        if (response.ok) break;
         let data = {};
         try { data = await response.json(); } catch (e) { /* reponse vide */ }
+        // PIN ou passkey a redonner (admins, toutes les 12 h) : le rapport repart une fois verifie
+        if (!attempt && data.verify_required && state.user && state.user.device && await askDeviceVerification()) continue;
         throw Object.assign(new Error(data.error || data.detail || `Erreur ${response.status}`), { status: response.status });
       }
       const blob = await response.blob();

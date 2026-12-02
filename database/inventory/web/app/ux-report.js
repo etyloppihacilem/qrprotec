@@ -47,7 +47,7 @@ async function loadUx(body = {}) {
     else if (window.uxMonitor) window.uxMonitor.stop();
   } catch (e) {
     ux.error = e.message;
-    if (e.data && e.data.pin_required) { state.user = null; save(); render(); }
+    if (sessionLost(e)) { state.user = null; save(); render(); }
   } finally {
     ux.loading = false;
     renderDebugResults();

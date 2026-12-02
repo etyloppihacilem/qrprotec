@@ -946,6 +946,46 @@ class SettingsWindow final : public AppWindow {
                     "outil de debug du web) vaut ce nombre d'heures après sa première connexion, de 1 à 720. Change les "
                     "nouvelles cartes ; celle d'une carte déjà créée se modifie dans Utilisateurs.");
       }
+      {
+        // duree des connexions du front web (liees a l'appareil) : sans utilisation / au plus, en jours
+        struct SessionField {
+          const char *field;
+          const char *label;
+          int         fallback;
+        };
+        static const SessionField fields[] = {
+          {"web_session_strong_idle_days", "Web, passkey ou carte + PIN : jours sans utilisation", 30},
+          {"web_session_strong_max_days", "Web, passkey ou carte + PIN : jours au plus", 90},
+          {"web_session_pin_idle_days", "Web, nom + PIN : jours sans utilisation", 7},
+          {"web_session_pin_max_days", "Web, nom + PIN : jours au plus", 30},
+        };
+        static int  values[4]  = {30, 90, 7, 30};
+        static bool editing[4] = {false, false, false, false};
+        for (int i = 0; i < 4; ++i) {
+          if (!editing[i])
+            values[i] = server_rules_[fields[i].field].integer(fields[i].fallback);
+          ImGui::SetNextItemWidth(120.0f);
+          ImGui::InputInt(fields[i].label, &values[i], 0, 0);
+          editing[i] = ImGui::IsItemActive();
+          if (!ImGui::IsItemDeactivatedAfterEdit())
+            continue;
+          Json body;
+          body[fields[i].field] = std::clamp(values[i], 1, 365);
+          app.api.patch("/api/server-settings/", body, [this, &app](const ApiResult &result) {
+            if (!result.ok) {
+              app.notify("Règles du serveur : " + result.error, true);
+              return;
+            }
+            server_rules_ = result.data;
+            app.notify("Durée des connexions au web enregistrée (pour les prochaines connexions).");
+          });
+        }
+        help_marker("Durée d'une connexion au front web sur un téléphone, de 1 à 365 jours : elle finit après ce nombre "
+                    "de jours sans utilisation, ou au plus tard après le nombre de jours maximal. Passkey ou carte + "
+                    "PIN : 30 et 90 jours par défaut ; nom + PIN : 7 et 30 jours. Carte seule : tant que la carte est "
+                    "valable. Web partagé : en plus, 1 h sans activité. Les actions de gestion et d'administration "
+                    "redemandent le code ou la passkey toutes les 12 h. Change les prochaines connexions.");
+      }
       const int volume = server_rules_["scanner_volume_default"].integer(4);
       const ScannerSettingInfo volume_info = scanner_setting_info(1001, "volume");
       std::string preview = "Valeur " + std::to_string(volume);

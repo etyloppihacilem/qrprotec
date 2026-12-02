@@ -55,7 +55,8 @@ Chacun enveloppe l'application dans `RoleWSGIHandler(app, 'public'|'local'|'remo
 
 **Utilisateur connecté.** Ni le localhost ni la clé de front ne donnent de droits de gestion :
 ils identifient la machine. Après le badge (et le PIN), `POST /api/auth/` renvoie un jeton de session
-signé (12h) que le front renvoie dans l'en-tête `X-QRProtec-Session`. Le serveur en déduit
+signé (12h) que le front renvoie dans l'en-tête `X-QRProtec-Session` (le front web, lui, a une session
+liée à l'appareil : voir `web_sessions.py` et [regles-de-gestion.md](regles-de-gestion.md)). Le serveur en déduit
 l'utilisateur et son rôle (`views.front_user`, `views.require_front`) :
 
 | Qui | Droits sur l'API locale ou distante |

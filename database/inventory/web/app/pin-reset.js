@@ -79,7 +79,7 @@ async function openPinReset() {
   try {
     info = await api('pin-reset/', body);
   } catch (e) {
-    if (e.data && e.data.pin_required) {
+    if (sessionLost(e)) {
       // session de l'admin expiree : il rescanne son badge, le deblocage reprend ensuite
       state.user = null;
       save();

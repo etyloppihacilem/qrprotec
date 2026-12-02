@@ -90,7 +90,7 @@ async function passkeyLogin({ quiet = false } = {}) {
     const user = await api('auth/passkey/', { credential: assertionJson(credential) });
     if ($('#name-login').open) $('#name-login').close();
     if (user.poste_otp) user.poste_otp.received_at = Date.now(); // ecart d'horloge pour les codes du QR poste
-    loggedIn({ ...user, loginAt: Date.now() });
+    loggedIn(await adoptDeviceSession({ ...user, loginAt: Date.now() }, user));
     return true;
   } catch (e) {
     feedback.bad();
@@ -243,8 +243,13 @@ function showPosteQr() {
     const now = Date.now() + skew;
     if (otp.expires && now >= otp.expires) {
       clearInterval(posteQrTimer);
+      // connexion liee a l'appareil : la passkey redonnee (12 h de plus) suffit, sans se reconnecter
+      const again = state.user && state.user.device
+        ? el('button', { type: 'button', class: 'primary', onclick: async () => { if (await askDeviceVerification()) showPosteQr(); } },
+          'Confirmer avec ma passkey') : '';
       body.replaceChildren(el('h2', {}, 'Connexion au poste'),
-        el('p', {}, 'Session passkey expirée : reconnectez-vous avec votre passkey pour un nouveau QR code.'));
+        el('p', {}, again ? 'Passkey confirmée il y a plus de 12 h : confirmez-la pour un nouveau QR code.'
+          : 'Session passkey expirée : reconnectez-vous avec votre passkey pour un nouveau QR code.'), again);
       return;
     }
     const step = Math.floor(now / 1000 / otp.step);
