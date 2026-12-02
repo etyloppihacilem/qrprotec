@@ -761,6 +761,12 @@ def lot_dict(lot: Lots, local: bool = False, with_items: bool = False, today: da
     ]
     if with_global:
         data['global'] = lot_global(lot, today)
+    if preload is None and lot.is_sealed and children:
+        # lot scelle : valide jusqu'a la premiere peremption sous le scelle, sous-lots compris (comme lot_list)
+        sealed_items = [item for sub_lot in lot.descendants()
+                        for item in sub_lot.items.select_related('pack').filter(status=ItemStatus.ACTIVE)]
+        data['valid_until'] = _date(min((item.pack.peremption for item in sealed_items if item.pack.peremption),
+                                        default=None))
     if preload is None:
         data['slots'] = lot_slots(lot, children, today)
         # lot d'un referentiel (B+) : pas d'etiquette, verifie par ses sacs (services.virtual_lot)
@@ -878,6 +884,22 @@ def _add_items(data: dict[str, Any], lot: Lots, items: list[Items], today: date)
     ]
 
 
+def _subtree_valid_until(row: dict[str, Any], by_parent: dict[str | None, list[dict[str, Any]]]) -> str | None:
+    """Premiere peremption d'un lot et de tous ses sous-lots (lignes de lot_list, 'valid_until' de chacun)."""
+    dates: list[str] = []
+    seen: set[str] = set()
+    stack = [row]
+    while stack:
+        current = stack.pop()
+        if current['id'] in seen:  # garde-fou contre un cycle
+            continue
+        seen.add(current['id'])
+        if current['valid_until']:
+            dates.append(current['valid_until'])
+        stack.extend(by_parent.get(current['id'], []))
+    return min(dates, default=None)  # dates ISO : l'ordre des chaines est celui des dates
+
+
 def lot_list(lots: QuerySet, local: bool = False, today: date | None = None, attention: bool = False
             ) -> list[dict[str, Any]]:
     """Liste de lots dans l'ordre de l'arborescence (chaque lot global suivi de ses sous-lots), avec pour chaque
@@ -922,6 +944,13 @@ def lot_list(lots: QuerySet, local: bool = False, today: date | None = None, att
         row['tree_order'] = len(rows)  # place dans l'arborescence sans le tri par couleur (ecran « Ordre des lots »)
         rows.append(row)
         trees.setdefault(root.id, []).append(row)
+    # lot scelle : valide jusqu'a la premiere peremption sous le scelle, sous-lots compris (Etat des lots)
+    by_parent: dict[str | None, list[dict[str, Any]]] = {}
+    for row in rows:
+        by_parent.setdefault(row['parent'], []).append(row)
+    for row in rows:
+        if row['is_sealed']:
+            row['valid_until'] = _subtree_valid_until(row, by_parent)
     for root_id, tree in trees.items():
         if len(tree) <= 1:
             continue

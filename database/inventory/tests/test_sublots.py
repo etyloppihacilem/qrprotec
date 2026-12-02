@@ -87,6 +87,26 @@ class SealTests(ApiTestCase):
         self.lot.refresh_from_db()
         self.assertTrue(self.lot.is_sealed)
 
+    def test_sealed_valid_until_counts_sub_lots(self) -> None:
+        # Etat des lots : un lot scelle affiche sa date limite, premiere peremption sous le scelle, sous-lots compris
+        self.fill_lot()
+        sub_lot = Lots(lot_type=self.lot_type, name='Sac O2', name_short='O2', created_by='test', parent=self.lot)
+        sub_lot.save()
+        sooner = self.today + timedelta(days=20)
+        for item in self.create(self.compresses, sooner, 1):
+            item.location = sub_lot
+            item.save()
+        self.call('POST', f'/api/lots/{self.lot.id}/seal/', {'user': 'M001', 'force': True})
+        code, rows = self.call('POST', '/api/lots/summary/', {}, local=False)
+        self.assertEqual(code, 200)
+        by_id = {row['id']: row for row in rows}
+        self.assertTrue(by_id[self.lot.id]['is_sealed'])
+        self.assertEqual(by_id[self.lot.id]['valid_until'], sooner.isoformat())
+        self.assertEqual(by_id[sub_lot.id]['valid_until'], sooner.isoformat())  # non scelle : ses propres items
+        # la fiche du lot donne la meme date
+        code, body = self.call('GET', f'/api/lots/{self.lot.id}/')
+        self.assertEqual(body['valid_until'], sooner.isoformat())
+
     def test_open_label_recommends_verif(self) -> None:
         self.fill_lot()
         sub_lot = Lots(lot_type=self.lot_type, name='Sac O2', name_short='O2', created_by='test', parent=self.lot)
