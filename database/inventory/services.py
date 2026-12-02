@@ -2238,7 +2238,27 @@ def maintain_lot(lot: Lots, kind: str, identity: str, months: int | None = None,
         operation = OperationKind.REVISION if kind == 'revision' else OperationKind.DISINFECTION
         journal.record(operation, identity, summary + (f' ({note})' if note else ''), at=now, lot=lot,
                        next_due=getattr(lot, due_field).isoformat(), manual=not done)
+        # desinfecter un lot desinfecte aussi ses sous-lots (la cellule et ses armoires) : ceux qui ont leur propre
+        # desinfection repartent de cette date, chacun avec sa periodicite. Pas la revision : un sous-lot se revise
+        # a part (Hippolyte, 2026-12-03).
+        if kind == 'disinfection' and (done or last_done is not None):
+            _disinfect_sub_lots(lot, identity, now if done else getattr(lot, at_field), manual=not done, note=note)
     return lot
+
+
+def _disinfect_sub_lots(lot: Lots, identity: str, at: datetime, manual: bool, note: str) -> None:
+    """Desinfection d'un lot faite (ou date de la derniere saisie) : meme date pour ses sous-lots actifs suivis."""
+    day = timezone.localdate(at)
+    for sub in lot.descendants(include_self=False):
+        if not sub.disinfection_months or (sub.disinfected_at is not None and sub.disinfected_at > at):
+            continue  # pas suivi, ou desinfecte a part depuis : sa date ne recule pas
+        due = add_months(day, sub.disinfection_months)
+        sub.disinfected_at, sub.disinfected_by, sub.disinfection_due = at, identity[:64], due
+        sub.save(update_fields=['disinfected_at', 'disinfected_by', 'disinfection_due'])
+        summary = (f'{sub.name} : désinfection faite avec {lot.name}, prochaine le {due.strftime("%d/%m/%Y")}'
+                   + (' (date saisie à la main)' if manual else ''))
+        journal.record(OperationKind.DISINFECTION, identity, summary + (f' ({note})' if note else ''), lot=sub,
+                       next_due=due.isoformat(), manual=manual, with_lot=lot.id)
 
 
 def disinfect_lot(lot: Lots, identity: str, months: int | None = None, done: bool = False, next_due: date | None = None,
