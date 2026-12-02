@@ -776,8 +776,8 @@ class Lots(models.Model):
     # Ordre des emplacements propre a ce lot (ex : le sac du VPS n'est pas range comme celui du lot A). Vide : celui
     # du type de lot (LotType.locations). Tenu a jour avec le contenu propre du lot (LotContent).
     locations = models.JSONField(default=list, blank=True)
-    # sous-lot facultatif a la verif de son lot parent : le parent se valide sans lui (il ne compte pas dans l'etat du
-    # lot global), et tout son contenu est facultatif (voir LotRequirements.optional), sauf en « vérif complète »
+    # sous-lot facultatif a la verif de son lot parent : le parent se valide sans lui (son etat compte quand meme dans
+    # celui du lot global, pas sa date de verif), et tout son contenu est facultatif (voir LotRequirements.optional), sauf en « vérif complète »
     optional = models.BooleanField(default=False)
     # Items a cocher (ItemType.physical faux) laisses non coches a la derniere vérif de ce lot : ils manquent jusqu'a
     # la prochaine. Vide : tout est la (on fait confiance aux secouristes entre deux vérifs).
@@ -1777,10 +1777,6 @@ class ServerSettings(models.Model):
     # Bouton « Vérif recommandée » (lot utilise) des fiches de lot : plus utile aux secouristes, qui notent le
     # reassort. Coche : affiche quand meme a la gestion et aux admins (le bouton « Vérif nécessaire » l'est toujours)
     used_button_managers = models.BooleanField(default=False)
-    # Rangements du stock : au retour d'une liste, chaque item revient dans le rangement d'ou il est sorti (on fait
-    # confiance aux secouristes pour le remettre a sa place). Une vérif du rangement (ou du stock sans rangement) est
-    # proposee au TECH au bout de ce nombre de sorties depuis sa derniere vérif (1 : a chaque sortie).
-    storage_verif_outings = models.PositiveSmallIntegerField(default=10)
     # Consommables d'etiquettes (bobines, rubans) : tache « Commander » au poste quand le stock estime tient moins de
     # ce nombre de jours au rythme des impressions (delai de commande et de livraison compris)
     consumable_alert_days = models.PositiveSmallIntegerField(default=60)

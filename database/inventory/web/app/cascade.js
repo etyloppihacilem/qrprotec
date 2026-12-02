@@ -434,7 +434,7 @@ function groupStatus(lot) {
     counted += 1;
     if (row.effective.kind !== 'ok') problems += 1;
     if (row.effective.kind === 'warn') warn += 1;
-    if (row.effective.code === 'covered') continue;
+    if (row.effective.code === 'covered' || row.optional) continue; // facultatif : son etat compte, pas sa date
     const stamp = row.last_verif || (row.is_sealed ? row.sealed : null);
     if (!stamp) { if (!never) oldest = row; never = true; } else if (!never && (!at || stamp < at)) { at = stamp; oldest = row; }
   }

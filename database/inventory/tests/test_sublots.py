@@ -1138,7 +1138,8 @@ class OptionalContentTests(ApiTestCase):
         self.call('POST', f"/api/lots/{sac['id']}/verif/", {'items': self.fresh(), 'user': 'M001'})
         code, lot = self.call('GET', f"/api/lots/{self.vps['id']}/", local=False)
         self.assertEqual(lot['global']['kind'], 'ok')
-        self.assertFalse(next(row for row in lot['global']['lots'] if row['id'] == rack['id'])['counted'])
+        # facultatif a la vérif seulement : son etat compte dans le lot global (Hippolyte, 2026-12-03)
+        self.assertTrue(next(row for row in lot['global']['lots'] if row['id'] == rack['id'])['counted'])
         # verif du VPS entier : les casques non scannes du sous-lot restent dedans
         casques = [item.iid for item in self.create(self.casque, None, 2)]
         Items.objects.filter(iid__in=casques).update(location_id=rack['id'])
@@ -1146,6 +1147,18 @@ class OptionalContentTests(ApiTestCase):
         self.assertTrue(report['complete'])
         self.assertEqual(report['loose'], [])
         self.assertEqual(set(Items.objects.filter(iid__in=casques).values_list('location_id', flat=True)), {rack['id']})
+        # verifie, il est juge sur tout son contenu : 2 casques sur 4, le VPS est a traiter
+        code, rack = self.call('GET', f"/api/lots/{rack['id']}/", local=False)
+        self.assertEqual(rack['state']['code'], 'incomplete')
+        code, lot = self.call('GET', f"/api/lots/{self.vps['id']}/", local=False)
+        self.assertEqual(lot['global']['kind'], 'bad')
+        # sa date de vérif ne vieillit pas le lot global
+        Lots.objects.filter(id=rack['id']).update(last_verif=timezone.now() - timedelta(days=400))
+        Items.objects.filter(iid__in=[item.iid for item in self.create(self.casque, None, 2)]).update(
+            location_id=rack['id'])
+        code, lot = self.call('GET', f"/api/lots/{self.vps['id']}/", local=False)
+        self.assertEqual(lot['global']['kind'], 'ok')
+        self.assertGreater(lot['global']['last_verif'], (timezone.now() - timedelta(days=30)).isoformat())
 
     def test_whole_sub_lot_optional_even_consumables(self) -> None:
         code, sac = self.call('POST', '/api/lots/', {'lot_type': 'sacpse', 'name': 'Sac de réserve',
