@@ -542,12 +542,12 @@ class StockWindow final : public AppWindow {
         if (small_button("Saisir la date"))
           app.open_maintenance_date(m, m["kind"].str());
         any = true;
-      } else if (row["lot_maintenance"].is_object()) { // desinfection du lot lui-meme
-        if (small_button("Désinfecter"))
-          app.open_lot_disinfection(row["lot_maintenance"]);
+      } else if (const Json &own = row["lot_maintenance"]; own.is_object()) { // revision, desinfection du lot
+        if (small_button(own["verb"].str("Désinfecter").c_str()))
+          app.open_lot_maintenance(own);
         ImGui::SameLine();
         if (small_button("Saisir la date"))
-          app.open_lot_disinfection_date(row["lot_maintenance"]);
+          app.open_lot_maintenance_date(own);
         any = true;
       }
       if (row["kind"].str() == "order") {

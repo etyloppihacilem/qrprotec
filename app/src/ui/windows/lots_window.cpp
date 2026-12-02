@@ -49,6 +49,7 @@ class LotsWindow final : public AppWindow {
       selected_.clear();
       details_      = Json();
       confirm_used_ = false;
+      confirm_stop_[0] = confirm_stop_[1] = false;
       seal_check_.clear();
       filter_.clear();
       only_problems_   = false;
@@ -187,10 +188,14 @@ class LotsWindow final : public AppWindow {
         const std::string name = lot["name"].str();
         const int         expired = lot["expired_count"].integer();
         const int         soon    = lot["expiring_soon_count"].integer();
-        const int         revisions = lot["revision_late_count"].integer() + lot["revision_soon_count"].integer();
-        const auto        own_due = Date::parse(lot["lot_disinfection"]["due"].str()); // le lot lui-meme
+        const auto        own_soon = [&lot](const char *key) { // revision, desinfection du lot lui-meme
+          const auto due = Date::parse(lot[key]["due"].str());
+          return due && *due <= Date::today().plus_days(30) ? 1 : 0;
+        };
+        const int         revisions = lot["revision_late_count"].integer() + lot["revision_soon_count"].integer()
+                                    + own_soon("lot_revision");
         const int         disinfections = lot["disinfection_late_count"].integer() + lot["disinfection_soon_count"].integer()
-                                        + (own_due && *own_due <= Date::today().plus_days(30) ? 1 : 0);
+                                        + own_soon("lot_disinfection");
         const LotStatus   status   = lot_status(lot);
         const int         depth    = lot["depth"].integer();
         // lot global : son etat est celui de l'ensemble de ses lots (tous valides, verif la plus ancienne)
@@ -293,6 +298,7 @@ class LotsWindow final : public AppWindow {
       selected_   = id;
       details_    = Json();
       confirm_used_ = false;
+      confirm_stop_[0] = confirm_stop_[1] = false;
       seal_check_.clear();
       const std::string query = seal.empty() ? "" : "?seal=" + url_encode(seal);
       app.api.get("/api/lots/" + url_encode(id) + "/" + query, [this, &app, id](const ApiResult &result) {
@@ -614,24 +620,20 @@ class LotsWindow final : public AppWindow {
         else
           ImGui::TextUnformatted(text.c_str());
       }
-      // desinfection du lot lui-meme (cellule du VPS...) : reglee dans TECH > À venir > Tout le materiel suivi
-      if (const Json &own = details_["lot_disinfection"]; own.is_object()) {
+      // revision et desinfection du lot lui-meme (cellule du VPS...) : reglees dans l'onglet Entretien
+      for (const char *key : { "lot_revision", "lot_disinfection" }) {
+        const Json &own = details_[key];
+        if (!own.is_object())
+          continue;
         const auto        due  = Date::parse(own["due"].str());
         const bool        late = own["late"].boolean();
         const bool        warn = late || (due && *due <= Date::today().plus_days(30));
-        const std::string text = "Désinfection du lot : " + (due ? display_date(own["due"]) : std::string("pas prévue"))
-                               + (late ? " (en retard)" : "");
+        const std::string text = own["label"].str() + " du lot : "
+                               + (due ? display_date(own["due"]) : std::string("pas prévue")) + (late ? " (en retard)" : "");
         ImGui::PushStyleColor(ImGuiCol_Text, warn ? (late ? colors::red : colors::orange)
                                                   : ImGui::GetStyleColorVec4(ImGuiCol_Text));
         ImGui::TextWrapped("%s%s", warn ? "⚠ " : "", text.c_str());
         ImGui::PopStyleColor();
-        if (app.privileged()) { // fiche etroite : boutons sous la ligne
-          if (small_button("Désinfecter##lot_disinfection"))
-            app.open_lot_disinfection(own);
-          ImGui::SameLine();
-          if (small_button("Date...##lot_disinfection"))
-            app.open_lot_disinfection_date(own);
-        }
       }
       const LotStatus status = lot_status(details_);
       // QR code de scelle scanne : resultat du controle
@@ -728,6 +730,12 @@ class LotsWindow final : public AppWindow {
           ImGui::EndTabItem();
         }
         panel_->draw_sheet_tabs(app, details_["id"].str());
+        if (tab_item("Entretien")) {
+          ImGui::BeginChild("lot_maintenance_tab");
+          draw_maintenance(app);
+          ImGui::EndChild();
+          ImGui::EndTabItem();
+        }
         ImGui::EndTabBar();
         return;
       }
@@ -901,6 +909,93 @@ class LotsWindow final : public AppWindow {
       }
     }
 
+    // Onglet Entretien (gestion, admins) : revision et desinfection periodiques du lot lui-meme (cellule du VPS,
+    // caisson...), chacune avec sa periodicite, faite maintenant ou date saisie a la main. Le materiel du lot garde
+    // l'entretien de son type d'item (Items › Types d'items).
+    void draw_maintenance(App &app) {
+      const std::string id = details_["id"].str();
+      ImGui::TextWrapped("Entretien du lot lui-même (cellule du VPS, caisson...), pas de son matériel : celui-ci suit "
+                         "la révision et la désinfection de son type d'item. Les échéances arrivent dans « À venir » et "
+                         "les tâches de la Gestion de la TECH ; en retard, le lot reste utilisable.");
+      const Date today = app.today();
+      for (const char *kind : { "revision", "disinfection" }) {
+        const bool        revision = std::string(kind) == "revision";
+        const std::string label    = revision ? "Révision" : "Désinfection";
+        const std::string noun     = revision ? "révision" : "désinfection";
+        const Json       &own      = details_[revision ? "lot_revision" : "lot_disinfection"];
+        ImGui::PushID(kind);
+        ImGui::Spacing();
+        ImGui::SeparatorText((label + " du lot").c_str());
+        if (!revision && details_["children"].size() > 0)
+          ImGui::TextDisabled("La désinfection de ce lot vaut aussi pour ses sous-lots qui en ont une.");
+        if (own.is_object()) {
+          const auto due  = Date::parse(own["due"].str());
+          const bool late = own["late"].boolean();
+          ImGui::TextUnformatted("Prochaine :");
+          ImGui::SameLine();
+          if (!due)
+            ImGui::TextDisabled("pas prévue");
+          else if (late)
+            ImGui::TextColored(colors::red, "%s (en retard)", display_date(own["due"]).c_str());
+          else if (*due <= today.plus_days(30))
+            ImGui::TextColored(colors::orange, "%s", display_date(own["due"]).c_str());
+          else
+            ImGui::TextUnformatted(display_date(own["due"]).c_str());
+          if (own["cycle_month"].integer() > 0 && own["months"].integer() > 1 && !late) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("· mois %d sur %d du cycle", static_cast< int >(own["cycle_month"].integer()),
+                                static_cast< int >(own["months"].integer()));
+          }
+          if (own["done_at"].is_null())
+            ImGui::TextDisabled("Aucune %s enregistrée.", noun.c_str());
+          else
+            ImGui::Text("Dernière : %s%s", display_date(Json(own["done_at"].str().substr(0, 10))).c_str(),
+                        own["done_by"].str().empty() ? "" : (" par " + own["done_by"].str()).c_str());
+          ImGui::AlignTextToFramePadding();
+          ImGui::TextUnformatted("Tous les");
+          ImGui::SameLine();
+          int months = static_cast< int >(own["months"].integer(1));
+          ImGui::SetNextItemWidth(ImGui::GetFontSize() * 4.0f);
+          ImGui::InputInt("mois##months", &months, 0);
+          if (ImGui::IsItemDeactivatedAfterEdit() && months >= 1 && months <= 120 && months != own["months"].integer())
+            app.set_lot_maintenance_months(id, kind, months);
+          if (primary_button(own["verb"].str(revision ? "Réviser" : "Désinfecter").c_str()))
+            app.open_lot_maintenance(own);
+          ImGui::SameLine();
+          if (button(("Saisir la date de " + noun + "...").c_str()))
+            app.open_lot_maintenance_date(own);
+          ImGui::SameLine();
+          bool &confirm = confirm_stop_[revision ? 0 : 1];
+          if (!confirm) {
+            if (button(("Plus de " + noun).c_str()))
+              confirm = true;
+          } else {
+            if (warning_button(("Confirmer : plus de " + noun).c_str())) {
+              app.set_lot_maintenance_months(id, kind, 0);
+              confirm = false;
+            }
+            ImGui::SameLine();
+            if (button("Annuler"))
+              confirm = false;
+          }
+        } else {
+          ImGui::TextDisabled("Pas de %s pour ce lot.", noun.c_str());
+          int &months = new_months_[revision ? 0 : 1];
+          ImGui::AlignTextToFramePadding();
+          ImGui::TextUnformatted("Tous les");
+          ImGui::SameLine();
+          ImGui::SetNextItemWidth(ImGui::GetFontSize() * 4.0f);
+          ImGui::InputInt("mois##new_months", &months, 0);
+          months = std::clamp(months, 1, 120);
+          ImGui::SameLine();
+          if (button(("Activer la " + noun).c_str()))
+            app.set_lot_maintenance_months(id, kind, months);
+          ImGui::TextDisabled("Première échéance : dans %d mois (date modifiable ensuite).", months);
+        }
+        ImGui::PopID();
+      }
+    }
+
     // Nouveau lot, ordre des lots, lots archives (gestion, admins) : a la place de la liste, retour par Echap
     void draw_mode(App &app) {
       if (button("← Retour aux lots") || (escape_pressed() && !ImGui::GetIO().WantTextInput)) {
@@ -1033,6 +1128,8 @@ class LotsWindow final : public AppWindow {
     std::string selected_;
     int         seen_lots_version_ = -1;
     bool        confirm_used_      = false; // « Marquer ce lot comme utilisé » : confirmation affichee
+    bool        confirm_stop_[2]   = { false, false }; // onglet Entretien : « Plus de révision / désinfection »
+    int         new_months_[2]     = { 12, 3 };        // onglet Entretien : periodicite proposee a l'activation
     bool        noting_            = false; // « Noter le réassort » : recherche d'un item ouverte
     std::string note_filter_;
     std::vector< std::pair< std::string, std::string > > note_pinned_; // notes a l'ouverture (type, nom)
