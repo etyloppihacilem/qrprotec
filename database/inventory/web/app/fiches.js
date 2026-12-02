@@ -398,7 +398,8 @@ function renderLotFiche(body, lot) {
         'aria-label': open ? `Replier ${child.name}` : `Afficher le contenu de ${child.name}`,
         onclick: (event) => { event.stopPropagation(); toggle(); } }),
       el('div', { class: 'main' }, el('div', { class: 'name' }, ficheLink('lot', child.id, child.name)),
-        el('div', { class: 'sub' }, full ? `${lotKind(child)} · ${nb(child.item_count, 'item')}` : lotKind(child))),
+        (full || lotKindShown(child)) ? el('div', { class: 'sub' }, [lotKindShown(child), full ? nb(child.item_count, 'item') : '']
+          .filter(Boolean).join(' · ')) : null),
       stateBadge(subStatus.kind, stateText(subStatus.label)))));
       if (open) nodes.push(el('div', { class: 'sub-block' }, ...inner.nodes));
     }
