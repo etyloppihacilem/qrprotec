@@ -161,7 +161,7 @@ class PublicApiTests(ApiTestCase):
 
     def test_item_detail_last_location(self) -> None:
         # fiche d'item du front web : lot actuel, puis le lot quitte en dernier une fois l'item sorti
-        sub = Lots(lot_type=self.lot_type, name='Poche', name_short='P', created_by='test', parent=self.lot)
+        sub = Lots(lot_type=self.lot_type, name='Poche', created_by='test', parent=self.lot)
         sub.save()
         stock_item, item = self.create(self.garrot, None, 2)
         code, body = self.call('GET', f'/api/items/{stock_item.iid}/', local=False)

@@ -45,7 +45,7 @@ class ChecklistTests(ApiTestCase):
         self.compresses.save(update_fields=['description'])
         self.lot.lot_type.description = 'Sac rouge de premiers secours'
         self.lot.lot_type.save(update_fields=['description'])
-        Lots.objects.create(lot_type=self.lot.lot_type, name='Sac B', name_short='Sac B', created_by='M001')
+        Lots.objects.create(lot_type=self.lot.lot_type, name='Sac B', created_by='M001')
         code, body = self.as_(self.chief, '/api/checklists/options/')
         self.assertEqual(code, 200, body)
         self.assertEqual({row['type']: row['description'] for row in body['types']}['compre'], 'Marque Hartmann, gazes')
@@ -65,14 +65,14 @@ class ChecklistTests(ApiTestCase):
         """Un type de lot unique (un VPS, meme referentiel) ou qui n'a qu'un lot n'est pas propose en « lot au choix » :
         seulement son lot (Hippolyte, 2026-11-11)."""
         vps_type = LotType.objects.create(type='vps', name='VPS', unique=True, referentiel=True)
-        vps = Lots.objects.create(lot_type=vps_type, name='VPS', name_short='VPS', created_by='M001')
+        vps = Lots.objects.create(lot_type=vps_type, name='VPS', created_by='M001')
         code, body = self.as_(self.chief, '/api/checklists/options/')
         self.assertEqual(code, 200, body)
         choices = {row['type'] for row in body['lot_types']}
         self.assertNotIn('vps', choices)
         self.assertNotIn(self.lot.lot_type.type, choices)  # un seul sac de ce type
         self.assertIn(vps.id, {row['id'] for row in body['lots']})
-        Lots.objects.create(lot_type=self.lot.lot_type, name='Sac B', name_short='Sac B', created_by='M001')
+        Lots.objects.create(lot_type=self.lot.lot_type, name='Sac B', created_by='M001')
         code, body = self.as_(self.chief, '/api/checklists/options/')
         self.assertIn(self.lot.lot_type.type, {row['type'] for row in body['lot_types']})
 
@@ -80,9 +80,9 @@ class ChecklistTests(ApiTestCase):
         """Etiquette d'un lot hors liste a la preparation : qui peut modifier la liste se voit proposer de l'ajouter
         (ask_add) ; un lot du meme type pas encore coche est remplace, sinon le lot s'ajoute. Un secouriste qui ne peut
         pas la modifier garde l'erreur."""
-        spare = Lots.objects.create(lot_type=self.lot.lot_type, name='Sac B', name_short='Sac B', created_by='M001')
+        spare = Lots.objects.create(lot_type=self.lot.lot_type, name='Sac B', created_by='M001')
         other_type = LotType.objects.create(type='kitacc', name='Kit accouchement')
-        kit = Lots.objects.create(lot_type=other_type, name='Kit 1', name_short='Kit 1', created_by='M001')
+        kit = Lots.objects.create(lot_type=other_type, name='Kit 1', created_by='M001')
         checklist = self.new_list()
         path = f"/api/checklists/{checklist['id']}/"
         code, body = self.as_(self.chief, path + 'scan/', {'lot': spare.id})
@@ -169,10 +169,10 @@ class ChecklistTests(ApiTestCase):
         c_type = LotType.objects.create(type='lotcxx', name='Lot C')
         LotTypeSlot.objects.create(lot_type=c_type, name='B+', accepted=['bplusx'], mode='assembly')
         LotRequirements.objects.create(lot_type=c_type, item_type=self.compresses, quantity=2)
-        b1 = Lots.objects.create(lot_type=bplus_type, name='B+ 1', name_short='B+ 1', created_by='M001')
-        b2 = Lots.objects.create(lot_type=bplus_type, name='B+ 2', name_short='B+ 2', created_by='M001')
-        vps = Lots.objects.create(lot_type=vps_type, name='VPS', name_short='VPS', created_by='M001')
-        b_vps = Lots.objects.create(lot_type=bplus_type, name='B+ VPS', name_short='B+ VPS', created_by='M001',
+        b1 = Lots.objects.create(lot_type=bplus_type, name='B+ 1', created_by='M001')
+        b2 = Lots.objects.create(lot_type=bplus_type, name='B+ 2', created_by='M001')
+        vps = Lots.objects.create(lot_type=vps_type, name='VPS', created_by='M001')
+        b_vps = Lots.objects.create(lot_type=bplus_type, name='B+ VPS', created_by='M001',
                                     parent=vps)
         code, body = self.as_(self.other, '/api/checklists/departure/')  # un secouriste peut partir
         self.assertEqual(code, 200, body)
@@ -301,10 +301,10 @@ class ChecklistTests(ApiTestCase):
         sac_type = LotType.objects.create(type='sacsoi', name='Sac de soin')
         vps_type = LotType.objects.create(type='vpsxxx', name='VPS')
         LotTypeSlot.objects.create(lot_type=vps_type, name='Sac', accepted=['sacsoi'])
-        b1 = Lots.objects.create(lot_type=bplus_type, name='B+ 1', name_short='B+ 1', created_by='M001')
-        sac = Lots.objects.create(lot_type=sac_type, name='Sac B+ 1', name_short='S1', created_by='M001', parent=b1)
-        vps = Lots.objects.create(lot_type=vps_type, name='VPS', name_short='VPS', created_by='M001')
-        sac_vps = Lots.objects.create(lot_type=sac_type, name='Sac VPS', name_short='SV', created_by='M001', parent=vps)
+        b1 = Lots.objects.create(lot_type=bplus_type, name='B+ 1', created_by='M001')
+        sac = Lots.objects.create(lot_type=sac_type, name='Sac B+ 1', created_by='M001', parent=b1)
+        vps = Lots.objects.create(lot_type=vps_type, name='VPS', created_by='M001')
+        sac_vps = Lots.objects.create(lot_type=sac_type, name='Sac VPS', created_by='M001', parent=vps)
         code, body = self.as_(self.other, '/api/checklists/departure/', {'blocked': True})
         self.assertEqual((code, body['blocked']), (200, {sac_vps.id: 'Part avec VPS'}))
         fiche = lambda lot: self.client.get(f'/api/lots/{lot.id}/').json()['departure']  # bouton de la fiche
@@ -352,10 +352,10 @@ class ChecklistTests(ApiTestCase):
         bplus_type = LotType.objects.get_or_create(type='bplusx', defaults={'name': 'B+', 'referentiel': True})[0]
         soin_type = LotType.objects.get_or_create(type='sacsoi', defaults={'name': 'Sac de soin', 'part_of': bplus_type})[0]
         o2_type = LotType.objects.get_or_create(type='saco2x', defaults={'name': 'Sac O2', 'part_of': bplus_type})[0]
-        bplus = Lots.objects.create(lot_type=bplus_type, name=name, name_short=name, created_by='M001')
-        soin = Lots.objects.create(lot_type=soin_type, name=f'Sac de soin {name}', name_short='S', created_by='M001',
+        bplus = Lots.objects.create(lot_type=bplus_type, name=name, created_by='M001')
+        soin = Lots.objects.create(lot_type=soin_type, name=f'Sac de soin {name}', created_by='M001',
                                    parent=bplus)
-        o2 = Lots.objects.create(lot_type=o2_type, name=f'Sac O2 {name}', name_short='O', created_by='M001',
+        o2 = Lots.objects.create(lot_type=o2_type, name=f'Sac O2 {name}', created_by='M001',
                                  parent=bplus)
         self.assertTrue(services.virtual_lot(bplus))
         return bplus, soin, o2
@@ -490,7 +490,7 @@ class ChecklistTests(ApiTestCase):
         vps_type = LotType.objects.create(type='vpsxxx', name='VPS')
         from ..models import LotTypeSlot
         LotTypeSlot.objects.create(lot_type=vps_type, name='B+', accepted=['bplusx'])
-        vps = Lots.objects.create(lot_type=vps_type, name='VPS', name_short='VPS', created_by='M001')
+        vps = Lots.objects.create(lot_type=vps_type, name='VPS', created_by='M001')
         Lots.objects.filter(id=b2.id).update(parent=vps)
         code, created = self.as_(self.chief, '/api/checklists/', {
             'name': 'Poste', 'lines': [{'lot_types': ['sacsoi'], 'quantity': 1}]})
@@ -503,7 +503,7 @@ class ChecklistTests(ApiTestCase):
         """Lots en vérif recommandée dans une liste à préparer (lot fixe pris ou non, lot au choix pris) : signalés pour
         le bouton « Lancer la vérif », jamais un lot scellé."""
         sac_type = LotType.objects.create(type='sacsoi', name='Sac de soin')
-        sac = Lots.objects.create(lot_type=sac_type, name='Sac 2', name_short='S2', created_by='M001',
+        sac = Lots.objects.create(lot_type=sac_type, name='Sac 2', created_by='M001',
                                   verif_recommended=True)
         Lots.objects.filter(id=self.lot.id).update(verif_recommended=True)
         code, created = self.as_(self.chief, '/api/checklists/', {
@@ -531,9 +531,9 @@ class ChecklistTests(ApiTestCase):
         soin_type = LotType.objects.create(type='sacsoi', name='Sac de soin')
         o2_type = LotType.objects.create(type='saco2x', name='Sac O2')
         made = dict(created_by='M001', last_verif=now, last_verif_by='M001')
-        vps = Lots.objects.create(lot_type=vps_type, name='VPS', name_short='VPS', **made)
-        soin = Lots.objects.create(lot_type=soin_type, name='Sac de soin VPS', name_short='SS', parent=vps, **made)
-        o2 = Lots.objects.create(lot_type=o2_type, name='Sac O2 VPS', name_short='O2', parent=vps, **made)
+        vps = Lots.objects.create(lot_type=vps_type, name='VPS', **made)
+        soin = Lots.objects.create(lot_type=soin_type, name='Sac de soin VPS', parent=vps, **made)
+        o2 = Lots.objects.create(lot_type=o2_type, name='Sac O2 VPS', parent=vps, **made)
         Lots.objects.filter(id__in=[soin.id, o2.id]).update(verif_recommended=True, marked_used=now)
         code, created = self.as_(self.other, '/api/checklists/departure/', {'lots': [vps.id]})
         self.assertEqual(code, 201, created)
@@ -674,9 +674,9 @@ class ChecklistTests(ApiTestCase):
         """Retour d'une liste : chaque item revient dans le rangement d'ou il est sorti (ou le stock sans rangement),
         sans vérif recommandee du rangement avant storage_verif_outings sorties."""
         storage_type = LotType.objects.create(type='armoir', name='Armoire', storage=True)
-        armoire = Lots(lot_type=storage_type, name='Armoire 1', name_short='A1', created_by='test', parent=Lots.stock())
+        armoire = Lots(lot_type=storage_type, name='Armoire 1', created_by='test', parent=Lots.stock())
         armoire.save()
-        tiroir = Lots(lot_type=storage_type, name='Tiroir', name_short='T', created_by='test', parent=Lots.stock())
+        tiroir = Lots(lot_type=storage_type, name='Tiroir', created_by='test', parent=Lots.stock())
         tiroir.save()
         Items.objects.filter(iid=self.fresh[0].iid).update(location=armoire)
         Items.objects.filter(iid=self.fresh[1].iid).update(location=tiroir)
@@ -707,7 +707,7 @@ class ChecklistTests(ApiTestCase):
 
     def test_reopen_back_to_storage(self) -> None:
         storage_type = LotType.objects.create(type='armoir', name='Armoire', storage=True)
-        armoire = Lots(lot_type=storage_type, name='Armoire 1', name_short='A1', created_by='test', parent=Lots.stock())
+        armoire = Lots(lot_type=storage_type, name='Armoire 1', created_by='test', parent=Lots.stock())
         armoire.save()
         Items.objects.filter(iid=self.fresh[0].iid).update(location=armoire)
         checklist = self.new_list()
@@ -879,7 +879,7 @@ class TasksTests(ApiTestCase):
         code, body = self.call('GET', '/api/tasks/')
         self.assertNotIn('unsorted', self.categories(body))  # pas de rangement : stock en vrac
         storage_type = LotType.objects.create(type='armoir', name='Armoire', storage=True)
-        Lots(lot_type=storage_type, name='Armoire', name_short='A', created_by='test', parent=Lots.stock()).save()
+        Lots(lot_type=storage_type, name='Armoire', created_by='test', parent=Lots.stock()).save()
         code, body = self.call('GET', '/api/tasks/')
         self.assertEqual(body['categories'][-1]['key'], 'unsorted')
         self.assertEqual(self.categories(body)[-1], 'unsorted')

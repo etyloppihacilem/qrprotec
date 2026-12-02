@@ -478,9 +478,9 @@ class LiveHubTests(ApiTestCase):
         first.push(None)
 
     def test_checks_of_the_same_global_lot_are_merged(self) -> None:
-        sub_a = Lots(lot_type=self.lot_type, name='Armoire 1', name_short='A1', created_by='test', parent=self.lot)
+        sub_a = Lots(lot_type=self.lot_type, name='Armoire 1', created_by='test', parent=self.lot)
         sub_a.save()
-        sub_b = Lots(lot_type=self.lot_type, name='Armoire 2', name_short='A2', created_by='test', parent=self.lot)
+        sub_b = Lots(lot_type=self.lot_type, name='Armoire 2', created_by='test', parent=self.lot)
         sub_b.save()
 
         def start(hello: dict[str, Any], lot: Lots, key: str | None) -> FakeSocket:
@@ -613,9 +613,9 @@ class LiveHubTests(ApiTestCase):
     def test_cascade_step_keeps_the_team_check(self) -> None:
         """Vérif en cascade a deux : Jeanne valide son armoire, la vérif commune continue pour Paul."""
         from unittest import mock
-        sub_a = Lots(lot_type=self.lot_type, name='Armoire 1', name_short='A1', created_by='test', parent=self.lot)
+        sub_a = Lots(lot_type=self.lot_type, name='Armoire 1', created_by='test', parent=self.lot)
         sub_a.save()
-        sub_b = Lots(lot_type=self.lot_type, name='Armoire 2', name_short='A2', created_by='test', parent=self.lot)
+        sub_b = Lots(lot_type=self.lot_type, name='Armoire 2', created_by='test', parent=self.lot)
         sub_b.save()
         mine = self.create(self.compresses, self.today + timedelta(days=200), 2)
         theirs = self.create(self.compresses, self.today + timedelta(days=200), 1)
@@ -676,7 +676,7 @@ class LiveHubTests(ApiTestCase):
         """Vérif en cascade : valider le lot global termine la vérif en direct, meme si un participant deconnecte y
         est encore (page fermee, ancienne vérif fusionnee) ; elle n'apparait plus en cours dans le suivi."""
         from unittest import mock
-        sub_a = Lots(lot_type=self.lot_type, name='Armoire 1', name_short='A1', created_by='test', parent=self.lot)
+        sub_a = Lots(lot_type=self.lot_type, name='Armoire 1', created_by='test', parent=self.lot)
         sub_a.save()
         mine = self.create(self.compresses, self.today + timedelta(days=200), 2)
         stale = FakeSocket({'type': 'hello', 'name': 'Paul Martin'})

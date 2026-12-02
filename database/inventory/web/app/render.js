@@ -631,7 +631,7 @@ function render() {
   const restock = !state.busy && (partial.length > 0 || onlyNewItems());
   $('#restock').hidden = !restock;
   $('#undo-last').hidden = !state.scanned.length || state.busy;
-  if (partial.length) $('#restock').textContent = `Vérif partielle (${partial.map((lot) => lot.name_short || lot.name).join(', ')})`;
+  if (partial.length) $('#restock').textContent = `Vérif partielle (${partial.map((lot) => lot.name).join(', ')})`;
   else setLabel($('#restock'), 'restock', `Ajouter ${scannedIids().size} au lot (réassort)`);
   const validateButton = $('#validate');
   const recorded = state.lastVerif && state.lot && state.lastVerif.lotId === state.lot.id && !allScanned().length;
@@ -696,7 +696,7 @@ function renderCascadeActions(validateButton) {
   const scope = scopeOf(level.id, exclude);
   const entries = state.busy ? [] : scopeEntries(scope);
   const something = ownContent(level) || level.storage || entries.length > 0 || [...scope].some((id) => id !== level.id);
-  const name = level.name.length > 22 ? level.name_short || level.name : level.name;
+  const name = level.name;
   validateButton.disabled = state.busy;
   const later = atRoot ? pendingLater().length : 0;
   const validateText = state.busy ? 'Envoi…' : atRoot && later ? `Réassort (${nb(later, 'lot')}) et fin de la vérif`
@@ -716,7 +716,7 @@ function renderCascadeActions(validateButton) {
   const iids = entriesPayload(entries).items;
   const restock = iids.length > 0 && !iids.some((iid) => known.has(iid));
   $('#restock').hidden = !(partial.length || restock);
-  if (partial.length) $('#restock').textContent = `Vérif partielle (${partial.map((lot) => lot.name_short || lot.name).join(', ')})`;
+  if (partial.length) $('#restock').textContent = `Vérif partielle (${partial.map((lot) => lot.name).join(', ')})`;
   else setLabel($('#restock'), 'restock', level.storage ? `Ajouter ${iids.length} à ${name}` : `Ajouter ${iids.length} à ${name} (réassort)`);
   if (partial.length || restock) validateButton.textContent = `Vérif complète de ${name}…`;
 }

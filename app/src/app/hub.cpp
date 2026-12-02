@@ -185,7 +185,7 @@ void App::draw_hub() {
       const std::string id     = lot["id"].str();
       const LotStatus   status = lot_status(lot);
       const ImVec4      color  = lot_is_group(lot) ? colors::grey : lot_status_color(status);
-      add(lot["name"].str(), lot["name_short"].str() + " " + lot["lot_type_name"].str() + " " + id,
+      add(lot["name"].str(), lot["lot_type_name"].str() + " " + id,
           std::string(lot["storage"].boolean() ? "Rangement" : "Lot") + " · " + lot_status_label(status), color,
           lot["attention_order"].integer(), [this, id]() { show_lot(id); });
     }

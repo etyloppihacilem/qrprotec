@@ -21,11 +21,11 @@ class LotSheetTests(ApiTestCase):
         o2_type = LotType.objects.create(type='sacoxy', name='Sac O2')
         LotRequirements.objects.create(lot_type=self.lot_type, item_type=self.garrot, quantity=1, location='Poche avant')
         LotRequirements.objects.create(lot_type=o2_type, item_type=self.garrot, quantity=3, location='Écran')
-        root = Lots(lot_type=global_type, name='B+ 1', name_short='B1', created_by='test')
+        root = Lots(lot_type=global_type, name='B+ 1', created_by='test')
         root.save()
         self.lot.parent = root
         self.lot.save()
-        o2 = Lots(lot_type=o2_type, name='Sac O2 1', name_short='O1', created_by='test', parent=root)
+        o2 = Lots(lot_type=o2_type, name='Sac O2 1', created_by='test', parent=root)
         o2.save()
         return root, o2
 
@@ -90,7 +90,7 @@ class LotSheetTests(ApiTestCase):
         """Un seul item sans emplacement : une colonne, le bandeau avec son item, pas de « suite »."""
         lot_type = LotType.objects.create(type='armoir', name='Armoire')
         LotRequirements.objects.create(lot_type=lot_type, item_type=self.garrot, quantity=1)
-        lot = Lots(lot_type=lot_type, name='Armoire 1', name_short='AR1', created_by='test')
+        lot = Lots(lot_type=lot_type, name='Armoire 1', created_by='test')
         lot.save()
         for count in (1, 3):
             response = self.client.get(f'/api/lots/{lot.id}/sheet.pdf')
@@ -205,7 +205,7 @@ class OperationJournalTests(ApiTestCase):
         self.assertEqual(code, 400)
 
     def test_sub_lots_and_management_operations(self) -> None:
-        bag = Lots(lot_type=self.lot_type, name='Sac B', name_short='B', created_by='test', parent=self.lot)
+        bag = Lots(lot_type=self.lot_type, name='Sac B', created_by='test', parent=self.lot)
         bag.save()
         item = self.create(self.garrot, None, 1)[0]
         self.call('POST', f'/api/lots/{bag.id}/add/', {'items': [item.iid]})
@@ -259,12 +259,12 @@ class LotStateReportTests(ApiTestCase):  # meme base que LotSheetTests, sans ses
         self.admin_badge = {'matricule': 'P001', 'key': self.operator.new_key,
                             'session': views.session_token(self.operator)}
         global_type = LotType.objects.create(type='bplus0', name='B+')
-        self.root = Lots(lot_type=global_type, name='B+ 1', name_short='B1', created_by='test')
+        self.root = Lots(lot_type=global_type, name='B+ 1', created_by='test')
         self.root.save()
         self.lot.parent = self.root
         self.lot.save()
         o2_type = LotType.objects.create(type='sacoxy', name='Sac O2')
-        self.o2 = Lots(lot_type=o2_type, name='Sac O2 1', name_short='O1', created_by='test', parent=self.root)
+        self.o2 = Lots(lot_type=o2_type, name='Sac O2 1', created_by='test', parent=self.root)
         self.o2.save()
         now = timezone.now()
         self.ago = lambda days: now - timedelta(days=days)

@@ -173,11 +173,11 @@ class VerifPlacesTests(ApiTestCase):
     def setUp(self) -> None:
         super().setUp()
         vps_type = LotType.objects.create(type='vpsvps', name='VPS')
-        self.vps = Lots(lot_type=vps_type, name='VPS', name_short='V', created_by='test')
+        self.vps = Lots(lot_type=vps_type, name='VPS', created_by='test')
         self.vps.save()
-        self.armoire1 = Lots(lot_type=self.lot_type, name='Armoire 1', name_short='A1', created_by='test', parent=self.vps)
+        self.armoire1 = Lots(lot_type=self.lot_type, name='Armoire 1', created_by='test', parent=self.vps)
         self.armoire1.save()
-        self.armoire2 = Lots(lot_type=self.lot_type, name='Armoire 2', name_short='A2', created_by='test', parent=self.vps)
+        self.armoire2 = Lots(lot_type=self.lot_type, name='Armoire 2', created_by='test', parent=self.vps)
         self.armoire2.save()
 
     def location(self, item: Items) -> str | None:
@@ -209,7 +209,7 @@ class VerifPlacesTests(ApiTestCase):
 
 class RecentVerifsTests(ApiTestCase):
     def test_recent_verifs_need_a_badge_and_group_lots(self) -> None:
-        sub = Lots(lot_type=self.lot_type, name='Sac A1', name_short='A1', created_by='test', parent=self.lot)
+        sub = Lots(lot_type=self.lot_type, name='Sac A1', created_by='test', parent=self.lot)
         sub.save()
         items = self.create(self.compresses, self.today + timedelta(days=200), 4)
         self.call('POST', f'/api/lots/{self.lot.id}/add/', {'items': [item.iid for item in items[:2]]})
@@ -352,9 +352,9 @@ class RecentVerifsTests(ApiTestCase):
         self.assertIsNone(rows[0]['sent'])
 
     def test_recent_verifs_join_the_steps_of_a_cascade(self) -> None:
-        sub = Lots(lot_type=self.lot_type, name='Sac A1', name_short='A1', created_by='test', parent=self.lot)
+        sub = Lots(lot_type=self.lot_type, name='Sac A1', created_by='test', parent=self.lot)
         sub.save()
-        other = Lots(lot_type=self.lot_type, name='Trousse', name_short='T', created_by='test')
+        other = Lots(lot_type=self.lot_type, name='Trousse', created_by='test')
         other.save()
         items = self.create(self.compresses, self.today + timedelta(days=200), 3)
         self.call('POST', f'/api/lots/{sub.id}/add/', {'items': [items[0].iid]})
@@ -392,15 +392,15 @@ class RecentVerifsTests(ApiTestCase):
         stock = Lots.stock()
         armoires = []
         for name in ('Armoire serum', 'Armoire bandes'):
-            armoire = Lots(lot_type=storage_type, name=name, name_short=name[-3:], created_by='test', parent=stock)
+            armoire = Lots(lot_type=storage_type, name=name, created_by='test', parent=stock)
             armoire.save()
             armoires.append(armoire)
         sacs = []
         for name in ('Sac de soin', 'Sac O2'):
-            sac = Lots(lot_type=self.lot_type, name=name, name_short=name[-2:], created_by='test', parent=self.lot)
+            sac = Lots(lot_type=self.lot_type, name=name, created_by='test', parent=self.lot)
             sac.save()
             sacs.append(sac)
-        casque = Lots(lot_type=self.lot_type, name='Casques', name_short='C', created_by='test', parent=self.lot,
+        casque = Lots(lot_type=self.lot_type, name='Casques', created_by='test', parent=self.lot,
                       optional=True)
         casque.save()
         badge = {'matricule': self.user.matricule, 'key': self.user.new_key}
@@ -439,7 +439,7 @@ class RecentVerifsTests(ApiTestCase):
         self.assertEqual(set(report['lots'][0]['children']), {armoires[0].id, armoires[1].id})
 
     def test_verif_report_lists_each_lot_of_a_grouped_verif(self) -> None:
-        sub = Lots(lot_type=self.lot_type, name='Sac A1', name_short='A1', created_by='test', parent=self.lot)
+        sub = Lots(lot_type=self.lot_type, name='Sac A1', created_by='test', parent=self.lot)
         sub.save()
         items = self.create(self.compresses, self.today + timedelta(days=200), 4)
         self.call('POST', f'/api/lots/{self.lot.id}/add/', {'items': [item.iid for item in items[:2]]})

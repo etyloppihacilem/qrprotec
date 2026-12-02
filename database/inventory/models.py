@@ -768,7 +768,6 @@ class Lots(models.Model):
     disinfected_by = models.CharField(max_length=64, blank=True, default='')
     active = models.BooleanField(default=True)
     name = models.CharField(max_length=64)
-    name_short = models.CharField(max_length=16)
     # Lot global (ex : un B+ compose d'un sac de soin et d'un sac d'O2, un VPS compose d'armoires et d'un B+).
     # Chaque sous-lot a ses propres etiquettes et se verifie seul ou avec les autres sous-lots du meme lot global.
     parent = models.ForeignKey('self', on_delete=models.SET_NULL, null=True, blank=True, related_name='children')
@@ -881,7 +880,7 @@ class Lots(models.Model):
                 'name': STOCK_LOT_NAME, 'description': 'Lot global de tous les rangements du stock.',
                 'storage': True, 'unique': True, 'created_by': 'qrprotec'})
             name = stock_lot_name(cls.objects.filter(active=True).values_list('name', flat=True))
-            lot = cls(lot_type=lot_type, name=name, name_short=name[:16], created_by='qrprotec')
+            lot = cls(lot_type=lot_type, name=name, created_by='qrprotec')
             lot.save()
         elif not lot.active:
             lot.active = True
@@ -900,9 +899,11 @@ class Lots(models.Model):
         return chain
 
     def type_in_name(self) -> bool:
-        """Le nom du lot contient deja sa nature (type, ou genre d'un rangement du stock), sans casse ni accents."""
-        kind = (self.storage_kind or STORAGE_KIND_DEFAULT) if self.lot_type.storage else self.lot_type.name
-        return bool(name_key(kind)) and name_key(kind) in name_key(self.name)
+        """Le nom du lot contient deja son type, sans casse ni accents. Jamais pour un rangement du stock : son
+        genre (Armoire, Tiroir...) reste toujours sous son nom."""
+        if self.lot_type.storage:
+            return False
+        return bool(name_key(self.lot_type.name)) and name_key(self.lot_type.name) in name_key(self.name)
 
     def root(self) -> Lots:
         chain = self.ancestors()

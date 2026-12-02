@@ -67,7 +67,7 @@ class ManagementTests(ApiTestCase):
 
     def test_batch_into_storage(self) -> None:
         storage_type = LotType.objects.create(type='armoir', name='Armoire', storage=True)
-        armoire = Lots(lot_type=storage_type, name='Armoire', name_short='A', created_by='test', parent=Lots.stock())
+        armoire = Lots(lot_type=storage_type, name='Armoire', created_by='test', parent=Lots.stock())
         armoire.save()
         date = (self.today + timedelta(days=200)).isoformat()
         code, body = self.call('POST', '/api/items/batch/',
@@ -88,7 +88,7 @@ class ManagementTests(ApiTestCase):
 
     def test_store_reception(self) -> None:
         storage_type = LotType.objects.create(type='armoir', name='Armoire', storage=True)
-        armoire = Lots(lot_type=storage_type, name='Armoire', name_short='A', created_by='test', parent=Lots.stock())
+        armoire = Lots(lot_type=storage_type, name='Armoire', created_by='test', parent=Lots.stock())
         armoire.save()
         date = (self.today + timedelta(days=200)).isoformat()
         code, body = self.call('POST', '/api/items/batch/', {'type': 'compre', 'peremption': date, 'count': 5})
@@ -113,10 +113,10 @@ class ManagementTests(ApiTestCase):
 
     def test_reception_storage_suggestion(self) -> None:
         storage_type = LotType.objects.create(type='armoir', name='Armoire', storage=True)
-        armoire = Lots(lot_type=storage_type, name='Armoire', name_short='A', created_by='test', parent=Lots.stock())
+        armoire = Lots(lot_type=storage_type, name='Armoire', created_by='test', parent=Lots.stock())
         armoire.save()
         tiroir_type = LotType.objects.create(type='tiroir', name='Tiroir', storage=True)
-        tiroir = Lots(lot_type=tiroir_type, name='Tiroir', name_short='T', created_by='test', parent=armoire)
+        tiroir = Lots(lot_type=tiroir_type, name='Tiroir', created_by='test', parent=armoire)
         tiroir.save()
         date = (self.today + timedelta(days=200)).isoformat()
         code, body = self.call('GET', '/api/receptions/storage/?type=compre')
@@ -181,7 +181,7 @@ class ManagementTests(ApiTestCase):
         self.call('PUT', '/api/lot-types/sacpse/requirements/', {'requirements': [
             {'type': 'compre', 'quantity': 2, 'location': 'Pochette rouge'},
             {'type': 'serphy', 'quantity': 1, 'location': 'Pochette bleue'}]})
-        other = Lots(lot_type=self.lot_type, name='Sac B', name_short='B', created_by='test')
+        other = Lots(lot_type=self.lot_type, name='Sac B', created_by='test')
         other.save()
         url = f'/api/lots/{self.lot.id}/content/'
         code, body = self.call('PUT', url, {'content': [

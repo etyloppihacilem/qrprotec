@@ -692,7 +692,7 @@ function menuAddLabel() {
   const button = document.querySelector('#menu [data-action="add"]');
   button.hidden = !state.lot;
   if (!state.lot) return;
-  const name = state.lot.name_short || state.lot.name;
+  const name = state.lot.name;
   button.replaceChildren(icon('restock'), el('span', { class: 'menu-text' },
     el('span', {}, `Réassort : ajouter mes scans à ${name}`),
     el('small', {}, 'Sans faire toute la vérif. ' + (state.lot.restock_credit ? 'Le lot reste vérifié.' : 'Une vérif complète sera recommandée.'))));

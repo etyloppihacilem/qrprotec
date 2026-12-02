@@ -398,7 +398,7 @@ class FunStatsTests(ApiTestCase):
     def test_fun_stats(self) -> None:
         paul = Secouristes(matricule='M002', nom='Martin', prenom='Paul')
         paul.save()
-        sub = Lots(lot_type=self.lot_type, name='Sac B', name_short='B', created_by='test', parent=self.lot)
+        sub = Lots(lot_type=self.lot_type, name='Sac B', created_by='test', parent=self.lot)
         sub.save()
         now = timezone.now().replace(hour=12, minute=0, second=0, microsecond=0)
         old = self.create(self.compresses, self.today - timedelta(days=400), 1)
@@ -443,9 +443,9 @@ class FunStatsTests(ApiTestCase):
     def test_fun_stats_durations(self) -> None:
         paul = Secouristes(matricule='M002', nom='Martin', prenom='Paul')
         paul.save()
-        sac_b = Lots(lot_type=self.lot_type, name='Sac B', name_short='B', created_by='test')
+        sac_b = Lots(lot_type=self.lot_type, name='Sac B', created_by='test')
         sac_b.save()
-        sub = Lots(lot_type=self.lot_type, name='Poche', name_short='P', created_by='test', parent=self.lot)
+        sub = Lots(lot_type=self.lot_type, name='Poche', created_by='test', parent=self.lot)
         sub.save()
         now = timezone.now().replace(hour=12, minute=0, second=0, microsecond=0)
 

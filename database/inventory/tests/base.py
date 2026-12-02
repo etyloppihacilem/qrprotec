@@ -114,7 +114,7 @@ class ApiTestCase(TestCase):
         self.garrot = ItemType.objects.create(type='garrot', name='Garrot', perissable=False, min_quantity=2)
         self.lot_type = LotType.objects.create(type='sacpse', name='Sac PSE')
         LotRequirements.objects.create(lot_type=self.lot_type, item_type=self.compresses, quantity=2)
-        self.lot = Lots(lot_type=self.lot_type, name='Sac A', name_short='A', created_by='test')
+        self.lot = Lots(lot_type=self.lot_type, name='Sac A', created_by='test')
         self.lot.save()
         self.user = Secouristes(matricule='M001', nom='Dupont', prenom='Jeanne')
         self.user.renew_key()

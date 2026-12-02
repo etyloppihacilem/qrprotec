@@ -101,7 +101,7 @@ Fenêtre **Lots** (`F2`) pour les lots eux-mêmes (fiche complète, **Nouveau lo
 - **Types de lots** : contenu attendu (type d'item, quantité, emplacement proposé parmi ceux déjà
   donnés, ordre des emplacements pour la vérif), case **Rangement du
   stock** pour les armoires et tiroirs.
-- **Nouveau lot** : type, nom, nom court (16 caractères, pour les petites étiquettes), lot parent
+- **Nouveau lot** : type, nom, lot parent
   (« Aucun : lot indépendant » ou le lot global). Aperçu et impression des étiquettes publique et
   clé. **Nombre de lots** : plusieurs lots du type d'un coup, avec leurs sous-lots (proposés d'après les
   lots existants et les rangements du référentiel), noms numérotés et modifiables, étiquettes groupées.

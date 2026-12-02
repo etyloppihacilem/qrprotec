@@ -509,7 +509,6 @@ def _lot_core(lot: Lots, today: date, items: list[Items] | None = None, preload:
         'storage_reserve': storage_reserve(lot),
         'seal_required': lot.lot_type.seal_required,
         'name': lot.name,
-        'name_short': lot.name_short,
         'version': lot.version,
         'active': lot.active,
         'parent': lot.parent_id,
@@ -729,7 +728,7 @@ def lot_global(lot: Lots, today: date) -> dict[str, Any] | None:
         row['hidden'] = hidden_in_verif(sub_lot, row)
     summary = aggregate_tree(rows)
     rows = attention_order(rows)  # sous-lots a traiter en haut, sous leur parent
-    keep = ('id', 'name', 'name_short', 'lot_type_name', 'storage', 'storage_kind', 'seal_required', 'parent', 'depth', 'is_sealed', 'sealed',
+    keep = ('id', 'name', 'lot_type_name', 'storage', 'storage_kind', 'seal_required', 'parent', 'depth', 'is_sealed', 'sealed',
             'last_verif', 'last_verif_by', 'item_count', 'expired_count', 'revision_late_count', 'disinfection_late_count', 'complete', 'verif_recommended', 'state', 'effective',
             'counted', 'optional', 'unusable', 'hide_type', 'slots_missing', 'assembled', 'replaces_name', 'hidden', 'unplaced')
     summary.update({
