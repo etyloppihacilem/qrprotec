@@ -583,10 +583,13 @@ class App {
       tech_tab_to_show_ = tab;
       open_window("stock");
     }
-    // fiche d'un item : Items > Items, recherche sur son iid et item choisi
+    // fiche d'un item : Items > Items, recherche sur son iid et item choisi ; avec `lot` : liste filtree sur ce lot,
+    // l'item choisi et amene a l'ecran dans la liste (iid clique sur la fiche d'un lot)
     std::string item_to_show_;
-    void        show_item(const std::string &iid) {
-      item_to_show_ = iid;
+    std::string item_lot_to_show_;
+    void        show_item(const std::string &iid, const std::string &lot = std::string()) {
+      item_to_show_     = iid;
+      item_lot_to_show_ = lot;
       show_stock_tab("items");
     }
     // commande fournisseur a receptionner : onglet Nouvelle reception, commande choisie (0 : aucune)

@@ -592,10 +592,18 @@ dans la pile de scans.
 
 ## Rechercher un item, réimprimer une étiquette
 
-Onglet **Items** de l'inventaire : recherche par type, filtre **En stock**. La fiche d'un item
-indique son type, sa péremption, son emplacement, son statut et son dernier passage (qui, quand).
-**Aperçu** montre son étiquette sans l'imprimer, **Réimprimer** la refait (étiquette abîmée). Depuis la pile de scans, **Réimprimer**
+Fenêtre **Items** (`F7`), onglet **Items** : recherche par iid, par type, par lot (**Filtrer par lot…**),
+filtre **En stock**, et **Scannés** pour ne garder que les items de la pile de scans. Un clic choisit
+toute la ligne ; **Ctrl+clic** ajoute ou retire une ligne, **Maj+clic** choisit toutes les lignes
+depuis la dernière cliquée, **Tout sélectionner** prend toute la liste. Sous la liste, l'item choisi
+indique son type et son dernier passage (qui, quand) ; plusieurs items choisis se réimpriment d'un
+coup (**Réimprimer les N étiquettes**, dans l'ordre de la liste).
+**Aperçu** montre une étiquette sans l'imprimer, **Réimprimer** la refait (étiquette abîmée). Depuis la pile de scans, **Réimprimer**
 refait l'étiquette de chaque item scanné.
+
+Sur la fiche d'un lot (fenêtre **Lots**, onglet **État et contenu**, gestion et admins), chaque item
+rangé a son bouton **Réimprimer** ; cliquer sur son iid ouvre la fenêtre Items sur tout le lot, la
+ligne de l'item choisie et amenée à l'écran.
 
 ## Supprimer un item (exceptionnel)
 

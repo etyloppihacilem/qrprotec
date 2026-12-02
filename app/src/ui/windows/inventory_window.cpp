@@ -20,6 +20,7 @@
 #include <array>
 #include <cctype>
 #include <map>
+#include <set>
 #include <sstream>
 #include <unordered_map>
 #include <utility>
@@ -207,7 +208,11 @@ class InventoryWindow final : public AppWindow {
       search_type_.clear();
       search_status_     = 0;
       search_stock_only_ = false;
+      search_lot_.clear();
+      search_scanned_ = false;
       selected_item_     = Json();
+      selected_iids_.clear();
+      select_anchor_.clear();
       equipment_item_    = Json();
       equipment_search_.clear();
       equipment_soon_only_ = false;
@@ -257,12 +262,18 @@ class InventoryWindow final : public AppWindow {
               edit_type(item_type);
         }
         if (std::string iid = std::exchange(app.item_to_show_, std::string()); !iid.empty()) {
-          search_text_ = iid;
+          // avec son lot (iid clique sur la fiche d'un lot) : tout le lot, l'item choisi au milieu ; sinon son iid
+          search_lot_  = std::exchange(app.item_lot_to_show_, std::string());
+          search_text_ = search_lot_.empty() ? iid : std::string();
           search_type_.clear();
           search_status_         = 0;
           search_stock_only_     = false;
+          search_scanned_        = false;
           selected_item_         = Json::object();
           selected_item_["iid"] = iid; // choisi des que la recherche revient
+          selected_iids_         = { iid };
+          select_anchor_         = iid;
+          scroll_to_selected_    = true;
           search(app);
         }
       }
@@ -1255,21 +1266,91 @@ class InventoryWindow final : public AppWindow {
       static const char *statuses[] = { "", "active", "missing", "replaced", "deleted", "out", "loose" };
       if (search_status_ > 0)
         query += std::string("&status=") + statuses[search_status_];
-      if (search_stock_only_)
+      if (!search_lot_.empty()) // un lot precis l'emporte sur « En stock »
+        query += "&location=" + url_encode(search_lot_);
+      else if (search_stock_only_)
         query += "&location=stock";
+      if (search_scanned_) {
+        scanned_query_ = scanned_iids(app);
+        query += "&iids=" + url_encode(scanned_query_);
+      }
       app.api.get(query, [this, &app](const ApiResult &result) {
         if (!result.ok) {
           app.notify("Items : " + result.error, true);
           return;
         }
         items_ = result.data;
-        // l'item selectionne est remplace par sa version a jour
-        const std::string selected = selected_item_["iid"].str();
-        selected_item_             = Json();
+        // selection gardee pour les items encore dans la liste ; l'item choisi remplace par sa version a jour
+        std::set< std::string > kept;
         for (const Json &item : items_.items())
-          if (!selected.empty() && item["iid"].str() == selected)
-            selected_item_ = item;
+          if (selected_iids_.count(item["iid"].str()))
+            kept.insert(item["iid"].str());
+        selected_iids_ = std::move(kept);
+        sync_selected_item();
       });
+    }
+
+    // iids de la pile de scans (items et contenu des paquets scannes), separes par des virgules
+    static std::string scanned_iids(const App &app) {
+      std::string joined;
+      for (const std::string &iid : app.stack.iids())
+        joined += (joined.empty() ? "" : ",") + iid;
+      return joined;
+    }
+
+    // item des actions avancees : celui de la selection quand elle n'en compte qu'un
+    void sync_selected_item() {
+      selected_item_ = Json();
+      if (selected_iids_.size() != 1)
+        return;
+      for (const Json &item : items_.items())
+        if (item["iid"].str() == *selected_iids_.begin())
+          selected_item_ = item;
+    }
+
+    // clic sur une ligne : seule choisie ; Ctrl+clic l'ajoute ou la retire ; Maj+clic choisit toutes les lignes
+    // depuis la derniere cliquee (avec Ctrl : en plus de la selection)
+    void click_item(const std::string &iid) {
+      const ImGuiIO &io = ImGui::GetIO();
+      if (io.KeyShift && !select_anchor_.empty()) {
+        int from = -1, to = -1, index = 0;
+        for (const Json &item : items_.items()) {
+          if (item["iid"].str() == select_anchor_)
+            from = index;
+          if (item["iid"].str() == iid)
+            to = index;
+          ++index;
+        }
+        if (from >= 0 && to >= 0) {
+          if (!io.KeyCtrl)
+            selected_iids_.clear();
+          index = 0;
+          for (const Json &item : items_.items()) {
+            if (index >= std::min(from, to) && index <= std::max(from, to))
+              selected_iids_.insert(item["iid"].str());
+            ++index;
+          }
+          sync_selected_item();
+          return;
+        }
+      }
+      if (io.KeyCtrl) {
+        if (!selected_iids_.erase(iid))
+          selected_iids_.insert(iid);
+      } else {
+        selected_iids_ = { iid };
+      }
+      select_anchor_ = iid;
+      sync_selected_item();
+    }
+
+    // etiquettes des items choisis, dans l'ordre de la liste
+    std::vector< Parameters > selected_labels() const {
+      std::vector< Parameters > labels;
+      for (const Json &item : items_.items())
+        if (selected_iids_.count(item["iid"].str()))
+          labels.push_back(item_parameters(item));
+      return labels;
     }
 
     void draw_items(App &app) {
@@ -1280,13 +1361,35 @@ class InventoryWindow final : public AppWindow {
       changed |= search_select("search_type", app.catalog.item_types, "type", "name", search_type_,
                                "Filtrer par type…", "Tous les types", 240.0f);
       ImGui::SameLine();
+      changed |= search_select("search_lot", app.catalog.lots, "id", "name", search_lot_, "Filtrer par lot…",
+                               "Tous les lots", 240.0f);
       ImGui::SetNextItemWidth(150.0f);
       changed |= ImGui::Combo("##status", &search_status_, "Tous statuts\0Presents\0Disparus\0Remplaces\0Supprimes\0Sortis\0Hors lot\0");
       ImGui::SameLine();
+      ImGui::BeginDisabled(!search_lot_.empty()); // un lot choisi : « En stock » ne compte plus
       changed |= ImGui::Checkbox("En stock", &search_stock_only_);
+      ImGui::EndDisabled();
+      ImGui::SameLine();
+      const std::size_t stack_count = app.stack.iids().size();
+      changed |= ImGui::Checkbox(("Scannés (" + std::to_string(stack_count) + ")###scanned").c_str(), &search_scanned_);
+      ImGui::SetItemTooltip("Seulement les items de la pile de scans (douchette ou saisie manuelle).");
       ImGui::SameLine();
       if (button("Rechercher") || changed)
         search(app);
+      // pile de scans changee pendant que le filtre est coche : la liste suit
+      else if (search_scanned_ && scanned_iids(app) != scanned_query_)
+        search(app);
+      ImGui::SameLine();
+      ImGui::BeginDisabled(items_.size() == 0);
+      if (button(("Tout sélectionner (" + std::to_string(items_.size()) + ")").c_str())) {
+        selected_iids_.clear();
+        for (const Json &item : items_.items())
+          selected_iids_.insert(item["iid"].str());
+        sync_selected_item();
+      }
+      ImGui::EndDisabled();
+      if (search_scanned_ && stack_count == 0)
+        ImGui::TextDisabled("La pile de scans est vide : scannez des items pour les voir ici.");
 
       // la liste prend la hauteur restante moins celle du bas (item choisi, actions avancees) mesuree a l'image
       // precedente : deplier les actions avancees retrecit la liste au lieu de faire defiler toute la fenetre.
@@ -1315,8 +1418,15 @@ class InventoryWindow final : public AppWindow {
           else if (item["status"].str() != "active")
             row_color(colors::grey, 0.3f);
           ImGui::TableNextColumn();
-          if (ImGui::Selectable(iid.c_str(), selected_item_["iid"].str() == iid))
-            selected_item_ = item;
+          // toute la ligne se choisit (les boutons de la derniere colonne restent cliquables)
+          const bool is_selected = selected_iids_.count(iid) > 0;
+          if (ImGui::Selectable(iid.c_str(), is_selected,
+                                ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap))
+            click_item(iid);
+          if (is_selected && scroll_to_selected_ && selected_item_["iid"].str() == iid) {
+            ImGui::SetScrollHereY(0.5f); // item demande d'ailleurs (fiche d'un lot) : amene au milieu de la liste
+            scroll_to_selected_ = false;
+          }
           ImGui::TableNextColumn();
           ImGui::TextUnformatted(item["type_name"].str().c_str());
           ImGui::TableNextColumn();
@@ -1349,13 +1459,34 @@ class InventoryWindow final : public AppWindow {
 
     // Sous la liste des items : item selectionne et actions avancees
     void draw_item_actions(App &app) {
+      if (selected_iids_.size() > 1) {
+        // plusieurs items choisis : leurs etiquettes en serie, dans l'ordre de la liste
+        const std::size_t count = selected_iids_.size();
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("%s sélectionnés", nb(static_cast< long long >(count), "item").c_str());
+        ImGui::SameLine();
+        if (button("Aperçu"))
+          app.preview_labels(TemplateCategory::Item, selected_labels(), nb(static_cast< long long >(count), "item"));
+        ImGui::SameLine();
+        if (button(("Réimprimer les " + std::to_string(count) + " étiquettes").c_str()))
+          app.print_labels(TemplateCategory::Item, selected_labels(), "Remplacement");
+        ImGui::SameLine();
+        if (button("Désélectionner"))
+          selected_iids_.clear();
+        return;
+      }
       if (selected_item_.is_null()) {
-        ImGui::TextDisabled("Sélectionnez un item pour les actions avancées.");
+        ImGui::TextDisabled("Sélectionnez un item pour les actions avancées (Ctrl+clic ou Maj+clic pour en choisir "
+                            "plusieurs et réimprimer leurs étiquettes).");
         return;
       }
       const std::string iid = selected_item_["iid"].str();
+      ImGui::AlignTextToFramePadding();
       ImGui::Text("%s - %s - vu %s par %s", iid.c_str(), selected_item_["type_name"].str().c_str(),
                   display_on(selected_item_["last_seen"], true).c_str(), selected_item_["last_seen_by"].str().c_str());
+      ImGui::SameLine();
+      if (button("Réimprimer l'étiquette"))
+        app.print_labels(TemplateCategory::Item, { item_parameters(selected_item_) }, "Remplacement");
       draw_split(app, iid);
       if (ImGui::CollapsingHeader("Actions avancées")) {
         ImGui::TextWrapped("Les items ne sont normalement pas supprimés : ils sont détectés comme disparus par les "
@@ -1370,6 +1501,7 @@ class InventoryWindow final : public AppWindow {
             app.api.post("/api/items/to-stock/", body, [this, &app](const ApiResult &result) {
               app.notify(result.ok ? "Item remis en stock." : result.error, !result.ok);
               selected_item_ = Json();
+              selected_iids_.clear();
               search(app);
             });
           }
@@ -1382,6 +1514,7 @@ class InventoryWindow final : public AppWindow {
             app.api.post("/api/items/" + url_encode(iid) + "/restore/", body, [this, &app](const ApiResult &result) {
               app.notify(result.ok ? "Item restauré." : result.error, !result.ok);
               selected_item_ = Json();
+              selected_iids_.clear();
               search(app);
             });
           }
@@ -1398,6 +1531,7 @@ class InventoryWindow final : public AppWindow {
               app.notify(result.ok ? "Item marqué comme supprimé." : result.error, !result.ok);
               delete_reason_.clear();
               selected_item_ = Json();
+              selected_iids_.clear();
               search(app);
             });
           }
@@ -1460,6 +1594,7 @@ class InventoryWindow final : public AppWindow {
           app.notify(nb(static_cast< long long >(items.size()), "item créé", "items créés") + " : imprimez leurs étiquettes.");
           app.preview_labels(TemplateCategory::Item, item_labels(items), "Découpage");
           selected_item_ = Json();
+          selected_iids_.clear();
           split_iid_.clear();
           search(app);
         });
@@ -2054,8 +2189,14 @@ class InventoryWindow final : public AppWindow {
     int         search_status_     = 0;
     bool        search_stock_only_ = false;
     Json        items_ = Json::array();
+    std::string search_lot_;             // lot (ou rangement) dont on veut les items, vide : tous
+    bool        search_scanned_ = false; // seulement les items de la pile de scans
+    std::string scanned_query_;          // iids de la pile envoyes a la derniere recherche
     float       items_bottom_h_ = 0.0f; // hauteur du bas de l'onglet Items, image precedente
-    Json        selected_item_;
+    Json        selected_item_;          // seul item choisi (actions avancees), nul si plusieurs ou aucun
+    std::set< std::string > selected_iids_; // lignes choisies (Ctrl+clic, Maj+clic)
+    std::string select_anchor_;             // derniere ligne cliquee : depart d'un Maj+clic
+    bool        scroll_to_selected_ = false; // item demande d'ailleurs : amene a l'ecran au prochain affichage
     std::string delete_reason_;
     std::string disable_reason_;
     bool        disable_reception_ = false;
