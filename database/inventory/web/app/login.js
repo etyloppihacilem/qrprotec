@@ -294,6 +294,23 @@ function renderHomePage() {
 // sous-lots replies sous un lot valide. rerender redessine la page apres un depli. flat : resultat de recherche,
 // sans retrait ni depli, le lot parent ecrit en dessous. pick (page « Départ ») : { lead(lot), click(lot),
 // note(lot), cls(lot) } case devant le lot, toucher la ligne, ligne d'explication et classe en plus.
+// etat d'un lot dans son cadre (« État des lots ») : un seul mot. Incomplet a cause d'items a remplacer : « Périmés »
+// ou « Signalés » (toujours au pluriel) quand c'est la seule cause, « Incomplet » sinon (le detail est sur la fiche)
+function stateWord(lot, status, top) {
+  if (!top && !lot.is_sealed && lot.last_verif && !lot.complete && lot.expired_count && status.label.startsWith('✘ Incomplet')) {
+    const outdated = lot.outdated_count ?? lot.expired_count;
+    if (outdated >= lot.expired_count) return 'Périmés';
+    if ((lot.unusable_count || 0) >= lot.expired_count) return 'Signalés';
+    return 'Incomplet';
+  }
+  return stateText(status.label).split(',')[0];
+}
+
+// lot scelle : sa date limite de validite (premiere peremption sous le scelle) a la place de la derniere verif
+function sealedUntil(lot) {
+  return lot.valid_until ? `Valide jusqu'au ${fmtDate(lot.valid_until)}` : 'Valide sans date limite';
+}
+
 function lotRows(rerender, pick = null) {
   // lot global : son etat est celui de l'ensemble de ses lots
   const statusOf = (lot) => (!lot.depth && lot.global ? { kind: lot.global.kind, label: lot.global.label } : lotStatus(lot));
@@ -340,10 +357,12 @@ function lotRows(rerender, pick = null) {
       el('div', { class: 'main' },
         el('div', { class: 'name' }, (indent ? '└ ' : '') + lot.name + (lot.id === state.lotId ? ' (en cours)' : '')),
         el('div', { class: 'sub' }, `${flat && lot.parent_name ? `dans ${lot.parent_name} · ` : ''}${lotKind(lot)}`
-          + `${top ? ' · lot global' : ''} · vérif${top ? ' la plus ancienne' : ''} : ` + (verif ? fmtDateTime(verif) : 'jamais')),
+          + `${top ? ' · lot global' : ''}` + (lot.is_sealed ? ''
+            : ` · vérif${top ? ' la plus ancienne' : ''} : ` + (verif ? fmtDateTime(verif) : 'jamais'))),
+        lot.is_sealed ? el('div', { class: 'sub' }, sealedUntil(lot)) : null,
         lot.out_with ? el('div', { class: 'sub out-with', title: `Liste « ${lot.out_with} »` }, '🚑 En poste') : null,
         note ? el('div', { class: 'sub pick-note' }, note) : null),
-      el('span', { class: 'lot-state ' + status.kind }, stateBadge(status.kind), stateText(status.label).split(',')[0]),
+      el('span', { class: 'lot-state ' + status.kind }, stateBadge(status.kind), stateWord(lot, status, top)),
       pick ? el('button', { type: 'button', class: 'pick-fiche', title: 'Ouvrir la fiche du lot', 'aria-label': 'Ouvrir la fiche du lot',
         onclick: (event) => { event.stopPropagation(); openLot(lot.id); } }, '›') : null);
   };

@@ -169,7 +169,7 @@ class LotsWindow final : public AppWindow {
       ImGui::TableSetupColumn("Périmés", ImGuiTableColumnFlags_WidthFixed, compact ? 70.0f : 80.0f);
       ImGui::TableSetupColumn("État", ImGuiTableColumnFlags_WidthFixed, compact ? 150.0f : 160.0f);
       if (!compact)
-        ImGui::TableSetupColumn("Dernière vérif", ImGuiTableColumnFlags_WidthFixed, 180.0f);
+        ImGui::TableSetupColumn("Vérif / validité", ImGuiTableColumnFlags_WidthFixed, 200.0f);
       ImGui::TableHeadersRow();
       // lots a traiter en haut (rouges, orange, puis peremption ou revision proche), chacun suivi de ses sous-lots :
       // ordre calcule par le serveur (serializers.attention_order)
@@ -272,8 +272,17 @@ class LotsWindow final : public AppWindow {
                                 lot_status_label(status));
         if (!compact) {
           ImGui::TableNextColumn();
-          // lot global : la plus ancienne des dernieres verifs de ses lots
-          ImGui::TextUnformatted(display_datetime(top ? lot["global"]["last_verif"] : lot["last_verif"]).c_str());
+          if (lot["is_sealed"].boolean()) {
+            // lot scelle : sa date limite de validite (premiere peremption sous le scelle) a la place de la verif
+            ImGui::TextUnformatted(lot["valid_until"].is_null()
+                                       ? "Scellé, sans date limite"
+                                       : ("Scellé, jusqu'au " + display_date(lot["valid_until"])).c_str());
+            ImGui::SetItemTooltip("Lot scellé : valide jusqu'à la première péremption de son contenu.\n"
+                                  "Dernière vérif : %s", display_datetime(lot["last_verif"], true).c_str());
+          } else {
+            // lot global : la plus ancienne des dernieres verifs de ses lots
+            ImGui::TextUnformatted(display_datetime(top ? lot["global"]["last_verif"] : lot["last_verif"]).c_str());
+          }
         }
       }
       ImGui::EndTable();
