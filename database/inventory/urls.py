@@ -75,7 +75,8 @@ public_patterns = [
     path('lots/<str:lot_id>/required/', views.lot_required),
     path('lots/<str:lot_id>/restock-notes/', views.lot_restock_notes),
     path('lots/<str:lot_id>/restock/', views.lot_restock),
-    path('lots/<str:lot_id>/disinfection/', views.lot_disinfection),  # desinfection du lot lui-meme (gestion, admin)
+    path('lots/<str:lot_id>/maintenance/', views.lot_maintenance),  # revision, desinfection du lot lui-meme (gestion)
+    path('lots/<str:lot_id>/disinfection/', views.lot_disinfection),  # idem, desinfection (fronts d'avant)
     path('lots/<str:lot_id>/return/', views.lot_return),
     path('lots/<str:lot_id>/slots/<str:action>/', views.lot_slot_action),
     path('packs/<str:pack_id>/', views.sealed_pack_detail),

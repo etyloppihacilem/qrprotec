@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from .common import *  # noqa: F401,F403
 from .common import _checklist_call
-from ..models import code_prefix
+from ..models import MAINTENANCE, code_prefix
 from ..version import release_version
 
 if TYPE_CHECKING:
@@ -1710,40 +1710,59 @@ def tasks_list(request: Request) -> Response:
     return Response(tasks.todo(consumables_tasks=True))
 
 
-@api_view(['POST'])
-@handle_errors
-def lot_disinfection(request: Request, lot_id: str) -> Response:
-    """Desinfection d'un lot lui-meme (cellule du VPS...), roles gestion et admin, web ou poste : {"user", "months"
-    (periodicite, 0 : aucune), "done": true (faite maintenant, "next_due" facultatif), ou "last_done" / "next_due"
-    (dates saisies a la main), "note"}. Repond la desinfection du lot (serializers.lot_disinfection)."""
+def _lot_maintenance(request: Request, lot_id: str, kind: str) -> Response:
     connected_user(request, GESTION)
     identity = operation_identity(request)
     lot = get_object_or_404(Lots, id=lot_id)
     data = request.data
+    if kind not in MAINTENANCE:
+        raise ApiError(f'Entretien inconnu : {kind}')
     months = parse_int(data['months'], 'months', 0, 120) if data.get('months') not in (None, '') else None
     next_due = parse_date(data['next_due'], 'next_due') if data.get('next_due') else None
     last_done = parse_date(data['last_done'], 'last_done') if data.get('last_done') else None
     try:
-        services.disinfect_lot(lot, identity, months, bool(data.get('done')), next_due, last_done, data.get('note', ''))
+        services.maintain_lot(lot, kind, identity, months, bool(data.get('done')), next_due, last_done,
+                              data.get('note', ''))
     except ValueError as exc:
         raise ApiError(str(exc))
-    return Response({'id': lot.id, 'name': lot.name, 'disinfection': ser.lot_disinfection(lot),
+    today = timezone.localdate()
+    return Response({'id': lot.id, 'name': lot.name, 'kind': kind,
+                     'maintenance': ser.lot_maintenance(lot, kind, today),
+                     'revision': ser.lot_revision(lot, today), 'revision_months': lot.revision_months,
+                     'disinfection': ser.lot_disinfection(lot, today),
                      'disinfection_months': lot.disinfection_months})
+
+
+@api_view(['POST'])
+@handle_errors
+def lot_maintenance(request: Request, lot_id: str) -> Response:
+    """Revision ou desinfection d'un lot lui-meme (cellule du VPS...), roles gestion et admin, web ou poste :
+    {"user", "kind" ("revision" ou "disinfection"), "months" (periodicite, 0 : aucune), "done": true (faite
+    maintenant, "next_due" facultatif), ou "last_done" / "next_due" (dates saisies a la main), "note"}. Repond
+    l'entretien du lot ("maintenance", plus "revision" et "disinfection", serializers.lot_maintenance)."""
+    return _lot_maintenance(request, lot_id, str(request.data.get('kind') or ''))
+
+
+@api_view(['POST'])
+@handle_errors
+def lot_disinfection(request: Request, lot_id: str) -> Response:
+    """Desinfection d'un lot lui-meme : lot_maintenance avec "kind": "disinfection" (route gardee pour les fronts
+    d'avant l'onglet Entretien)."""
+    return _lot_maintenance(request, lot_id, 'disinfection')
 
 
 @api_view(['GET'])
 @handle_errors
 def maintenance_overview(request: Request) -> Response:
     """Onglet Materiel de l'Inventaire du poste (gestion, admin) : materiel non consommable suivi (revision,
-    desinfection) et lots a desinfecter."""
+    desinfection) et lots suivis eux-memes (revision, desinfection), la prochaine echeance d'abord."""
     require_front(request, GESTION)
     today = timezone.localdate()
     items, lots = services.maintenance_overview(today)
     return Response({'items': [ser.item_dict(item, today) for item in items],
                      'lots': [{'id': lot.id, 'name': lot.name, 'lot_type_name': lot.lot_type.name,
-                               'disinfection': ser.lot_disinfection(lot, today)}
-                              for lot in Lots.objects.select_related('lot_type').filter(id__in=[l.id for l in lots])
-                              .order_by('disinfection_due', 'name')]})
+                               'revision': ser.lot_revision(lot, today),
+                               'disinfection': ser.lot_disinfection(lot, today)} for lot in lots]})
 
 
 def _events_days(value: str) -> int:

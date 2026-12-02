@@ -211,7 +211,8 @@ class LotState:
     # debut de la vérif en cascade dont la derniere vérif du lot est la fin (lot parent : debut de la 1re etape, celle
     # d'un de ses sous-lots), son debut a lui pour un lot sans sous-lot ; None : pas d'heure de debut enregistree
     verif_start: datetime | None = None
-    disinfection: Maintenance | None = None             # desinfection du lot lui-meme (cellule du VPS...)
+    revision: Maintenance | None = None                 # revision du lot lui-meme (cellule du VPS...)
+    disinfection: Maintenance | None = None             # desinfection du lot lui-meme
     content_change: Operation | None = None             # derniere modification du contenu attendu avant T
     changed_since: bool = False                         # contenu attendu modifie apres T
 
@@ -336,20 +337,28 @@ def item_maintenance(items: list[Items], at: datetime) -> dict[str, list[Mainten
     return result
 
 
-def lot_disinfection(lot: Lots, at: datetime) -> Maintenance | None:
-    """Desinfection du lot lui-meme a la date at (journal : desinfections faites et dates saisies), None si le lot
-    n'en a pas."""
-    operations = list(Operation.objects.filter(kind=OperationKind.DISINFECTION, lot_id=lot.id, at__lte=at,
+def lot_maintenance(lot: Lots, kind: str, at: datetime) -> Maintenance | None:
+    """Revision ou desinfection (`kind`, cle de MAINTENANCE) du lot lui-meme a la date at (journal : faites et dates
+    saisies), None si le lot n'en a pas."""
+    fields = MAINTENANCE[kind]
+    operation_kind = next(op for op, name in MAINTENANCE_OPERATIONS.items() if name == kind)
+    operations = list(Operation.objects.filter(kind=operation_kind, lot_id=lot.id, at__lte=at,
                                                cancelled_by__isnull=True).order_by('at', 'id'))
-    if not operations and not lot.disinfection_months:
+    if not operations and not getattr(lot, fields['months']):
         return None
     due = next((value for value in (_due(op.details.get('next_due')) for op in reversed(operations)) if value), None)
     done_at = [op.at for op in operations if not op.details.get('manual')]
-    if lot.disinfected_at is not None and lot.disinfected_at <= at:
-        done_at.append(lot.disinfected_at)
+    last: datetime | None = getattr(lot, fields['at'])
+    if last is not None and last <= at:
+        done_at.append(last)
     day = timezone.localdate(at)
-    return Maintenance('disinfection', done=timezone.localdate(max(done_at)) if done_at else None, due=due,
+    return Maintenance(kind, done=timezone.localdate(max(done_at)) if done_at else None, due=due,
                        late=due is not None and due < day)
+
+
+def lot_disinfection(lot: Lots, at: datetime) -> Maintenance | None:
+    """Desinfection du lot lui-meme a la date at : lot_maintenance(lot, 'disinfection', at)."""
+    return lot_maintenance(lot, 'disinfection', at)
 
 
 def last_verifs(lots: list[Lots], at: datetime) -> dict[str | None, Verifs]:
@@ -455,6 +464,7 @@ def state_at(root: Lots, at: datetime) -> list[LotState]:
         change, since = content_change(lot, at)
         states[lot.id] = LotState(lot, lot.depth, lot_requirements(lot), last_verif=verifs.get(lot.id),
                                   sealed=sealed.get(lot.id), content_change=change, changed_since=since)
+        states[lot.id].revision = lot_maintenance(lot, 'revision', at)
         states[lot.id].disinfection = lot_disinfection(lot, at)
         verif = verifs.get(lot.id)
         states[lot.id].verif_start = cascade_start(verif, below[lot.id]) if verif is not None else None
@@ -725,10 +735,11 @@ class ReportWriter:
             number = seal.details.get('seal_number') or ''
             self.paragraph(x, f"Scellé{' n°' + number if number else ''} posé le {long_datetime(seal.at)} par "
                               f'{who(seal.by)}, intact à cette date', 9, 12, max_lines=2)
-        if state.disinfection is not None:
-            disinfection = state.disinfection
-            self.paragraph(x, disinfection.text().replace('Désinfection', 'Désinfection du lot', 1), 9, 12,
-                           grey=RED if disinfection.late else 0.0, max_lines=2)
+        for own in (state.revision, state.disinfection):
+            if own is not None:
+                label = MAINTENANCE[own.kind]['label']
+                self.paragraph(x, own.text().replace(label, f'{label} du lot', 1), 9, 12,
+                               grey=RED if own.late else 0.0, max_lines=2)
         if state.counted:
             self.paragraph(x, self.content_line(state), 8, 11, grey=GREY_TEXT, max_lines=2)
         self.items_table(state, x, width)

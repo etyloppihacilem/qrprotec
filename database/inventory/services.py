@@ -2178,66 +2178,100 @@ def maintenance_due(today: date | None = None, days: int = 30, kinds: Collection
     return rows
 
 
-def disinfect_lot(lot: Lots, identity: str, months: int | None = None, done: bool = False, next_due: date | None = None,
-                  last_done: date | None = None, note: str = '') -> Lots:
-    """Desinfection du lot lui-meme (cellule du VPS...), roles gestion et admin :
-    - months : periodicite (0 : plus de desinfection ; activee sans date : aujourd'hui + months) ;
-    - done : desinfection faite maintenant, prochaine = next_due (apres aujourd'hui) ou aujourd'hui + months ;
+def maintain_lot(lot: Lots, kind: str, identity: str, months: int | None = None, done: bool = False,
+                 next_due: date | None = None, last_done: date | None = None, note: str = '') -> Lots:
+    """Revision ou desinfection du lot lui-meme (cellule du VPS...), `kind` une cle de MAINTENANCE, roles gestion et
+    admin :
+    - months : periodicite (0 : plus de suivi ; active sans date : aujourd'hui + months) ;
+    - done : faite maintenant, prochaine = next_due (apres aujourd'hui) ou aujourd'hui + months ;
     - sinon last_done et/ou next_due : dates saisies a la main (cycle recale, la prochaine peut etre passee)."""
+    if kind not in MAINTENANCE:
+        raise ValueError(f'Entretien inconnu : {kind}')
+    fields = MAINTENANCE[kind]
+    noun = fields['noun']
+    months_field, due_field, at_field, by_field = fields['months'], fields['due'], fields['at'], fields['by']
     now = timezone.now()
     today = timezone.localdate(now)
     note = str(note or '').strip()[:256]
     with transaction.atomic():
         if months is not None:
-            lot.disinfection_months = months
+            setattr(lot, months_field, months)
             if not months:
-                lot.disinfection_due = None
-            elif lot.disinfection_due is None:
-                lot.disinfection_due = add_months(today, months)
-            lot.save(update_fields=['disinfection_months', 'disinfection_due'])
-            journal.record(OperationKind.LOT, identity, f'{lot.name} : désinfection '
-                           + (f'tous les {months} mois' if months else 'retirée'), lot=lot, months=months)
+                setattr(lot, due_field, None)
+            elif getattr(lot, due_field) is None:
+                setattr(lot, due_field, add_months(today, months))
+            lot.save(update_fields=[months_field, due_field])
+            journal.record(OperationKind.LOT, identity, f'{lot.name} : {noun} '
+                           + (f'tous les {months} mois' if months else 'retirée'), lot=lot, months=months,
+                           maintenance=kind)
             if not done and next_due is None and last_done is None:
                 return lot
-        if not lot.disinfection_months:
-            raise ValueError("Ce lot n'a pas de désinfection : réglez sa périodicité d'abord")
+        cycle = getattr(lot, months_field)
+        if not cycle:
+            raise ValueError(f"Ce lot n'a pas de {noun} : réglez sa périodicité d'abord")
         if done:
-            due = next_due or add_months(today, lot.disinfection_months)
+            due = next_due or add_months(today, cycle)
             if due <= today:
-                raise ValueError("La prochaine désinfection doit être après aujourd'hui")
-            lot.disinfected_at, lot.disinfected_by, lot.disinfection_due = now, identity[:64], due
-            summary = f'{lot.name} : désinfection faite, prochaine le {due.strftime("%d/%m/%Y")}'
+                raise ValueError(f"La prochaine {noun} doit être après aujourd'hui")
+            setattr(lot, at_field, now)
+            setattr(lot, by_field, identity[:64])
+            setattr(lot, due_field, due)
+            summary = f'{lot.name} : {noun} faite, prochaine le {due.strftime("%d/%m/%Y")}'
         else:
             if last_done is not None and last_done > today:
-                raise ValueError('La dernière désinfection ne peut pas être dans le futur')
+                raise ValueError(f'La dernière {noun} ne peut pas être dans le futur')
             if next_due is None:
                 if last_done is None:
-                    raise ValueError('Date de la dernière ou de la prochaine désinfection attendue')
-                next_due = add_months(last_done, lot.disinfection_months)
+                    raise ValueError(f'Date de la dernière ou de la prochaine {noun} attendue')
+                next_due = add_months(last_done, cycle)
             if last_done is not None and next_due <= last_done:
-                raise ValueError('La prochaine désinfection doit être après la dernière')
+                raise ValueError(f'La prochaine {noun} doit être après la dernière')
             if last_done is not None:
-                lot.disinfected_at = timezone.make_aware(datetime.combine(last_done, datetime.min.time()).replace(hour=12))
-                lot.disinfected_by = identity[:64]
-            lot.disinfection_due = next_due
-            summary = (f'{lot.name} : prochaine désinfection le {next_due.strftime("%d/%m/%Y")}'
-                       + (f', dernière le {last_done.strftime("%d/%m/%Y")}' if last_done else '') + ' (date saisie à la main)')
-        lot.save(update_fields=['disinfected_at', 'disinfected_by', 'disinfection_due'])
-        journal.record(OperationKind.DISINFECTION, identity, summary + (f' ({note})' if note else ''), at=now, lot=lot,
-                       next_due=lot.disinfection_due.isoformat(), manual=not done)
+                setattr(lot, at_field,
+                        timezone.make_aware(datetime.combine(last_done, datetime.min.time()).replace(hour=12)))
+                setattr(lot, by_field, identity[:64])
+            setattr(lot, due_field, next_due)
+            summary = (f'{lot.name} : prochaine {noun} le {next_due.strftime("%d/%m/%Y")}'
+                       + (f', dernière le {last_done.strftime("%d/%m/%Y")}' if last_done else '')
+                       + ' (date saisie à la main)')
+        lot.save(update_fields=[at_field, by_field, due_field])
+        operation = OperationKind.REVISION if kind == 'revision' else OperationKind.DISINFECTION
+        journal.record(operation, identity, summary + (f' ({note})' if note else ''), at=now, lot=lot,
+                       next_due=getattr(lot, due_field).isoformat(), manual=not done)
     return lot
+
+
+def disinfect_lot(lot: Lots, identity: str, months: int | None = None, done: bool = False, next_due: date | None = None,
+                  last_done: date | None = None, note: str = '') -> Lots:
+    """Desinfection du lot lui-meme : maintain_lot(lot, 'disinfection', ...)."""
+    return maintain_lot(lot, 'disinfection', identity, months, done, next_due, last_done, note)
+
+
+def lots_maintenance_due(today: date | None = None, days: int = 30, kinds: Collection[str] | None = None
+                         ) -> list[tuple[str, Lots, date]]:
+    """Revisions et desinfections de lots actifs en retard ou dans les `days` jours : (kind, lot, date), la plus
+    proche d'abord."""
+    today = today or timezone.localdate()
+    rows: list[tuple[str, Lots, date]] = []
+    for kind, fields in MAINTENANCE.items():
+        if kinds and kind not in kinds:
+            continue
+        lots = Lots.objects.filter(active=True, **{f'{fields["months"]}__gt': 0, f'{fields["due"]}__isnull': False,
+                                                  f'{fields["due"]}__lte': today + timedelta(days=days)})
+        rows += [(kind, lot, getattr(lot, fields['due'])) for lot in lots]
+    rows.sort(key=lambda row: (row[2], row[1].name, row[0]))
+    return rows
 
 
 def lots_disinfection_due(today: date | None = None, days: int = 30) -> list[Lots]:
     """Lots actifs dont la desinfection est en retard ou dans les `days` jours, la plus proche d'abord."""
-    today = today or timezone.localdate()
-    return list(Lots.objects.filter(active=True, disinfection_months__gt=0, disinfection_due__isnull=False,
-                                    disinfection_due__lte=today + timedelta(days=days)).order_by('disinfection_due'))
+    return [lot for _, lot, _ in lots_maintenance_due(today, days, kinds=('disinfection',))]
 
 
 def maintenance_overview(today: date | None = None) -> tuple[list[Items], list[Lots]]:
     """Onglet Materiel de l'Inventaire (poste) : tout le materiel non consommable ou suivi (revision, desinfection),
-    pas supprime, la prochaine echeance d'abord (sans echeance a la fin), et les lots a desinfecter."""
+    pas supprime, la prochaine echeance d'abord (sans echeance a la fin), et les lots suivis eux-memes (revision,
+    desinfection), meme ordre."""
     today = today or timezone.localdate()
     tracked = Q(pack__item_type__revision_months__gt=0) | Q(pack__item_type__disinfection_months__gt=0)
     items = list(Items.objects.select_related('pack__item_type', 'location__lot_type')
@@ -2249,7 +2283,13 @@ def maintenance_overview(today: date | None = None) -> tuple[list[Items], list[L
                  if item.pack.item_type.has_maintenance(kind) and getattr(item, MAINTENANCE[kind]['due'])]
         return min(dates, default=far)
     items.sort(key=lambda item: (next_date(item), item.pack.item_type.name, item.iid))
-    lots = list(Lots.objects.filter(active=True, disinfection_months__gt=0).order_by('disinfection_due', 'name'))
+    lots = list(Lots.objects.select_related('lot_type')
+                .filter(Q(revision_months__gt=0) | Q(disinfection_months__gt=0), active=True))
+    def lot_next(lot: Lots) -> date:
+        dates = [getattr(lot, fields['due']) for fields in MAINTENANCE.values()
+                 if getattr(lot, fields['months']) and getattr(lot, fields['due'])]
+        return min(dates, default=far)
+    lots.sort(key=lambda lot: (lot_next(lot), lot.name))
     return items, lots
 
 

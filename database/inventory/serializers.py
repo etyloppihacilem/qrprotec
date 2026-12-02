@@ -223,18 +223,31 @@ def cycle_month(start: date | None, due: date, months: int, today: date) -> tupl
     return start, max(1, min(months, elapsed + 1))
 
 
-def lot_disinfection(lot: Lots, today: date | None = None) -> dict[str, Any] | None:
-    """Desinfection periodique du lot lui-meme (Lots.disinfection_months), meme forme que maintenance_dict, ou None."""
-    if not lot.disinfection_months:
+def lot_maintenance(lot: Lots, kind: str, today: date | None = None) -> dict[str, Any] | None:
+    """Revision ou desinfection periodique du lot lui-meme (Lots.revision_months, disinfection_months), `kind` une
+    cle de MAINTENANCE, meme forme que maintenance_dict, ou None si le lot n'en a pas."""
+    fields = MAINTENANCE[kind]
+    months: int = getattr(lot, fields['months'])
+    if not months:
         return None
     today = today or timezone.localdate()
-    due = lot.disinfection_due
-    start, month = cycle_month(timezone.localtime(lot.disinfected_at).date() if lot.disinfected_at else None, due,
-                               lot.disinfection_months, today)
-    return {'kind': 'disinfection', 'label': 'Désinfection', 'noun': 'désinfection', 'verb': 'Désinfecter',
+    due: date | None = getattr(lot, fields['due'])
+    done: datetime | None = getattr(lot, fields['at'])
+    start, month = cycle_month(timezone.localtime(done).date() if done else None, due, months, today)
+    return {'kind': kind, 'label': fields['label'], 'noun': fields['noun'], 'verb': fields['verb'],
             'lot': lot.id, 'lot_name': lot.name, 'due': _date(due), 'late': bool(due and due < today),
-            'usable': True, 'months': lot.disinfection_months, 'tasks': [], 'done_at': _date(lot.disinfected_at),
-            'done_by': _who(lot.disinfected_by), 'cycle_start': _date(start), 'cycle_month': month}
+            'usable': True, 'months': months, 'tasks': [], 'done_at': _date(done),
+            'done_by': _who(getattr(lot, fields['by'])), 'cycle_start': _date(start), 'cycle_month': month}
+
+
+def lot_disinfection(lot: Lots, today: date | None = None) -> dict[str, Any] | None:
+    """Desinfection periodique du lot lui-meme : lot_maintenance(lot, 'disinfection', today)."""
+    return lot_maintenance(lot, 'disinfection', today)
+
+
+def lot_revision(lot: Lots, today: date | None = None) -> dict[str, Any] | None:
+    """Revision periodique du lot lui-meme : lot_maintenance(lot, 'revision', today)."""
+    return lot_maintenance(lot, 'revision', today)
 
 
 def maintenance_list(item: Items, today: date | None = None) -> list[dict[str, Any]]:
@@ -580,7 +593,8 @@ def _lot_core(lot: Lots, today: date, items: list[Items] | None = None, preload:
         'next_revision': _date(min((item.revision_due for item in revised), default=None)),
         'revision_late_count': sum(1 for item in revised if item.revision_due < today),
         'revision_soon_count': sum(1 for item in revised if today <= item.revision_due <= soon_limit),
-        # desinfection du lot lui-meme (cellule du VPS...), None si aucune
+        # revision et desinfection du lot lui-meme (cellule du VPS...), None si aucune
+        'lot_revision': lot_revision(lot, today),
         'lot_disinfection': lot_disinfection(lot, today),
         # materiel a desinfecter : memes comptes que la revision
         'next_disinfection': _date(min((item.disinfection_due for item in disinfected), default=None)),

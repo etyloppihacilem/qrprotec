@@ -497,7 +497,7 @@ function eventCard(row) {
   const date = parseDate(row.date);
   const clickable = row.kind === 'order' || (row.link === 'count' && !!row.type)
     || (['lot', 'item', 'lists', 'stock'].includes(row.link) && (row.link !== 'lot' || row.lot));
-  const m = row.maintenance || row.lot_maintenance; // entretien d'un item, ou desinfection du lot lui-meme
+  const m = row.maintenance || row.lot_maintenance; // entretien d'un item, ou du lot lui-meme
   const pseudo = !m ? null : row.lot_maintenance ? lotPseudoItem(m)
     : { iid: m.iid, type_name: m.type_name, status: 'active', maintenance: [m] };
   const body = el(clickable ? 'button' : 'div', { type: clickable ? 'button' : null, class: 'event-main',

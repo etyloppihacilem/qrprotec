@@ -583,7 +583,7 @@ function iidRow(item, missingTag) {
 // Un seul noeud : on peut le passer a el() comme a replaceChildren(), qui ne deplie pas les tableaux.
 function lotDatesLines(lot, full = true) {
   const cards = [expiryCard(lot)];
-  if (full) cards.push(...revisionCards(lot), lotDisinfectionCard(lot));
+  if (full) cards.push(...revisionCards(lot), ...lotMaintenanceCards(lot));
   return el('div', { class: 'date-cards' }, ...cards);
 }
 
@@ -663,23 +663,25 @@ function expiryCard(lot) {
     rows });
 }
 
-// Desinfection du lot lui-meme (cellule du VPS...), reglee au poste (Inventaire > Materiel) : date, et pour la
-// gestion et les admins « Désinfecter » et « Saisir la date » dans la carte depliee
+// Revision et desinfection du lot lui-meme (cellule du VPS...), reglees au poste (fiche du lot, onglet Entretien) :
+// date, et pour la gestion et les admins « Réviser » / « Désinfecter » et « Saisir la date » dans la carte
 function lotPseudoItem(m) {
   return { iid: null, lot: m.lot, type_name: m.lot_name, status: 'active', maintenance: [m] };
 }
 
-function lotDisinfectionCard(lot) {
-  const m = lot.lot_disinfection;
-  if (!m) return '';
-  const pseudo = lotPseudoItem(m);
-  return dateCard({ icon: 'drop', over: 'Désinfection du lot', soon: m.late || (m.due && dueSoon(m.due)),
-    main: m.due ? fmtDate(m.due) : 'Pas prévue', sub: (m.late ? 'En retard · ' : '') + cycleText(m),
-    extra: canSeeStock() ? el('div', { class: 'maintenance-row' },
-      el('button', { type: 'button', class: 'primary revise-btn', onclick: () => openRevision(pseudo, 'disinfection') },
-        icon('drop'), 'Désinfecter'),
-      el('button', { type: 'button', class: 'text-link', onclick: () => openMaintenanceDate(pseudo, 'disinfection') },
-        'Saisir la date de désinfection')) : null });
+function lotMaintenanceCards(lot) {
+  return [['lot_revision', 'wrench'], ['lot_disinfection', 'drop']].map(([key, name]) => {
+    const m = lot[key];
+    if (!m) return '';
+    const pseudo = lotPseudoItem(m);
+    return dateCard({ icon: name, over: `${m.label} du lot`, soon: m.late || (m.due && dueSoon(m.due)),
+      main: m.due ? fmtDate(m.due) : 'Pas prévue', sub: (m.late ? 'En retard · ' : '') + cycleText(m),
+      extra: canSeeStock() ? el('div', { class: 'maintenance-row' },
+        el('button', { type: 'button', class: 'primary revise-btn', onclick: () => openRevision(pseudo, m.kind) },
+          icon(name), m.verb),
+        el('button', { type: 'button', class: 'text-link', onclick: () => openMaintenanceDate(pseudo, m.kind) },
+          `Saisir la date de ${m.noun}`)) : null });
+  });
 }
 
 // Prochaine revision et prochaine desinfection du materiel d'un lot et de ses sous-lots (rien si le lot n'a pas de
@@ -998,7 +1000,7 @@ function showRevision(item, m) {
     $('#revision-ok').disabled = true;
     try {
       if (item.lot) {
-        await api(`lots/${encodeURIComponent(item.lot)}/disinfection/`, { user: credentials(), done: true,
+        await api(`lots/${encodeURIComponent(item.lot)}/maintenance/`, { user: credentials(), kind: m.kind, done: true,
           next_due: next.value, note: $('#revision-note').value });
       } else {
         await api(`items/${encodeURIComponent(item.iid)}/revision/`, { user: credentials(), kind: m.kind, tasks,
@@ -1059,10 +1061,10 @@ function showMaintenanceDate(item, m) {
       const dates = { user: credentials(), last_done: last.value || null, next_due: next.value || null,
         note: $('#maintenance-note').value };
       const body = item.lot
-        ? await api(`lots/${encodeURIComponent(item.lot)}/disinfection/`, dates)
+        ? await api(`lots/${encodeURIComponent(item.lot)}/maintenance/`, { ...dates, kind: m.kind })
         : await api(`items/${encodeURIComponent(item.iid)}/maintenance/date/`, { ...dates, kind: m.kind });
       dialog.close();
-      toast(`${m.label} : prochaine le ${fmtDate(item.lot ? body.disinfection.due : body[m.kind + '_due'])}.`);
+      toast(`${m.label} : prochaine le ${fmtDate(item.lot ? body.maintenance.due : body[m.kind + '_due'])}.`);
       afterMaintenance();
     } catch (e) {
       update();
