@@ -68,6 +68,7 @@ def _create_item_type(request: Request, data: dict[str, Any], code: str, name: s
         label_style=parse_label_style(data.get('label_style', LabelStyle.QR)),
         consumable=bool(data.get('consumable', True)),
         physical=bool(data.get('physical', True)),
+        counted=bool(data.get('counted', False)) and not bool(data.get('physical', True)),
         tasks=parse_tasks(data.get('tasks')),
         revision_months=parse_int(data.get('revision_months', 0), 'revision_months', 0, MAX_REVISION_MONTHS),
         revision_tasks=parse_tasks(data.get('revision_tasks')),
@@ -127,6 +128,10 @@ def item_type_detail(request: Request, type_code: str) -> Response:
             if not data['physical'] and ItemsPacks.objects.filter(item_type=item_type).exists():
                 raise ApiError("Des items de ce type ont déjà des étiquettes : il ne peut pas devenir un item à cocher")
             item_type.physical = bool(data['physical'])
+        if 'counted' in data:
+            item_type.counted = bool(data['counted'])
+        if item_type.physical:
+            item_type.counted = False  # seul un item sans etiquette se compte
         had = {kind: item_type.has_maintenance(kind) for kind in MAINTENANCE}
         if 'revision_months' in data:
             item_type.revision_months = parse_int(data['revision_months'], 'revision_months', 0, MAX_REVISION_MONTHS)
@@ -176,7 +181,7 @@ ITEM_TYPE_FIELDS = {
     'name': 'nom', 'description': 'description', 'min_quantity': 'stock minimum',
     'default_pack_size': 'taille de paquet', 'perissable': 'périssable', 'tear_off': 'étiquette à déchirer',
     'label_style': "style d'étiquette",
-    'consumable': 'consommable', 'physical': 'à cocher', 'tasks': 'tâches', 'revision_months': 'périodicité de révision',
+    'consumable': 'consommable', 'physical': 'à cocher', 'counted': 'compté', 'tasks': 'tâches', 'revision_months': 'périodicité de révision',
     'revision_tasks': 'tâches de révision', 'revision_usable': 'utilisable en retard de révision',
     'disinfection_months': 'périodicité de désinfection', 'disinfection_tasks': 'tâches de désinfection',
     'disinfection_usable': 'utilisable en retard de désinfection',
@@ -1473,6 +1478,10 @@ def lot_update(request: Request, lot_id: str) -> Response:
         check_rangement_parent(lot)
     if 'optional' in data:
         lot.optional = bool(data['optional'])
+    if 'optional_periodic' in data:
+        lot.optional_periodic = bool(data['optional_periodic'])
+    if not lot.optional:
+        lot.optional_periodic = False  # vérif periodique : seulement un sous-lot facultatif
     if 'hidden_in_verif' in data:
         lot.hidden_in_verif = bool(data['hidden_in_verif'])
     if lot.optional and 'optional' in data or lot.optional and 'parent' in data:
@@ -1510,6 +1519,9 @@ def lot_update(request: Request, lot_id: str) -> Response:
         changes.append('réserve' if lot.storage_reserve else 'plus une réserve')
     if 'optional' in data:
         changes.append('facultatif à la vérif' if lot.optional else 'obligatoire à la vérif')
+    if 'optional_periodic' in data:
+        changes.append('à ouvrir de temps en temps (étiquette scannée sinon)' if lot.optional_periodic
+                       else 'facultatif sans échéance')
     if 'hidden_in_verif' in data:
         changes.append('caché dans la vérif en cascade' if lot.hidden_in_verif else 'affiché dans la vérif en cascade')
     if 'spare' in data:

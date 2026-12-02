@@ -26,7 +26,7 @@ from .models import MAINTENANCE, PIN_OPTIONAL_ROLES, PUSH_TYPES, WEB_PREFS, Item
 from .reports import item_reports, lot_reports, pack_reports, summary as report_summary
 from . import web_sessions
 from .restock_notes import note_rows, verif_on
-from .services import restock_credit, LotPreload, fixed_slots_missing, optional_lot, slot_candidates, assign_slots, optional_types, ordered_requirements, lot_distribution, hidden_in_verif, virtual_lot, unplaced_lines, out_deadline, requirements_status
+from .services import restock_credit, LotPreload, fixed_slots_missing, optional_lot, periodic_label_only, periodic_due, slot_candidates, assign_slots, optional_types, ordered_requirements, lot_distribution, hidden_in_verif, virtual_lot, unplaced_lines, out_deadline, requirements_status
 
 if TYPE_CHECKING:
     from datetime import date
@@ -70,6 +70,10 @@ def item_type_dict(item_type: ItemType) -> dict[str, Any]:
         'label_style': item_type.label_style,
         'consumable': item_type.consumable,
         'physical': item_type.physical,  # faux : item a cocher, sans etiquette
+        'counted': item_type.counted,  # item compte (sans etiquette) : compteur a la vérif, stock compte a la main
+        'stock_count': item_type.stock_count,
+        'stock_counted_at': item_type.stock_counted_at,
+        'stock_counted_by': item_type.stock_counted_by,
         'tasks': list(item_type.tasks or []),
         # revision du materiel non consommable (0 mois : pas de revision)
         'revision_months': item_type.revision_months,
@@ -519,6 +523,13 @@ def _lot_core(lot: Lots, today: date, items: list[Items] | None = None, preload:
         'replaces_name': lot.replaces.name if lot.replaces_id and preload is None else '',
         # sous-lot facultatif a la verif de son parent (services.optional_lot)
         'optional': optional_lot(lot),
+        # facultatif a vérif periodique (boite de piles) : entre deux echeances, son etiquette suffit (label_only) ;
+        # a l'echeance (optional_due, None : jamais ouvert), il faut l'ouvrir
+        'optional_periodic': lot.optional_periodic,
+        'optional_due': lot.optional_due,
+        'content_checked': lot.content_checked,
+        'label_only': periodic_label_only(lot),
+        'periodic_due': periodic_due(lot),
         'hide_type': lot.hide_type,  # web : pas de type sous le nom hors de la fiche (le nom le dit deja)
         'spare': lot.spare,  # sac de rechange (rangement libre, voir Lots.spare)
         'hidden_in_verif': lot.hidden_in_verif,  # case de la gestion (effet reel : 'hidden' des descendants)
@@ -733,7 +744,7 @@ def lot_global(lot: Lots, today: date) -> dict[str, Any] | None:
     rows = attention_order(rows)  # sous-lots a traiter en haut, sous leur parent
     keep = ('id', 'name', 'lot_type_name', 'storage', 'storage_kind', 'seal_required', 'parent', 'depth', 'is_sealed', 'sealed',
             'last_verif', 'last_verif_by', 'item_count', 'expired_count', 'revision_late_count', 'disinfection_late_count', 'complete', 'verif_recommended', 'state', 'effective',
-            'counted', 'optional', 'unusable', 'hide_type', 'slots_missing', 'assembled', 'replaces_name', 'hidden', 'unplaced')
+            'counted', 'optional', 'optional_periodic', 'optional_due', 'label_only', 'periodic_due', 'unusable', 'hide_type', 'slots_missing', 'assembled', 'replaces_name', 'hidden', 'unplaced')
     summary.update({
         'id': root.id,
         'name': root.name,

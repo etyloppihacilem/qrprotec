@@ -981,7 +981,8 @@ def lot_verif(request: Request, lot_id: str) -> Response:
         require_label(lots, request.data, sealed=sealed)
     report = services.perform_verif(lots, iid_list(request.data), identity, bool(request.data.get('partial')),
                                     places=place_map(request.data), sealed=sealed,
-                                    strict=bool(request.data.get('full')), checked=checked_map(request.data))
+                                    strict=bool(request.data.get('full')), checked=checked_map(request.data),
+                                    item_counts=counts_map(request.data), labels=label_list(request.data))
     return Response(report)
 
 
@@ -1030,7 +1031,8 @@ def verifs(request: Request) -> Response:
                                     participants, place_map(request.data), sealed, excluded_lots(request.data, lots),
                                     strict=bool(request.data.get('full')) or bool(team and team['full']),
                                     checked=checked_map(request.data), now=when,
-                                    started=started, scan_times=scan_times)
+                                    started=started, scan_times=scan_times, item_counts=counts_map(request.data),
+                                    labels=label_list(request.data, team['labels'] if team else ()))
     report['participants'] = [ser._who(value) for value in [identity, *participants]]
     if team and step:
         live.hub.step(team, report, iids, final=bool(request.data.get('finish')))
@@ -1931,6 +1933,66 @@ def connected_user(request: Request, roles: tuple[Role] | tuple[Role, Role] | No
     if is_front(request):
         return require_front(request, roles or ALL_ROLES)
     return badge_user(request, roles, sensitive=sensitive)
+
+
+def _counted_type(code: Any) -> ItemType:
+    item_type = get_object_or_404(ItemType, type=str(code or ''))
+    if not item_type.counted:
+        raise ApiError(f"{item_type.name} n'est pas un item compté")
+    return item_type
+
+
+def counted_dict(item_type: ItemType) -> dict[str, Any]:
+    return {'type': item_type.type, 'name': item_type.name, 'min_quantity': item_type.min_quantity,
+            'stock_count': item_type.stock_count, 'stock_counted_at': item_type.stock_counted_at,
+            'stock_counted_by': identity_name(item_type.stock_counted_by) if item_type.stock_counted_by else '',
+            'stock_estimate': counted.estimate(item_type)}
+
+
+@api_view(['GET', 'POST'])
+@handle_errors
+def counts_stock(request: Request) -> Response:
+    """Items comptes du stock (counted.py), gestion et admin (poste ou web, etiquette de comptage du stock).
+    GET ?types=a,b : stock estime et dernier compte de ces types (defaut du compteur). POST {"user", "counts": {type:
+    nombre}} : compte a la main, l'ecart avec le stock estime est journalise."""
+    if request.method == 'GET':
+        require_front(request, GESTION)
+        codes = [code for code in str(request.query_params.get('types', '')).split(',') if code]
+        types = ItemType.objects.filter(counted=True, archived=False)
+        if codes:
+            types = types.filter(type__in=codes)
+        return Response([counted_dict(item_type) for item_type in types.order_by('name')])
+    user = connected_user(request, GESTION)
+    identity = operation_identity(request) if is_front(request) else format_identity_verified(user.matricule)
+    values = request.data.get('counts')
+    if not isinstance(values, dict) or not values:
+        raise ApiError('counts : {type: nombre} attendu')
+    rows = []
+    with transaction.atomic():
+        for code, value in values.items():
+            item_type = _counted_type(code)
+            count = parse_int(value, 'counts', 0, counted.MAX_COUNT)
+            delta = counted.record_stock_count(item_type, count, identity)
+            journal.record(OperationKind.STOCK_VERIF, identity,
+                           f"stock compté : {count} × {item_type.name}"
+                           + (f" ({'+' if delta > 0 else ''}{delta} par rapport au stock estimé)" if delta else ''),
+                           type=item_type.type, count=count, delta=delta)
+            rows.append(counted_dict(item_type))
+    return Response(rows)
+
+
+@api_view(['POST'])
+@handle_errors
+def counts_reception(request: Request) -> Response:
+    """Reception d'items comptes dans le stock (sans etiquette), poste : {"type", "quantity"}."""
+    require_front(request, GESTION)
+    identity = operation_identity(request)
+    item_type = _counted_type(request.data.get('type'))
+    quantity = parse_int(request.data.get('quantity'), 'quantity', 1, counted.MAX_COUNT)
+    after = counted.record_reception(item_type, quantity, identity)
+    journal.record(OperationKind.RECEPTION, identity, f"réception : {quantity} × {item_type.name} (stock estimé {after})",
+                   type=item_type.type, quantity=quantity)
+    return Response(counted_dict(item_type))
 
 
 @api_view(['POST'])

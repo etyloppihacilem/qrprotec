@@ -45,6 +45,7 @@ from rest_framework.response import Response
 
 from .. import datacache
 from .. import debug_codes
+from .. import counted
 from .. import forecast
 from .. import min_advice
 from .. import dashboard
@@ -373,6 +374,31 @@ def checked_map(data: dict[str, Any]) -> dict[str, list[str]] | None:
         raise ApiError("checked : {lot: [types]} attendu")
     return {str(lot_id)[:16]: [str(code)[:16] for code in types] for lot_id, types in value.items()
             if isinstance(types, list)}
+
+
+def label_list(data: dict[str, Any], extra: Iterable[str] = ()) -> list[str] | None:
+    """"labels" d'une verif (lots dont l'etiquette a ete scannee) plus ceux des autres participants, None si absent
+    (ancien front)."""
+    value = data.get('labels')
+    if not isinstance(value, list):
+        return None
+    return [str(lot_id)[:16] for lot_id in value[:200] if lot_id] + list(extra)
+
+
+def counts_map(data: dict[str, Any]) -> dict[str, dict[str, int]] | None:
+    """"counts" d'une verif : {lot id: {type d'item compte: nombre compte}}, None si absent (ancien front)."""
+    value = data.get('counts')
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ApiError("counts : {lot: {type: nombre}} attendu")
+    result: dict[str, dict[str, int]] = {}
+    for lot_id, types in value.items():
+        if not isinstance(types, dict):
+            continue
+        for code, count in types.items():
+            result.setdefault(str(lot_id)[:16], {})[str(code)[:16]] = parse_int(count, 'counts', 0, 100000)
+    return result
 
 
 def place_map(data: dict[str, Any]) -> dict[str, str]:

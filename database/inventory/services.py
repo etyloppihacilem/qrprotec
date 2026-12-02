@@ -22,7 +22,7 @@ from django.db import transaction
 from django.db.models import Count, F, Q
 from django.utils import timezone
 
-from . import journal, movements, notifications, packs, webpush
+from . import counted, journal, movements, notifications, packs, webpush
 from .idendity import ANONYMOUS_OPENING, SOURCE_DECLARED, parse_identity, short_identity_name
 from .models import (
     ItemMovement, ItemRevision, ItemStatus, Items, ItemsPacks, ItemType, LotContent, LotRequirements, Lots, LotType, LotTypeSlot, MovementKind,
@@ -355,10 +355,26 @@ def main_row(weights: list[tuple[str, int]], type_id: str) -> tuple[str, int]:
     return type_id, 1
 
 
-def optional_lot(lot: Lots) -> bool:
+def optional_lot(lot: Lots, today: date | None = None) -> bool:
     """Sous-lot facultatif a la verif de son lot parent (Lots.optional), un lot global ou un rangement ne l'est
-    jamais."""
-    return bool(lot.optional and lot.parent_id and not lot.lot_type.storage)
+    jamais. A vérif periodique (Lots.optional_periodic) : plus facultatif a son echeance (a ouvrir et verifier), ni
+    tant qu'il n'a jamais ete ouvert."""
+    if not (lot.optional and lot.parent_id and not lot.lot_type.storage):
+        return False
+    return not periodic_due(lot, today)
+
+
+def periodic_due(lot: Lots, today: date | None = None) -> bool:
+    """Sous-lot facultatif a vérif periodique a ouvrir a cette vérif : echeance passee, ou jamais ouvert."""
+    if not lot.optional_periodic:
+        return False
+    return lot.optional_due is None or lot.optional_due <= (today or timezone.localdate())
+
+
+def periodic_label_only(lot: Lots, today: date | None = None) -> bool:
+    """Sous-lot facultatif a vérif periodique entre deux echeances : a la vérif de son parent, scanner son etiquette
+    de l'exterieur suffit (comme un scelle), sans l'ouvrir."""
+    return bool(lot.optional_periodic and optional_lot(lot, today))
 
 
 def hidden_in_verif(lot: Lots, core: dict[str, Any] | None = None) -> bool:
@@ -872,12 +888,17 @@ def requirements_status(lot: Lots, today: date | None = None, items: list[Items]
     for requirement in requirements:
         type_id = requirement.item_type_id
         if not requirement.item_type.physical:
-            # item a cocher : la a moins d'avoir ete laisse non coche a la derniere vérif
+            # item a cocher : la a moins d'avoir ete laisse non coche a la derniere vérif ; item compte : le compte de
+            # la derniere vérif (jamais compte : on fait confiance), 0 s'il n'a pas ete compte
+            is_counted = requirement.item_type.counted
+            last = (lot.counts or {}).get(type_id) if is_counted else None
+            present = 0 if type_id in unchecked else last if last is not None else requirement.quantity
             rows.append({
                 'type': type_id, 'type_name': requirement.item_type.name, 'location': requirement.location,
                 'required': requirement.required, 'expected': requirement.quantity, 'optional': requirement.optional,
                 'extra': requirement.extra, 'check': True, 'tasks': list(requirement.item_type.tasks or []),
-                'present': 0 if type_id in unchecked else requirement.quantity, 'expired': 0, 'unconfirmed': 0,
+                'counted': is_counted, 'last_count': last,
+                'present': present, 'expired': 0, 'unconfirmed': 0,
             })
             continue
         rows.append({
@@ -942,6 +963,12 @@ def _required_by_lot(group: list[Lots], strict: bool = False
         required[lot.id] = {row.item_type_id: row.required for row in rows}
         fills[lot.id] = {row.item_type_id: row.fills for row in rows if row.fills}
     return required, fills
+
+
+def counted_needs(group: list[Lots], strict: bool = False) -> dict[str, dict[str, int]]:
+    """{lot id: {type compte: minimum}} (attendus non facultatifs d'items comptes)."""
+    return {lot.id: {row.item_type_id: row.required for row in lot_requirements(lot, strict=strict)
+                     if row.item_type.counted and row.required > 0} for lot in group}
 
 
 def checks_by_lot(group: list[Lots], strict: bool = False) -> dict[str, list[str]]:
@@ -1026,7 +1053,9 @@ def _with_ancestors(lots: list[Lots] | QuerySet) -> list[Lots]:
 
 def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str, partial: bool = False, participants: tuple[()] | list[str] = (), places: dict[str, str] | None = None, sealed: list[Lots] | tuple[()] = (), exclude: list[Lots] | tuple[()] = (),
                   strict: bool = False, checked: dict[str, list[str]] | None = None, now: datetime | None = None,
-                  started: datetime | None = None, scan_times: dict[str, datetime] | None = None) -> dict[str, Any]:
+                  started: datetime | None = None, scan_times: dict[str, datetime] | None = None,
+                  item_counts: dict[str, dict[str, int]] | None = None, labels: list[str] | None = None
+                  ) -> dict[str, Any]:
     """Verifie un lot, plusieurs lots d'un meme lot global, ou le stock (lot None), a partir des iids scannes.
 
     - lot peut etre un lot ou une liste de lots : chaque lot est verifie avec ses sous-lots ;
@@ -1057,6 +1086,12 @@ def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str,
     - exclude : sous-lots des lots verifies laisses de cote avec leurs propres sous-lots (vérif en cascade : deja
       valides pendant cette vérif, pas encore faits, ou faits par un autre participant). Ils ne sont ni attendus, ni
       verifies, ni ouverts ;
+    - labels : lots dont l'etiquette a ete scannee. Un sous-lot facultatif a vérif periodique entre deux echeances
+      (periodic_label_only) n'est verifie que si son etiquette l'a ete (ou un item scanne dedans) : sinon il est
+      laisse tel quel. Ouvert (a son echeance, ou un item scanne dedans), sa prochaine echeance est recalculee
+      (storage_checks.optional_interval). None (ancien front) : comme avant ;
+    - item_counts : {lot id: {type: nombre}} items comptes (ItemType.counted) pendant la vérif : le compte du lot
+      (counted.apply_verif_counts). Un type compte qui ne l'est pas manque comme un item a cocher non coche ;
     - checked : {lot id: [types]} items a cocher (ItemType.physical faux) coches pendant la vérif. Ceux d'un lot
       verifie qui ne le sont pas manquent jusqu'a sa prochaine vérif (Lots.unchecked). None (ancien front) : rien ne
       change ; en verif partielle, un lot n'est complet que si ses items a cocher le sont ;
@@ -1175,7 +1210,7 @@ def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str,
         if group is None:
             verified_ids = set()
         elif partial:
-            verified_ids = _complete_lots(group, scanned, not_seen, target, today, strict, checked)
+            verified_ids = _complete_lots(group, scanned, not_seen, target, today, strict, checked, item_counts)
         else:
             verified_ids = set(by_id)
         if group is not None and partial and not verified_ids and not scanned and not intact and not checked:
@@ -1183,6 +1218,12 @@ def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str,
         # lots caches (B+ du VPS) et lots de referentiel : pas de vérif a eux, valides par leurs sous-lots (plus bas)
         derived = {lot_id for lot_id, sub_lot in by_id.items() if hidden_in_verif(sub_lot) or virtual_lot(sub_lot)}
         verified_ids -= derived
+        # sous-lot facultatif a vérif periodique entre deux echeances : son etiquette scannee de l'exterieur le valide,
+        # sinon il reste tel quel (ni verifie, ni manquant)
+        opened = {target[item.iid] for item in scanned if group is not None}
+        if labels is not None and group is not None:
+            verified_ids -= {lot_id for lot_id, sub_lot in by_id.items() if periodic_label_only(sub_lot, today)
+                             and lot_id not in labels and lot_id not in opened}
         not_seen = [item for item in not_seen if group is None or item.location_id in verified_ids]
         # items non consommables absents d'un lot ordinaire verifie : retires du lot, ils passent hors lot
         loose = [item for item in not_seen if leaves_lot(item)]
@@ -1325,6 +1366,12 @@ def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str,
                 sub_lot.last_verif = now
                 sub_lot.last_verif_by = identity
                 sub_lot.last_verif_while = SeenWhile.VERIF
+                if sub_lot.optional_periodic and (not periodic_label_only(sub_lot, today) or sub_lot.id in opened):
+                    # ouvert et verifie : prochaine ouverture d'apres ce qu'on en consomme
+                    from . import storage_checks
+                    sub_lot.content_checked = now
+                    sub_lot.optional_due = today + timedelta(days=storage_checks.optional_interval(sub_lot)[0])
+                    sub_lot.save(update_fields=['content_checked', 'optional_due'])
                 sub_lot.last_used = now
                 sub_lot.last_used_by = identity
                 sub_lot.verif_recommended = False
@@ -1335,14 +1382,20 @@ def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str,
                 sub_lot.back_from_list = ''
                 sub_lot.marked_used = None
                 sub_lot.marked_used_by = ''
-                if checked is not None:
-                    ticked = set(checked.get(sub_lot.id, ()))
+                if checked is not None or item_counts is not None:
+                    lot_counts = (item_counts or {}).get(sub_lot.id, {})
+                    ticked = set((checked or {}).get(sub_lot.id, ())) | set(lot_counts)
                     sub_lot.unchecked = [type_id for type_id in checks_by_lot([sub_lot], strict)[sub_lot.id]
                                          if type_id not in ticked]
+                    counted_types = {row.item_type_id for row in lot_requirements(sub_lot)
+                                     if row.item_type.counted}
+                    if counted_types & set(lot_counts):
+                        counted.apply_verif_counts(sub_lot, lot_counts, counted_types, identity, now)
                 sub_lot.save(update_fields=['last_verif', 'last_verif_by', 'last_verif_while', 'last_used',
                                             'last_used_by', 'verif_recommended', 'restocked_count',
                                             'restocked_items', 'verif_required', 'outings',
-                                            'back_from_list', 'marked_used', 'marked_used_by', 'unchecked'])
+                                            'back_from_list', 'marked_used', 'marked_used_by', 'unchecked',
+                                            'counts'])
             if sub_lot.id in verified_ids:
                 requirements = requirements_status(sub_lot, today, strict=strict)
                 lot_expired = [iid for iid in report['expired'] if target.get(iid) == sub_lot.id]
@@ -1481,7 +1534,8 @@ def _record_verif(lot: Lots | None, identity: str, now: datetime, verif: Verifs,
 
 
 def _complete_lots(group: list[Lots], scanned: list[Items], not_seen: list[Items], target: dict[str, str], today: date,
-                   strict: bool = False, checked: dict[str, list[str]] | None = None) -> set[str]:
+                   strict: bool = False, checked: dict[str, list[str]] | None = None,
+                   counts: dict[str, dict[str, int]] | None = None) -> set[str]:
     """Lots que les items scannes rendent complets (verif partielle). Un lot sans aucun item scanne n'est retenu
     que s'il ne contient rien : sinon tout son contenu serait signale manquant. Un rangement du stock n'a pas de
     contenu attendu : ses items sont ses attendus, il n'est complet que si tous ont ete scannes. Un item a
@@ -1500,13 +1554,19 @@ def _complete_lots(group: list[Lots], scanned: list[Items], not_seen: list[Items
                 fresh[destination][row] += units
     # un item a dechirer ou non consommable (passe hors lot) non scanne ne retient pas son lot
     holding = {item.location_id for item in not_seen if not item.pack.item_type.tear_off and not leaves_lot(item)}
-    checks = checks_by_lot(group, strict) if checked is not None else {}
+    tracked = checked is not None or counts is not None
+    checks = checks_by_lot(group, strict) if tracked else {}
+    needs = counted_needs(group, strict) if tracked else {}
     complete = set()
     for lot in group:
         if lot.id in holding and (lot.id not in touched or lot.lot_type.storage):
             continue
-        if checked is not None and not set(checks[lot.id]) <= set(checked.get(lot.id, ())):
-            continue  # un item a cocher ne l'est pas
+        lot_counts = (counts or {}).get(lot.id, {})
+        if tracked and not set(checks[lot.id]) <= set((checked or {}).get(lot.id, ())) | set(lot_counts):
+            continue  # un item a cocher ne l'est pas, ou un item compte ne l'est pas
+        if any(lot_counts.get(type_id, 0) < need for type_id, need in needs.get(lot.id, {}).items()
+               if type_id in lot_counts):
+            continue  # compte sous le minimum
         # un perime en trop ne retient pas le lot : seul compte le minimum d'items frais
         if all(fresh[lot.id][type_id] >= quantity for type_id, quantity in required[lot.id].items()):
             complete.add(lot.id)
@@ -2269,7 +2329,40 @@ def stock_status(soon_days: int = 30) -> list[dict[str, Any]]:
         }
         for row in queryset
     ]
+    rows += counted_stock_rows()
+    rows.sort(key=lambda row: row['name'].lower())
     return with_unit_totals(rows)
+
+
+def counted_stock_rows() -> list[dict[str, Any]]:
+    """Lignes de l'etat des stocks des items comptes (counted.py) : stock estime (dernier compte + receptions -
+    reassorts), et ce que les lots en contiennent a leur dernier compte (sinon ce qu'ils attendent)."""
+    types = list(ItemType.objects.filter(archived=False, counted=True).order_by('name'))
+    if not types:
+        return []
+    estimates = counted.stock_estimates([item_type.type for item_type in types])
+    in_lots: defaultdict[str, int] = defaultdict(int)
+    lots = list(Lots.objects.select_related('lot_type').filter(active=True, lot_type__storage=False))
+    preload = LotPreload(lots)
+    for lot in lots:
+        for requirement in lot_requirements(lot, preload):
+            if requirement.item_type.counted:
+                last = (lot.counts or {}).get(requirement.item_type_id)
+                in_lots[requirement.item_type_id] += requirement.quantity if last is None else last
+    rows = []
+    for item_type in types:
+        estimate = estimates.get(item_type.type)
+        rows.append({
+            'type': item_type.type, 'name': item_type.name, 'min_quantity': item_type.min_quantity,
+            'perissable': False, 'stock_fresh': estimate or 0, 'stock_expired': 0,
+            'lots_fresh': in_lots[item_type.type], 'lots_expired': 0, 'expiring_soon': 0, 'stock_expiring_soon': 0,
+            'lots_expiring_soon': 0, 'missing': 0, 'out': 0, 'loose': 0, 'is_group': False, 'unit': '', 'group': '',
+            'fills': 1, 'default_subtype': '',
+            # item compte : stock estime entre deux comptes a la main (None : jamais compte)
+            'counted': True, 'stock_estimate': estimate,
+            'stock_counted_at': item_type.stock_counted_at, 'stock_counted_by': item_type.stock_counted_by,
+        })
+    return rows
 
 
 STOCK_COUNTS = ('stock_fresh', 'stock_expired', 'lots_fresh', 'lots_expired', 'expiring_soon', 'stock_expiring_soon',

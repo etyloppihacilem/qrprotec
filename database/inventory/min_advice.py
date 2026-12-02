@@ -34,11 +34,11 @@ from collections import defaultdict
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
-from django.db.models import Min
+from django.db.models import Min, Q
 from django.utils import timezone
 
 from .journal import plural
-from .models import ItemMovement, ItemType, Lots, MovementKind, Verifs, qrprotec_setting
+from .models import CountKind, CountMovement, ItemMovement, ItemType, Lots, MovementKind, Verifs, qrprotec_setting
 
 if TYPE_CHECKING:
     from datetime import date
@@ -77,6 +77,13 @@ def weekly_uses(type_ids: set[str], groups: dict[str, tuple[str, int]], weeks: i
         group = groups.get(type_id)
         if group and group[0] in type_ids:
             counts[group[0]][index] += group[1]
+    # items comptes : la baisse du compte d'un lot d'une vérif a l'autre (counted.py)
+    used = CountMovement.objects.filter(kind=CountKind.USED, lot__isnull=False, at__date__gte=start, at__date__lt=end,
+                                        item_type_id__in=type_ids)
+    for type_id, at, delta in used.values_list('item_type_id', 'at', 'delta'):
+        index = (timezone.localtime(at).date() - start).days // 7
+        if 0 <= index < weeks:
+            counts[type_id][index] += -delta
     return {type_id: counts[type_id] for type_id in type_ids}
 
 
@@ -92,7 +99,7 @@ def biggest_lots() -> dict[str, tuple[int, str]]:
     for lot in lots:
         need: defaultdict[str, int] = defaultdict(int)
         for requirement in services.lot_requirements(lot, preload):
-            if requirement.optional or not requirement.item_type.physical:
+            if requirement.optional or not (requirement.item_type.physical or requirement.item_type.counted):
                 continue
             need[requirement.item_type_id] += requirement.quantity
             group = fills.get(requirement.item_type_id)
@@ -143,7 +150,7 @@ def advise(today: date | None = None) -> dict[str, Any]:
     haut : du stock immobilise, qui peut perimer), 'ok', ou 'none' (rien a recommander, pas de minimum)."""
     today = today or timezone.localdate()
     lead_days = qrprotec_setting('ORDER_LEAD_DAYS')
-    item_types = list(ItemType.objects.filter(archived=False, physical=True).order_by('name'))
+    item_types = list(ItemType.objects.filter(Q(physical=True) | Q(counted=True), archived=False).order_by('name'))
     by_id = {item_type.type: item_type for item_type in item_types}
     unit_groups = {item_type.type for item_type in item_types if item_type.unit}
     groups: dict[str, tuple[str, int]] = {}
