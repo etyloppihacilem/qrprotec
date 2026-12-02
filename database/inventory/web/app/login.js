@@ -266,12 +266,14 @@ function renderHomePage() {
   const posteQr = $('#home-poste-qr');
   posteQr.hidden = typeof posteQrAllowed !== 'function' || !posteQrAllowed();
   if (!posteQr.hidden && !posteQr.firstChild) posteQr.append(icon('qr'));
+  // tuiles masquees selon le role (sans connexion tout reste, chacun peut se connecter) : un secouriste n'a ni les
+  // Listes de matériel (les siennes sont dans « Départ ») ni la Gestion de la TECH, un chef pas la Gestion de la TECH
+  const role = state.user && state.user.role;
+  $('#tile-lists').hidden = role === 'normal';
   const stockTile = $('#tile-stock');
-  stockTile.classList.toggle('disabled', !!state.user && !canSeeStock());
-  stockTile.setAttribute('aria-disabled', String(!!state.user && !canSeeStock()));
-  $('#tile-stock-sub').textContent = !state.user ? 'Connexion requise' : canSeeStock() ? (state.tasks ? (state.tasks.count ? `${nb(state.tasks.count, 'tâche')} à faire` : 'Rien à faire')
-    : 'Tâches, stock et prévisions')
-    : 'Réservé gestion et admin';
+  stockTile.hidden = !!state.user && !canSeeStock();
+  $('#tile-stock-sub').textContent = !state.user ? 'Connexion requise' : state.tasks ? (state.tasks.count ? `${nb(state.tasks.count, 'tâche')} à faire` : 'Rien à faire')
+    : 'Tâches, stock et prévisions';
   const counts = state.reports && state.reports.counts;
   $('#tile-reports-sub').textContent = !state.user ? 'Connexion requise'
     : counts && isAdmin() && counts.new ? `${nb(counts.new, 'nouveau', 'nouveaux')} à traiter`
