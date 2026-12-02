@@ -792,6 +792,9 @@ class Lots(models.Model):
     # Sac de rechange : un lot d'un rangement (LotType.part_of, ex : un sac de soin du B+) se range toujours dans un
     # lot ; seul un sac de rechange peut rester libre (assemblage, remplacement d'un sac en panne)
     spare = models.BooleanField(default=False)
+    # Web, hors de la fiche du lot : nom seul, sans son type dessous (le nom le dit deja : « Sac PSE A »). Coche tout
+    # seul quand le nom donne au lot contient son type (type_in_name), modifiable a la main au poste
+    hide_type = models.BooleanField(default=False)
     # Cache dans la hierarchie de la vérif en cascade (ex : le B+ du VPS) : ses sous-lots y apparaissent comme s'ils
     # etaient directement dans son parent. Sans effet sur un lot qui attend ou contient des items lui-meme
     # (services.hidden_in_verif). La gestion affiche toujours la vraie hierarchie.
@@ -895,6 +898,11 @@ class Lots(models.Model):
             seen.add(lot.id)
             lot = lot.parent
         return chain
+
+    def type_in_name(self) -> bool:
+        """Le nom du lot contient deja sa nature (type, ou genre d'un rangement du stock), sans casse ni accents."""
+        kind = (self.storage_kind or STORAGE_KIND_DEFAULT) if self.lot_type.storage else self.lot_type.name
+        return bool(name_key(kind)) and name_key(kind) in name_key(self.name)
 
     def root(self) -> Lots:
         chain = self.ancestors()

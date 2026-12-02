@@ -519,6 +519,7 @@ def _lot_core(lot: Lots, today: date, items: list[Items] | None = None, preload:
         'replaces_name': lot.replaces.name if lot.replaces_id and preload is None else '',
         # sous-lot facultatif a la verif de son parent (services.optional_lot)
         'optional': optional_lot(lot),
+        'hide_type': lot.hide_type,  # web : pas de type sous le nom hors de la fiche (le nom le dit deja)
         'spare': lot.spare,  # sac de rechange (rangement libre, voir Lots.spare)
         'hidden_in_verif': lot.hidden_in_verif,  # case de la gestion (effet reel : 'hidden' des descendants)
         'is_sealed': lot.is_sealed,
@@ -729,7 +730,7 @@ def lot_global(lot: Lots, today: date) -> dict[str, Any] | None:
     rows = attention_order(rows)  # sous-lots a traiter en haut, sous leur parent
     keep = ('id', 'name', 'name_short', 'lot_type_name', 'storage', 'storage_kind', 'seal_required', 'parent', 'depth', 'is_sealed', 'sealed',
             'last_verif', 'last_verif_by', 'item_count', 'expired_count', 'revision_late_count', 'disinfection_late_count', 'complete', 'verif_recommended', 'state', 'effective',
-            'counted', 'optional', 'unusable', 'slots_missing', 'assembled', 'replaces_name', 'hidden', 'unplaced')
+            'counted', 'optional', 'unusable', 'hide_type', 'slots_missing', 'assembled', 'replaces_name', 'hidden', 'unplaced')
     summary.update({
         'id': root.id,
         'name': root.name,

@@ -107,6 +107,22 @@ class SealTests(ApiTestCase):
         code, body = self.call('GET', f'/api/lots/{self.lot.id}/')
         self.assertEqual(body['valid_until'], sooner.isoformat())
 
+    def test_hide_type_follows_name(self) -> None:
+        # case « nom seul » (web, hors de la fiche) : cochee toute seule quand le nom contient le type
+        code, body = self.call('POST', '/api/lots/', {'lot_type': 'sacpse', 'name': 'Sac pse C'})
+        self.assertEqual(code, 201)
+        self.assertTrue(body['hide_type'])
+        lot_id = body['id']
+        code, body = self.call('PATCH', f'/api/lots/{lot_id}/update/', {'name': 'Rouge 3'})
+        self.assertFalse(body['hide_type'])
+        # cochee ou decochee a la main : le choix l'emporte sur le nom
+        code, body = self.call('PATCH', f'/api/lots/{lot_id}/update/', {'name': 'Rouge 4', 'hide_type': True})
+        self.assertTrue(body['hide_type'])
+        code, body = self.call('PATCH', f'/api/lots/{lot_id}/update/', {'name': 'Sac PSE D', 'hide_type': False})
+        self.assertFalse(body['hide_type'])
+        code, rows = self.call('POST', '/api/lots/summary/', {}, local=False)
+        self.assertFalse(next(row for row in rows if row['id'] == lot_id)['hide_type'])
+
     def test_open_label_recommends_verif(self) -> None:
         self.fill_lot()
         sub_lot = Lots(lot_type=self.lot_type, name='Sac O2', name_short='O2', created_by='test', parent=self.lot)

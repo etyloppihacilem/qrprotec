@@ -852,6 +852,7 @@ class LotAdminWindow final : public AppWindow {
           edit_optional_     = lot_["optional"].boolean();
           edit_hidden_       = lot_["hidden_in_verif"].boolean();
           edit_spare_        = lot_["spare"].boolean();
+          edit_hide_type_    = lot_["hide_type"].boolean();
         } else {
           app.notify(result.error, true);
         }
@@ -1507,6 +1508,15 @@ class LotAdminWindow final : public AppWindow {
         ImGui::TextDisabled("Cochez au moins un emplacement.");
     }
 
+    // Le nom contient deja la nature du lot (type, ou genre d'un rangement du stock), sans casse ni accents (meme
+    // regle que Lots.type_in_name du serveur)
+    static bool type_in_name(const Json &lot, const std::string &name) {
+      const std::string kind = normalize_search(lot["storage"].boolean() && !lot["storage_kind"].str().empty()
+                                                    ? lot["storage_kind"].str()
+                                                    : lot["lot_type_name"].str());
+      return !kind.empty() && normalize_search(name).find(kind) != std::string::npos;
+    }
+
     // Onglet « Modifier le lot » : nom, rangement dans un autre lot, archivage
     void draw_lot_info(App &app) {
       const bool active = lot_["active"].boolean(true);
@@ -1514,7 +1524,12 @@ class LotAdminWindow final : public AppWindow {
       // libelle au-dessus de chaque champ, champs pleine largeur
       ImGui::TextUnformatted("Nom");
       ImGui::SetNextItemWidth(-FLT_MIN);
-      input_limited("##name", edit_name_, 64);
+      if (input_limited("##name", edit_name_, 64))
+        edit_hide_type_ = type_in_name(lot_, edit_name_); // la case suit le nom, decochable a la main ensuite
+      ImGui::Checkbox("Nom seul, sans le type dessous (web)", &edit_hide_type_);
+      ImGui::SameLine();
+      help_marker("Hors de la fiche du lot (État des lots, Départ, vérif), le web n'écrit pas le type sous le nom : "
+                  "le nom le dit déjà (ex : « Sac PSE A »). Cochée toute seule quand le nom contient le type.");
       const bool name_taken = active && name_taken_warning(app.catalog.lots, "id", edit_name_, selected_lot_, "Le lot");
       ImGui::TextUnformatted("Nom court (16 caractères, sur les petites étiquettes)");
       ImGui::SetNextItemWidth(-FLT_MIN);
@@ -1564,6 +1579,7 @@ class LotAdminWindow final : public AppWindow {
         Json body;
         body["name"]       = edit_name_;
         body["name_short"] = edit_short_;
+        body["hide_type"]  = edit_hide_type_;
         body["parent"]       = edit_parent_;
         body["key_location"] = edit_key_location_;
         if (storage && !lot_["storage_kind"].str().empty()) {
@@ -2558,6 +2574,7 @@ class LotAdminWindow final : public AppWindow {
     Json        lot_;
     std::string edit_name_;
     std::string edit_short_;
+    bool        edit_hide_type_ = false; // web : nom seul, sans le type dessous (Lots.hide_type)
     std::string edit_parent_;
     std::string edit_key_location_;
     std::string edit_storage_kind_;
