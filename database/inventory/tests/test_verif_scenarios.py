@@ -36,7 +36,7 @@ class VerifScenariosTests(TestCase):
             lot_type = LotType.objects.create(type=f'sc{index:04d}', name=data['id'], storage=data.get('storage', False))
             for code, quantity in data.get('requirements', {}).items():
                 LotRequirements.objects.create(lot_type=lot_type, item_type=types[code], quantity=quantity)
-            lot = Lots(lot_type=lot_type, name=f'{index:02d} {data["id"]}', name_short=data['id'][:8], created_by='test',
+            lot = Lots(lot_type=lot_type, name=f'{index:02d} {data["id"]}', created_by='test',
                        parent=lots.get(data.get('parent')))
             lot.save()
             lots[data['id']] = lot

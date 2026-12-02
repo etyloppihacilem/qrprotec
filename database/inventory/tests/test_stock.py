@@ -163,7 +163,7 @@ class MoveItemsRulesTests(ApiTestCase):
 
     def test_declared_name_only_from_stock_or_own_lot(self) -> None:
         self.call('PATCH', '/api/server-settings/', {'declared_identity': True})
-        other = Lots(lot_type=self.lot_type, name='Sac B', name_short='B', created_by='test')
+        other = Lots(lot_type=self.lot_type, name='Sac B', created_by='test')
         other.save()
         in_stock, elsewhere, here = self.create(self.compresses, self.today + timedelta(days=90), 3)
         Items.objects.filter(iid=elsewhere.iid).update(location=other)
@@ -433,7 +433,7 @@ class ForecastTests(ApiTestCase):
         self.assertEqual(event['level'], 'bad')
 
     def test_lot_consumption_and_sealed_transfer(self) -> None:
-        sealed = Lots(lot_type=self.lot_type, name='Scellé', name_short='S', created_by='test', is_sealed=True)
+        sealed = Lots(lot_type=self.lot_type, name='Scellé', created_by='test', is_sealed=True)
         sealed.save()
         soon = self.create(self.compresses, self.today + timedelta(days=45), 2)
         late = self.create(self.compresses, self.today + timedelta(days=400), 4)
@@ -547,11 +547,12 @@ class TypeRulesTests(ApiTestCase):
 
     def test_unique_lot_type(self) -> None:
         code, vps = self.call('POST', '/api/lot-types/', {'type': 'vpsxxx', 'name': 'VPS', 'unique': True,
-                                                          'name_short': 'autre', 'user': 'M001'})
+                                                          'user': 'M001'})
         self.assertEqual(code, 201)
         self.assertTrue(vps['unique'])
         lot = vps['created_lot']
-        self.assertEqual((lot['name'], lot['name_short'], lot['lot_type']), ('VPS', 'VPS', 'vpsxxx'))
+        self.assertEqual((lot['name'], lot['lot_type']), ('VPS', 'vpsxxx'))
+        self.assertNotIn('name_short', lot)  # plus de nom court : les etiquettes portent le nom complet
         self.assertEqual(vps['lot'], lot['id'])
         code, armoire = self.call('POST', '/api/lot-types/', {'type': 'armvp1', 'name': 'Armoire 1 VPS', 'unique': True,
                                                               'parent': lot['id']})
@@ -561,7 +562,6 @@ class TypeRulesTests(ApiTestCase):
         # le lot suit le nom du type
         code, body = self.call('PATCH', '/api/lot-types/vpsxxx/', {'name': 'VPS Paris'})
         self.assertEqual(Lots.objects.get(id=lot['id']).name, 'VPS Paris')
-        self.assertEqual(Lots.objects.get(id=lot['id']).name_short, 'VPS Paris')
         # archive avec son type (apres ses sous-lots)
         code, _ = self.call('PATCH', '/api/lot-types/vpsxxx/', {'archived': True})
         self.assertEqual(code, 400)
@@ -605,7 +605,7 @@ class TearOffTests(ApiTestCase):
     def test_partial_verif_ignores_torn_items(self) -> None:
         """Un lot qui ne contient qu'un sachet dechire peut etre valide par une verif partielle sans scan."""
         storage_type = LotType.objects.create(type='trousx', name='Trousse')
-        trousse = Lots(lot_type=storage_type, name='Trousse', name_short='T', created_by='test', parent=self.lot)
+        trousse = Lots(lot_type=storage_type, name='Trousse', created_by='test', parent=self.lot)
         trousse.save()
         sachet = self.create(self.serum, None, 1)[0]
         Items.objects.filter(iid=sachet.iid).update(location=trousse)
@@ -687,7 +687,7 @@ class NonConsumableTests(ApiTestCase):
 
     def test_missing_from_storage_is_missing(self) -> None:
         storage_type = LotType.objects.create(type='armoir', name='Armoire', storage=True)
-        armoire = Lots(lot_type=storage_type, name='Armoire', name_short='A', created_by='test')
+        armoire = Lots(lot_type=storage_type, name='Armoire', created_by='test')
         armoire.save()
         lecteur = self.create(self.glycemie, None, 1)[0]
         Items.objects.filter(iid=lecteur.iid).update(location=armoire)
@@ -1115,7 +1115,7 @@ class UnitGroupTests(ApiTestCase):
     def test_newcomers_fill_units(self) -> None:
         """Verif groupee de deux lots : les items venus du stock vont la ou il manque des unites."""
         self.require([{'type': 'compre', 'quantity': 2}, {'type': 'serphy', 'quantity': 50}])
-        other = Lots(lot_type=self.lot_type, name='Sac B', name_short='B', created_by='test')
+        other = Lots(lot_type=self.lot_type, name='Sac B', created_by='test')
         other.save()
         flacons = self.create(self.flacon, self.later, 1)
         sachets = self.create(self.sachet, self.later, 2)
@@ -1202,7 +1202,7 @@ class UnitGroupTests(ApiTestCase):
         LotType.objects.filter(type='sacpse').update(part_of=referentiel)
         LotRequirements.objects.filter(lot_type=self.lot_type).delete()
         LotRequirements.objects.create(lot_type=self.lot_type, item_type=dosette, quantity=4, location='Pochette')
-        bplus = Lots.objects.create(lot_type=referentiel, name='B+ 1', name_short='B+ 1', created_by='M001')
+        bplus = Lots.objects.create(lot_type=referentiel, name='B+ 1', created_by='M001')
         Lots.objects.filter(id=self.lot.id).update(parent=bplus)
         bplus.refresh_from_db()
         group = services.lot_distribution(bplus)[0]

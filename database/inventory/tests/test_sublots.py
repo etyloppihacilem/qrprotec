@@ -90,7 +90,7 @@ class SealTests(ApiTestCase):
     def test_sealed_valid_until_counts_sub_lots(self) -> None:
         # Etat des lots : un lot scelle affiche sa date limite, premiere peremption sous le scelle, sous-lots compris
         self.fill_lot()
-        sub_lot = Lots(lot_type=self.lot_type, name='Sac O2', name_short='O2', created_by='test', parent=self.lot)
+        sub_lot = Lots(lot_type=self.lot_type, name='Sac O2', created_by='test', parent=self.lot)
         sub_lot.save()
         sooner = self.today + timedelta(days=20)
         for item in self.create(self.compresses, sooner, 1):
@@ -122,10 +122,14 @@ class SealTests(ApiTestCase):
         self.assertFalse(body['hide_type'])
         code, rows = self.call('POST', '/api/lots/summary/', {}, local=False)
         self.assertFalse(next(row for row in rows if row['id'] == lot_id)['hide_type'])
+        # rangement du stock : jamais de « nom seul », son genre reste sous son nom
+        storage_type = LotType.objects.create(type='armoir', name='Armoire', storage=True)
+        armoire = Lots(lot_type=storage_type, name='Armoire 1', created_by='test', parent=Lots.stock())
+        self.assertFalse(armoire.type_in_name())
 
     def test_open_label_recommends_verif(self) -> None:
         self.fill_lot()
-        sub_lot = Lots(lot_type=self.lot_type, name='Sac O2', name_short='O2', created_by='test', parent=self.lot)
+        sub_lot = Lots(lot_type=self.lot_type, name='Sac O2', created_by='test', parent=self.lot)
         sub_lot.save()
         code, body = self.call('POST', f'/api/lots/{self.lot.id}/seal/', {'user': 'M001', 'force': True})
         open_code = body['seal_open_url'].split('c=')[1]

@@ -179,7 +179,7 @@ const lotKind = (lot) => (lot.storage_kind ? lot.storage_kind.charAt(0).toUpperC
   : lot.lot_type_name);
 // nature d'un lot hors de sa fiche : rien quand la case « nom seul » du lot est cochee (Lots.hide_type, cochee
 // toute seule quand le nom contient le type : « Sac PSE A ») ; la fiche du lot l'ecrit toujours
-const lotKindShown = (lot) => (lot.hide_type ? '' : lotKind(lot) || '');
+const lotKindShown = (lot) => (lot.hide_type && !lot.storage ? '' : lotKind(lot) || '');
 const ROLE_LABELS = { normal: 'Secouriste', chef: 'Chef', gestion: 'Gestion', admin: 'Administrateur' };
 // identite des operations sur un lot : le badge, sinon le nom declare (si le serveur l'autorise)
 const declared = () => !state.user && state.declaredAllowed && !!state.declaredName;

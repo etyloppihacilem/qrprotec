@@ -678,8 +678,7 @@ def sealed_pack_close(request: Request, pack_id: str) -> Response:
 def lot_types(request: Request) -> Response:
     """Types de lots, archives compris (champ archived).
 
-    Un type « lot unique » (ex : un VPS, une armoire du VPS) est cree avec son lot, du meme nom (nom court compris,
-    tronque a 16 caracteres) : `parent` (lot global) s'applique alors a ce lot, renvoye dans `created_lot`. Un rangement du stock est
+    Un type « lot unique » (ex : un VPS, une armoire du VPS) est cree avec son lot, du meme nom : `parent` (lot global) s'applique alors a ce lot, renvoye dans `created_lot`. Un rangement du stock est
     toujours un lot unique.
     """
     if request.method != 'GET':
@@ -710,7 +709,7 @@ def lot_types(request: Request) -> Response:
         lot = None
         if unique:
             ensure_name_free(Lots.objects.filter(active=True), name, 'Le lot')
-            lot = Lots(lot_type=lot_type, name=name, name_short=name[:16], created_by=identity)
+            lot = Lots(lot_type=lot_type, name=name, created_by=identity)
             if storage:
                 lot.storage_kind = storage_kind_value(data.get('storage_kind'))
                 lot.storage_location = ' '.join(str(data.get('storage_location') or '').split())[:200]
@@ -746,14 +745,12 @@ def lot_type_detail(request: Request, type_code: str) -> Response:
                 raise ApiError("Nom obligatoire")
             ensure_name_free(LotType.objects.exclude(type=lot_type.type), name, 'Le type de lot')
             if lot_type.unique:
-                # le lot d'un type unique porte le nom du type, nom court compris
+                # le lot d'un type unique porte le nom du type
                 for lot in lots:
                     if lot.name == lot_type.name:
                         ensure_name_free(Lots.objects.filter(active=True).exclude(id=lot.id), name, 'Le lot')
                         lot.name = name
-                        if lot.name_short == lot_type.name[:16]:
-                            lot.name_short = name[:16]
-                        lot.save(update_fields=['name', 'name_short'])
+                        lot.save(update_fields=['name'])
             lot_type.name = name
         if 'description' in data:
             lot_type.description = str(data['description'])
@@ -1200,7 +1197,6 @@ def lots(request: Request) -> Response:
     lot = Lots(
         lot_type=lot_type,
         name=name,
-        name_short=str(data.get('name_short', '') or name)[:16],
         key_location=str(data.get('key_location', '')).strip()[:128],
         created_by=operation_identity(request, data)[:32],
     )
@@ -1258,7 +1254,7 @@ def usual_key_location(lot_type: LotType) -> str:
     return places.most_common(1)[0][0] if places else ''
 
 
-def batch_plan(lot_type: LotType, count: int, base_name: str, base_short: str, sub_counts: list[tuple[str, int]]
+def batch_plan(lot_type: LotType, count: int, base_name: str, sub_counts: list[tuple[str, int]]
               ) -> list[dict[str, Any]]:
     """Noms proposes pour `count` lots de `lot_type` et leurs sous-lots : « B+ 3 », « Sac de soin B+ 3 »…
 
@@ -1272,15 +1268,14 @@ def batch_plan(lot_type: LotType, count: int, base_name: str, base_short: str, s
     plan = []
     for index in range(start, start + count):
         name = f'{base_name} {index}'
-        short = f'{base_short} {index}'[:16]
         sub_lots = []
         for code, number in sub_counts:
             sub = sub_types.get(code)
             for rank in range(1, number + 1 if sub else 1):
                 label = sub.name if number == 1 else f'{sub.name} {rank}'
                 sub_lots.append({'lot_type': code, 'lot_type_name': sub.name, 'name': f'{label} {name}',
-                                 'name_short': f'{label} {short}'[:16], 'key_location': key_locations[code]})
-        plan.append({'name': name, 'name_short': short, 'key_location': usual_key_location(lot_type),
+                                 'key_location': key_locations[code]})
+        plan.append({'name': name, 'key_location': usual_key_location(lot_type),
                      'sub_lots': sub_lots})
     return plan
 
@@ -1302,7 +1297,7 @@ def lots_batch(request: Request) -> Response:
     """Creation de plusieurs lots d'un type, avec leurs sous-lots, en une fois.
 
     `preview` : renvoie les sous-lots proposes (`sub_types`) et les noms prevus (`lots`) sans rien creer, a partir
-    de `count`, `name` (base des noms, le nom du type par defaut), `name_short` et `sub_lots` ([{lot_type, count}],
+    de `count`, `name` (base des noms, le nom du type par defaut) et `sub_lots` ([{lot_type, count}],
     les sous-lots proposes par defaut si absent). Sans `preview` : cree les `lots` donnes (noms eventuellement
     corriges a la main), tous ou aucun."""
     require_front(request, GESTION)
@@ -1317,7 +1312,6 @@ def lots_batch(request: Request) -> Response:
         if not 1 <= count <= BATCH_MAX:
             raise ApiError(f"Entre 1 et {BATCH_MAX} lots à la fois")
         base_name = str(data.get('name', '') or lot_type.name).strip()[:56] or lot_type.name
-        base_short = str(data.get('name_short', '') or base_name).strip()[:12]
         wanted = data.get('sub_lots')
         if isinstance(wanted, list):
             sub_counts = []
@@ -1334,7 +1328,7 @@ def lots_batch(request: Request) -> Response:
         for code, number in sub_counts:
             if number:
                 batch_lot_type(code)
-        return Response({'sub_types': sub_types, 'lots': batch_plan(lot_type, count, base_name, base_short,
+        return Response({'sub_types': sub_types, 'lots': batch_plan(lot_type, count, base_name,
                                                                     sub_counts)})
     wanted = data.get('lots')
     if not isinstance(wanted, list) or not wanted:
@@ -1356,8 +1350,7 @@ def lots_batch(request: Request) -> Response:
             raise ApiError(f"Le nom « {name} » est donné deux fois", status.HTTP_409_CONFLICT)
         seen.add(name_key(name))
         ensure_name_free(existing, name, 'Le lot')
-        lot = Lots(lot_type=row_type, name=name, name_short=str(row.get('name_short', '') or name).strip()[:16],
-                   key_location=str(row.get('key_location', '')).strip()[:128], created_by=who)
+        lot = Lots(lot_type=row_type, name=name, key_location=str(row.get('key_location', '')).strip()[:128], created_by=who)
         lot.hide_type = lot.type_in_name()
         return lot
 
@@ -1456,8 +1449,6 @@ def lot_update(request: Request, lot_id: str) -> Response:
         if name_key(name) != name_key(lot.name):
             ensure_name_free(Lots.objects.filter(active=True).exclude(id=lot.id), name, 'Le lot')
         lot.name = name
-    if 'name_short' in data:
-        lot.name_short = str(data['name_short'])[:16]
     hide_before = lot.hide_type
     if 'hide_type' in data:
         lot.hide_type = bool(data['hide_type'])
@@ -1502,8 +1493,6 @@ def lot_update(request: Request, lot_id: str) -> Response:
     changes = []
     if 'name' in data and old_name != lot.name:
         changes.append(f'renommé (ancien nom : {old_name})')
-    if 'name_short' in data:
-        changes.append('nom court')
     if lot.hide_type != hide_before:
         changes.append('web : nom seul' if lot.hide_type else 'web : type sous le nom')
     if 'parent' in data:

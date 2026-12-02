@@ -570,7 +570,6 @@ class LotAdminWindow final : public AppWindow {
       if (new_lot_type_ != batch_type_) {
         batch_type_ = new_lot_type_;
         batch_base_.clear();
-        batch_base_short_.clear();
         batch_subs_.clear();
         batch_rows_.clear();
         if (!new_lot_type_.empty())
@@ -618,7 +617,6 @@ class LotAdminWindow final : public AppWindow {
       body["count"]      = new_lot_count_;
       body["preview"]    = true;
       body["name"]       = batch_base_;
-      body["name_short"] = batch_base_short_;
       if (!default_subs) {
         Json subs = Json::array();
         for (const BatchSub &sub : batch_subs_) {
@@ -645,18 +643,16 @@ class LotAdminWindow final : public AppWindow {
         }
         batch_rows_.clear();
         for (const Json &lot : result.data["lots"].items()) {
-          batch_rows_.push_back({ type, "", lot["name"].str(), lot["name_short"].str(), lot["key_location"].str(), 0 });
+          batch_rows_.push_back({ type, "", lot["name"].str(), lot["key_location"].str(), 0 });
           for (const Json &sub : lot["sub_lots"].items())
             batch_rows_.push_back({ sub["lot_type"].str(), sub["lot_type_name"].str(), sub["name"].str(),
-                                    sub["name_short"].str(), sub["key_location"].str(), 1 });
+                                    sub["key_location"].str(), 1 });
         }
       });
     }
 
     void draw_batch(App &app) {
       if (input_limited("Nom de base", batch_base_, 56, "Le nom du type : « B+ » donne B+ 1, B+ 2…"))
-        load_batch(app, false);
-      if (input_limited("Nom court de base", batch_base_short_, 12, "Le nom de base"))
         load_batch(app, false);
       ImGui::TextUnformatted("Dans le lot");
       search_select("batch_parent", app.catalog.lots, "id", "name", new_lot_parent_, "Aucun : lots indépendants",
@@ -667,10 +663,9 @@ class LotAdminWindow final : public AppWindow {
       bool taken = false;
       std::set< std::string > seen;
       // colonnes elargissables a la souris (bord de l'en-tete), largeurs gardees dans imgui.ini
-      if (ImGui::BeginTable("batch_rows", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp
+      if (ImGui::BeginTable("batch_rows", 2, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp
                                                  | ImGuiTableFlags_Resizable)) {
         ImGui::TableSetupColumn("Nom", ImGuiTableColumnFlags_WidthStretch, 3.0f);
-        ImGui::TableSetupColumn("Nom court", ImGuiTableColumnFlags_WidthStretch, 2.0f);
         ImGui::TableSetupColumn("Emplacement de l'étiquette clé", ImGuiTableColumnFlags_WidthStretch, 3.0f);
         ImGui::TableHeadersRow();
         for (size_t index = 0; index < batch_rows_.size(); ++index) {
@@ -693,9 +688,6 @@ class LotAdminWindow final : public AppWindow {
           }
           ImGui::TableNextColumn();
           ImGui::SetNextItemWidth(-FLT_MIN);
-          input_limited("##short", row.short_name, 16);
-          ImGui::TableNextColumn();
-          ImGui::SetNextItemWidth(-FLT_MIN);
           input_limited("##key", row.key_location, 128);
           ImGui::PopID();
         }
@@ -716,7 +708,6 @@ class LotAdminWindow final : public AppWindow {
           Json item;
           item["lot_type"]     = row.type;
           item["name"]         = row.name;
-          item["name_short"]   = row.short_name;
           item["key_location"] = row.key_location;
           return item;
         };
@@ -786,7 +777,6 @@ class LotAdminWindow final : public AppWindow {
     void draw_single_lot(App &app) {
       input_limited("Nom", new_lot_name_, 64);
       const bool name_taken = name_taken_warning(app.catalog.lots, "id", new_lot_name_, "", "Le lot");
-      input_limited("Nom court (16 car.)", new_lot_short_, 16);
       ImGui::TextUnformatted("Dans le lot (sous-lot)");
       help_marker("Un sous-lot (ex : le sac d'O2 d'un B+, une armoire d'un VPS) a ses propres étiquettes et se vérifie "
                   "seul, ou avec les autres lots du même lot global. Le lot global est valide si tous ses lots le sont.");
@@ -806,7 +796,6 @@ class LotAdminWindow final : public AppWindow {
         Json body;
         body["lot_type"]   = new_lot_type_;
         body["name"]       = new_lot_name_;
-        body["name_short"] = new_lot_short_;
         body["parent"]       = new_lot_parent_;
         body["spare"]        = new_lot_parent_.empty() && new_lot_spare_;
         body["key_location"] = new_lot_key_location_;
@@ -821,7 +810,6 @@ class LotAdminWindow final : public AppWindow {
           if (print)
             preview_lot(app, result.data, !result.data["seal_required"].boolean());
           new_lot_name_.clear();
-          new_lot_short_.clear();
           new_lot_key_location_.clear();
           selected_lot_ = result.data["id"].str();
           lot_          = result.data;
@@ -843,7 +831,6 @@ class LotAdminWindow final : public AppWindow {
         if (result.ok) {
           lot_         = result.data;
           edit_name_   = lot_["name"].str();
-          edit_short_  = lot_["name_short"].str();
           edit_parent_ = lot_["parent"].str();
           edit_key_location_ = lot_["key_location"].str();
           edit_storage_kind_ = lot_["storage_kind"].str();
@@ -1526,14 +1513,13 @@ class LotAdminWindow final : public AppWindow {
       ImGui::SetNextItemWidth(-FLT_MIN);
       if (input_limited("##name", edit_name_, 64))
         edit_hide_type_ = type_in_name(lot_, edit_name_); // la case suit le nom, decochable a la main ensuite
-      ImGui::Checkbox("Nom seul, sans le type dessous (web)", &edit_hide_type_);
-      ImGui::SameLine();
-      help_marker("Hors de la fiche du lot (État des lots, Départ, vérif), le web n'écrit pas le type sous le nom : "
-                  "le nom le dit déjà (ex : « Sac PSE A »). Cochée toute seule quand le nom contient le type.");
+      if (!lot_["storage"].boolean()) { // rangement du stock : son genre (Armoire...) reste toujours sous le nom
+        ImGui::Checkbox("Nom seul, sans le type dessous (web)", &edit_hide_type_);
+        ImGui::SameLine();
+        help_marker("Hors de la fiche du lot (État des lots, Départ, vérif), le web n'écrit pas le type sous le nom : "
+                    "le nom le dit déjà (ex : « Sac PSE A »). Cochée toute seule quand le nom contient le type.");
+      }
       const bool name_taken = active && name_taken_warning(app.catalog.lots, "id", edit_name_, selected_lot_, "Le lot");
-      ImGui::TextUnformatted("Nom court (16 caractères, sur les petites étiquettes)");
-      ImGui::SetNextItemWidth(-FLT_MIN);
-      input_limited("##short", edit_short_, 16);
       ImGui::TextUnformatted("Rangé dans le lot");
       ImGui::SameLine();
       help_marker("Un sous-lot (ex : le sac d'O2 d'un B+, une armoire d'un VPS) a ses propres étiquettes et se vérifie "
@@ -1578,8 +1564,8 @@ class LotAdminWindow final : public AppWindow {
       if (primary_button("Enregistrer")) {
         Json body;
         body["name"]       = edit_name_;
-        body["name_short"] = edit_short_;
-        body["hide_type"]  = edit_hide_type_;
+        if (!lot_["storage"].boolean())
+          body["hide_type"] = edit_hide_type_;
         body["parent"]       = edit_parent_;
         body["key_location"] = edit_key_location_;
         if (storage && !lot_["storage_kind"].str().empty()) {
@@ -2027,13 +2013,12 @@ class LotAdminWindow final : public AppWindow {
       ImGui::EndDisabled();
       help_marker("Pour un lot qui n'existe qu'en un exemplaire (ex : le VPS, chacune de ses armoires) : le lot, du "
                   "même nom, est créé en même temps que le type, et aucun autre lot de ce type ne peut être créé. "
-                  "Son nom court est aussi le nom du type. Renommer le type renomme son lot, l'archiver archive "
+                  "Renommer le type renomme son lot, l'archiver archive "
                   "son lot.");
       draw_referentiel_fields(app);
       if (editing_lot_type_.empty()) {
         if (type_unique_) {
           ImGui::Indent();
-          ImGui::TextDisabled("Nom court du lot : le nom du type (tronqué à 16 caractères)");
           if (type_storage_) {
             storage_kind_field(app, "##new_storage_kind", type_storage_kind_);
             storage_location_field("##new_storage_location", type_storage_location_);
@@ -2573,7 +2558,6 @@ class LotAdminWindow final : public AppWindow {
     int         seen_lot_types_version_ = -1;
     Json        lot_;
     std::string edit_name_;
-    std::string edit_short_;
     bool        edit_hide_type_ = false; // web : nom seul, sans le type dessous (Lots.hide_type)
     std::string edit_parent_;
     std::string edit_key_location_;
@@ -2588,7 +2572,6 @@ class LotAdminWindow final : public AppWindow {
     std::string new_lot_key_location_;
     std::string new_lot_type_;
     std::string new_lot_name_;
-    std::string new_lot_short_;
     bool        print_new_ = true;
     // creation de plusieurs lots (et de leurs sous-lots) d'un coup
     struct BatchSub {
@@ -2597,7 +2580,7 @@ class LotAdminWindow final : public AppWindow {
       bool        rangement;
     };
     struct BatchRow {
-      std::string type, type_name, name, short_name, key_location;
+      std::string type, type_name, name, key_location;
       int         depth;
     };
     struct SlotRow {
@@ -2613,7 +2596,6 @@ class LotAdminWindow final : public AppWindow {
     int                    new_lot_count_ = 1;
     std::string             batch_type_;
     std::string             batch_base_;
-    std::string             batch_base_short_;
     std::vector< BatchSub > batch_subs_;
     std::vector< BatchRow > batch_rows_;
     std::string seal_number_;

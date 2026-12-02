@@ -35,7 +35,6 @@ std::vector< PlaceholderInfo > lot_placeholders() {
   return {
     { "lot_id", "Identifiant du lot", "sacpse00000001" },
     { "lot_name", "Nom du lot", "Sac PSE1 n°1" },
-    { "lot_short", "Nom court du lot", "PSE1-1" },
     { "lot_type", "Code du type de lot", "sacpse" },
     { "lot_type_name", "Nom du type de lot", "Sac PSE1" },
     { "lot_parent_name", "Lot qui contient ce lot (vide si aucun)", "B+ n°1" },

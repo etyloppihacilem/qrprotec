@@ -263,8 +263,7 @@ Créez aussi :
   `{{RANGEMENT}}` en majuscules) : « {{rangement}} du stock » donne « armoire du stock ».
 
 Un lot qui n'existe qu'en un exemplaire (le VPS, une armoire du VPS) n'a pas besoin d'un type puis
-d'un lot : cochez **Lot unique** à la création du type. Le lot, du même nom (nom court compris,
-limité à 16 caractères), est créé avec le type (avec son lot parent), et aucun autre lot de ce type
+d'un lot : cochez **Lot unique** à la création du type. Le lot, du même nom, est créé avec le type (avec son lot parent), et aucun autre lot de ce type
 ne peut être créé. Renommer le
 type renomme son lot ; l'archiver archive son lot.
 
@@ -309,7 +308,7 @@ gestion et admin.
 Collez la publique à l'extérieur, rangez l'étiquette clé à l'intérieur (ou dans le classeur des
 responsables pour les lots sensibles). Tant que le nom déclaré sans badge n'est pas autorisé
 (Réglages > Règles du serveur), l'étiquette clé ne sert à rien de plus que la publique : l'aperçu ne
-propose alors que la publique (le bouton d'impression directe « clé » reste disponible). Le **nom court** apparaît sur les petites étiquettes. Un
+propose alors que la publique (le bouton d'impression directe « clé » reste disponible).Un
 rangement du stock n'a que son **étiquette de rangement**, à coller à l'intérieur.
 
 ## Étape 7 — Étiqueter le matériel existant (la transition)

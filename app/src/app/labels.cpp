@@ -104,7 +104,8 @@ Parameters lot_parameters(const Json &lot) {
   Parameters parameters;
   parameters["lot_id"]          = lot["id"].str();
   parameters["lot_name"]        = lot["name"].str();
-  parameters["lot_short"]       = lot["name_short"].str();
+  // ancien nom court (supprime) : un modele perso qui l'utilise encore imprime le nom complet
+  parameters["lot_short"]       = lot["name"].str();
   parameters["lot_type"]        = lot["lot_type"].str();
   parameters["lot_type_name"]   = lot["lot_type_name"].str();
   // lot global et chemin (sous-lots) : path va du lot global au parent direct

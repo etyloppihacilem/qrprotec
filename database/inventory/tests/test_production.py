@@ -73,7 +73,7 @@ class ConcurrencyTests(TransactionTestCase):
     def test_simultaneous_verifs_all_saved(self) -> None:
         lots, requests = [], []
         for number in range(6):
-            lot = Lots(lot_type=self.lot_type, name=f'Sac {number}', name_short=f'S{number}', created_by='test')
+            lot = Lots(lot_type=self.lot_type, name=f'Sac {number}', created_by='test')
             lot.save()
             items = self.create(self.compresses, self.today + timedelta(days=100), 2)
             lots.append(lot)
@@ -178,9 +178,9 @@ class QueryCountTests(ApiTestCase):
 
     def add_lots(self, count: int) -> None:
         for index in range(count):
-            parent = Lots(lot_type=self.lot_type, name=f'Global {index}', name_short='G', created_by='test')
+            parent = Lots(lot_type=self.lot_type, name=f'Global {index}', created_by='test')
             parent.save()
-            child = Lots(lot_type=self.lot_type, name=f'Sous-lot {index}', name_short='S', created_by='test', parent=parent)
+            child = Lots(lot_type=self.lot_type, name=f'Sous-lot {index}', created_by='test', parent=parent)
             child.save()
             items = self.create(self.compresses, self.today + timedelta(days=100), 2)
             services.perform_verif(child, [item.iid for item in items], 'M:P001')
