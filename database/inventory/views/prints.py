@@ -112,12 +112,13 @@ def label_prints_poste(request: Request) -> Response:
 @handle_errors
 def label_prints_send(request: Request) -> Response:
     """Front d'un autre ordinateur (API distante, cle de front) : « Imprimer » envoie au poste les etiquettes deja
-    rendues {"title", "labels": [{description, width, height, ppm, bits}]}. Le poste principal (API locale, ou cle marquee
-    poste) les imprime depuis sa fenetre « Impressions en attente »."""
+    rendues {"title", "labels": [{description, width, height, ppm, bits}], "launch"}. Le poste principal (API locale, ou
+    cle marquee poste) les imprime depuis sa fenetre « Impressions en attente » ; avec "launch" (case « Imprimer
+    automatiquement » de cet ordinateur), tout seul, comme une file lancee a distance."""
     require_poste(request)
     row = _label_print_call(label_prints.create_labels, front_identity(request),
                             getattr(request, 'qrprotec_front', ''), request.data.get('title', ''),
-                            request.data.get('labels'))
+                            request.data.get('labels'), request.data.get('launch') is True)
     return Response(label_prints.print_dict(row), status=status.HTTP_201_CREATED)
 
 

@@ -279,6 +279,14 @@ marquée poste) ouvre `/ws/label-prints` dès qu'il voit une nouvelle demande da
 `hub.changed()`, qui signale `{"type": "changed"}` une fois la transaction validée : le poste relit la file
 aussitôt, par l'API habituelle. Le poste ferme le WebSocket après 15 min sans nouvelle impression.
 
+Un autre ordinateur (clé de front) qui envoie ses étiquettes au poste se connecte au même WebSocket, dans
+les mêmes conditions (15 min après chaque envoi, ou case « Imprimer automatiquement » cochée). Le serveur
+lui dit si le poste principal est connecté (`hello` avec `poste`, puis `{"type": "poste", "live": bool}`).
+Avec la case cochée, ses envois (`POST /api/label-prints/send/` avec `"launch": true`) sont créés déjà
+lancés (`launch_requested`) : le poste les imprime dès le signal. Tant qu'un autre ordinateur est connecté,
+`/api/label-prints/pending/` répond `live: true` et le poste ouvre son WebSocket sans attendre une nouvelle
+demande.
+
 ## Suivi des vérifs en direct
 
 `live.py` réutilise la même implémentation WebSocket. La page de scan ouvre `/ws/live/scanner` et
