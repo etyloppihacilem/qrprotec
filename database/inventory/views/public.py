@@ -1555,7 +1555,24 @@ def forecast_params(params: dict[str, Any] | QueryDict) -> dict[str, int | None]
 def stock_forecast_summary(request: Request) -> Response:
     """Previsions de stock en lecture seule pour le front web, reservees aux roles gestion et admin (badge)."""
     badge_user(request, (Role.GESTION, Role.ADMIN))
-    return Response(forecast.forecast(**forecast_params(request.data)))
+    return Response({**forecast.forecast(**forecast_params(request.data)), 'min_advice': min_advice.advise()})
+
+
+@api_view(['POST'])
+@handle_errors
+def min_advice_apply(request: Request) -> Response:
+    """Minimum en stock recommande applique depuis le web (« Minimums recommandés » des Prévisions, gestion et admin) :
+    {"user", "type", "min_quantity"}. Le poste passe par PATCH /api/item-types/<type>/."""
+    user = badge_user(request, GESTION)
+    item_type = get_object_or_404(ItemType, type=str(request.data.get('type', '')))
+    value = parse_int(request.data.get('min_quantity'), 'min_quantity', 0, 1000000)
+    before = item_type.min_quantity
+    item_type.min_quantity = value
+    item_type.save(update_fields=['min_quantity'])
+    journal.record(OperationKind.CATALOG, format_identity_verified(user.matricule),
+                   f"type d'item modifié : {item_type} (stock minimum {before} → {value}, recommandé)",
+                   type=item_type.type, fields=['min_quantity'])
+    return Response(min_advice.advise())
 
 
 @api_view(['POST'])

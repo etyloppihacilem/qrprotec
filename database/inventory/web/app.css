@@ -1191,6 +1191,8 @@ dialog.order-explain { width: min(96vw, 680px); max-height: calc(var(--app-h) * 
 .order-explain-title { margin: 4px 0; font-size: 1.05rem; }
 .order-why { margin: 6px 0 10px; padding-left: 1.2em; }
 .order-why li { margin: 3px 0; }
+.min-row { cursor: pointer; }
+.min-why li { margin: 8px 0; }
 dialog.order-explain h3 { margin: 12px 0 2px; font-size: 1rem; }
 dialog.order-explain .legend { row-gap: 2px; }
 .order-explain-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0 12px; }

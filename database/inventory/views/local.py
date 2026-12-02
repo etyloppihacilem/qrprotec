@@ -608,7 +608,7 @@ def stock(request: Request) -> Response:
 @api_view(['GET'])
 @handle_errors
 def stock_forecast(request: Request) -> Response:
-    return Response(forecast.forecast(**forecast_params(request.query_params)))
+    return Response({**forecast.forecast(**forecast_params(request.query_params)), 'min_advice': min_advice.advise()})
 
 
 @api_view(['POST'])

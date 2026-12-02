@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstdio>
 #include <map>
 #include <set>
 #include <sstream>
@@ -326,6 +327,9 @@ class InventoryWindow final : public AppWindow {
         orders += row["order"].is_object() ? 1 : 0;
       const std::string orders_tab    = "Commandes (" + std::to_string(orders) + ")###orders";
       const std::string transfers_tab = "Transferts (" + std::to_string(forecast["transfers"].size()) + ")###transfers";
+      const int         low_minimums  = forecast["min_advice"]["low"].integer();
+      const std::string minimums_tab  = low_minimums > 0 ? "Minimums (" + std::to_string(low_minimums) + ")###minimums"
+                                                         : std::string("Minimums###minimums");
       const ImGuiTabItemFlags stock_flags = selected("stock") | selected("projection");
       if (tab_item("État du stock", stock_flags)) {
         draw_stock_toolbar(app);
@@ -348,6 +352,11 @@ class InventoryWindow final : public AppWindow {
       if (tab_item(transfers_tab.c_str(), selected("transfers"))) {
         draw_stock_toolbar(app);
         draw_transfers(app);
+        ImGui::EndTabItem();
+      }
+      if (tab_item(minimums_tab.c_str(), selected("minimums"))) {
+        draw_stock_toolbar(app);
+        draw_min_advice(app);
         ImGui::EndTabItem();
       }
     }
@@ -822,6 +831,18 @@ class InventoryWindow final : public AppWindow {
       ImGui::InputInt(form_unit_on_ && !form_unit_.empty() ? ("Quantité minimale en stock (" + form_unit_ + ")").c_str()
                                     : "Quantité minimale en stock",
                       &form_min_);
+      if (const Json *advice = editing_type_.empty() ? nullptr : min_advice_of(app, editing_type_);
+          advice && (*advice)["status"].str() != "none") {
+        ImGui::SameLine();
+        ImGui::TextDisabled("recommandé : %s", with_unit(*advice, (*advice)["recommended"].integer()).c_str());
+        if ((*advice)["recommended"].integer() != form_min_) {
+          ImGui::SameLine();
+          if (small_button("Utiliser"))
+            form_min_ = (*advice)["recommended"].integer();
+        }
+        ImGui::SameLine();
+        help_marker(((*advice)["summary"].str() + "\nDétail : Stock > Minimums.").c_str());
+      }
       ImGui::EndDisabled();
       ImGui::BeginDisabled(form_to_check_ || form_unit_on_);
       ImGui::SetNextItemWidth(150.0f);
@@ -2747,6 +2768,107 @@ class InventoryWindow final : public AppWindow {
     }
 
     // ---- Transferts : echanges entre lots pour utiliser les items avant leur peremption ----
+    // Minimums en stock recommandes d'apres la consommation (serveur : min_advice.py, phrases comprises) : trop bas et
+    // trop hauts d'abord, avec leurs raisons depliables et « Appliquer » ; les adaptes replies en bas.
+    static const Json *min_advice_of(const App &app, const std::string &type) {
+      for (const Json &row : app.catalog.forecast["min_advice"]["types"].items())
+        if (row["type"].str() == type)
+          return &row;
+      return nullptr;
+    }
+
+    static std::string with_unit(const Json &row, int value) {
+      const std::string unit = row["unit"].str();
+      return std::to_string(value) + (unit.empty() ? "" : " " + unit);
+    }
+
+    void draw_min_row(App &app, const Json &row) {
+      ImGui::PushID(row["type"].str().c_str());
+      ImGui::Separator();
+      const std::string status = row["status"].str();
+      const ImVec4      color  = status == "low" ? colors::red : status == "high" ? colors::orange : colors::green;
+      ImGui::TextUnformatted(row["name"].str().c_str());
+      ImGui::SameLine();
+      ImGui::TextColored(color, "%s", status == "low" ? "· trop bas" : status == "high" ? "· trop haut" : "· adapté");
+      ImGui::Text("Minimum actuel %s, recommandé %s", with_unit(row, row["current"].integer()).c_str(),
+                  with_unit(row, row["recommended"].integer()).c_str());
+      if (row["recommended"].integer() != row["current"].integer()) {
+        ImGui::SameLine();
+        if (small_button(("Mettre à " + with_unit(row, row["recommended"].integer())).c_str())) {
+          Json body = Json::object();
+          body["min_quantity"] = row["recommended"].integer();
+          const std::string name = row["name"].str();
+          app.api.patch("/api/item-types/" + url_encode(row["type"].str()) + "/", body,
+                        [&app, name](const ApiResult &result) {
+                          app.notify(result.ok ? name + " : minimum en stock mis à jour." : result.error, !result.ok);
+                          app.refresh_item_types();
+                          app.refresh_forecast();
+                        });
+        }
+      }
+      ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+      ImGui::TextWrapped("%s", row["summary"].str().c_str());
+      ImGui::PopStyleColor();
+      if (ImGui::TreeNode("Pourquoi ce minimum ?")) {
+        if (!row["advice"].str().empty())
+          ImGui::TextWrapped("%s", row["advice"].str().c_str());
+        for (const Json &reason : row["reasons"].items()) {
+          char value[32];
+          std::snprintf(value, sizeof value, "%g", reason["value"].num());
+          std::string number = value;
+          std::replace(number.begin(), number.end(), '.', ',');
+          const std::string head = reason["label"].str() + " : " + number;
+          if (!reason["decides"].boolean())
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+          ImGui::Bullet();
+          ImGui::TextWrapped("%s. %s", head.c_str(), reason["text"].str().c_str());
+          if (!reason["decides"].boolean())
+            ImGui::PopStyleColor();
+        }
+        ImGui::TextDisabled("Minimum = retard de livraison + aléas + marge de secours, jamais moins que de quoi "
+                            "refaire le lot qui en contient le plus.");
+        ImGui::TreePop();
+      }
+      ImGui::PopID();
+    }
+
+    void draw_min_advice(App &app) {
+      const Json &advice = app.catalog.forecast["min_advice"];
+      if (!advice["types"].is_array()) {
+        ImGui::TextDisabled(app.catalog.loading_forecast ? "Chargement des prévisions..." : "Prévisions non chargées.");
+        return;
+      }
+      const std::string intro = "Le minimum en stock qui évite de tomber en rade avant la livraison, avec une marge "
+                                "de secours en cas de surcharge opérationnelle (consommation mesurée sur "
+                                + nb(advice["weeks"].integer(), "semaine")
+                                + "). Une commande est recommandée quand le stock va passer sous ce minimum.";
+      ImGui::TextWrapped("%s", intro.c_str());
+      std::vector< const Json * > rows, ok;
+      for (const Json &row : advice["types"].items()) {
+        if (row["status"].str() == "none" || !search_matches(filter_, row["name"].str()))
+          continue;
+        (row["status"].str() == "ok" ? ok : rows).push_back(&row);
+      }
+      std::stable_sort(rows.begin(), rows.end(), [](const Json *a, const Json *b) {
+        return ((*a)["status"].str() == "low") > ((*b)["status"].str() == "low");
+      });
+      if (!ImGui::BeginChild("minimums"))
+        return ImGui::EndChild();
+      if (rows.empty())
+        ImGui::TextDisabled("Tous les minimums sont adaptés à la consommation.");
+      for (const Json *row : rows)
+        draw_min_row(app, *row);
+      if (!ok.empty()) {
+        ImGui::Separator();
+        if (ImGui::TreeNode(("Minimums adaptés (" + std::to_string(ok.size()) + ")###min_ok").c_str())) {
+          for (const Json *row : ok)
+            draw_min_row(app, *row);
+          ImGui::TreePop();
+        }
+      }
+      ImGui::EndChild();
+    }
+
     void draw_transfers(App &app) {
       const Json &transfers = app.catalog.forecast["transfers"];
       ImGui::TextWrapped("Items qui périmeraient sans servir là où ils sont. On les met là où ils seront utilisés "

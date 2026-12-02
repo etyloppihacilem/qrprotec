@@ -40,9 +40,11 @@ from django.utils import timezone
 from . import consumables
 from . import forecast as stock_forecast
 from . import label_prints
+from . import min_advice
 from . import order_explain
 from . import serializers as ser
 from . import services
+from . import storage_checks
 from .idendity import format_identity_verified, identity_name
 from .journal import plural
 from .models import (
@@ -64,8 +66,8 @@ CATEGORIES = [
     ('revisions', 'Révisions et désinfections', 'Matériel à réviser ou à désinfecter, en retard ou dans les 30 '
                                                 'jours.'),
     ('stock_verif', 'Vérifs du stock', 'Beaucoup de sorties d\'un rangement (ou du stock sans rangement) depuis sa '
-                                       'dernière vérif : au retour, chaque item est remis à sa place, une vérif de '
-                                       'temps en temps contrôle qu\'il y est bien.'),
+                                       'dernière vérif, ou délai passé (de 1 à 6 mois, plus court quand il en sort '
+                                       'beaucoup) : une vérif contrôle que chaque item est bien à sa place.'),
     ('orders', 'Commandes', 'Commandes à passer dans les 30 jours pour ne pas passer sous le minimum (prévisions). '
                             'Cochez « Commandé » une fois passée : elle attend sa livraison et se clôt à la réception.'),
     ('transfers', 'Déplacements', 'Échanges qui évitent de laisser périmer du matériel dans les 30 jours (prévisions).'),
@@ -268,12 +270,15 @@ def _revision_tasks(today: date) -> list[dict[str, Any]]:
     return tasks
 
 
-def _stock_verif_tasks() -> list[dict[str, Any]]:
-    """Sorties du stock (a la main ou par une liste de materiel) depuis la derniere verif du stock, par lieu : le
-    stock hors rangement, ou chaque rangement (sa propre verif compte aussi). Au retour d'une liste, chaque item est
-    remis dans le rangement d'ou il est sorti (on fait confiance aux secouristes) : la vérif n'est proposee qu'au bout
-    de ServerSettings.storage_verif_outings sorties (une sortie : les items sortis ensemble, liste ou sortie a la
-    main), sinon c'est beaucoup de travail pour le TECH (Hippolyte, 2026-11-11)."""
+def _stock_verif_tasks(today: date) -> list[dict[str, Any]]:
+    """Verifs du stock, par lieu : le stock hors rangement, ou chaque rangement (sa propre verif compte aussi). Deux
+    raisons, une seule tache par lieu :
+    - les sorties (a la main ou par une liste de materiel) depuis la derniere verif. Au retour d'une liste, chaque
+      item est remis dans le rangement d'ou il est sorti (on fait confiance aux secouristes) : la vérif n'est
+      proposee qu'au bout de ServerSettings.storage_verif_outings sorties (une sortie : les items sortis ensemble,
+      liste ou sortie a la main), sinon c'est beaucoup de travail pour le TECH (Hippolyte, 2026-11-11) ;
+    - le delai depuis la derniere verif, d'apres ce qui sort du lieu (storage_checks : de 1 a 6 mois, Hippolyte,
+      2026-12-03)."""
     threshold = max(1, ServerSettings.get().storage_verif_outings)
     last_stock = Verifs.objects.filter(lot__isnull=True).aggregate(last=Max('datetime'))['last']
     outs = ItemMovement.objects.select_related('item_type', 'from_lot__lot_type').filter(kind=MovementKind.OUT)
@@ -287,27 +292,41 @@ def _stock_verif_tasks() -> list[dict[str, Any]]:
         if lot is not None and lot.last_verif and move.at <= lot.last_verif:
             continue
         by_place[lot.id if lot else None].append(move)
+    checks = {check.lot.id if check.lot else None: check for check in storage_checks.schedule(today)}
     lots = {lot.id: lot for lot in Lots.objects.filter(id__in=[key for key in by_place if key])}
+    lots.update({key: check.lot for key, check in checks.items() if check.lot is not None})
     tasks = []
-    for place, moves in by_place.items():
+    for place in sorted(set(by_place) | set(checks), key=lambda key: (key is not None, key or '')):
+        moves = by_place.get(place, [])
         outings = len({move.at for move in moves})
-        if outings < threshold:
+        check = checks.get(place)
+        late = check is not None and check.due <= today
+        if outings < threshold and not late:
             continue
         lot = lots.get(place)
-        counts = Counter(move.item_type.name for move in moves)
-        summary = ', '.join(f'{count} × {name}' for name, count in counts.most_common(4))
-        if len(counts) > 4:
-            summary += f" et {plural(len(counts) - 4, 'autre type', 'autres types')}"
-        people = sorted({identity_name(move.by) for move in moves if move.by})
-        last = (lot.last_verif if lot and lot.last_verif and (not last_stock or lot.last_verif > last_stock)
-                else last_stock)
-        since = f'depuis la dernière vérif ({_day(last)})' if last else 'et jamais vérifié'
-        detail = (f"{plural(outings, 'sortie')} {since}, {plural(len(moves), 'item sorti', 'items sortis')} : "
-                  f"{summary}")
-        if people:
-            detail += ' · par ' + ', '.join(people[:3]) + ('…' if len(people) > 3 else '')
-        tasks.append(task('stock_verif', 'warn', f'Vérifier {lot.name}' if lot else 'Vérifier le stock', detail,
-                          moves[-1].at, 'lot' if lot else 'stock', lot=place, sort=-outings))
+        parts = []
+        if outings >= threshold:
+            counts = Counter(move.item_type.name for move in moves)
+            summary = ', '.join(f'{count} × {name}' for name, count in counts.most_common(4))
+            if len(counts) > 4:
+                summary += f" et {plural(len(counts) - 4, 'autre type', 'autres types')}"
+            people = sorted({identity_name(move.by) for move in moves if move.by})
+            last = (lot.last_verif if lot and lot.last_verif and (not last_stock or lot.last_verif > last_stock)
+                    else last_stock)
+            since = f'depuis la dernière vérif ({_day(last)})' if last else 'et jamais vérifié'
+            detail = (f"{plural(outings, 'sortie')} {since}, {plural(len(moves), 'item sorti', 'items sortis')} : "
+                      f"{summary}")
+            if people:
+                detail += ' · par ' + ', '.join(people[:3]) + ('…' if len(people) > 3 else '')
+            parts.append(detail)
+        if late and check is not None:
+            when = (f'dernière vérif le {_day(check.last)}' if check.last else 'jamais vérifié')
+            parts.append(f'vérif à faire {check.why()} ({when})')
+        level = 'warn' if outings >= threshold else 'info'
+        date = moves[-1].at if moves else check.due if check else None
+        tasks.append(task('stock_verif', level, f'Vérifier {lot.name}' if lot else 'Vérifier le stock',
+                          ' · '.join(parts), date, 'lot' if lot else 'stock', lot=place,
+                          sort=(-outings, (check.due - today).days if check else 0)))
     return tasks
 
 
@@ -363,6 +382,21 @@ def order_dict(order: StockOrder, today: date, expected: dict[int, date] | None 
     return {'id': order.id, 'type': order.item_type_id, 'name': order.item_type.name, 'quantity': order.quantity,
             'received': order.received, 'placed': _iso(order.placed), 'placed_by': identity_name(order.placed_by),
             'days': days, 'late': late, 'supplier': supplier}
+
+
+def _min_tasks(today: date) -> list[dict[str, Any]]:
+    """Minimums en stock trop bas d'apres la consommation (min_advice) : une seule tache pour tous les types, a revoir
+    dans les Prévisions (« Minimums recommandés », avec les raisons de chaque minimum)."""
+    rows = [row for row in min_advice.advise(today)['types'] if row['status'] == 'low']
+    if not rows:
+        return []
+    names = [f"{row['name']} {row['current']} → {row['recommended']}" + (f" {row['unit']}" if row['unit'] else '')
+             for row in rows]
+    detail = ', '.join(names[:4]) + (f" et {plural(len(names) - 4, 'autre')}" if len(names) > 4 else '')
+    title = (f"Relever le minimum en stock de {rows[0]['name']}" if len(rows) == 1 else
+             f"Relever les minimums en stock ({len(rows)} types)")
+    return [task('orders', 'info', title, f'{detail} · trop bas pour la consommation : risque de tomber en rade '
+                 '(Prévisions > Minimums recommandés)', None, 'forecast', sort=today.toordinal() + 10000)]
 
 
 def _forecast_tasks(today: date, orders: dict[str, list[StockOrder]]) -> list[dict[str, Any]]:
@@ -534,8 +568,8 @@ def todo(today: date | None = None, consumables_tasks: bool = False) -> dict[str
     lots = Lots.objects.select_related('lot_type').filter(active=True).order_by('lot_type__name', 'name')
     rows = ser.lot_list(lots, today=today)
     orders = open_orders()
-    tasks = (_report_tasks() + _lot_tasks(rows, today) + _revision_tasks(today) + _stock_verif_tasks()
-             + _forecast_tasks(today, orders) + (_consumable_tasks(today) if consumables_tasks else [])
+    tasks = (_report_tasks() + _lot_tasks(rows, today) + _revision_tasks(today) + _stock_verif_tasks(today)
+             + _forecast_tasks(today, orders) + _min_tasks(today) + (_consumable_tasks(today) if consumables_tasks else [])
              + _periodic_tasks(today) + _unsorted_tasks())
     rank = {key: index for index, (key, _, _) in enumerate(CATEGORIES)}
     tasks.sort(key=lambda row: (rank[row['category']], LEVEL_ORDER[row['level']], row['_sort']))
@@ -564,6 +598,7 @@ EVENT_KINDS = {
     'lot_key': 'Étiquette clé',
     'badge': 'Badge',
     'order': 'Commande',
+    'storage_verif': 'Vérif du stock',
 }
 EVENT_LEVEL_ORDER = {'bad': 0, 'warn': 1, 'soon': 2, 'info': 3}
 
@@ -716,6 +751,21 @@ def _order_events(today: date, days: int) -> list[dict[str, Any]]:
     return result
 
 
+def _storage_verif_events(today: date, days: int) -> list[dict[str, Any]]:
+    """Prochaine vérif de chaque rangement (et du stock sans rangement) d'apres ce qui en sort (storage_checks), dans
+    l'horizon. En retard : aussi une tache (Vérifs du stock)."""
+    limit = today + timedelta(days=days)
+    rows = []
+    for check in storage_checks.schedule(today):
+        if check.due > limit:
+            continue
+        when = f"dernière le {_day(check.last)}" if check.last else 'jamais vérifié'
+        rows.append(event('storage_verif', check.due, today, check.name, f'{check.why()} · {when}',
+                          'warn' if check.due < today else None, 'lot' if check.lot else 'stock',
+                          lot=check.lot.id if check.lot else None))
+    return rows
+
+
 def events(today: date | None = None, days: int = EVENTS_DAYS) -> dict[str, Any]:
     """Evenements a venir sur `days` jours, separes des taches : revisions et desinfections (en retard d'abord),
     listes de materiel prevues, etiquettes cles et badges qui expirent, commandes recommandees. Un evenement par
@@ -726,7 +776,7 @@ def events(today: date | None = None, days: int = EVENTS_DAYS) -> dict[str, Any]
     lots = Lots.objects.select_related('lot_type').filter(active=True).order_by('lot_type__name', 'name')
     rows = ser.lot_list(lots, today=today)
     result = (_maintenance_events(today, days) + _lot_disinfection_events(today, days) + _list_events(today, days)
-              + _expiry_key_events(today, days) + _order_events(today, days))
+              + _expiry_key_events(today, days) + _order_events(today, days) + _storage_verif_events(today, days))
     kind_rank = {key: index for index, key in enumerate(EVENT_KINDS)}
     result.sort(key=lambda row: (row['date'], EVENT_LEVEL_ORDER[row['level']], kind_rank[row['kind']],
                                  row['title']))
