@@ -111,16 +111,18 @@ void App::update_snap_drag(AppWindow *moving) {
       moving->snap_h = moving->snap_v = 0;
     }
     snap_drag_restored_ = true;
-    // zone sous la souris : bord (moitie) ou coin (quart, le long du bord sur un cinquieme de l'ecran)
+    // zone sous la souris : bord (moitie) ou coin (quart, le long du bord sur un cinquieme de l'ecran). Seulement la
+    // souris collee au bord meme de l'ecran (en haut : sur la barre de menu ou juste dessous), pour qu'une fenetre
+    // simplement placee pres d'un bord ne soit pas rangee
     ImVec2 origin, work;
     work_area(origin, work);
-    const ImVec2 mouse  = ImGui::GetIO().MousePos;
-    const float  edge   = ImGui::GetFontSize() * 1.5f;
+    const ImVec2 mouse    = ImGui::GetIO().MousePos;
+    const float  edge     = 3.0f;
     const float  corner_w = work.x * 0.2f, corner_h = work.y * 0.2f;
-    const bool   left   = mouse.x <= origin.x + edge;
-    const bool   right  = mouse.x >= origin.x + work.x - edge;
-    const bool   top    = mouse.y <= origin.y + edge;
-    const bool   bottom = mouse.y >= origin.y + work.y - edge;
+    const bool   left     = mouse.x <= origin.x + edge - 1.0f;
+    const bool   right    = mouse.x >= origin.x + work.x - edge;
+    const bool   top      = mouse.y <= origin.y + edge - 1.0f;
+    const bool   bottom   = mouse.y >= origin.y + work.y - edge;
     int          h = 0, v = 0;
     if (left || right) {
       h = left ? -1 : 1;
@@ -129,6 +131,15 @@ void App::update_snap_drag(AppWindow *moving) {
       v = top ? -1 : 1;
       h = mouse.x <= origin.x + corner_w ? -1 : mouse.x >= origin.x + work.x - corner_w ? 1 : 0;
     }
+    // et seulement apres un court arret dans la zone : un bord frole en passant ne range pas
+    const double now = ImGui::GetTime();
+    if (h != snap_zone_h_ || v != snap_zone_v_) {
+      snap_zone_h_     = h;
+      snap_zone_v_     = v;
+      snap_zone_since_ = now;
+    }
+    if (now - snap_zone_since_ < snap_zone_delay)
+      h = v = 0;
     // fenetre sortie du plein ecran par sa barre de titre, la souris encore en haut : pas de rangement en haut
     // tant qu'elle n'a pas quitte les bords une fois
     if (snap_drag_from_fullscreen_) {
@@ -162,6 +173,7 @@ void App::update_snap_drag(AppWindow *moving) {
   snap_drag_h_ = snap_drag_v_ = 0;
   snap_drag_restored_ = false;
   snap_drag_from_fullscreen_ = false;
+  snap_zone_h_ = snap_zone_v_ = 0;
 }
 
 // --- Disposition par defaut du mode (normal ou gestion) ---

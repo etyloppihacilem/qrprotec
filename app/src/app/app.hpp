@@ -957,6 +957,10 @@ class App {
     bool                    snap_drag_restored_ = false; // fenetre rangee glissee : taille d'avant deja reprise
     bool                    snap_drag_from_fullscreen_ = false; // sortie du plein ecran : pas de rangement avant
                                                                 // que la souris ait quitte les bords
+    int                     snap_zone_h_ = 0;         // zone de rangement sous la souris, et depuis quand
+    int                     snap_zone_v_ = 0;
+    double                  snap_zone_since_ = 0.0;
+    static constexpr double snap_zone_delay = 0.3;   // secondes dans la zone avant que le rangement s'arme
     std::string             focused_window_; // derniere fenetre de l'application ayant eu le focus
     std::vector< Toast >    toasts_;
     bool                    login_prompt_ = false;
