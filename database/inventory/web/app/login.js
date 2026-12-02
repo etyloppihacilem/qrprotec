@@ -356,9 +356,9 @@ function lotRows(rerender, pick = null) {
       pick ? pick.lead(lot) : null,
       el('div', { class: 'main' },
         el('div', { class: 'name' }, (indent ? '└ ' : '') + lot.name + (lot.id === state.lotId ? ' (en cours)' : '')),
-        el('div', { class: 'sub' }, `${flat && lot.parent_name ? `dans ${lot.parent_name} · ` : ''}${lotKind(lot)}`
-          + `${top ? ' · lot global' : ''}` + (lot.is_sealed ? ''
-            : ` · vérif${top ? ' la plus ancienne' : ''} : ` + (verif ? fmtDateTime(verif) : 'jamais'))),
+        el('div', { class: 'sub' }, [flat && lot.parent_name ? `dans ${lot.parent_name}` : '', lotKindShown(lot),
+          top ? 'lot global' : '', lot.is_sealed ? '' : `vérif${top ? ' la plus ancienne' : ''} : ` + (verif ? fmtDateTime(verif) : 'jamais')]
+          .filter(Boolean).join(' · ')),
         lot.is_sealed ? el('div', { class: 'sub' }, sealedUntil(lot)) : null,
         lot.out_with ? el('div', { class: 'sub out-with', title: `Liste « ${lot.out_with} »` }, '🚑 En poste') : null,
         note ? el('div', { class: 'sub pick-note' }, note) : null),

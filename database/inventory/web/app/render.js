@@ -527,7 +527,7 @@ function renderLot() {
   const status = lotHeadStatus(lot);
   view.replaceChildren(
     el('h2', { class: lot.unique && !showIds() ? 'single' : '' }, lot.name),
-    lot.unique && !showIds() ? '' : el('div', { class: 'sub' }, withId(lotKind(lot), lot.id)),
+    (lot.unique || !lotKindShown(lot)) && !showIds() ? '' : el('div', { class: 'sub' }, withId(lotKindShown(lot) || lotKind(lot), lot.id)),
     (lot.path || []).length ? el('div', { class: 'sub' }, 'Dans : ',
       ...lot.path.filter((parent) => !parent.hidden) // lot cache dans la hierarchie (B+ du VPS) : saute
         .flatMap((parent, index) => [index ? ' › ' : '', lotLink(parent)])) : '',
@@ -593,8 +593,8 @@ function renderGlobal(lot) {
     el('div', { class: 'main' },
       el('div', { class: 'name' }, (row.depth ? '└ ' : '') + row.name + (row.id === lot.id ? ' (ce lot)' : '')),
       el('div', { class: 'sub' }, row.counted
-        ? `${lotKind(row)} · vérif : ${row.last_verif ? fmtDateTime(row.last_verif) : 'jamais'}`
-        : `${lotKind(row)} · regroupement`)),
+        ? [lotKindShown(row), `vérif : ${row.last_verif ? fmtDateTime(row.last_verif) : 'jamais'}`].filter(Boolean).join(' · ')
+        : [lotKindShown(row), 'regroupement'].filter(Boolean).join(' · '))),
     row.counted ? stateBadge(row.effective.kind, stateText(row.effective.label)) : null))),
   ];
 }

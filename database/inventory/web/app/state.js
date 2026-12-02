@@ -177,6 +177,13 @@ const withId = (name, id) => (showIds() && id ? `${name} (${id})` : name);
 // nature d'un lot sous son nom : genre d'un rangement du stock (« Pièce », « Armoire », « Rangement »), type sinon
 const lotKind = (lot) => (lot.storage_kind ? lot.storage_kind.charAt(0).toUpperCase() + lot.storage_kind.slice(1)
   : lot.lot_type_name);
+// nature d'un lot hors de sa fiche : rien quand son nom la dit deja (« Sac PSE A » : type Sac PSE), casse et
+// accents ignores ; la fiche du lot l'ecrit toujours
+const plainText = (text) => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const lotKindShown = (lot) => {
+  const kind = lotKind(lot);
+  return kind && plainText(lot.name).includes(plainText(kind)) ? '' : kind || '';
+};
 const ROLE_LABELS = { normal: 'Secouriste', chef: 'Chef', gestion: 'Gestion', admin: 'Administrateur' };
 // identite des operations sur un lot : le badge, sinon le nom declare (si le serveur l'autorise)
 const declared = () => !state.user && state.declaredAllowed && !!state.declaredName;
