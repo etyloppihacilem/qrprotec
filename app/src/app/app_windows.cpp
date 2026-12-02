@@ -129,6 +129,13 @@ void App::update_snap_drag(AppWindow *moving) {
       v = top ? -1 : 1;
       h = mouse.x <= origin.x + corner_w ? -1 : mouse.x >= origin.x + work.x - corner_w ? 1 : 0;
     }
+    // fenetre sortie du plein ecran par sa barre de titre, la souris encore en haut : pas de rangement en haut
+    // tant qu'elle n'a pas quitte les bords une fois
+    if (snap_drag_from_fullscreen_) {
+      if (h == 0 && v == 0)
+        snap_drag_from_fullscreen_ = false;
+      h = v = 0;
+    }
     snap_drag_id_ = moving->id;
     snap_drag_h_  = h;
     snap_drag_v_  = v;
@@ -154,6 +161,7 @@ void App::update_snap_drag(AppWindow *moving) {
   snap_drag_id_.clear();
   snap_drag_h_ = snap_drag_v_ = 0;
   snap_drag_restored_ = false;
+  snap_drag_from_fullscreen_ = false;
 }
 
 // --- Disposition par defaut du mode (normal ou gestion) ---

@@ -1145,13 +1145,59 @@ bool title_bar_double_clicked(const char *label) {
   return true;
 }
 
+// Fenetre en plein ecran attrapee par sa barre de titre et glissee : en plein ecran elle est NoMove, mais ImGui prend
+// quand meme le clic (ActiveId = MoveId, sans MovingWindow). Detecte avant Begin(), des que la souris a bouge.
+ImGuiWindow *title_bar_dragged(const char *label) {
+  ImGuiContext &g      = *GImGui;
+  ImGuiWindow  *window = ImGui::FindWindowByName(label);
+  if (window == nullptr || window->Hidden || (window->Flags & ImGuiWindowFlags_NoTitleBar) || g.MovingWindow != nullptr
+      || g.ActiveId == 0 || g.ActiveId != window->MoveId || !ImGui::IsMouseDragging(ImGuiMouseButton_Left))
+    return nullptr;
+  return window->TitleBarRect().Contains(g.IO.MouseClickedPos[0]) ? window : nullptr;
+}
+
 } // namespace
+
+// Sortie du plein ecran en glissant une fenetre par sa barre de titre, comme sur un bureau : toutes les fenetres
+// reprennent leur place, celle glissee sa taille d'avant (d'avant son rangement si elle etait rangee), sous la souris
+// au meme endroit de la barre en proportion. Renvoie la fenetre a deplacer apres son Begin().
+AppWindow *App::drag_out_of_fullscreen(const ImVec2 &origin, const ImVec2 &size) {
+  for (auto &window : windows) {
+    if (!can_open(*window) || !window->open || (window->flags() & ImGuiWindowFlags_NoMove))
+      continue;
+    ImGuiWindow *dragged = title_bar_dragged((window->title + "###" + window->id).c_str());
+    if (dragged == nullptr)
+      continue;
+    ImVec2 restored = window->last_size;
+    if ((window->snap_h != 0 || window->snap_v != 0) && window->snap_restore_size.x > 0.0f)
+      restored = window->snap_restore_size;
+    if (restored.x <= 0.0f || restored.y <= 0.0f) { // ouverte en plein ecran : taille par defaut du mode
+      const auto &mode   = mode_layout();
+      const auto  layout = mode.find(window->id);
+      restored = layout != mode.end() ? ImVec2(layout->second.w * size.x, layout->second.h * size.y)
+                                      : ImVec2(size.x * 0.5f, size.y * 0.5f);
+    }
+    const ImVec2 mouse   = ImGui::GetIO().MousePos;
+    const ImVec2 press   = ImGui::GetIO().MouseClickedPos[0];
+    const ImVec2 clicked(press.x - dragged->Pos.x, press.y - dragged->Pos.y);
+    const float  ratio   = dragged->Size.x > 0.0f ? clicked.x / dragged->Size.x : 0.5f;
+    window->last_pos     = ImVec2(mouse.x - ratio * restored.x, std::max(origin.y, mouse.y - clicked.y));
+    window->last_size    = restored;
+    window->snap_h = window->snap_v = 0;
+    window->fullscreen   = true; // place reprise dans draw_windows, comme a la sortie du plein ecran
+    fullscreen_          = false;
+    snap_drag_from_fullscreen_ = true;
+    return window.get();
+  }
+  return nullptr;
+}
 
 void App::draw_windows() {
   ImVec2 origin, size;
   work_area(origin, size);
   AppWindow *moving_window = nullptr; // fenetre glissee a la souris
   AppWindow *fullscreen_toggled = nullptr; // barre de titre double-cliquee a cette frame
+  AppWindow *dragged_out = fullscreen_ ? drag_out_of_fullscreen(origin, size) : nullptr; // sortie du plein ecran
   // ecran redimensionne (kiosk : Cage agrandit la fenetre a la taille de l'ecran apres la premiere
   // image, dessinee en 1280x800) : les fenetres deja placees gardent leur place en proportion
   if (last_work_size_.x > 0.0f && last_work_size_.y > 0.0f && size.x > 0.0f && size.y > 0.0f
@@ -1227,6 +1273,12 @@ void App::draw_windows() {
     if (title_bar_double_clicked(label.c_str()))
       fullscreen_toggled = window.get();
     const bool        visible = ImGui::Begin(label.c_str(), p_open, flags);
+    if (window.get() == dragged_out) {
+      // le glissement continue sur la fenetre a sa nouvelle place (ImGui l'avait laisse sans fenetre, NoMove)
+      ImGuiContext &g       = *GImGui;
+      g.MovingWindow        = ImGui::GetCurrentWindow();
+      g.ActiveIdClickOffset = ImVec2(g.IO.MousePos.x - g.MovingWindow->Pos.x, g.IO.MousePos.y - g.MovingWindow->Pos.y);
+    }
     if (const ImGuiWindow *moving = GImGui->MovingWindow;
         moving != nullptr && moving->RootWindow == ImGui::GetCurrentWindow())
       moving_window = window.get();
