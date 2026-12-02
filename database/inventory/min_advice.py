@@ -19,8 +19,8 @@ ORDER_LEAD_DAYS jours avant de passer dessous (forecast._type_forecast). Il doit
    jours en trop (consommation moyenne) ;
 2. les aleas de consommation pendant la livraison : la consommation varie d'une semaine a l'autre (ecart type des
    semaines de l'historique), Z (1,65) ecarts types suffisent 95 fois sur 100 ;
-3. la marge de secours : SURGE_WEEKS semaines de consommation moyenne en plus, pour une surcharge operationnelle
-   (grand evenement, plusieurs interventions lourdes de suite) ;
+3. la marge de secours : SURGE_MONTHS mois de consommation moyenne en plus (Hippolyte : au moins 3 mois), pour une
+   surcharge operationnelle (grand evenement, plusieurs interventions lourdes de suite) ;
 
 et jamais moins que de quoi refaire en entier le lot qui en contient le plus (4.), meme pour un type peu utilise.
 Minimum = max(4., 1. + 2. + 3.), arrondi a l'unite superieure.
@@ -44,7 +44,7 @@ if TYPE_CHECKING:
     from datetime import date
 
 Z = 1.65  # 95 % des semaines
-SURGE_WEEKS = 2  # marge de secours : 2 semaines de consommation en plus
+SURGE_MONTHS = 3  # marge de secours : 3 mois de consommation en plus (Hippolyte, 2026-12-03)
 MIN_WEEKS = 8  # historique plus court : recommandation a revoir
 DAYS_PER_MONTH = 30.44
 LOW_RATIO = 0.9  # minimum actuel sous 90 % du recommande : a relever
@@ -161,7 +161,7 @@ def advise(today: date | None = None) -> dict[str, Any]:
     for item_type in shown:
         rows.append(_advice(item_type, uses.get(item_type.type, []), weeks, biggest.get(item_type.type),
                             delays.get(item_type.type, default_delay), lead_days))
-    return {'weeks': weeks, 'lead_days': lead_days, 'z': Z, 'surge_weeks': SURGE_WEEKS, 'types': rows,
+    return {'weeks': weeks, 'lead_days': lead_days, 'z': Z, 'surge_months': SURGE_MONTHS, 'types': rows,
             'low': sum(1 for row in rows if row['status'] == 'low'),
             'high': sum(1 for row in rows if row['status'] == 'high')}
 
@@ -194,10 +194,11 @@ def _advice(item_type: ItemType, weekly: list[int], weeks: int, biggest: tuple[i
                 f"{_number(Z)} × {_number(spread)} × √({delivery}/7) = {_number(safety)}{unit}.")
         reasons.append({'key': 'spread', 'label': 'Aléas de consommation', 'value': round(safety, 1), 'text': text})
 
-        surge = SURGE_WEEKS * mean
+        per_month = mean / 7 * DAYS_PER_MONTH
+        surge = SURGE_MONTHS * per_month
         text = (f"Marge de secours pour une surcharge opérationnelle (grand évènement, interventions lourdes à la "
-                f"suite) : {plural(SURGE_WEEKS, 'semaine')} de consommation moyenne en plus, "
-                f"{SURGE_WEEKS} × {_number(mean)} = {_number(surge)}{unit}.")
+                f"suite) : {SURGE_MONTHS} mois de consommation moyenne en plus, "
+                f"{SURGE_MONTHS} × {_number(per_month)} par mois = {_number(surge)}{unit}.")
         reasons.append({'key': 'surge', 'label': 'Marge de secours', 'value': round(surge, 1), 'text': text})
         total = math.ceil(round(gap + safety + surge, 6))
     else:

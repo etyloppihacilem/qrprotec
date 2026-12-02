@@ -831,6 +831,12 @@ class InventoryWindow final : public AppWindow {
       ImGui::InputInt(form_unit_on_ && !form_unit_.empty() ? ("Quantité minimale en stock (" + form_unit_ + ")").c_str()
                                     : "Quantité minimale en stock",
                       &form_min_);
+      // minimum recommande (Stock > Minimums) : previsions chargees a la demande si cette fenetre ne l'a pas fait
+      if (!editing_type_.empty() && !min_advice_asked_ && !app.catalog.forecast["min_advice"].is_object()
+          && !app.catalog.loading_forecast) {
+        min_advice_asked_ = true; // une fois par type ouvert (pas de nouvelle demande a chaque image si elle echoue)
+        app.refresh_forecast();
+      }
       if (const Json *advice = editing_type_.empty() ? nullptr : min_advice_of(app, editing_type_);
           advice && (*advice)["status"].str() != "none") {
         ImGui::SameLine();
@@ -1191,6 +1197,7 @@ class InventoryWindow final : public AppWindow {
     }
 
     void edit_type(const Json &item_type) {
+      min_advice_asked_ = false;
       editing_type_     = item_type["type"].str();
       form_code_        = editing_type_;
       form_name_        = item_type["name"].str();
@@ -2174,6 +2181,7 @@ class InventoryWindow final : public AppWindow {
     std::string form_name_;
     std::string form_description_;
     int         form_min_        = 0;
+    bool        min_advice_asked_ = false; // previsions demandees pour le minimum recommande du type ouvert
     int         form_pack_size_  = 1;
     bool        form_perishable_ = true;
     bool        form_tear_off_   = false;
@@ -2825,7 +2833,8 @@ class InventoryWindow final : public AppWindow {
           if (!reason["decides"].boolean())
             ImGui::PopStyleColor();
         }
-        ImGui::TextDisabled("Minimum = retard de livraison + aléas + marge de secours, jamais moins que de quoi "
+        ImGui::TextDisabled("Minimum = retard de livraison + aléas + marge de secours (3 mois de consommation), "
+                            "jamais moins que de quoi "
                             "refaire le lot qui en contient le plus.");
         ImGui::TreePop();
       }

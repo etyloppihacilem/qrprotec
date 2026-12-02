@@ -88,8 +88,9 @@ puis valide. `services.perform_verif(lot, iids, identity, partial)` :
    non scanné reste où il était : ni manquant, ni hors lot, et il ne retient pas son lot. Scanné, il
    est compté et placé comme les autres. Un attendu facultatif a `required` 0 (`expected` donne le
    nombre prévu, `optional` vrai) : toutes les règles de complétude restent les mêmes. Un sous-lot
-   facultatif ne compte pas dans l'état du lot global (`counted` faux), jamais vérifié il est
-   `optional` (vert) et pas `never`. « Vérif complète » (`full` dans POST verifs, bouton de la gestion et
+   facultatif l'est **à la vérif seulement** : son état compte dans celui du lot global, jugé sur tout
+   son contenu (`expected`, pas le `required` 0 de la vérif), mais sa date de vérif ne vieillit pas le
+   lot global ; jamais vérifié il est `optional` (vert) et pas `never`. « Vérif complète » (`full` dans POST verifs, bouton de la gestion et
    des admins du front web) : `perform_verif(strict=True)`, rien n'est facultatif pour cette vérif.
    **Révision** (`ItemType.revision_months` > 0, non consommable seulement : `has_revision`) : chaque
    item a `revision_due`, posée à la réception (`add_items`) et à l'activation sur le type, à
@@ -276,15 +277,12 @@ quantité, ou une tâche libre `task` cochée avec `done` / `done_by`, 100 ligne
   stock d'où il est sorti (`from_lot` de son dernier mouvement `out`, s'il est toujours actif), sinon
   le stock sans rangement (`services.return_to_origin`, `last_seen_while=list`) ; on fait confiance
   aux secouristes pour le ranger au bon endroit. Le rangement ne passe pas orange : la Gestion de la
-  TECH propose sa vérif (« Vérifs du stock ») seulement au bout de
-  `ServerSettings.storage_verif_outings` sorties (10 par défaut, réglable au poste ; une sortie = les
-  items sortis ensemble) depuis sa dernière vérif, ou quand son délai de vérif est passé
+  TECH propose sa vérif (« Vérifs du stock ») quand son délai de vérif est passé
   (`storage_checks.py` : temps pour qu'un quart du contenu sorte, au rythme des mouvements `move`, `out`,
   `used`, `discarded` partant du lieu sur `FORECAST_HISTORY_MONTHS`, borné entre 30 et 182 jours ; compté
   depuis la dernière vérif du lieu ou du stock entier, sinon depuis la création du rangement ; évènement
   `storage_verif` dans « À venir »). Minimums recommandés : `min_advice.py` (ajouté à
-  `/api/stock/forecast/` et à son résumé web sous `min_advice`, appliqué au web par
-  `/api/stock/min-advice/apply/`, tâche `orders` « Relever les minimums en stock »). Les items du stock sans rangement sont « Sans
+  `/api/stock/forecast/` et à son résumé web sous `min_advice`, lecture seule au web, tâche `orders` « Relever les minimums en stock »). Les items du stock sans rangement sont « Sans
   rangement » et leur rangement est la dernière tâche du TECH (catégorie `unsorted`, seulement s'il
   existe des rangements). Un lot de la liste non scellé passe `verif_recommended` avec
   `back_from_list` (nom de la liste), effacé à sa prochaine vérif ou à l'ouverture de son scellé.
