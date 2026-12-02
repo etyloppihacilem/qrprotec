@@ -716,6 +716,7 @@ def lot_types(request: Request) -> Response:
                 lot.storage_location = ' '.join(str(data.get('storage_location') or '').split())[:200]
                 lot.storage_reserve = bool(data.get('storage_reserve', False))
             lot.parent = parse_parent(lot, data.get('parent'))
+            lot.hide_type = lot.type_in_name()
             lot.save()
         journal.record(OperationKind.CATALOG, identity, f'type de lot créé : {lot_type}' + (' (lot unique)' if unique else ''),
                        lot=lot, type=code)
@@ -1205,6 +1206,7 @@ def lots(request: Request) -> Response:
     )
     lot.parent = parse_parent(lot, data.get('parent'))
     lot.spare = bool(data.get('spare')) and lot_type.part_of_id is not None
+    lot.hide_type = bool(data['hide_type']) if 'hide_type' in data else lot.type_in_name()
     check_rangement_parent(lot)
     lot.save()
     journal.record(OperationKind.LOT, lot.created_by, f'lot créé ({lot_type.name})'
@@ -1354,8 +1356,10 @@ def lots_batch(request: Request) -> Response:
             raise ApiError(f"Le nom « {name} » est donné deux fois", status.HTTP_409_CONFLICT)
         seen.add(name_key(name))
         ensure_name_free(existing, name, 'Le lot')
-        return Lots(lot_type=row_type, name=name, name_short=str(row.get('name_short', '') or name).strip()[:16],
-                    key_location=str(row.get('key_location', '')).strip()[:128], created_by=who)
+        lot = Lots(lot_type=row_type, name=name, name_short=str(row.get('name_short', '') or name).strip()[:16],
+                   key_location=str(row.get('key_location', '')).strip()[:128], created_by=who)
+        lot.hide_type = lot.type_in_name()
+        return lot
 
     planned = []
     for row in wanted:
@@ -1454,6 +1458,11 @@ def lot_update(request: Request, lot_id: str) -> Response:
         lot.name = name
     if 'name_short' in data:
         lot.name_short = str(data['name_short'])[:16]
+    hide_before = lot.hide_type
+    if 'hide_type' in data:
+        lot.hide_type = bool(data['hide_type'])
+    elif 'name' in data:
+        lot.hide_type = lot.type_in_name()  # nom change sans avis : la case suit le nom
     if 'parent' in data:
         lot.parent = parse_parent(lot, data['parent'])
     if 'key_location' in data:
@@ -1495,6 +1504,8 @@ def lot_update(request: Request, lot_id: str) -> Response:
         changes.append(f'renommé (ancien nom : {old_name})')
     if 'name_short' in data:
         changes.append('nom court')
+    if lot.hide_type != hide_before:
+        changes.append('web : nom seul' if lot.hide_type else 'web : type sous le nom')
     if 'parent' in data:
         changes.append(f'rangé dans {lot.parent.name}' if lot.parent else 'lot indépendant')
     if 'key_location' in data:
