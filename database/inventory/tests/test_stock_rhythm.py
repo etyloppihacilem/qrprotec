@@ -1,0 +1,152 @@
+"""Rythme des verifs du stock d'apres ses sorties (storage_checks) et minimums en stock recommandes (min_advice)."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import Any
+
+from django.utils import timezone
+
+from inventory import min_advice, storage_checks, tasks
+from inventory.models import (
+    ItemMovement, Items, ItemType, LotRequirements, Lots, LotType, MovementKind, Verifs,
+)
+
+from .base import ApiTestCase, setUpModule, tearDownModule  # noqa: F401 (PIN facultatif pendant ces tests)
+
+
+class StorageRhythmTests(ApiTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        storage_type = LotType.objects.create(type='armoir', name='Armoire', storage=True)
+        self.shelf = Lots(lot_type=storage_type, name='Armoire 1', created_by='test')
+        self.shelf.save()
+        Lots.objects.filter(pk=self.shelf.pk).update(created=timezone.now() - timedelta(days=400))
+        self.shelf.refresh_from_db()
+
+    def stock(self, count: int) -> list[Items]:
+        items = self.create(self.garrot, None, count)
+        Items.objects.filter(iid__in=[item.iid for item in items]).update(location=self.shelf)
+        return items
+
+    def out(self, items: list[Items], days_ago: int) -> None:
+        for item in items:
+            ItemMovement.objects.create(item=item, item_type=self.garrot, kind=MovementKind.MOVE, from_lot=self.shelf,
+                                        to_lot=self.lot, at=timezone.now() - timedelta(days=days_ago))
+
+    def check(self) -> storage_checks.PlaceCheck:
+        return next(row for row in storage_checks.schedule() if row.lot and row.lot.id == self.shelf.id)
+
+    def test_interval_bounds(self) -> None:
+        self.assertEqual(storage_checks.interval_days(100, 0), storage_checks.MAX_DAYS)
+        self.assertEqual(storage_checks.interval_days(100, 100), storage_checks.MIN_DAYS)
+        self.assertEqual(storage_checks.interval_days(120, 0.5), 60)  # un quart (30) sort en 60 jours
+
+    def test_quiet_storage_every_six_months(self) -> None:
+        Verifs.objects.create(lot=None, by='M:M001', datetime=timezone.now() - timedelta(days=100))
+        self.stock(40)
+        check = self.check()
+        self.assertEqual(check.interval, storage_checks.MAX_DAYS)
+        self.assertIn('deux fois par an', check.why())
+        self.assertNotIn('Vérifier Armoire 1', [row['title'] for row in tasks.todo()['tasks']])
+        events = tasks.events(days=120)['events']
+        self.assertIn('Armoire 1', [row['title'] for row in events if row['kind'] == 'storage_verif'])
+
+    def test_busy_storage_checked_sooner(self) -> None:
+        Verifs.objects.create(lot=None, by='M:M001', datetime=timezone.now() - timedelta(days=45))
+        Verifs.objects.create(lot=self.lot, by='M:M001', datetime=timezone.now() - timedelta(days=180))
+        items = self.stock(60)
+        self.out(items[:30], 20)  # 30 sorties en 180 jours d'historique : 1 quart (7,5 restants...) vite
+        check = self.check()
+        self.assertLess(check.interval, storage_checks.MAX_DAYS)
+        self.assertGreaterEqual(check.interval, storage_checks.MIN_DAYS)
+        self.assertIn('items sortis par mois', check.why())
+        # derniere verif du stock il y a 45 jours, delai d'environ 1 mois et demi depasse ou non selon l'historique
+        late = check.due <= timezone.localdate()
+        titles = [row['title'] for row in tasks.todo()['tasks'] if row['category'] == 'stock_verif']
+        self.assertEqual('Vérifier Armoire 1' in titles, late)
+
+    def test_never_verified_counts_from_creation(self) -> None:
+        self.stock(10)
+        check = self.check()
+        self.assertIsNone(check.last)
+        self.assertLess(check.due, timezone.localdate())  # cree il y a 400 jours
+        row = next(row for row in tasks.todo()['tasks'] if row['title'] == 'Vérifier Armoire 1')
+        self.assertEqual(row['level'], 'info')
+        self.assertIn('jamais vérifié', row['detail'])
+
+
+class MinAdviceTests(ApiTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        Verifs.objects.create(lot=self.lot, by='M:M001', datetime=timezone.now() - timedelta(days=200))
+
+    def used(self, item_type: ItemType, per_week: list[int]) -> None:
+        """Utilisations semaine par semaine, la plus ancienne d'abord, finissant la semaine derniere."""
+        today = timezone.localdate()
+        monday = today - timedelta(days=today.weekday())
+        items = self.create(item_type, None if not item_type.perissable else today + timedelta(days=400),
+                            sum(per_week))
+        index = 0
+        for week, count in enumerate(per_week):
+            day = monday - timedelta(days=7 * (len(per_week) - week)) + timedelta(days=2)
+            at = timezone.make_aware(timezone.datetime(day.year, day.month, day.day, 12))
+            for _ in range(count):
+                ItemMovement.objects.create(item=items[index], item_type=item_type, kind=MovementKind.USED, at=at)
+                index += 1
+
+    def row(self, type_id: str) -> dict[str, Any]:
+        return next(row for row in min_advice.advise()['types'] if row['type'] == type_id)
+
+    def test_refill_floor_without_use(self) -> None:
+        LotRequirements.objects.create(lot_type=self.lot_type, item_type=self.garrot, quantity=3)
+        row = self.row('garrot')
+        self.assertEqual(row['recommended'], 3)
+        self.assertIn('Sac A', row['summary'])
+        self.assertEqual(row['status'], 'low')  # minimum actuel 2 : on ne pourrait pas refaire Sac A en entier
+        LotRequirements.objects.filter(item_type=self.garrot).update(quantity=2)
+        self.assertEqual(self.row('garrot')['status'], 'ok')
+
+    def test_consumption_drives_minimum(self) -> None:
+        self.used(self.compresses, [10] * 13 + [30] + [10] * 12)  # 26 semaines, une semaine chargee
+        row = self.row('compre')
+        reasons = {reason['key']: reason for reason in row['reasons']}
+        self.assertEqual(set(reasons), {'delay', 'spread', 'surge', 'refill'})
+        self.assertGreater(reasons['spread']['value'], 0)
+        self.assertGreater(reasons['surge']['value'], 20)  # 2 semaines a ~10,8
+        total = sum(reason['value'] for key, reason in reasons.items() if key != 'refill')
+        self.assertLessEqual(abs(row['recommended'] - total), 1)
+        self.assertEqual(row['status'], 'low')  # minimum actuel 10
+        self.assertIn('Relever le minimum en stock de Compresses',
+                      [task['title'] for task in tasks.todo()['tasks']])
+
+    def test_slow_delivery_adds_gap(self) -> None:
+        self.used(self.compresses, [7] * 26)
+        with self.settings(QRPROTEC={**__import__('django.conf').conf.settings.QRPROTEC, 'ORDER_LEAD_DAYS': 2}):
+            row = self.row('compre')
+        delay = next(reason for reason in row['reasons'] if reason['key'] == 'delay')
+        self.assertGreater(delay['value'], 0)
+        self.assertIn('en trop', delay['text'])
+        spread = next(reason for reason in row['reasons'] if reason['key'] == 'spread')
+        self.assertEqual(spread['value'], 0)  # toujours 7 par semaine
+
+    def test_web_apply(self) -> None:
+        self.user.role = 'gestion'
+        self.user.save()
+        code, body = self.call('POST', '/api/stock/min-advice/apply/',
+                               {'user': {'matricule': 'M001', 'key': self.user.new_key}, 'type': 'compre',
+                                'min_quantity': 25}, local=False)
+        self.assertEqual(code, 200)
+        self.assertEqual(ItemType.objects.get(type='compre').min_quantity, 25)
+        self.assertIn('types', body)
+        self.user.role = 'secouriste'
+        self.user.save()
+        code, _ = self.call('POST', '/api/stock/min-advice/apply/',
+                            {'user': {'matricule': 'M001', 'key': self.user.new_key}, 'type': 'compre',
+                             'min_quantity': 3}, local=False)
+        self.assertEqual(code, 403)
+
+    def test_forecast_carries_advice(self) -> None:
+        code, body = self.call('GET', '/api/stock/forecast/')
+        self.assertEqual(code, 200)
+        self.assertIn('min_advice', body)

@@ -122,6 +122,7 @@ function renderForecast(parts) {
   };
   parts.push(...shown.map(forecastRow));
   zeroExpectedFold(parts, hidden, forecastRow);
+  renderMinAdvice(parts, forecast.min_advice);
   const transfers = forecast.transfers || [];
   if (transfers.length) {
     parts.push(el('h3', {}, 'Échanges à faire'));
@@ -377,6 +378,77 @@ function openOrderExplain(row) {
   dialog.showModal();
 }
 
+// Minimums en stock recommandes d'apres la consommation (serveur : min_advice.py, phrases comprises) : trop bas
+// (risque de rupture) et trop hauts d'abord, les adaptes replies. « Pourquoi ce minimum ? » detaille chaque raison ;
+// « Appliquer » le met comme minimum du type.
+const MIN_STATUS = { low: { tag: 'red', label: 'Trop bas' }, high: { tag: 'orange', label: 'Trop haut' },
+  ok: { tag: 'green', label: 'Adapté' } };
+
+function renderMinAdvice(parts, advice) {
+  if (!advice || !advice.types) return;
+  const rows = advice.types.filter((row) => row.status !== 'none');
+  if (!rows.length) return;
+  parts.push(el('h3', {}, 'Minimums recommandés'));
+  parts.push(el('p', { class: 'hint' }, 'Le minimum en stock qui évite de tomber en rade avant la livraison, avec '
+    + `une marge de secours (consommation mesurée sur ${nb(advice.weeks, 'semaine')}). Touchez une ligne pour ses raisons.`));
+  const rank = { low: 0, high: 1, ok: 2 };
+  rows.sort((a, b) => rank[a.status] - rank[b.status] || a.name.localeCompare(b.name));
+  const row = (x) => {
+    const unit = x.unit ? ' ' + x.unit : '';
+    const status = MIN_STATUS[x.status];
+    return el('div', { class: 'stock-row min-row' + (x.status === 'low' ? ' warn' : ''), role: 'button', tabindex: '0',
+      onclick: () => openMinExplain(x) },
+    el('div', { class: 'row-head' }, el('b', {}, x.name),
+      el('span', { class: 'tag ' + status.tag }, status.label)),
+    el('div', { class: 'sub' }, `Minimum actuel ${x.current}${unit} · recommandé `, el('b', {}, `${x.recommended}${unit}`)),
+    el('div', { class: 'sub hint' }, x.summary));
+  };
+  parts.push(...rows.filter((x) => x.status !== 'ok').map(row));
+  const ok = rows.filter((x) => x.status === 'ok');
+  if (!ok.length) return;
+  const open = !!state.minOkOpen;
+  parts.push(el('button', { type: 'button', class: 'upcoming-toggle', 'aria-expanded': open ? 'true' : 'false',
+    onclick: () => { state.minOkOpen = !open; renderStock(); } },
+  el('span', { class: 'fold-box' }, open ? '−' : '+'), `Minimums adaptés (${ok.length})`));
+  if (open) parts.push(...ok.map(row));
+}
+
+function openMinExplain(x) {
+  const unit = x.unit ? ' ' + x.unit : '';
+  const dialog = el('dialog', { class: 'order-explain' });
+  const close = () => { if (dialog.open) dialog.close(); };
+  dialog.addEventListener('close', () => dialog.remove());
+  const apply = el('button', { type: 'button', class: 'primary' }, `Mettre le minimum à ${x.recommended}${unit}`);
+  apply.addEventListener('click', async () => {
+    apply.disabled = true;
+    try {
+      const advice = await api('stock/min-advice/apply/', { user: badge(), type: x.type, min_quantity: x.recommended });
+      if (state.forecast) state.forecast.min_advice = advice;
+      toast(`${x.name} : minimum en stock mis à ${x.recommended}${unit}.`);
+      close();
+      loadStock();
+    } catch (e) {
+      toast('Minimum : ' + e.message, true);
+      apply.disabled = false;
+    }
+  });
+  dialog.append(
+    el('div', { class: 'dialog-head' }, el('h2', { tabindex: '-1' }, 'Pourquoi ce minimum ?'),
+      el('button', { type: 'button', class: 'dialog-x', 'aria-label': 'Fermer', onclick: close }, '✕')),
+    el('p', { class: 'order-explain-title' }, el('b', {}, `${x.name} : ${x.recommended}${unit} recommandé`),
+      ` (actuel ${x.current}${unit})`),
+    x.advice ? el('p', {}, x.advice) : '',
+    el('ul', { class: 'order-why min-why' }, ...x.reasons.map((reason) => el('li', { class: reason.decides ? '' : 'hint' },
+      el('b', {}, `${reason.label} : ${String(reason.value).replace('.', ',')}${unit}. `), reason.text))),
+    el('p', { class: 'hint' }, x.reasons.some((reason) => reason.key === 'refill' && reason.decides)
+      ? 'Ici, c\'est le lot à refaire qui décide : la consommation demanderait moins.'
+      : 'Minimum = retard de livraison + aléas + marge de secours, jamais moins que de quoi refaire le lot qui en contient le plus.'),
+    el('div', { class: 'dialog-buttons' }, x.recommended !== x.current ? apply : '',
+      el('button', { type: 'button', class: 'secondary', onclick: close }, 'Fermer')));
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 // Commandes passees en attente de livraison : sous les commandes, hors du compte des taches (sauf en retard).
 function renderPlacedOrders(parts, placed) {
   if (!placed.length) return;
@@ -411,7 +483,7 @@ function renderPlacedOrders(parts, placed) {
 // recalé à la main) directement depuis la carte.
 const EVENT_HORIZONS = [{ days: 30, label: '30 jours' }, { days: 90, label: '3 mois' }, { days: 365, label: '1 an' }];
 const EVENT_TAGS = { revision: 'blue', disinfection: 'teal', expiry: 'orange', list: 'navy', lot_key: 'gray', badge: 'gray',
-  order: 'violet' };
+  order: 'violet', storage_verif: 'navy' };
 
 async function loadEvents() {
   if (!canSeeStock()) return;

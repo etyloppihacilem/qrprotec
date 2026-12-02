@@ -278,7 +278,13 @@ quantité, ou une tâche libre `task` cochée avec `done` / `done_by`, 100 ligne
   aux secouristes pour le ranger au bon endroit. Le rangement ne passe pas orange : la Gestion de la
   TECH propose sa vérif (« Vérifs du stock ») seulement au bout de
   `ServerSettings.storage_verif_outings` sorties (10 par défaut, réglable au poste ; une sortie = les
-  items sortis ensemble) depuis sa dernière vérif. Les items du stock sans rangement sont « Sans
+  items sortis ensemble) depuis sa dernière vérif, ou quand son délai de vérif est passé
+  (`storage_checks.py` : temps pour qu'un quart du contenu sorte, au rythme des mouvements `move`, `out`,
+  `used`, `discarded` partant du lieu sur `FORECAST_HISTORY_MONTHS`, borné entre 30 et 182 jours ; compté
+  depuis la dernière vérif du lieu ou du stock entier, sinon depuis la création du rangement ; évènement
+  `storage_verif` dans « À venir »). Minimums recommandés : `min_advice.py` (ajouté à
+  `/api/stock/forecast/` et à son résumé web sous `min_advice`, appliqué au web par
+  `/api/stock/min-advice/apply/`, tâche `orders` « Relever les minimums en stock »). Les items du stock sans rangement sont « Sans
   rangement » et leur rangement est la dernière tâche du TECH (catégorie `unsorted`, seulement s'il
   existe des rangements). Un lot de la liste non scellé passe `verif_recommended` avec
   `back_from_list` (nom de la liste), effacé à sa prochaine vérif ou à l'ouverture de son scellé.
