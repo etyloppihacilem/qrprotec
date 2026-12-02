@@ -392,7 +392,12 @@ La fenêtre **Stock** a, en plus de l'état d'aujourd'hui (ci-dessus) :
   péremptions par mois réparties entre stock, lots et scellés), ses dates de péremption et où sont les
   items, et la consommation de chaque lot.
 - **Commandes** : les types qui passeront sous leur minimum, avec la quantité à commander (minimum +
-  deux mois de consommation, arrondi au conditionnement) et la date limite pour la recevoir à temps.
+  N mois de consommation, arrondi au conditionnement) et la date limite pour la recevoir à temps. N est
+  le juste milieu entre peu de livraisons et peu de périmés : pour 1, 2, 3, 4, 6, 9 ou 12 mois, le coût
+  sur un an des frais de port (frais habituels du fournisseur le moins cher), du stock qui dort (10 % de
+  sa valeur par an) et des items qui périmeraient avant d'être utilisés (durée de vie des derniers
+  arrivages, la réserve passant d'abord) ; on garde le moins cher. Sans prix ni frais de port connus :
+  2 mois, ou moins si le type périme avant. « Pourquoi cette commande ? » dit pourquoi ce nombre de mois.
   **Copier la liste** pour la coller dans un bon de commande. Quand la date limite est atteinte, les
   utilisateurs gestion et admin reçoivent l'alerte **commande à passer** (notification web).
 - **Minimums** : le minimum en stock **recommandé** pour chaque type, d'après la consommation, avec ses

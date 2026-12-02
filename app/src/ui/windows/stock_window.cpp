@@ -198,6 +198,8 @@ void draw_order_explain(const Json &x) {
   }
   ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
   ImGui::TextWrapped("%s", x["quantity_text"].str().c_str());
+  for (const Json &line : x["size_why"].items()) // pourquoi N mois d'un coup : frais de port, perimes
+    ImGui::TextWrapped("%s", line.str().c_str());
   ImGui::PopStyleColor();
   ImGui::Unindent();
 }

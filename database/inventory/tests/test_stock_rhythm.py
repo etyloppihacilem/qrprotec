@@ -144,3 +144,25 @@ class MinAdviceTests(ApiTestCase):
         code, body = self.call('GET', '/api/stock/forecast/')
         self.assertEqual(code, 200)
         self.assertIn('min_advice', body)
+
+
+class OrderSizeTests(ApiTestCase):
+    def test_shipping_pushes_bigger_orders(self) -> None:
+        from inventory import order_size
+        costs = order_size.Costs(shipping=15.0, supplier='Pharma', price=0.1)
+        size = order_size.choose(costs, 30, 20, perissable=False)
+        self.assertGreater(size['months'], order_size.DEFAULT_MONTHS)  # port cher, items pas chers
+        self.assertIn('Pharma', size['why'][0])
+        cheap = order_size.choose(order_size.Costs(shipping=0.0, supplier='Local', price=5.0), 30, 20, False)
+        self.assertEqual(cheap['months'], 1)  # port gratuit : commander souvent, peu de stock qui dort
+
+    def test_expiry_caps_order(self) -> None:
+        from inventory import order_size
+        # 30 par mois, reserve de 30 (1 mois), dure 100 jours : au-dela d'environ 2 mois, ca perime
+        costs = order_size.Costs(shipping=50.0, supplier='Pharma', price=2.0, shelf_days=100)
+        size = order_size.choose(costs, 30, 30, perissable=True)
+        self.assertLessEqual(size['months'], 3)
+        unknown = order_size.choose(order_size.Costs(shelf_days=40), 30, 30, perissable=True)
+        self.assertEqual(unknown['months'], 1)
+        self.assertIn('périmeraient', unknown['why'][0])
+        self.assertEqual(order_size.choose(None, 30, 30, False)['months'], order_size.DEFAULT_MONTHS)
