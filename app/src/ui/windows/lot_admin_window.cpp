@@ -1148,16 +1148,23 @@ class LotAdminWindow final : public AppWindow {
         ImGui::TextDisabled("Aucun item dans ce lot.");
         return;
       }
-      if (ImGui::BeginTable("lot_items", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH)) {
+      // gestion et admins : etiquette d'un item a reimprimer (abimee, illisible), iid vers sa ligne dans Items
+      const bool manage = app.privileged();
+      if (ImGui::BeginTable("lot_items", manage ? 4 : 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH)) {
         ImGui::TableSetupColumn("Produit", ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableSetupColumn("Péremption", ImGuiTableColumnFlags_WidthFixed, 110.0f);
         ImGui::TableSetupColumn("iid", ImGuiTableColumnFlags_WidthFixed, 220.0f);
+        if (manage)
+          ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed,
+                                  ImGui::CalcTextSize("Réimprimer").x + ImGui::GetStyle().FramePadding.x * 2);
         ImGui::TableHeadersRow();
         // perimes en premier (a jeter), ordre du serveur ensuite
         for (const bool expired_pass : { true, false })
           for (const Json &item : lot_["items"].items()) {
             if (item["expired"].boolean() != expired_pass)
               continue;
+            const std::string iid = item["iid"].str();
+            ImGui::PushID(iid.c_str());
             ImGui::TableNextRow();
             if (expired_pass)
               row_color(colors::red, 0.4f);
@@ -1166,7 +1173,18 @@ class LotAdminWindow final : public AppWindow {
             ImGui::TableNextColumn();
             ImGui::TextUnformatted(display_date(item["peremption"]).c_str());
             ImGui::TableNextColumn();
-            ImGui::TextDisabled("%s", item["iid"].str().c_str());
+            if (!manage) {
+              ImGui::TextDisabled("%s", iid.c_str());
+            } else {
+              if (ImGui::TextLink(iid.c_str()))
+                app.show_item(iid, lot_["id"].str());
+              ImGui::SetItemTooltip("Voir cet item dans la liste des items (fenêtre Items), avec tout le lot.");
+              ImGui::TableNextColumn();
+              if (small_button("Réimprimer"))
+                app.print_labels(TemplateCategory::Item, { item_parameters(item) }, "Remplacement");
+              ImGui::SetItemTooltip("Réimprimer l'étiquette de cet item (étiquette abîmée ou illisible).");
+            }
+            ImGui::PopID();
           }
         ImGui::EndTable();
       }

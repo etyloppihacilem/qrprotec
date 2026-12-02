@@ -845,6 +845,13 @@ class SubLotTests(SubLotCase):
         self.assertTrue(body['url'].endswith(f'item?id={compact_iid(stored[0])}'))
         code, items = self.call('GET', '/api/items/?location=stock')
         self.assertEqual(len(items), 4)
+        # filtres du poste : par lot (rangement) et par liste d'iids (pile de scans)
+        code, items = self.call('GET', f"/api/items/?location={tiroir['id']}")
+        self.assertEqual(sorted(item['iid'] for item in items), sorted(stored))
+        code, items = self.call('GET', f'/api/items/?iids={stored[0]},{loose[0]}')
+        self.assertEqual(sorted(item['iid'] for item in items), sorted([stored[0], loose[0]]))
+        code, items = self.call('GET', '/api/items/?iids=')
+        self.assertEqual(items, [])
         # verif d'un seul tiroir : le reste du stock n'est pas touche
         code, report = self.call('POST', f"/api/lots/{tiroir['id']}/verif/", {'items': stored[:2], 'user': 'M001'})
         self.assertEqual(report['missing'], [stored[2]])

@@ -233,6 +233,9 @@ def items(request: Request) -> Response:
         queryset = queryset.filter(status=params['status'])
     if params.get('q'):
         queryset = queryset.filter(iid__icontains=params['q'])
+    if 'iids' in params:
+        # liste d'iids (pile de scans du poste) : vide, aucun item
+        queryset = queryset.filter(iid__in=[iid for iid in params['iids'].split(',') if iid])
     limit = parse_int(params.get('limit', 200), 'limit', 1, 5000)
     today = timezone.localdate()
     return Response([ser.item_dict(item, today) for item in queryset[:limit]])
