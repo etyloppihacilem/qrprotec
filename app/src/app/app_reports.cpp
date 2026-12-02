@@ -275,7 +275,7 @@ void App::draw_revision_modal() {
   ImGui::TextDisabled("%s%s", revision_.lot.empty() ? revision_.iid.c_str() : "Lot",
                       revision_.due.empty() ? "" : (" · prévue le " + display_date(Json(revision_.due))).c_str());
   ImGui::PushTextWrapPos(width);
-  ImGui::TextUnformatted(!revision_.lot.empty() ? "Désinfection du lot lui-même (cellule, caisson...), faite aujourd'hui."
+  ImGui::TextUnformatted(!revision_.lot.empty() ? (revision_.label + " du lot lui-même (cellule, caisson...), faite aujourd'hui.").c_str()
                          : revision_.tasks.empty() ? "Pas de tâche définie pour ce type."
                                                  : ("Cochez toutes les tâches de la " + revision_.noun + ".").c_str());
   ImGui::Separator();
@@ -344,9 +344,10 @@ void App::send_revision() {
   const std::string iid  = revision_.iid;
   const std::string kind = revision_.kind;
   const std::string label = revision_.label;
+  const std::string noun  = revision_.noun;
   if (!revision_.lot.empty()) {
     body["done"] = Json(true);
-    api.post("/api/lots/" + revision_.lot + "/disinfection/", body, [this](const ApiResult &result) {
+    api.post("/api/lots/" + revision_.lot + "/maintenance/", body, [this, noun](const ApiResult &result) {
       revision_.busy = false;
       if (!result.ok) {
         identity_refused(result);
@@ -354,8 +355,8 @@ void App::send_revision() {
         return;
       }
       revision_ = RevisionPrompt{};
-      notify(result.data["name"].str() + " : désinfection enregistrée, prochaine le "
-             + display_date(result.data["disinfection"]["due"]) + ".");
+      notify(result.data["name"].str() + " : " + noun + " enregistrée, prochaine le "
+             + display_date(result.data["maintenance"]["due"]) + ".");
       after_maintenance("");
     });
     return;
@@ -407,14 +408,16 @@ void App::open_maintenance_date(const Json &item, const std::string &kind) {
   maintenance_date_.open_pending = true;
 }
 
-void App::open_lot_disinfection(const Json &info) {
+void App::open_lot_maintenance(const Json &info) {
   if (!info.is_object() || info["lot"].is_null() || !privileged())
     return;
-  require_login("faire la désinfection", [this, info]() {
+  const std::string kind = info["kind"].str("disinfection");
+  const std::string noun = info["noun"].str(kind == "revision" ? "révision" : "désinfection");
+  require_login("faire la " + noun, [this, info, kind, noun]() {
     revision_           = RevisionPrompt{};
-    revision_.kind      = "disinfection";
-    revision_.label     = "Désinfection";
-    revision_.noun      = "désinfection";
+    revision_.kind      = kind;
+    revision_.label     = info["label"].str(kind == "revision" ? "Révision" : "Désinfection");
+    revision_.noun      = noun;
     revision_.lot       = info["lot"].str();
     revision_.type_name = info["lot_name"].str();
     revision_.due       = info["due"].str();
@@ -424,30 +427,32 @@ void App::open_lot_disinfection(const Json &info) {
   }, false);
 }
 
-void App::open_lot_disinfection_date(const Json &info) {
+void App::open_lot_maintenance_date(const Json &info) {
   if (!info.is_object() || info["lot"].is_null() || !privileged())
     return;
-  open_maintenance_date(info, "disinfection");
+  open_maintenance_date(info, info["kind"].str("disinfection"));
   maintenance_date_.lot       = info["lot"].str();
   maintenance_date_.iid.clear();
   maintenance_date_.type_name = info["lot_name"].str();
 }
 
-void App::set_lot_disinfection_months(const std::string &lot, int months) {
+void App::set_lot_maintenance_months(const std::string &lot, const std::string &kind, int months) {
   if (lot.empty() || !privileged())
     return;
   Json body;
   body["user"]   = user_ref();
+  body["kind"]   = Json(kind);
   body["months"] = Json(months);
-  api.post("/api/lots/" + lot + "/disinfection/", body, [this, months](const ApiResult &result) {
+  const std::string noun = kind == "revision" ? "révision" : "désinfection";
+  api.post("/api/lots/" + lot + "/maintenance/", body, [this, months, noun](const ApiResult &result) {
     if (!result.ok) {
       identity_refused(result);
       notify(result.error, true);
       return;
     }
-    notify(result.data["name"].str() + (months ? " : désinfection tous les " + std::to_string(months) + " mois, "
-                                                    "prochaine le " + display_date(result.data["disinfection"]["due"]) + "."
-                                               : " : plus de désinfection du lot."));
+    notify(result.data["name"].str() + (months ? " : " + noun + " tous les " + std::to_string(months) + " mois, "
+                                                    "prochaine le " + display_date(result.data["maintenance"]["due"]) + "."
+                                               : " : plus de " + noun + " du lot."));
     after_maintenance("");
   });
 }
@@ -556,8 +561,9 @@ void App::send_maintenance_date() {
   const std::string iid   = p.iid;
   const std::string kind  = p.kind;
   const std::string label = p.label;
+  const std::string noun  = p.noun;
   if (!p.lot.empty()) {
-    api.post("/api/lots/" + p.lot + "/disinfection/", body, [this](const ApiResult &result) {
+    api.post("/api/lots/" + p.lot + "/maintenance/", body, [this, noun](const ApiResult &result) {
       maintenance_date_.busy = false;
       if (!result.ok) {
         identity_refused(result);
@@ -565,8 +571,8 @@ void App::send_maintenance_date() {
         return;
       }
       maintenance_date_ = MaintenanceDatePrompt{};
-      notify(result.data["name"].str() + " : désinfection prévue le "
-             + display_date(result.data["disinfection"]["due"]) + ".");
+      notify(result.data["name"].str() + " : " + noun + " prévue le "
+             + display_date(result.data["maintenance"]["due"]) + ".");
       after_maintenance("");
     });
     return;

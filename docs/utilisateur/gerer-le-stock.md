@@ -595,12 +595,17 @@ retard, orange dans les 30 jours ; survolez une date pour la périodicité, le m
 La plus proche est en haut ; la case « En retard ou dans les 30 jours » et la recherche filtrent la liste.
 Choisissez une ligne pour **Réviser**, **Désinfecter** ou saisir une date.
 
-**Désinfection d'un lot** (cellule du VPS, caisson...). En bas du même onglet, **Désinfection des lots** :
-choisissez le lot, sa périodicité en mois, puis **Ajouter la désinfection**. Chaque lot suivi a ses boutons
-**Désinfecter** (faite aujourd'hui), **Date...** (dernière ou prochaine saisie à la main), **Fiche** et
-**Retirer**. La désinfection du lot apparaît sur sa fiche (web et poste, avec les mêmes boutons pour la
-gestion et les admins), dans **À venir** et dans les tâches de la Gestion de la TECH quand elle est en retard
-ou proche. Elle ne rend jamais le lot inutilisable.
+**Révision et désinfection d'un lot** (cellule du VPS, caisson...). Dans la fenêtre **Lots**, ouvrez la fiche
+du lot puis l'onglet **Entretien** : une partie **Révision du lot** et une partie **Désinfection du lot**. Pour en
+activer une, saisissez sa périodicité en mois puis **Activer la révision** (ou **la désinfection**) : la première
+échéance tombe dans ce nombre de mois. Une fois activée, chaque partie montre la prochaine date (rouge en retard,
+orange dans les 30 jours), la dernière faite et par qui, la périodicité (modifiable), et les boutons **Réviser** /
+**Désinfecter** (faite aujourd'hui), **Saisir la date...** (dernière ou prochaine saisie à la main) et **Plus de
+révision** / **Plus de désinfection** (avec confirmation). Désinfecter un lot (ou saisir la date de sa dernière désinfection) désinfecte aussi ses sous-lots qui ont leur propre désinfection : chacun repart de cette date avec sa périodicité. La révision, elle, se fait sous-lot par sous-lot. L'entretien du lot apparaît dans l'en-tête de sa fiche
+(web et poste ; sur le web, avec les mêmes boutons pour la gestion et les admins), dans **À venir** et dans les
+tâches de la Gestion de la TECH quand il est en retard ou proche. Il ne rend jamais le lot inutilisable. En bas de
+l'onglet **Entretien** des Items, **Entretien des lots** liste les lots suivis avec leurs deux échéances et un
+bouton **Fiche**.
 
 ## Remettre du matériel en stock
 

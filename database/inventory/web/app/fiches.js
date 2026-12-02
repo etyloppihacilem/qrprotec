@@ -979,7 +979,7 @@ function showRevision(item, m) {
   const tasks = m.tasks || [];
   $('#revision-title').textContent = `${m.label} : ${item.type_name}`;
   $('#revision-sub').textContent = [item.lot ? 'Lot' : idText(item.iid), m.due ? `prévue le ${fmtDate(m.due)}` : ''].filter(Boolean).join(' · ');
-  $('#revision-intro').textContent = item.lot ? 'Désinfection du lot lui-même (cellule, caisson...), faite aujourd\'hui.' : tasks.length ? `Cochez toutes les tâches de la ${m.noun}.` : 'Pas de tâche définie pour ce type.';
+  $('#revision-intro').textContent = item.lot ? `${m.label} du lot lui-même (cellule, caisson...), faite aujourd'hui.` : tasks.length ? `Cochez toutes les tâches de la ${m.noun}.` : 'Pas de tâche définie pour ce type.';
   $('#revision-next-label').textContent = `Prochaine ${m.noun} le`;
   setLabel($('#revision-ok'), 'check', `Enregistrer la ${m.noun}`);
   const boxes = tasks.map(() => el('input', { type: 'checkbox' }));

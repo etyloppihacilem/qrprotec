@@ -124,12 +124,15 @@ puis valide. `services.perform_verif(lot, iids, identity, partial)` :
    90 jours par défaut) : révisions et désinfections (retard compris), péremptions (`upcoming_expiries`),
    listes de matériel à préparer datées, étiquettes clés et badges qui expirent ; triés par date puis gravité.
    Plus de `upcoming` dans `todo()`.
-   **Désinfection d'un lot** (`Lots.disinfection_months` / `disinfection_due` / `disinfected_at` /
-   `disinfected_by`, cellule du VPS) : jamais bloquante. `POST lots/<id>/disinfection/` (gestion/admin,
-   `services.disinfect_lot`) : `months` (périodicité, 0 retire), `done` (faite maintenant, `next_due`
-   facultatif) ou `last_done` / `next_due` à la main. `_lot_core.lot_disinfection` (même forme que
-   `item_dict.maintenance`, avec `lot` et `lot_name`) ; évènements `disinfection` avec `lot_maintenance`,
-   tâche « Désinfection du lot » à 30 jours, phrase dans `check_alerts`. `GET maintenance/` (poste,
+   **Révision et désinfection d'un lot** (`Lots.revision_months` / `revision_due` / `revised_at` / `revised_by`
+   et `disinfection_*`, mêmes noms que pour les items dans `MAINTENANCE`, cellule du VPS) : jamais bloquantes.
+   `POST lots/<id>/maintenance/` (gestion/admin, `services.maintain_lot`) avec `kind` (`revision` ou
+   `disinfection`) : `months` (périodicité, 0 retire), `done` (faite maintenant, `next_due` facultatif) ou
+   `last_done` / `next_due` à la main ; une désinfection faite (ou `last_done`) vaut aussi pour les sous-lots suivis (`_disinfect_sub_lots`, sans faire reculer une date plus récente), pas la révision ; `POST lots/<id>/disinfection/` reste (`kind` imposé). `_lot_core`
+   `lot_revision` / `lot_disinfection` (`serializers.lot_maintenance`, même forme que `item_dict.maintenance`,
+   avec `lot` et `lot_name`) ; évènements `revision` / `disinfection` avec `lot_maintenance`, tâches « Révision du
+   lot » / « Désinfection du lot » à 30 jours, phrases dans `check_alerts`. Réglage au poste : fiche du lot,
+   onglet Entretien. `GET maintenance/` (poste,
    gestion) : Items > Entretien, `items` (non consommables ou suivis) et `lots` suivis.
    **Items à tâches** (`ItemType.tasks`, étiquette de tâches `<base>/task?id=IID`) : les fronts
    n'envoient l'item dans les scans de la vérif qu'une fois toutes ses tâches cochées et validées

@@ -2075,7 +2075,7 @@ class InventoryWindow final : public AppWindow {
       }
       const float bottom_start = ImGui::GetCursorPosY();
       draw_equipment_actions(app);
-      draw_lot_disinfections(app, today);
+      draw_lot_maintenance(app, today);
       equipment_bottom_h_ = ImGui::GetCursorPosY() - bottom_start;
     }
 
@@ -2105,71 +2105,43 @@ class InventoryWindow final : public AppWindow {
         ImGui::TextDisabled("Ni révision ni désinfection pour ce type : réglez-les dans Items › Types d'items.");
     }
 
-    // Desinfection des lots eux-memes : periodicite par lot (0 : aucune), faite, date saisie a la main
-    void draw_lot_disinfections(App &app, const Date &today) {
+    // Entretien des lots eux-memes (revision, desinfection) : vue d'ensemble, reglage dans la fiche du lot (onglet
+    // Entretien de la fenetre Lots)
+    void draw_lot_maintenance(App &app, const Date &today) {
       ImGui::Spacing();
-      ImGui::SeparatorText("Désinfection des lots");
-      ImGui::TextWrapped("Pour un lot désinfecté lui-même (cellule du VPS, caisson...) : choisissez le lot et sa "
-                         "périodicité. Ses désinfections arrivent dans « À venir » et les tâches de la Gestion de la "
-                         "TECH.");
-      if (equipment_["lots"].size() > 0
-          && ImGui::BeginTable("lot_disinfections", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH)) {
-        ImGui::TableSetupColumn("Lot", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("Prochaine", ImGuiTableColumnFlags_WidthFixed,
-                                ImGui::CalcTextSize("00/00/0000 (en retard)").x);
-        ImGui::TableSetupColumn("Tous les", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 7.0f);
-        ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed,
-                                ImGui::CalcTextSize("DésinfecterDate...FicheRetirer").x
-                                  + ImGui::GetStyle().FramePadding.x * 8 + ImGui::GetStyle().ItemSpacing.x * 3);
-        ImGui::TableHeadersRow();
-        for (const Json &lot : equipment_["lots"].items()) {
-          const std::string id = lot["id"].str();
-          const Json       &m  = lot["disinfection"];
-          ImGui::PushID(id.c_str());
-          ImGui::TableNextRow();
-          if (m["late"].boolean())
-            row_color(colors::red, 0.2f);
-          ImGui::TableNextColumn();
-          ImGui::Text("%s", lot["name"].str().c_str());
-          ImGui::SameLine();
-          ImGui::TextDisabled("%s", lot["lot_type_name"].str().c_str());
-          ImGui::TableNextColumn();
-          draw_due(m, today);
-          ImGui::TableNextColumn();
-          int months = m["months"].integer(1);
-          ImGui::SetNextItemWidth(ImGui::GetFontSize() * 4.0f);
-          ImGui::InputInt("mois", &months, 0);
-          if (ImGui::IsItemDeactivatedAfterEdit() && months >= 1 && months <= 120 && months != m["months"].integer())
-            app.set_lot_disinfection_months(id, months);
-          ImGui::TableNextColumn();
-          if (small_button("Désinfecter"))
-            app.open_lot_disinfection(m);
-          ImGui::SameLine();
-          if (small_button("Date..."))
-            app.open_lot_disinfection_date(m);
-          ImGui::SameLine();
-          if (small_button("Fiche"))
-            app.show_lot(id);
-          ImGui::SameLine();
-          if (small_button("Retirer"))
-            app.set_lot_disinfection_months(id, 0);
-          ImGui::PopID();
-        }
-        ImGui::EndTable();
+      ImGui::SeparatorText("Entretien des lots");
+      ImGui::TextWrapped("Révision et désinfection d'un lot lui-même (cellule du VPS, caisson...) : elles se règlent "
+                         "dans la fiche du lot, onglet « Entretien ».");
+      if (equipment_["lots"].size() == 0
+          || !ImGui::BeginTable("lot_maintenance", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH))
+        return;
+      const float due_w = ImGui::CalcTextSize("00/00/0000 (en retard)").x;
+      ImGui::TableSetupColumn("Lot", ImGuiTableColumnFlags_WidthStretch);
+      ImGui::TableSetupColumn("Révision", ImGuiTableColumnFlags_WidthFixed, due_w);
+      ImGui::TableSetupColumn("Désinfection", ImGuiTableColumnFlags_WidthFixed, due_w);
+      ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed,
+                              ImGui::CalcTextSize("Fiche").x + ImGui::GetStyle().FramePadding.x * 2);
+      ImGui::TableHeadersRow();
+      for (const Json &lot : equipment_["lots"].items()) {
+        const std::string id = lot["id"].str();
+        ImGui::PushID(id.c_str());
+        ImGui::TableNextRow();
+        if (lot["revision"]["late"].boolean() || lot["disinfection"]["late"].boolean())
+          row_color(colors::red, 0.2f);
+        ImGui::TableNextColumn();
+        ImGui::Text("%s", lot["name"].str().c_str());
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", lot["lot_type_name"].str().c_str());
+        ImGui::TableNextColumn();
+        draw_due(lot["revision"], today);
+        ImGui::TableNextColumn();
+        draw_due(lot["disinfection"], today);
+        ImGui::TableNextColumn();
+        if (small_button("Fiche"))
+          app.show_lot(id);
+        ImGui::PopID();
       }
-      search_select("lot_disinfection_add", app.catalog.lots, "id", "name", add_disinfection_lot_, "Ajouter un lot…",
-                    nullptr, 240.0f);
-      ImGui::SameLine();
-      ImGui::SetNextItemWidth(ImGui::GetFontSize() * 4.0f);
-      ImGui::InputInt("mois##add", &add_disinfection_months_, 0);
-      add_disinfection_months_ = std::clamp(add_disinfection_months_, 1, 120);
-      ImGui::SameLine();
-      ImGui::BeginDisabled(add_disinfection_lot_.empty());
-      if (button("Ajouter la désinfection")) {
-        app.set_lot_disinfection_months(add_disinfection_lot_, add_disinfection_months_);
-        add_disinfection_lot_.clear();
-      }
-      ImGui::EndDisabled();
+      ImGui::EndTable();
     }
 
     void draw_packs(App &app) {
@@ -2229,8 +2201,6 @@ class InventoryWindow final : public AppWindow {
     std::string equipment_search_;
     bool        equipment_soon_only_ = false;
     float       equipment_bottom_h_  = 0.0f; // hauteur du bas mesuree (voir items_bottom_h_)
-    std::string add_disinfection_lot_;
-    int         add_disinfection_months_ = 12;
 
     // Reception
     std::string reception_type_;
