@@ -871,7 +871,8 @@ class LotAdminWindow final : public AppWindow {
       text(edit_storage_kind_, "storage_kind");
       text(edit_storage_location_, "storage_location");
       flag(edit_storage_reserve_, "storage_reserve");
-      flag(edit_optional_, "optional");
+      flag(edit_optional_, "optional_set");
+      flag(edit_periodic_, "optional_periodic");
       flag(edit_hidden_, "hidden_in_verif");
       flag(edit_spare_, "spare");
       flag(edit_hide_type_, "hide_type");
@@ -1463,6 +1464,7 @@ class LotAdminWindow final : public AppWindow {
         if (small_button("les deux"))
           print_lot(app, lot_, true, true);
         draw_location_labels(app);
+      draw_count_labels(app);
       }
 
       ImGui::SeparatorText("Clé du lot");
@@ -1545,6 +1547,32 @@ class LotAdminWindow final : public AppWindow {
         ImGui::TextDisabled("Cochez au moins un emplacement.");
     }
 
+    // Etiquettes de comptage « Combien de … ? » des items comptes (sucres, gobelets) : une par emplacement, avec tous
+    // les items comptes qui y sont attendus (serializers.count_labels). A coller dans la pochette : a la vérif, son
+    // code ouvre le compteur.
+    void draw_count_labels(App &app) {
+      const Json &count_labels = lot_["count_labels"];
+      if (count_labels.size() == 0)
+        return;
+      ImGui::SeparatorText("Étiquettes de comptage");
+      ImGui::TextWrapped("Items comptés (sans étiquette par item) : une étiquette « Combien de … ? » par emplacement, "
+                         "à coller dedans. À la vérif, la scanner ouvre le compteur de ses items.");
+      std::vector< Parameters > labels;
+      for (const Json &label : count_labels.items()) {
+        const Parameters parameters = count_parameters(&lot_, label);
+        ImGui::BulletText("%s%s", parameters.at("question").c_str(),
+                          label["location"].str().empty() ? "" : (" – " + label["location"].str()).c_str());
+        for (int copy = 0; copy < location_copies_; ++copy)
+          labels.push_back(parameters);
+      }
+      const std::string what = "Comptage " + lot_["name"].str();
+      if (primary_button(("Aperçu (" + nb(static_cast< int >(labels.size()), "étiquette") + ")###count_preview").c_str()))
+        app.preview_labels(TemplateCategory::CountLabel, labels, what);
+      ImGui::SameLine();
+      if (button("Imprimer directement###count_print"))
+        app.print_labels(TemplateCategory::CountLabel, labels, what);
+    }
+
     // Le nom contient deja la nature du lot (type, ou genre d'un rangement du stock), sans casse ni accents (meme
     // regle que Lots.type_in_name du serveur)
     static bool type_in_name(const Json &lot, const std::string &name) {
@@ -1600,7 +1628,25 @@ class LotAdminWindow final : public AppWindow {
         ImGui::SameLine();
         help_marker("Le lot qui le contient se valide sans lui (ex : la caisse des lampes du VPS) : il est affiché en "
                     "gris pendant la vérif, on peut y entrer pour scanner ce qu'il contient et savoir où c'est. "
-                    "Tout son contenu est facultatif, sauf quand un admin rend la vérif complète (front web).");
+                    "Tout son contenu est facultatif, sauf quand un admin rend la vérif complète (front web). Son "
+                    "état compte quand même dans celui du lot global.");
+        if (edit_optional_) {
+          ImGui::Indent();
+          ImGui::Checkbox("À ouvrir de temps en temps", &edit_periodic_);
+          ImGui::SameLine();
+          help_marker("Ex : la boîte de piles. Entre deux ouvertures, scanner son étiquette de l'extérieur suffit, "
+                      "comme un scellé (sans l'étiquette, elle reste telle quelle). À l'échéance, ou tant qu'elle n'a "
+                      "jamais été ouverte, elle n'est plus facultative : il faut l'ouvrir et vérifier son contenu. "
+                      "L'échéance vient de ce qu'on y consomme et du nombre d'utilisations (de 1 à 6 mois).");
+          if (edit_periodic_ && lot_["optional_periodic"].boolean()) {
+            if (lot_["optional_due"].is_null())
+              ImGui::TextColored(colors::orange, "Jamais ouvert : à ouvrir à la prochaine vérif.");
+            else
+              ImGui::TextDisabled("Prochaine ouverture : %s%s", Date::parse(lot_["optional_due"].str()).value_or(Date{}).display().c_str(),
+                                  lot_["periodic_due"].boolean() ? " (à ouvrir à la prochaine vérif)" : "");
+          }
+          ImGui::Unindent();
+        }
         ImGui::Checkbox("Cacher dans la hiérarchie de la vérif", &edit_hidden_);
         ImGui::SameLine();
         help_marker("Pendant la vérif en cascade, ses sous-lots apparaissent directement dans le lot qui le contient "
@@ -1625,6 +1671,7 @@ class LotAdminWindow final : public AppWindow {
         }
         if (!lot_["storage"].boolean()) {
           body["optional"]        = edit_optional_ && !edit_parent_.empty();
+          body["optional_periodic"] = edit_optional_ && edit_periodic_ && !edit_parent_.empty();
           body["hidden_in_verif"] = edit_hidden_ && !edit_parent_.empty();
         }
         if (!rangement_of(app, lot_["lot_type"].str()).empty())
@@ -2615,6 +2662,7 @@ class LotAdminWindow final : public AppWindow {
     std::string edit_storage_location_;
     bool        edit_storage_reserve_ = false; // rangement de reserve (pas propose au reassort s'il y a ailleurs)
     bool        edit_optional_ = false;
+    bool        edit_periodic_ = false; // facultatif a vérif periodique (Lots.optional_periodic)
     bool        edit_hidden_   = false; // cache dans la hierarchie de la verif en cascade
     bool        edit_spare_    = false; // sac de rechange (rangement libre)
     std::string new_lot_parent_;

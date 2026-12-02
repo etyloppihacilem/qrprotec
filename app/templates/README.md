@@ -20,6 +20,10 @@ après chaque clone.
   grille avec les modèles (pastille verte « Modèle ») et les imprime à la main.
 - `rangement.qr` est la seule étiquette d'un rangement du stock (armoire, tiroir) : elle contient sa
   clé, qui n'expire pas, et se colle à l'intérieur. Un rangement n'a pas d'étiquette publique.
+- `comptage.qr` est l'étiquette de comptage « Combien de … ? » des items comptés (sucres, gobelets,
+  piles) : une par emplacement d'un lot, qui peut regrouper plusieurs items comptés, ou une par type
+  pour le stock. À la vérif, son code ouvre le compteur. Elle s'imprime depuis la fiche du lot (onglet
+  Étiquettes) et, pour le stock, depuis le type d'item.
 - `tache.qr` est l'étiquette de tâches : elle remplace `item.qr` pour les items dont le type a des
   tâches à faire à la vérif (ex : DAE), avec la liste des tâches à cocher.
 - Étiquettes d'items : 3 styles, choisis par type d'item (champ « Étiquette »), chacun en version

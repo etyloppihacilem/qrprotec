@@ -608,6 +608,10 @@ class StockWindow final : public AppWindow {
           ImGui::SameLine();
           draw_order_controls(app, row, "task");
         }
+      } else if (link == "count") {
+        // item compte (sucres, gobelets) : compte du stock a la main
+        if (!row["type"].str().empty() && small_button("Compter le stock"))
+          app.open_stock_count({ row["type"].str() });
       } else if (link == "stock") {
         if (small_button("Voir l'état du stock"))
           app.show_stock_tab("stock");

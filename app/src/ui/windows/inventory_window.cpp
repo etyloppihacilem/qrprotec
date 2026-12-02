@@ -823,6 +823,19 @@ class InventoryWindow final : public AppWindow {
                   "péremption. Dans un lot, la vérif affiche une case à cocher : on compte à la main, puis on coche. "
                   "Non coché, il manque jusqu'à la vérif suivante. Un type qui a déjà des étiquettes ne peut pas "
                   "le devenir.");
+      if (form_to_check_) {
+        ImGui::Indent();
+        ImGui::Checkbox("Item compté (« Combien de … ? »)", &form_counted_);
+        help_marker("Sucres, gobelets, piles : pas d'étiquette par item, mais une étiquette de comptage « Combien de "
+                    "… ? » dans le lot (une par emplacement, qui peut regrouper plusieurs items comptés, ex : sucres + "
+                    "gobelets). À la vérif, elle ouvre un compteur (dernier compte proposé, minimum affiché) ; le lot "
+                    "est complet avec au moins le minimum. Le stock est compté à la main de temps en temps (tâche "
+                    "« Compter les … » de la Gestion de la TECH, étiquette de comptage du stock), estimé entre deux "
+                    "comptes.");
+        if (form_counted_ && !editing_type_.empty())
+          draw_counted_stock(app);
+        ImGui::Unindent();
+      }
       draw_unit_fields(app);
       // item a cocher : rien de ce qui suit ne le concerne (sauf les taches, affichees sous la case) ; type a unites :
       // seulement son minimum (en unites)
@@ -933,6 +946,7 @@ class InventoryWindow final : public AppWindow {
       body["default_pack_size"] = form_pack_size_;
       body["tear_off"]          = form_tear_off_ && !form_to_check_;
       body["physical"]          = !form_to_check_;
+      body["counted"]           = form_to_check_ && form_counted_;
       body["label_style"]       = kLabelStyles[form_label_style_];
       body["consumable"]        = !form_non_consumable_;
       body["lost_object"]       = form_lost_object_ && !form_to_check_;
@@ -1067,6 +1081,52 @@ class InventoryWindow final : public AppWindow {
     // Attentes en quantite (« 200 mL de sérum phy » des recommandations, « 4 bandes, L ou S ») : type parent, a
     // unites ou non, ou sous-type d'un type parent qui en remplit un nombre d'unites (sachet de 5 dosettes de 5 mL :
     // 25 ; sans unite, un item compte pour 1)
+    // Item compte deja enregistre : stock compte (dernier compte), compte a la main et reception (sans etiquette)
+    void draw_counted_stock(App &app) {
+      const Json *found = nullptr;
+      for (const Json &item_type : app.catalog.item_types.items())
+        if (item_type["type"].str() == editing_type_)
+          found = &item_type;
+      if (found && !(*found)["stock_counted_at"].is_null())
+        ImGui::TextDisabled("Stock compté : %d, %s", (*found)["stock_count"].integer(),
+                            relative_datetime((*found)["stock_counted_at"].str(), app.today(), false, true).c_str());
+      else
+        ImGui::TextDisabled("Stock jamais compté.");
+      if (small_button("Compter le stock"))
+        app.open_stock_count({ editing_type_ });
+      ImGui::SameLine();
+      ImGui::TextDisabled("·");
+      ImGui::SameLine();
+      ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);
+      ImGui::InputInt("##reception", &reception_count_, 0, 0);
+      reception_count_ = std::clamp(reception_count_, 0, 100000);
+      ImGui::SameLine();
+      ImGui::BeginDisabled(reception_count_ <= 0);
+      if (small_button("Reçus au stock")) {
+        Json body       = Json::object();
+        body["type"]     = editing_type_;
+        body["quantity"] = reception_count_;
+        app.api.post("/api/counts/reception/", body, [&app, count = reception_count_](const ApiResult &result) {
+          if (!result.ok) {
+            app.notify("Réception refusée : " + result.error, true);
+            return;
+          }
+          app.notify("Réception enregistrée : " + std::to_string(count) + " de plus au stock (estimé).");
+          app.refresh_item_types();
+          app.refresh_stock();
+        });
+        reception_count_ = 0;
+      }
+      ImGui::EndDisabled();
+      ImGui::SetItemTooltip("Livraison d'items comptés : le stock estimé augmente d'autant, sans étiquette.");
+      if (found && !(*found)["count_url"].str().empty() && small_button("Étiquette de comptage du stock"))
+        app.preview_labels(TemplateCategory::CountLabel, { stock_count_parameters(*found) },
+                           "Comptage du stock " + (*found)["name"].str());
+      ImGui::SameLine();
+      help_marker("À coller là où ce type est rangé au stock : la scanner (gestion, admin) ouvre le compte du stock. "
+                  "Les étiquettes de comptage des lots s'impriment depuis la fiche du lot (onglet Étiquettes).");
+    }
+
     void draw_unit_fields(App &app) {
       ImGui::BeginDisabled(form_to_check_);
       ImGui::Checkbox("Type parent (rempli par ses sous-types, sans étiquette)", &form_unit_on_);
@@ -1211,6 +1271,7 @@ class InventoryWindow final : public AppWindow {
       form_lost_object_    = item_type["lost_object"].boolean();
       form_web_search_hidden_ = item_type["web_search_hidden"].boolean();
       form_to_check_       = !item_type["physical"].boolean(true);
+      form_counted_        = item_type["counted"].boolean();
       form_tasks_.clear();
       for (const std::string &task : tasks_of(item_type))
         form_tasks_ += (form_tasks_.empty() ? "" : "\n") + task;
@@ -1246,6 +1307,7 @@ class InventoryWindow final : public AppWindow {
       form_lost_object_    = false;
       form_web_search_hidden_ = false;
       form_to_check_       = false;
+      form_counted_        = false;
       form_tasks_.clear();
       form_revision_months_ = 0;
       form_revision_usable_ = true;
@@ -2190,6 +2252,8 @@ class InventoryWindow final : public AppWindow {
     bool        form_lost_object_    = false; // message « objet perdu » sur la fiche (ItemType.lost_object)
     bool        form_web_search_hidden_ = false; // masque des recherches du web (ItemType.web_search_hidden)
     bool        form_to_check_       = false; // item a cocher (ItemType.physical faux)
+    bool        form_counted_        = false; // item compte (ItemType.counted) : compteur a la vérif
+    int         reception_count_     = 0;     // reception d'un item compte dans le stock (pas d'etiquette)
     // message « objet perdu », le meme pour tous les types coches (charge a la premiere case cochee affichee)
     std::string lost_message_;
     std::string lost_message_saved_;

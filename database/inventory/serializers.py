@@ -527,6 +527,7 @@ def _lot_core(lot: Lots, today: date, items: list[Items] | None = None, preload:
         'optional': optional_lot(lot),
         # facultatif a vérif periodique (boite de piles) : entre deux echeances, son etiquette suffit (label_only) ;
         # a l'echeance (optional_due, None : jamais ouvert), il faut l'ouvrir
+        'optional_set': lot.optional,  # case de la gestion (optional : l'effet, faux a l'echeance d'un periodique)
         'optional_periodic': lot.optional_periodic,
         'optional_due': lot.optional_due,
         'content_checked': lot.content_checked,

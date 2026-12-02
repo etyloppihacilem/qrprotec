@@ -372,6 +372,7 @@ void App::submit_step(bool partial) {
       sent_seals.insert(sealed.id);
     }
     body["checked"]  = verif_checked_body(&scope);
+    body["counts"]   = verif_counts_body(&scope);
     verif_timing(body);
     body["partial"]  = partial;
     body["step"]     = true;
@@ -405,6 +406,7 @@ void App::submit_step(bool partial) {
           continue;
         verif.done[row["id"].str()] = { at, row["complete"].boolean(), row["sealed"].boolean() };
         verif.checked.erase(row["id"].str());
+        verif.counts.erase(row["id"].str());
         if (row["verified"].boolean()) {
           ++verified;
           incomplete += row["complete"].boolean() ? 0 : 1;
@@ -564,7 +566,10 @@ bool App::ask_leave(const std::string &target, int entry_id) {
     }
     for (const Json &requirement : lot["requirements"].items()) {
       if (requirement["check"].boolean()) {
-        missing += requirement["required"].integer() > 0 && !verif_checked(lot["id"].str(), requirement["type"].str());
+        missing += requirement["required"].integer() > 0
+                   && (requirement["counted"].boolean()
+                           ? verif_count(lot["id"].str(), requirement["type"].str()) < requirement["required"].integer()
+                           : !verif_checked(lot["id"].str(), requirement["type"].str()));
         continue;
       }
       const auto found = row.fresh.find(requirement["type"].str());
@@ -738,6 +743,7 @@ void App::submit_verif(bool partial) {
     }
     body["labels"]   = verif_labels();
     body["checked"]  = verif_checked_body();
+    body["counts"]   = verif_counts_body();
     verif_timing(body);
     body["partial"]  = partial;
     verif.submitting  = true;

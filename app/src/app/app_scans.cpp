@@ -145,6 +145,7 @@ void App::handle_scan(const std::string &code, ScanSource source) {
       return;
     }
     case ScanKind::Checklist: return;
+    case ScanKind::Count: scan_count(scan, source); return;
     case ScanKind::PosteAction: return; // deja traite plus haut
     case ScanKind::Unknown: {
       stack.add(scan, source);
@@ -837,6 +838,23 @@ void App::scan_lot(const ParsedScan &scan, ScanSource source) {
     verif.labels.insert(scan.id);
   // verif en cascade : l'etiquette d'un lot du meme lot global fait entrer dans ce lot
   if (verif.active && verif_cascade() && verif_covers(scan.id)) {
+    // sous-lot facultatif a vérif periodique entre deux ouvertures (boite de piles) : son etiquette scannee de
+    // l'exterieur le verifie sans l'ouvrir, on reste ou l'on est (son bouton dans la vérif permet d'y entrer)
+    if (const Json *box = verif_lot(scan.id);
+        box && (*box)["label_only"].boolean() && scan.id != verif_level() && verif_under(scan.id, verif_level())) {
+      bool opened = false;
+      const std::vector< std::string > iids = stack.iids();
+      for (const char *list : { "items", "missing_items" })
+        for (const Json &item : (*box)[list].items())
+          opened = opened || std::find(iids.begin(), iids.end(), item["iid"].str()) != iids.end();
+      if (!opened) {
+        notify((*box)["name"].str() + " : étiquette scannée, vérifié sans l'ouvrir"
+               + ((*box)["optional_due"].is_null() ? std::string(".")
+                  : " (à ouvrir le " + Date::parse((*box)["optional_due"].str()).value_or(Date{}).display() + ")."));
+        open_window("verif");
+        return;
+      }
+    }
     if (!scan.key.empty()) {
       if (scan.id == verif.lot_id)
         verif.key = scan.key;
@@ -920,6 +938,222 @@ void App::join_verif(const std::string &lot_id, const std::string &key, ScanSour
                                                   " (ou d'un autre lot de la vérif) pour valider."));
     open_window("verif");
   });
+}
+
+
+// Items comptes (sucres, gobelets : ItemType.counted)
+
+static std::vector< std::string > split_types(const std::string &text) {
+  std::vector< std::string > types;
+  std::size_t                start = 0;
+  while (start <= text.size()) {
+    const std::size_t comma = std::min(text.find(',', start), text.size());
+    if (comma > start)
+      types.push_back(text.substr(start, comma - start));
+    start = comma + 1;
+  }
+  return types;
+}
+
+// Etiquette de comptage « Combien de … ? » : compteurs du lot pendant sa verif, ou compte du stock (sans lot). Hors
+// verif, l'etiquette d'un lot ouvre sa fiche : le compteur s'ouvre une fois la verif lancee.
+void App::scan_count(const ParsedScan &scan, ScanSource source) {
+  const auto                       found = scan.params.find("t");
+  const std::vector< std::string > types = split_types(found == scan.params.end() ? std::string() : found->second);
+  if (scan.id.empty()) {
+    open_stock_count(types);
+    return;
+  }
+  if (!verif.active) {
+    show_lot(scan.id);
+    notify("Étiquette de comptage : lancez la vérif du lot, puis scannez-la de nouveau pour compter.");
+    return;
+  }
+  if (!verif_lot(scan.id)) {
+    feedback.error(source, settings);
+    notify("Étiquette de comptage d'un lot hors de cette vérif : scannez d'abord l'étiquette du lot.", true);
+    return;
+  }
+  open_counter(scan.id, types);
+}
+
+void App::open_counter(const std::string &lot_id, const std::vector< std::string > &types) {
+  const Json *lot = verif_lot(lot_id);
+  if (!lot)
+    return;
+  CounterPopup popup;
+  popup.lot = lot_id;
+  for (const Json &row : (*lot)["requirements"].items()) {
+    const std::string type = row["type"].str();
+    if (!row["check"].boolean() || !row["counted"].boolean()
+        || (!types.empty() && std::find(types.begin(), types.end(), type) == types.end()))
+      continue;
+    CounterPopup::Row entry;
+    entry.type = type;
+    entry.name = row["type_name"].str(type);
+    entry.min = static_cast< int >(row["required"].integer());
+    const int current = verif_count(lot_id, type);
+    if (current >= 0) {
+      entry.value = current;
+      entry.hint  = "Déjà compté pendant cette vérif.";
+    } else if (!row["last_count"].is_null()) {
+      entry.value = static_cast< int >(row["last_count"].integer());
+      entry.hint  = "Valeur proposée : le compte de la dernière vérif (" + std::to_string(entry.value) + ").";
+    } else {
+      entry.value = static_cast< int >(row["expected"].integer(row["required"].integer()));
+      entry.hint  = "Jamais compté : valeur proposée, le nombre prévu.";
+    }
+    popup.rows.push_back(entry);
+  }
+  if (popup.rows.empty()) {
+    notify((*lot)["name"].str() + " n'attend pas ces items comptés.", true);
+    return;
+  }
+  popup.title = popup.rows.size() > 1 ? "Combien dans " + (*lot)["name"].str() + " ?"
+                                      : "Combien de " + popup.rows.front().name + " ?";
+  popup.open_pending = true;
+  counter_           = popup;
+}
+
+// Compte du stock a la main (gestion, admin) : le stock estime (dernier compte + receptions - reassorts des lots) est
+// la valeur proposee
+void App::open_stock_count(const std::vector< std::string > &types) {
+  if (!manager()) {
+    notify("Compte du stock : réservé aux rôles gestion et admin.", true);
+    return;
+  }
+  std::string list;
+  for (const std::string &type : types)
+    list += (list.empty() ? "" : ",") + type;
+  api.get("/api/counts/stock/?types=" + url_encode(list), [this](const ApiResult &result) {
+    if (!result.ok) {
+      notify("Compte du stock impossible : " + result.error, true);
+      return;
+    }
+    CounterPopup popup;
+    for (const Json &row : result.data.items()) {
+      CounterPopup::Row entry;
+      entry.type = row["type"].str();
+      entry.name = row["name"].str(entry.type);
+      entry.min  = static_cast< int >(row["min_quantity"].integer());
+      entry.value = static_cast< int >(row["stock_estimate"].is_null() ? row["stock_count"].integer()
+                                                                       : row["stock_estimate"].integer());
+      if (row["stock_counted_at"].is_null())
+        entry.hint = "Jamais compté.";
+      else {
+        entry.hint = "Dernier compte : " + std::to_string(row["stock_count"].integer()) + " "
+                   + relative_datetime(row["stock_counted_at"].str(), today(), false, true)
+                   + (row["stock_counted_by"].str().empty() ? "" : " par " + row["stock_counted_by"].str()) + ".";
+        if (!row["stock_estimate"].is_null() && row["stock_estimate"].integer() != row["stock_count"].integer())
+          entry.hint += " Valeur proposée : le stock estimé depuis (" + std::to_string(entry.value) + ").";
+      }
+      popup.rows.push_back(entry);
+    }
+    if (popup.rows.empty()) {
+      notify("Item compté inconnu ou archivé.", true);
+      return;
+    }
+    popup.title = popup.rows.size() > 1 ? "Combien en stock ?" : "Combien de " + popup.rows.front().name + " en stock ?";
+    popup.open_pending = true;
+    counter_           = popup;
+  });
+}
+
+void App::draw_counter_modal() {
+  static const char *kTitle = "Compteur###counter";
+  if (counter_.open_pending) {
+    counter_.open_pending = false;
+    if (!ImGui::IsPopupOpen(kTitle))
+      ImGui::OpenPopup(kTitle);
+  }
+  const ImGuiViewport *viewport = ImGui::GetMainViewport();
+  ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+  if (!ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+    return;
+  if (counter_.rows.empty()) {
+    ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+    return;
+  }
+  const bool stock = counter_.lot.empty();
+  ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.4f);
+  ImGui::TextUnformatted(counter_.title.c_str());
+  ImGui::PopFont();
+  ImGui::PushTextWrapPos(ImGui::GetFontSize() * 28.0f);
+  ImGui::TextDisabled("%s", stock ? "Comptez tout ce qui est rangé au stock (pas dans les lots), puis validez."
+                                  : "Comptez chaque item, puis validez.");
+  const float big = ImGui::GetFrameHeight() * 1.6f;
+  for (std::size_t index = 0; index < counter_.rows.size(); ++index) {
+    CounterPopup::Row &row = counter_.rows[index];
+    ImGui::PushID(static_cast< int >(index));
+    ImGui::Separator();
+    ImGui::TextUnformatted(row.name.c_str());
+    if (button("-", ImVec2(big, big)))
+      row.value = std::max(0, row.value - 1);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.6f);
+    if (index == 0 && ImGui::IsWindowAppearing())
+      ImGui::SetKeyboardFocusHere();
+    ImGui::InputInt("##count", &row.value, 0, 0);
+    ImGui::PopFont();
+    row.value = std::clamp(row.value, 0, 100000);
+    ImGui::SameLine();
+    if (button("+", ImVec2(big, big)))
+      row.value = std::min(100000, row.value + 1);
+    if (row.min > 0) {
+      if (row.value < row.min)
+        ImGui::TextColored(colors::red, "Minimum attendu : %d (il en manque %d)", row.min, row.min - row.value);
+      else
+        ImGui::TextColored(colors::green, "Minimum attendu : %d", row.min);
+    }
+    if (!row.hint.empty())
+      ImGui::TextDisabled("%s", row.hint.c_str());
+    ImGui::PopID();
+  }
+  ImGui::Separator();
+  ImGui::PopTextWrapPos();
+  bool close = false, save = false;
+  ImGui::BeginDisabled(counter_.busy);
+  if (primary_button(stock ? "Enregistrer le compte" : "Valider", ImVec2(ImGui::GetFontSize() * 12.0f, 0))
+      || (enter_pressed() && !ImGui::IsAnyItemActive()))
+    close = save = true;
+  ImGui::EndDisabled();
+  ImGui::SameLine();
+  if (button("Annuler", ImVec2(ImGui::GetFontSize() * 10.0f, 0)) || escape_pressed())
+    close = true;
+  if (close) {
+    ImGui::CloseCurrentPopup();
+    if (save && !stock) {
+      std::string text, low;
+      for (const CounterPopup::Row &row : counter_.rows) {
+        verif.counts[counter_.lot][row.type] = row.value;
+        text += (text.empty() ? "" : " · ") + std::to_string(row.value) + " × " + row.name;
+        if (row.value < row.min)
+          low += (low.empty() ? "" : ", ") + row.name + " (il en faut " + std::to_string(row.min) + ")";
+      }
+      notify(low.empty() ? "Compté : " + text : "Compté sous le minimum : " + low, !low.empty());
+    } else if (save) {
+      Json counts = Json::object();
+      for (const CounterPopup::Row &row : counter_.rows)
+        counts[row.type] = row.value;
+      Json body = Json::object();
+      body["counts"] = counts;
+      api.post("/api/counts/stock/", body, [this](const ApiResult &result) {
+        if (!result.ok) {
+          notify("Compte refusé : " + result.error, true);
+          return;
+        }
+        std::string text;
+        for (const Json &row : result.data.items())
+          text += (text.empty() ? "" : " · ") + std::to_string(row["stock_count"].integer()) + " × " + row["name"].str();
+        notify("Stock compté : " + text);
+        refresh_stock();
+      });
+    }
+    counter_.rows.clear();
+  }
+  ImGui::EndPopup();
 }
 
 } // namespace qrprotec

@@ -438,6 +438,27 @@ Json App::verif_checked_body(const std::set< std::string > *scope) const {
   return body;
 }
 
+int App::verif_count(const std::string &lot, const std::string &type) const {
+  const auto found = verif.counts.find(lot);
+  if (found == verif.counts.end())
+    return -1;
+  const auto count = found->second.find(type);
+  return count == found->second.end() ? -1 : count->second;
+}
+
+Json App::verif_counts_body(const std::set< std::string > *scope) const {
+  Json body = Json::object();
+  for (const auto &[lot, types] : verif.counts) {
+    if (scope && !scope->count(lot))
+      continue;
+    Json counts = Json::object();
+    for (const auto &[type, count] : types)
+      counts[type] = count;
+    body[lot] = counts;
+  }
+  return body;
+}
+
 // Heures de la verif envoyees au serveur (recalees comme done_at, voir views.device_times) : debut ("started_at",
 // lancement de la verif ou fin de l'etape precedente d'une vérif en cascade, plus tot si un item a ete scanne avant) et
 // heure du scan de chaque item envoye ("scanned_at" : {iid: heure}). Duree de la verif et dernier scan de chaque item
@@ -510,7 +531,7 @@ std::vector< VerifPlanLot > App::plan_verif() const {
     scanned.push_back({ iid, parsed.item_type, place == place_of.end() ? std::string() : place->second,
                         is_expired(parsed, today) || unusable.count(iid) > 0 });
   }
-  return qrprotec::plan_verif(lots, scanned, verif.checked, verif_cascade());
+  return qrprotec::plan_verif(lots, scanned, verif.checked, verif_cascade(), verif.counts);
 }
 
 // Perime, inutilisable ou desactive (pas une revision en retard) : la verif le retire du lot, a jeter, des que le lot

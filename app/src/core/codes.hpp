@@ -49,7 +49,7 @@ std::string relative_datetime(const std::string &timestamp, const Date &today, b
 // Les annees sur 2 chiffres sont en 20xx.
 std::optional< Date > parse_user_date(const std::string &text);
 
-enum class ScanKind { Item, Lot, User, SealedPack, LotSeal, LotSealOpen, Checklist, PosteAction, Unknown };
+enum class ScanKind { Item, Lot, User, SealedPack, LotSeal, LotSealOpen, Checklist, Count, PosteAction, Unknown };
 
 // Contenu d'un QR code interprete localement (sans appel reseau).
 //   item      : iid seul (TYPE 6 + AAAAMMJJ + compteur base62 8), complet ou en forme courte (compact_iid)
@@ -64,6 +64,8 @@ enum class ScanKind { Item, Lot, User, SealedPack, LotSeal, LotSealOpen, Checkli
 //   lot seal  : <base>/seal?lot=ID&s=CODE (lot scelle : valide sans verif)
 //   seal open : <base>/unseal?lot=ID&c=CODE (etiquette d'ouverture, dans le lot : son scan ouvre le scelle)
 //   checklist : <base>/liste?id=ID (liste de materiel partagee par QR code)
+//   count     : <base>/count?lot=ID&t=TYPE,TYPE (etiquette de comptage « Combien de … ? » des items comptes d'un lot :
+//               id = le lot, params["t"] = les types) ; <base>/count?t=TYPE : compte du stock (id vide)
 //   action    : qrprotec:poste/ACTION?param=valeur&... (code d'action rapide des postes, voir poste_action_code)
 // La base (https://example.com/ par defaut) n'est pas verifiee : changer de domaine ne casse pas
 // les etiquettes deja imprimees.

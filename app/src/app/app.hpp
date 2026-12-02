@@ -212,6 +212,8 @@ struct VerifSession {
     std::set< std::string >               open_seals; // lots scelles dont on a choisi de verifier le contenu
     // items a cocher (gobelets, sucres : sans etiquette) coches a la main, par lot (services.perform_verif checked)
     std::map< std::string, std::set< std::string > > checked;
+    // items comptes (sucres, gobelets) comptes a la main, {lot: {type: nombre}} (services.perform_verif counts)
+    std::map< std::string, std::map< std::string, int > > counts;
     std::string                           seal_finish; // lot scelle dont le scelle constate termine la verif
     std::string                           after_step;
     bool                                  after_enter = false;
@@ -243,6 +245,21 @@ struct RemoteSession {
 };
 
 // Fenetre des taches d'un item scanne (etiquette de taches) : toutes cochees et validees, l'item compte comme vu
+// Compteur des items comptes (sucres, gobelets : ItemType.counted), ouvert par une etiquette « Combien de … ? » ou
+// la ligne de l'item a la verif ; lot vide : compte du stock (gestion, admin), envoye a /api/counts/stock/
+struct CounterPopup {
+    struct Row {
+        std::string type, name, hint;
+        int         min   = 0; // minimum attendu, bien visible
+        int         value = 0; // par defaut : compte deja saisi, sinon dernier compte, sinon nombre prevu
+    };
+    std::string        lot; // vide : stock
+    std::string        title;
+    std::vector< Row > rows;
+    bool               open_pending = false;
+    bool               busy         = false;
+};
+
 struct TaskPopup {
     int                        entry_id = 0; // 0 : fermee
     std::vector< std::string > tasks;
@@ -501,6 +518,12 @@ class App {
     bool verif_checked(const std::string &lot, const std::string &type) const;
     void toggle_verif_check(const std::string &lot, const std::string &type);
     Json verif_checked_body(const std::set< std::string > *scope = nullptr) const;
+    // Items comptes de la verif : compte d'un type dans un lot (-1 : pas compte), et "counts" envoye
+    int  verif_count(const std::string &lot, const std::string &type) const;
+    Json verif_counts_body(const std::set< std::string > *scope = nullptr) const;
+    // Compteur : items comptes d'un lot de la verif (types vides : tous), ou du stock (lot vide, gestion et admin)
+    void open_counter(const std::string &lot, const std::vector< std::string > &types);
+    void open_stock_count(const std::vector< std::string > &types);
     void verif_timing(Json &body) const;
     std::string                   discard_advice(const Json &item) const; // perime scanne : a jeter ou a remplacer
     std::set< std::string >       verif_intact() const; // lots scelles intacts de la verif et leurs sous-lots
@@ -871,6 +894,8 @@ class App {
     void open_tasks(int entry_id);
     void finish_tasks(bool done); // done : toutes les taches validees, l'item compte comme vu
     void draw_tasks_modal();
+    void draw_counter_modal();
+    void scan_count(const ParsedScan &scan, ScanSource source);
     void draw_problem_modal();
     void draw_revision_modal();
     void send_revision();
@@ -982,6 +1007,7 @@ class App {
     bool                    douchette_pending_   = false;
     std::size_t             douchette_index_     = 0;
     TaskPopup               tasks_;
+    CounterPopup            counter_;
     ProblemPrompt           problem_;
     RevisionPrompt          revision_;
     MaintenanceDatePrompt   maintenance_date_;

@@ -683,6 +683,7 @@ void App::draw() {
   draw_pin_modal();
   draw_douchette_modal();
   draw_tasks_modal();
+  draw_counter_modal();
   draw_problem_modal();
   draw_revision_modal();
   draw_maintenance_date_modal();

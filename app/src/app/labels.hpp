@@ -28,6 +28,10 @@ Parameters lot_parameters(const Json &lot);
 std::vector< std::string > lot_locations(const Json &lot);
 // Etiquette d'un emplacement du lot : ceux du lot + {{emplacement}}, son rang et son contenu attendu.
 Parameters location_parameters(const Json &lot, const std::string &location);
+// Etiquette de comptage « Combien de … ? » : d'un lot (label : une entree de lot["count_labels"], items comptes d'un
+// emplacement) ou du stock (item_type d'un item compte, lot nul).
+Parameters count_parameters(const Json *lot, const Json &label);
+Parameters stock_count_parameters(const Json &item_type);
 Parameters user_parameters(const Json &user);
 Parameters guest_card_parameters(const Json &card); // carte d'invite (POST /api/users/guests/)
 
