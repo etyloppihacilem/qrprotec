@@ -644,6 +644,25 @@ ou une erreur de saisie (mauvaise date à la réception) : onglet **Items**, sé
 Une **erreur de date** à la réception se corrige ainsi : supprimer les items concernés (raison
 « erreur de date »), refaire la réception avec la bonne date, réimprimer les étiquettes.
 
+## Compter le stock des items comptés
+
+Les items comptés (sucres, gobelets, piles : voir [Mise en place](mise-en-place.md)) n'ont pas d'étiquette par
+item, donc le stock ne les connaît pas un par un. Il est **compté à la main** de temps en temps, et **estimé**
+entre deux comptes : dernier compte + réceptions − ce que les lots y ont pris à leurs vérifs.
+
+- **Compter** : scannez l'étiquette de comptage du stock (« Combien de … en stock ? ») au téléphone ou au poste,
+  ou **Compter le stock** dans le type d'item (poste) ou sur la tâche. Le compteur propose le stock estimé ;
+  comptez ce qui est au stock (pas dans les lots) et enregistrez. L'écart avec l'estimation est noté dans le
+  journal. Réservé à la gestion et aux admins.
+- **Recevoir** : dans le type d'item (poste), le nombre reçu puis **Reçus au stock** : le stock estimé augmente
+  d'autant, sans étiquette.
+- **Tâche « Compter les … »** dans la Gestion de la TECH : tous les mois pour les deux premiers comptes (le temps
+  de connaître la consommation), puis selon ce qui sort du stock, comme les vérifs des rangements (de 1 à
+  6 mois : plus ça sort, plus souvent). L'échéance apparaît aussi dans les **Évènements à venir**.
+
+Le stock estimé sert à l'état des stocks, aux minimums recommandés et aux commandes conseillées, comme pour les
+items étiquetés.
+
 ## Les types d'items
 
 Onglet **Types d'items** : nom, description, stock minimum, périssable, taille de paquet par défaut.

@@ -265,6 +265,25 @@ motif, date et auteur de la désactivation) s'affiche d'abord, puis **Voir les t
 tâches. Au poste, l'écran clignote en rouge, sans fenêtre de tâches : l'item compte comme un
 périmé, à remplacer.
 
+## Items comptés : « Combien de … ? »
+
+Les sucres, gobelets ou piles n'ont pas d'étiquette chacun : le lot a une **étiquette de comptage**
+« Combien de … ? » par emplacement (la pochette sucre peut demander les sucres et les gobelets à la fois).
+
+1. Scannez l'étiquette de comptage (ou touchez la ligne « Combien de … ? » dans la liste, ou **Compter** au
+   poste) : le compteur s'ouvre.
+2. Comptez, puis réglez le nombre avec − et + ou tapez-le. La valeur proposée est le compte de la vérif
+   d'avant. Le **minimum attendu** est écrit dessous, en rouge tant qu'il n'est pas atteint.
+3. **Valider** : la ligne passe au vert si le minimum est atteint, à l'orange sinon (le lot sera incomplet).
+   Recompter remplace le compte.
+
+Un item compté qui n'a pas été compté manque, comme une case non cochée.
+
+**Boîte à ouvrir de temps en temps** (boîte de piles de rechange) : dans la vérif en cascade, elle
+s'affiche « Scannez son étiquette sans l'ouvrir ». Scannez son étiquette de l'extérieur : elle est vérifiée
+sans y entrer, comme un scellé. Quand elle est à ouvrir (échéance passée ou jamais ouverte), la ligne dit
+« À ouvrir cette fois » : entrez-y et vérifiez son contenu.
+
 ## Il manque du matériel : l'écran de réassort (téléphone)
 
 Sur le téléphone, **Valider la vérif** quand il manque des items n'enregistre pas tout de suite un
@@ -277,7 +296,8 @@ lot incomplet : un écran de réassort s'ouvre.
    au stock. À plusieurs sur la même vérif, tout le monde voit les mêmes cases cochées.
 2. **J'ai tout le réassort** (même si tout n'est pas coché) : retour au lecteur. Scannez chaque
    objet en le mettant dans le lot. Les items à cocher (gobelets…) se cochent dans la liste en les
-   sortant du stock, puis à nouveau dans le lot en les y rangeant.
+   sortant du stock, puis à nouveau dans le lot en les y rangeant. Les items comptés (sucres…) se
+   recomptent avec leur étiquette « Combien de … ? » une fois rangés.
 3. **Valider la vérif** : s'il ne manque plus rien, le lot est **complet**. Sinon la liste se rouvre
    avec ce qui reste.
 

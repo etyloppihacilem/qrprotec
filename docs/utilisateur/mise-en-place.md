@@ -231,6 +231,37 @@ pas complet ; un item laissé décoché à la fin d'une vérif reste manquant ju
 Dans une vérif à plusieurs, la case cochée par l'un est cochée pour tous. Un type d'item qui a déjà
 des items étiquetés ne peut pas devenir « à cocher ».
 
+**Items comptés** (sucres, gobelets, piles AA) : un item à cocher dont on veut connaître le nombre. Cochez en
+plus **Item compté (« Combien de … ? »)** sous la case **Item à cocher**. Il n'a pas d'étiquette par item, mais
+des **étiquettes de comptage** « Combien de … ? » :
+
+- **dans les lots**, une par emplacement : elle regroupe tous les items comptés de cet emplacement (la pochette
+  sucre : sucres + gobelets ; la boîte de piles : AA + AAA). Elles s'impriment depuis la fiche du lot, onglet
+  **Étiquettes**, section **Étiquettes de comptage** (modèle `comptage.qr`, usage « Comptage » des Réglages) ;
+- **au stock**, une par type, à coller où il est rangé : bouton **Étiquette de comptage du stock** du type
+  d'item.
+
+À la vérif, scanner l'étiquette d'un lot (ou toucher la ligne « Combien de … ? ») ouvre un **compteur** :
+boutons − et +, ou le nombre au clavier. La valeur proposée est le compte de la vérif d'avant (jamais compté : le
+nombre prévu), et le **minimum attendu** est affiché en gros, en rouge tant qu'il n'est pas atteint. Le lot est
+complet avec au moins le minimum. Moins qu'à la vérif d'avant, c'est de la **consommation** ; plus, c'est pris
+dans le stock (le stock estimé baisse d'autant). Non compté, l'item manque comme un item à cocher non coché.
+
+Le stock d'un item compté est **compté à la main** de temps en temps (voir « Compter le stock des items comptés »
+dans [Gérer le stock](gerer-le-stock.md)). Entre deux comptes, il est **estimé** : dernier compte + réceptions −
+ce que les lots y ont pris.
+
+**Sous-lot à ouvrir de temps en temps** (ex : la boîte de piles de rechange) : un sous-lot facultatif dont on
+n'a pas besoin de vérifier le contenu à chaque fois, mais qu'il faut ouvrir de temps en temps. Cochez **À ouvrir
+de temps en temps** sous **Sous-lot facultatif à la vérif** (fiche du lot, onglet **Modifier le lot**).
+
+- Entre deux ouvertures, il se comporte comme un scellé : **scanner son étiquette de l'extérieur** suffit à le
+  vérifier, sans l'ouvrir. Sans son étiquette, il reste tel quel (rien ne manque).
+- À l'**échéance**, ou tant qu'il n'a **jamais été ouvert**, il n'est plus facultatif : la vérif demande de
+  l'ouvrir et de vérifier son contenu (« À ouvrir cette fois »).
+- L'échéance suivante est calculée à chaque ouverture : le temps qu'environ un quart de son contenu soit
+  consommé, ou deux utilisations du lot, avec au plus 6 mois et au moins 1 mois.
+
 **Lots exigés** : sur un type de lot, la section **Lots exigés** dit quels sous-lots il lui faut
 (« 1 B+ » pour le VPS, « Lot V ou B+ ou VPS » pour le CAI : plusieurs types acceptés). Chaque ligne
 est :

@@ -92,6 +92,13 @@ puis valide. `services.perform_verif(lot, iids, identity, partial)` :
    son contenu (`expected`, pas le `required` 0 de la vérif), mais sa date de vérif ne vieillit pas le
    lot global ; jamais vérifié il est `optional` (vert) et pas `never`. « Vérif complète » (`full` dans POST verifs, bouton de la gestion et
    des admins du front web) : `perform_verif(strict=True)`, rien n'est facultatif pour cette vérif.
+   Sous-lot facultatif **à ouvrir de temps en temps** (`Lots.optional_periodic`, boîte de piles) : entre
+   deux échéances (`periodic_label_only`), il n'est vérifié que si son étiquette est scannée (`labels` de la
+   vérif, sans toucher à son contenu ni à `content_checked`) ou un de ses items ; sinon il reste tel quel. À
+   l'échéance (`Lots.optional_due` passée) ou jamais ouvert (`periodic_due`), `optional_lot` est faux : il faut
+   l'ouvrir. Une vérif de son contenu pose `content_checked` et `optional_due` = aujourd'hui +
+   `storage_checks.optional_interval` (temps qu'un quart du contenu soit consommé, ou deux utilisations du lot,
+   borné de 1 à 6 mois). La fiche porte `optional_set` (case de la gestion) à côté d'`optional` (l'effet).
    **Révision** (`ItemType.revision_months` > 0, non consommable seulement : `has_revision`) : chaque
    item a `revision_due`, posée à la réception (`add_items`) et à l'activation sur le type, à
    aujourd'hui + la périodicité (`add_months`, dernier jour du mois s'il n'existe pas). Une révision
@@ -143,6 +150,23 @@ La **vérif du stock** (`lot=None`, `POST /api/stock/verif/`, poste en mode priv
 logique sur les items hors lots : un item scanné revient en stock, sauf s'il est dans un rangement
 (il y reste). Les items rangés dans un rangement ne sont pas signalés manquants : on vérifie un
 tiroir comme un lot.
+
+### Items à cocher et items comptés
+
+Un type `physical=False` n'a pas d'étiquette. **À cocher** : la vérif envoie `checked` ({lot: [types]}) ;
+un type attendu non coché est gardé dans `Lots.unchecked` et manque jusqu'à la vérif suivante.
+**Compté** (`counted=True`, sucres, gobelets) : la vérif envoie `counts` ({lot: {type: nombre}}, scans
+`check` avec `info.counted` et `info.count` côté web et WebSocket). `counted.apply_verif_counts` garde le
+compte dans `Lots.counts` et journalise l'écart avec la vérif d'avant dans `CountMovement` : `used` si moins
+(consommation), `refill` si plus, avec un `refill` négatif sur le stock (`lot` nul). Le lot est complet
+avec au moins le minimum (`_complete_lots`, `planVerif`, `plan_verif`, scénarios 18 à 20) ; non compté, le
+type est dans `unchecked`. Jamais compté : `present` = le nombre prévu (on fait confiance).
+
+Étiquettes de comptage : `<base>/count?lot=<lot>&t=a,b` (une par emplacement du lot, `count_labels` du lot
+au poste) et `<base>/count?t=a` pour le stock (`count_url` du type). Stock : `POST /api/counts/stock/`
+(`counts` : compte à la main, gestion et admin, poste ou web ; sans `counts` : lecture), `POST
+/api/counts/reception/` (poste). Tâche `Compter les …` : `counted.count_schedule`, tous les mois pour les
+`FIRST_COUNTS` (2) premiers comptes, puis `storage_checks.interval_days` sur ce qui sort du stock.
 
 ### Répartition des items entre les lots
 
@@ -451,9 +475,17 @@ Calculées par `inventory/forecast.py` à chaque appel (`GET /api/stock/forecast
   valide le plus ancien est pris ; un item qui atteint sa date sans être pris est **perdu**. Un item
   perdu dans un lot est remplacé depuis le stock. Les items non confirmés (manqués à la dernière vérif)
   sont exclus.
-- **Commande** : quand le stock projeté passe sous le minimum, quantité = minimum + 2 mois de
+- **Commande** : quand le stock projeté passe sous le minimum, quantité = minimum + N mois de
   consommation − stock restant, arrondie à `default_pack_size`, à recevoir avant cette date
-  (`QRPROTEC_ORDER_LEAD_DAYS`, 15 jours, ou le réglage du poste).
+  (`QRPROTEC_ORDER_LEAD_DAYS`, 15 jours, ou le réglage du poste). N vient de `order_size.py` : pour chaque
+  N de `CANDIDATE_MONTHS` (1 à 12), coût sur un an = frais de port (12 / N commandes × médiane des frais du
+  fournisseur le moins cher) + stock qui dort ((N mois / 2 + minimum) × prix × `HOLDING_RATE` 10 %) +
+  périmés (ce qu'une commande ne consommera pas avant sa durée de vie à la réception, la réserve passant
+  d'abord) ; le moins cher, le plus court à égalité. Sans prix ni frais connus : 2 mois, moins si ça périme
+  avant. Les raisons (`size_why`) et les options (`size_options`) sont dans la commande conseillée.
+- **Items comptés** (`counted.py`, `ItemType.counted`) : une ligne par type, stock = stock estimé
+  (dernier compte + réceptions − réassorts des lots), consommation = mouvements `CountMovement` `used`
+  des lots et `refill` du stock.
 - **Échanges** : pour chaque item perdu, le lieu (lot non scellé ou stock) où il serait utilisé à temps,
   contre son item le plus récent, si l'échange réduit les pertes des deux lieux. Date limite : dernier
   jour où l'item peut arriver et être utilisé au moins deux semaines avant sa date.
