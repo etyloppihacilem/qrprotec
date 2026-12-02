@@ -171,10 +171,11 @@ def explain(row: dict[str, Any], data: dict[str, Any], need: defaultdict[str, in
         why.append(f"Avec {plural(lead, 'jour')} de livraison (Réglages), commander avant le "
                    f"{_day(order['before'])} évite de passer sous le minimum.")
 
-    # quantite : minimum + 2 mois de consommation - ce qui restera, arrondi au paquet
-    two_months = math.ceil(2 * rate)
-    raw = max(1, minimum + two_months - left)
-    how = (f"Quantité : minimum {minimum}{unit} + 2 mois de consommation ({two_months}{unit}) − ce qui restera "
+    # quantite : minimum + N mois de consommation (order_size) - ce qui restera, arrondi au paquet
+    months = order.get('cover_months', 2)
+    cover = math.ceil(months * rate)
+    raw = max(1, minimum + cover - left)
+    how = (f"Quantité : minimum {minimum}{unit} + {months} mois de consommation ({cover}{unit}) − ce qui restera "
            f"({left}{unit}) = {raw}{unit}")
     if order.get('subtype'):
         how += f", soit {order['quantity']} × {order['subtype_name']} (arrondi au paquet)."
@@ -191,6 +192,8 @@ def explain(row: dict[str, Any], data: dict[str, Any], need: defaultdict[str, in
         'trigger_label': triggers[trigger],
         'why': why,
         'quantity_text': how,
+        'size_why': order.get('size_why', []),  # pourquoi N mois d'un coup (frais de port, perimes)
+        'size_options': order.get('size_options', []),
         'quantity': order['quantity'],
         'ordered_name': order.get('subtype_name') or row['name'],
         'before': _iso(order['before']),

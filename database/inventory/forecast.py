@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, Any
 from django.db.models import Min
 from django.utils import timezone
 
+from . import order_size
 from .mincostflow import INFINITE, MinCostFlow
 from .models import (
     ItemMovement, ItemStatus, Items, ItemType, Lots, MovementKind, Verifs, qrprotec_setting,
@@ -341,12 +342,13 @@ def forecast(months: int = 6, lead_days: int | None = None, history_months: floa
     transfers = []
     item_types = list(ItemType.objects.filter(archived=False).order_by('name'))
     _add_unit_groups(item_types, units, rates, unconfirmed)
+    costs = order_size.load(today)  # frais de port, prix, duree de vie : quantite a commander
     for item_type in item_types:
         by_place: dict[str, list[tuple[float, Items]]] = units.get(item_type.type, {})
         for held in by_place.values():
             held.sort(key=lambda unit: (unit[0], unit[1].iid))
         row = _type_forecast(item_type, by_place, rates, places, today, horizon, month_starts, points, lead_days,
-                             unconfirmed[item_type.type], weekly)
+                             unconfirmed[item_type.type], weekly, _type_costs(item_type, item_types, costs))
         if item_type.is_unit_group:
             _unit_order(row, item_type, item_types)
         types.append(row)
@@ -398,12 +400,31 @@ def _unit_order(row: dict[str, Any], item_type: ItemType, item_types: list[ItemT
                   'subtype': subtype.type, 'subtype_name': subtype.name})
 
 
+def _type_costs(item_type: ItemType, item_types: list[ItemType], costs: dict[str, order_size.Costs]
+               ) -> order_size.Costs | None:
+    """Achats d'un type ; type a unites (serum phy en mL) : ceux de son sous-type commande (par defaut, sinon celui
+    qui en remplit le plus), prix ramene a l'unite."""
+    if not item_type.is_unit_group:
+        return costs.get(item_type.type)
+    subtypes = [other for other in item_types if other.group_id == item_type.type]
+    if not subtypes:
+        return None
+    subtype = next((other for other in subtypes if other.type == item_type.default_subtype_id),
+                   max(subtypes, key=lambda other: other.fills))
+    found = costs.get(subtype.type)
+    if found is None:
+        return None
+    fills = max(1, subtype.fills) if item_type.unit else 1
+    return order_size.Costs(found.shipping, found.supplier, found.price / fills if found.price is not None else None,
+                            found.shelf_days)
+
+
 def _lot_rates(rates: dict[tuple[str, str], float], type_id: str, places: Places) -> dict[str, float]:
     return {place: rate for (place, rate_type), rate in rates.items() if rate_type == type_id and place != 'stock'}
 
 
 def _type_forecast(item_type: ItemType, by_place: defaultdict[str, list[tuple[float, Items]]], rates: dict[tuple[str, str], float], places: Places, today: date, horizon: int, month_starts: list[date], points: list[date], lead_days: int, unconfirmed: int,
-                   weekly: bool = False) -> dict[str, Any]:
+                   weekly: bool = False, costs: order_size.Costs | None = None) -> dict[str, Any]:
     type_id = item_type.type
     lot_rates = _lot_rates(rates, type_id, places)
     stock_rate = rates.get(('stock', type_id), 0.0) + sum(lot_rates.values())
@@ -484,11 +505,14 @@ def _type_forecast(item_type: ItemType, by_place: defaultdict[str, list[tuple[fl
         below_day = today + timedelta(days=int(below))
         rate_month = stock_rate * DAYS_PER_MONTH
         left = sum(1 for limit, fate in zip(stock_limits, stock_fates) if present_at(fate, limit, below))
-        quantity = max(1, minimum + math.ceil(2 * rate_month) - left)
+        # minimum + N mois de consommation (order_size : le moins cher entre port, perimes et stock qui dort)
+        size = order_size.choose(costs, rate_month, minimum, item_type.perissable)
+        quantity = max(1, minimum + math.ceil(size['months'] * rate_month) - left)
         pack = 1 if item_type.is_unit_group else max(1, item_type.default_pack_size)  # type a unites : voir _unit_order
         quantity = math.ceil(quantity / pack) * pack
         deadline = max(today, below_day - timedelta(days=lead_days))
-        order = {'quantity': quantity, 'before': deadline, 'urgent': deadline <= today, 'below_min': below_day}
+        order = {'quantity': quantity, 'before': deadline, 'urgent': deadline <= today, 'below_min': below_day,
+                 'cover_months': size['months'], 'size_why': size['why'], 'size_options': size['options']}
 
     lots = [
         {**places.describe(place), 'per_month': round(rate * DAYS_PER_MONTH, 2)}

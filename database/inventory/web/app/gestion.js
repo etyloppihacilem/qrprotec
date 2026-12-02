@@ -369,6 +369,7 @@ function openOrderExplain(row) {
     el('h3', {}, 'Consommation par mois'),
     orderUseChart(x),
     el('p', { class: 'hint' }, x.quantity_text),
+    ...(x.size_why || []).map((line) => el('p', { class: 'hint' }, line)),
     el('div', { class: 'order-explain-actions' },
       orderCheck(row, () => { close(); if (state.homeView === 'events') loadEvents(); }),
       el('button', { type: 'button', class: 'text-link', onclick: () => { close(); openTask({ link: 'forecast' }); } },
