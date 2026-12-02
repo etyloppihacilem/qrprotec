@@ -573,7 +573,8 @@ function renderGlobal(lot) {
   const global = lot.global;
   if (!global) return [];
   const self = global.id === lot.id;
-  const counted = withoutHidden(global.lots).filter((row) => row.counted && row.effective.code !== 'covered');
+  // sous-lot facultatif : son etat compte, pas sa date (il n'est pas verifie a chaque fois)
+  const counted = withoutHidden(global.lots).filter((row) => row.counted && row.effective.code !== 'covered' && !row.optional);
   const never = counted.find((row) => !row.last_verif && !row.is_sealed);
   const oldest = never || counted.reduce((best, row) => {
     const at = row.last_verif || row.sealed;

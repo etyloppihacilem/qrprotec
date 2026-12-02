@@ -194,8 +194,10 @@ affiché en gris avec un bord en tirets (ni orange ni rouge : rien ne manque), e
 tout scanné. Non scanné, il reste là où il était : ni manquant, ni hors lot. Sur une ligne, seul le
 matériel **non consommable sans tâches** peut être facultatif. Un **sous-lot** entier peut l'être aussi,
 quel que soit son contenu (case **Sous-lot facultatif à la vérif** de l'onglet **Modifier le lot** de la fiche,
-ex : la caisse des lampes du VPS) : le lot qui le contient se valide sans lui, il ne compte pas dans
-l'état du lot global, et on peut y entrer pendant la vérif pour scanner ce qu'il contient.
+ex : les casques du VPS, qui ne bougent pas) : le lot qui le contient se valide sans lui, et on peut y entrer
+pendant la vérif pour scanner ce qu'il contient. Il n'est facultatif **qu'à la vérif** : son état compte dans
+celui du lot global, sur tout son contenu (s'il y manque un casque, le VPS est à traiter). Sa date de vérif, elle,
+ne fait pas vieillir le lot global, puisqu'on ne le sort pas à chaque fois.
 
 Pendant une vérif sur le front web, la gestion ou un admin peut toucher **Rendre la vérif complète** : pour cette
 vérif, tous les items et sous-lots facultatifs deviennent obligatoires (manquants s'ils ne sont pas

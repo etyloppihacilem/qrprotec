@@ -584,8 +584,11 @@ def _lot_core(lot: Lots, today: date, items: list[Items] | None = None, preload:
     data['unusable'] = any(not report['usable'] for report in data['reports'])
     # lot d'un referentiel reparti entre ses sacs : lignes de la liste placees dans aucun sac (attendues nulle part)
     data['unplaced'] = unplaced_lines(lot)
-    data['complete'] = (all(row['present'] >= row['required'] for row in requirements) and not data['slots_missing']
-                        and not data['unplaced'])
+    # sous-lot facultatif : facultatif a la vérif de son parent seulement ; son etat juge tout son contenu (les casques
+    # du VPS doivent y etre, Hippolyte, 2026-12-03), pas le minimum 0 de la vérif
+    need = 'expected' if data['optional'] else 'required'
+    data['complete'] = (all(row['present'] >= row.get(need, row['required']) for row in requirements)
+                        and not data['slots_missing'] and not data['unplaced'])
     data['state'] = lot_state(data)
     return data
 
@@ -595,7 +598,8 @@ def aggregate_tree(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
     - un lot qui ne contient rien et n'attend rien mais a des sous-lots (simple regroupement) ne compte pas ;
     - un sous-lot d'un lot scelle intact est valide tant qu'il ne contient pas de perimes ;
-    - un sous-lot facultatif (services.optional_lot) ne compte pas ;
+    - un sous-lot facultatif (services.optional_lot) est facultatif seulement a la vérif : son etat compte dans le lot
+      global (les casques du VPS doivent y etre), mais pas sa derniere verif (on ne le sort pas a chaque fois) ;
     - le lot global est valide si tous ses lots le sont, et sa derniere verif est la plus ancienne des
       dernieres verifs de ses lots (aucune si l'un d'eux n'a jamais ete verifie).
     Ajoute a chaque ligne 'counted' et 'effective' (etat dans le lot global).
@@ -616,10 +620,9 @@ def aggregate_tree(rows: list[dict[str, Any]]) -> dict[str, Any]:
                 covered = True
                 break
             parent = parents.get(parent)
-        # un sous-lot facultatif ne compte pas : le lot global est valide sans lui
-        row['counted'] = (not row.get('optional')
-                          and bool(row['requirements'] or row['item_count'] or row.get('slots_missing') or row.get('unplaced')
-                                   or row['id'] not in has_children))
+        # un sous-lot facultatif compte comme les autres (Hippolyte, 2026-12-03) : facultatif a la vérif seulement
+        row['counted'] = bool(row['requirements'] or row['item_count'] or row.get('slots_missing') or row.get('unplaced')
+                              or row['id'] not in has_children)
         if covered and not row['expired_count'] and not row.get('unusable'):
             row['effective'] = {'kind': 'ok', 'code': 'covered', 'label': '✔ Dans un lot scellé'}
         else:
@@ -632,8 +635,8 @@ def aggregate_tree(rows: list[dict[str, Any]]) -> dict[str, Any]:
             kind = effective['kind']
         if effective['kind'] != 'ok':
             problems += 1
-        if effective['code'] == 'covered':
-            continue
+        if effective['code'] == 'covered' or row.get('optional'):
+            continue  # facultatif : pas verifie a chaque fois, sa date ne vieillit pas le lot global
         if row['is_sealed'] and not row['last_verif']:
             stamp = row['sealed']
         else:
@@ -1111,7 +1114,6 @@ def server_settings_dict(settings_row: ServerSettings) -> dict[str, Any]:
         'restock_credit_days': settings_row.restock_credit_days,
         'restock_credit_items': settings_row.restock_credit_items,
         'used_button_managers': settings_row.used_button_managers,
-        'storage_verif_outings': settings_row.storage_verif_outings,
         'guest_hours': settings_row.guest_hours,  # duree de vie des cartes d'invites (heures apres activation)
         # duree des connexions du front web (web_sessions.py), en jours : sans utilisation / au plus
         'web_session_strong_idle_days': settings_row.web_session_strong_idle_days,
