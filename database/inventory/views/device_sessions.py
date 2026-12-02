@@ -9,7 +9,7 @@
 # ######################################################################################################################
 
 """Sessions du front web liees a l'appareil (voir inventory/web_sessions.py) : jeton court renouvele par une preuve de
-l'appareil, PIN ou passkey redemandes pour la gestion et l'admin, deconnexion, appareils connectes."""
+l'appareil, PIN ou passkey redemandes pour l'outil de debug, deconnexion, appareils connectes."""
 
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ def _current_session(request: Request) -> tuple[Secouristes, WebSession]:
 @api_view(['POST'])
 @handle_errors
 def auth_verify(request: Request) -> Response:
-    """PIN ou passkey redemandes (toutes les 12 h pour la gestion et l'admin) : {"user", "pin"} ou {"user",
+    """PIN ou passkey redemandes (toutes les 12 h pour l'outil de debug et le deblocage d'un PIN) : {"user", "pin"} ou {"user",
     "credential"} (navigator.credentials.get() avec les options de auth/passkey/options/). Meme reponse que
     auth/refresh/, avec `verified_until` repousse de 12 h."""
     user, session = _current_session(request)
@@ -117,7 +117,7 @@ def auth_logout(request: Request) -> Response:
 def auth_bind(request: Request) -> Response:
     """Passage d'un appareil deja connecte avant les sessions liees a l'appareil : {"user"} (cle de la carte, ou jeton
     de 12 h d'une connexion par nom et PIN), {"device_key", "shared"}. Ouvre une session web du meme moyen de connexion,
-    le PIN (ou la passkey) sera redemande pour la gestion et l'admin. Le front oublie ensuite la cle de la carte."""
+    le PIN (ou la passkey) sera redemande pour l'outil de debug. Le front oublie ensuite la cle de la carte."""
     if is_front(request):
         raise ApiError("Réservé au front web", status.HTTP_403_FORBIDDEN)
     credentials = request.data.get('user')
@@ -128,7 +128,7 @@ def auth_bind(request: Request) -> Response:
     if method not in web_sessions.WEB_METHODS:
         method = 'card' if user.check_key(credentials.get('key')) else 'name_pin'
     if method == 'card' and user.pin_required:
-        method = 'card_pin'  # PIN demande a chaque connexion : durees de la carte + PIN, PIN redemande pour la gestion
+        method = 'card_pin'  # PIN demande a chaque connexion : durees de la carte + PIN, PIN redemande pour le debug
     try:
         session = web_sessions.open_session(user, method, request.data.get('device_key'),
                                             webpush.device_name(request.META.get('HTTP_USER_AGENT')),

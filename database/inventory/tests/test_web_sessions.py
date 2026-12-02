@@ -1,5 +1,5 @@
 """Connexions du front web liees a l'appareil (web_sessions.py) : cle de l'appareil a la connexion, jeton court
-renouvele par une preuve signee, durees selon le moyen de connexion, PIN redemande pour la gestion et l'admin apres
+renouvele par une preuve signee, durees selon le moyen de connexion, PIN redemande pour l'outil de debug apres
 12 h, deconnexion, appareils connectes, passage des appareils deja connectes, poste inchange."""
 
 from __future__ import annotations
@@ -186,41 +186,54 @@ class WebSessionTests(ApiTestCase):
         self.user.save()
         self.assertIsNone(views.credentials_user(self.creds(body)))
 
-    def test_manager_actions_ask_the_pin_again_after_12h(self) -> None:
+    def expire_verification(self) -> None:
+        WebSession.objects.update(verified_until=timezone.now() - timedelta(seconds=1))
+
+    def test_management_never_asks_the_pin_again(self) -> None:
+        # Hippolyte, 2026-12-02 : gestion et admin ne redemandent rien, seulement l'outil de debug
         self.manager()
         _, body = self.card_login(pin='432100')
+        self.expire_verification()
         creds = self.creds(body)
         self.assertEqual(self.call('POST', '/api/stock/summary/', {'user': creds}, local=False)[0], 200)
-        session = WebSession.objects.get()
-        session.verified_until = timezone.now() - timedelta(seconds=1)
-        session.save()
-        code, refused = self.call('POST', '/api/stock/summary/', {'user': creds}, local=False)
-        self.assertEqual(code, 403)
-        self.assertTrue(refused['verify_required'])
-        # le reste marche toujours sans PIN (connexion de 30 jours)
         self.assertEqual(self.call('POST', '/api/verifs/recent/', {'user': creds}, local=False)[0], 200)
+
+    def test_debug_tool_asks_the_pin_again_after_12h(self) -> None:
+        self.user.role = Role.ADMIN
+        self.user.save()
+        _, body = self.card_login(pin='432100')
+        self.assertEqual(WebSession.objects.get().method, 'card_pin')
+        creds = self.creds(body)
+        self.assertEqual(self.call('POST', '/api/debug/codes/', {'user': creds}, local=False)[0], 200)
+        self.expire_verification()
+        self.assertEqual(self.call('POST', '/api/stock/summary/', {'user': creds}, local=False)[0], 200)
+        for path in ('/api/debug/codes/', '/api/debug/guest-cards/', '/api/debug/ux/'):
+            code, refused = self.call('POST', path, {'user': creds}, local=False)
+            self.assertEqual(code, 403, path)
+            self.assertTrue(refused['verify_required'], path)
+        code, refused = self.call('POST', '/api/debug/temp-login/', {'user': creds, 'matricule': 'P001'}, local=False)
+        self.assertTrue(refused['verify_required'])
+        code, refused = self.call('POST', '/api/pin-reset/', {'user': creds, 'matricule': 'P001', 'token': 'x'},
+                                  local=False)
+        self.assertTrue(refused['verify_required'])  # deblocage du PIN d'un autre : meme controle
         code, refused = self.call('POST', '/api/auth/verify/', {'user': creds, 'pin': '999999'}, local=False)
         self.assertEqual(code, 403)
         self.user.refresh_from_db()
         self.assertEqual(self.user.pin_failures, 1)  # compte comme un essai faux
         code, verified = self.call('POST', '/api/auth/verify/', {'user': creds, 'pin': '432100'}, local=False)
         self.assertEqual(code, 200, verified)
-        self.assertEqual(self.call('POST', '/api/stock/summary/', {'user': self.creds(verified)}, local=False)[0], 200)
+        self.assertEqual(self.call('POST', '/api/debug/codes/', {'user': self.creds(verified)}, local=False)[0], 200)
 
-    def test_manager_without_pin_at_login_name_session_also_verified(self) -> None:
-        # gestion qui ne demande pas le PIN apres la carte : connexion par nom + PIN, gestion redemandee apres 12 h
-        self.manager(pin_at_login=False)
-        self.assertFalse(self.user.pin_required)
-        _, body = self.name_login()
-        WebSession.objects.update(verified_until=timezone.now() - timedelta(seconds=1))
-        code, refused = self.call('POST', '/api/stock/summary/', {'user': self.creds(body)}, local=False)
+    def test_legacy_tokens_unchanged(self) -> None:
+        # sans session liee (poste, ancien navigateur) : jeton de 12 h exige si le PIN est demande a chaque connexion
+        self.manager()
+        self.assertTrue(self.user.pin_required)
+        code, refused = self.call('POST', '/api/stock/summary/', {'user': {'matricule': 'M001', 'key': self.user.new_key}},
+                                  local=False)
         self.assertEqual(code, 403)
-        self.assertTrue(refused['verify_required'])
-        # carte seule (pas de PIN apres la carte) : droits gardes, comme avant
-        self.phone = FakeDevice()
-        _, body = self.card_login()
-        self.assertEqual(WebSession.objects.get(pk=body['device_session']['id']).method, 'card')
-        self.assertEqual(self.call('POST', '/api/stock/summary/', {'user': self.creds(body)}, local=False)[0], 200)
+        self.assertNotIn('verify_required', refused)
+        creds = {'matricule': 'M001', 'key': self.user.new_key, 'session': views.session_token(self.user)}
+        self.assertEqual(self.call('POST', '/api/stock/summary/', {'user': creds}, local=False)[0], 200)
 
     def test_logout_and_my_sessions(self) -> None:
         _, first = self.name_login()
@@ -299,14 +312,15 @@ class WebSessionTests(ApiTestCase):
 
 
 class PasskeyWebSessionTests(ApiTestCase):
-    """Session web ouverte avec une passkey : 30/90 jours, passkey redonnee pour la gestion, QR code de connexion au
-    poste seulement tant que la passkey a ete verifiee il y a moins de 12 h."""
+    """Session web ouverte avec une passkey : 30/90 jours, passkey redonnee pour l'outil de debug, QR code de connexion
+    au poste seulement tant que la passkey a ete verifiee il y a moins de 12 h."""
 
     def setUp(self) -> None:
         super().setUp()
         from .test_passkeys import FakeAuthenticator
         cache.clear()
-        self.user.role = Role.GESTION
+        self.user.role = Role.ADMIN
+        self.user.set_pin('432100')
         self.user.save()
         self.authenticator = FakeAuthenticator()
         card = {'matricule': 'M001', 'key': self.user.new_key, 'session': views.session_token(self.user)}
@@ -341,7 +355,8 @@ class PasskeyWebSessionTests(ApiTestCase):
         self.assertEqual(code, 200)
         self.assertNotIn('poste_otp', fresh)
         creds = {'matricule': 'M001', 'session': fresh['session']}
-        code, refused = self.call('POST', '/api/stock/summary/', {'user': creds}, local=False)
+        self.assertEqual(self.call('POST', '/api/stock/summary/', {'user': creds}, local=False)[0], 200)
+        code, refused = self.call('POST', '/api/debug/codes/', {'user': creds}, local=False)
         self.assertTrue(refused['verify_required'])
         code, verified = self.call('POST', '/api/auth/verify/', {'user': creds, 'credential': self.assertion()},
                                    local=False)
@@ -349,7 +364,7 @@ class PasskeyWebSessionTests(ApiTestCase):
         self.assertIn('poste_otp', verified)
         self.assertLessEqual(verified['poste_otp']['expires'] / 1000, time.time() + 12 * 3600 + 5)
         creds = {'matricule': 'M001', 'session': verified['session']}
-        self.assertEqual(self.call('POST', '/api/stock/summary/', {'user': creds}, local=False)[0], 200)
+        self.assertEqual(self.call('POST', '/api/debug/codes/', {'user': creds}, local=False)[0], 200)
 
     def test_poste_otp_ends_with_the_verification(self) -> None:
         from .. import sessions

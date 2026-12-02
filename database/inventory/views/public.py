@@ -576,7 +576,7 @@ def pin_reset(request: Request) -> Response:
     """Deblocage d'un PIN par un admin (lien envoye par l'utilisateur bloque) :
     {"user": badge admin, "matricule", "token"} -> fiche de l'utilisateur ; avec "confirm": true -> PIN reinitialise,
     l'utilisateur en choisira un nouveau a sa prochaine connexion."""
-    badge_user(request, (Role.ADMIN,))
+    badge_user(request, (Role.ADMIN,), sensitive=True)  # redonne la main sur un compte
     target = Secouristes.objects.select_related('pin_contact').filter(
         matricule=str(request.data.get('matricule', ''))).first()
     if target is None or not pin_reset_token_valid(target, request.data.get('token')):
@@ -1603,7 +1603,7 @@ def orders_cancel(request: Request, order_id: int) -> Response:
 def debug_codes_list(request: Request) -> Response:
     """Outil de debug des codes du front web (cache derriere 5 appuis sur « État des stocks ») : contenu de toutes
     les etiquettes imprimables, sauf les badges. Administrateurs seulement, verifie ici et pas seulement par le front."""
-    connected_user(request, ADMIN)
+    connected_user(request, ADMIN, sensitive=True)
     return Response(debug_codes.catalog())
 
 
@@ -1634,7 +1634,7 @@ def debug_temp_login(request: Request) -> Response:
     """QR code de connexion de depannage d'un secouriste (outil de debug, admins) : {"user", "matricule"} -> lien
     badge?m=...&t=... valable 1h, qui ouvre une session de 24h sur le telephone qui le scanne. Jamais pour un
     admin (son PIN est obligatoire). Chaque QR code cree est note au journal."""
-    admin = connected_user(request, ADMIN)
+    admin = connected_user(request, ADMIN, sensitive=True)
     user = Secouristes.objects.filter(matricule=str(request.data.get('matricule', ''))[:16]).first()
     if user is None or user.role == Role.ADMIN or not user.badge_valid():
         raise ApiError("Pas de connexion de dépannage pour ce compte (administrateur, désactivé ou badge expiré)")
@@ -1660,7 +1660,7 @@ def debug_guest_cards(request: Request) -> Response:
       puis valable la duree des cartes d'invites (48h par defaut) ;
     - "disable" / "enable" {"matricule"} : desactive une carte (activee ou non, sessions coupees) ou la reactive.
     Chaque carte creee ou modifiee est notee au journal."""
-    admin = connected_user(request, ADMIN)
+    admin = connected_user(request, ADMIN, sensitive=True)
     action = str(request.data.get('action') or 'list')
     by = f'{SOURCE_VERIFIED}:{admin.matricule}'
     if action == 'create':
@@ -1925,10 +1925,12 @@ def push_test(request: Request) -> Response:
 # Signalements de problemes (voir reports.py) : utilisateur connecte, sur le front web (badge ou session) comme
 # sur un poste (session du poste)
 
-def connected_user(request: Request, roles: tuple[Role] | tuple[Role, Role] | None = None) -> Secouristes:
+def connected_user(request: Request, roles: tuple[Role] | tuple[Role, Role] | None = None, sensitive: bool = False
+                   ) -> Secouristes:
+    """`sensitive` : voir badge_user (le poste a deja demande le PIN a la connexion)."""
     if is_front(request):
         return require_front(request, roles or ALL_ROLES)
-    return badge_user(request, roles)
+    return badge_user(request, roles, sensitive=sensitive)
 
 
 @api_view(['POST'])

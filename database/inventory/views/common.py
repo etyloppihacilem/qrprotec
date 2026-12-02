@@ -394,9 +394,11 @@ def parse_role(data: dict[str, Any]) -> str | Role | None:
     return None
 
 
-def badge_user(request: Request, roles: Any = None) -> Secouristes:
+def badge_user(request: Request, roles: Any = None, sensitive: bool = False) -> Secouristes:
     """Secouriste authentifie par son badge ({"user": {"matricule", "key"}}) ou par son jeton de session
-    ({"user": {"matricule", "session"}}), avec l'un des roles donnes."""
+    ({"user": {"matricule", "session"}}), avec l'un des roles donnes. `sensitive` : appel qui peut fabriquer un acces
+    (outil de debug : QR de depannage, cartes d'invites, codes des etiquettes, passkeys ; deblocage d'un PIN) : une
+    session web doit avoir verifie le PIN ou la passkey il y a moins de 12 h."""
     credentials = request.data.get('user')
     if not isinstance(credentials, dict):
         raise ApiError("Scannez votre badge", status.HTTP_403_FORBIDDEN)
@@ -406,7 +408,7 @@ def badge_user(request: Request, roles: Any = None) -> Secouristes:
     if roles and user.role not in roles:
         message = "Réservé aux administrateurs" if tuple(roles) == (Role.ADMIN,) else "Réservé aux rôles gestion et admin"
         raise ApiError(message, status.HTTP_403_FORBIDDEN)
-    if roles and not verification_ok(user, credentials.get('session'), roles):
+    if roles and not verification_ok(user, credentials.get('session'), sensitive):
         if web_session(user, credentials.get('session')) is not None:
             # session web liee a l'appareil : le front redemande le PIN ou la passkey (auth/verify/) et refait l'appel
             raise ApiError("Confirmez votre identité (code PIN ou passkey) pour continuer", status.HTTP_403_FORBIDDEN,
@@ -415,14 +417,16 @@ def badge_user(request: Request, roles: Any = None) -> Secouristes:
     return user
 
 
-def verification_ok(user: Secouristes, token: str | None, roles: Any) -> bool:
-    """PIN (ou passkey) verifie assez recemment pour un appel reserve a ces roles : toujours exige si le PIN est
-    demande a chaque connexion (jeton du poste de 12 h, ou session web verifiee il y a moins de 12 h) ; et pour les
-    actions de gestion et d'admin (role normal exclu) d'une session web ouverte avec un PIN ou une passkey."""
-    session = web_session(user, token)
-    needed = user.pin_required or (session is not None and Role.NORMAL not in tuple(roles)
-                                   and web_sessions.needs_verification(session))
-    return not needed or session_verified(user, token)
+def verification_ok(user: Secouristes, token: str | None, sensitive: bool = False) -> bool:
+    """PIN (ou passkey) verifie assez recemment pour un appel reserve a des roles.
+
+    Session web liee a l'appareil : seulement pour un appel `sensitive` (outil de debug, deblocage d'un PIN), PIN ou
+    passkey verifies il y a moins de 12 h (Hippolyte, 2026-12-02 : le reste de la gestion et de l'admin ne redemande
+    rien). Sans elle (cle du badge, jeton du poste ou de 12 h) : comme avant, le jeton de 12 h est exige si le PIN est
+    demande a chaque connexion."""
+    if web_session(user, token) is not None:
+        return not sensitive or session_verified(user, token)
+    return not user.pin_required or session_verified(user, token)
 
 
 def require_lot_key(request: Request, lot: Lots) -> None:

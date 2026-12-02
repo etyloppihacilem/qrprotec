@@ -1111,7 +1111,7 @@ function openStateReport(lot) {
         if (response.ok) break;
         let data = {};
         try { data = await response.json(); } catch (e) { /* reponse vide */ }
-        // PIN ou passkey a redonner (admins, toutes les 12 h) : le rapport repart une fois verifie
+        // PIN ou passkey a redonner (seulement si le serveur l'exige) : le rapport repart une fois verifie
         if (!attempt && data.verify_required && state.user && state.user.device && await askDeviceVerification()) continue;
         throw Object.assign(new Error(data.error || data.detail || `Erreur ${response.status}`), { status: response.status });
       }

@@ -983,8 +983,8 @@ class SettingsWindow final : public AppWindow {
         help_marker("Durée d'une connexion au front web sur un téléphone, de 1 à 365 jours : elle finit après ce nombre "
                     "de jours sans utilisation, ou au plus tard après le nombre de jours maximal. Passkey ou carte + "
                     "PIN : 30 et 90 jours par défaut ; nom + PIN : 7 et 30 jours. Carte seule : tant que la carte est "
-                    "valable. Web partagé : en plus, 1 h sans activité. Les actions de gestion et d'administration "
-                    "redemandent le code ou la passkey toutes les 12 h. Change les prochaines connexions.");
+                    "valable. Web partagé : en plus, 1 h sans activité. L'outil de debug du web redemande le code ou "
+                    "la passkey toutes les 12 h. Change les prochaines connexions.");
       }
       const int volume = server_rules_["scanner_volume_default"].integer(4);
       const ScannerSettingInfo volume_info = scanner_setting_info(1001, "volume");

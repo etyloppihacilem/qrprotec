@@ -1795,7 +1795,7 @@ class ServerSettings(models.Model):
     guest_hours = models.PositiveSmallIntegerField(default=48)
     # Duree des connexions du front web (web_sessions.py) : sans utilisation pendant *_idle_days jours, ou au plus
     # *_max_days jours apres la connexion. « strong » : passkey, ou carte + PIN ; « pin » : nom (ou matricule) + PIN.
-    # Les actions de gestion et d'admin redemandent le PIN ou la passkey toutes les 12 h.
+    # L'outil de debug du web redemande le PIN ou la passkey toutes les 12 h.
     web_session_strong_idle_days = models.PositiveSmallIntegerField(default=30)
     web_session_strong_max_days = models.PositiveSmallIntegerField(default=90)
     web_session_pin_idle_days = models.PositiveSmallIntegerField(default=7)
@@ -1898,7 +1898,7 @@ class WebSession(models.Model):
     idle_seconds = models.PositiveIntegerField(blank=True, null=True)       # None : pas de limite d'inactivite
     idle_expires = models.DateTimeField(blank=True, null=True)              # last_used + idle_seconds
     expires = models.DateTimeField(blank=True, null=True)                   # fin absolue (None : fin du badge)
-    # PIN ou passkey verifie jusqu'a cette heure : actions de gestion et d'admin sans le redemander (12 h)
+    # PIN ou passkey verifie jusqu'a cette heure : outil de debug du web et deblocage d'un PIN sans le redemander (12 h)
     verified_until = models.DateTimeField(blank=True, null=True)
 
     class Meta:

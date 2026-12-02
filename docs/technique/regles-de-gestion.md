@@ -556,11 +556,13 @@ Calculées par `inventory/forecast.py` à chaque appel (`GET /api/stock/forecast
   utilisation / 90 jours au plus, nom (ou matricule) + PIN 7 / 30 jours (Règles du serveur,
   `web_session_*`), carte seule tant que le badge vaut, QR de dépannage 24 h, web partagé 1 h sans
   utilisation en plus. Badge renouvelé, PIN bloqué, compte désactivé : sessions coupées.
-- **PIN redemandé toutes les 12 h** (`verified_until`) pour un appel réservé aux rôles gestion et admin
-  d'une session ouverte avec un PIN ou une passkey, et pour tout appel réservé si le PIN est demandé à
-  chaque connexion (`views.common.verification_ok`). Le refus porte `verify_required` : le front ouvre
-  une petite fenêtre (PIN ou passkey, `POST api/auth/verify/`, essais faux comptés) et refait l'appel.
-  Une carte seule (sans PIN après la carte) garde ses droits, comme avant.
+- **PIN redemandé toutes les 12 h** (`verified_until`) seulement pour ce qui peut fabriquer un accès :
+  l'outil de debug du web (`api/debug/*` : codes des étiquettes, QR de dépannage, cartes d'invités,
+  passkeys, UX) et le déblocage du PIN d'un autre (`api/pin-reset/`), appels `sensitive` de
+  `views.common.badge_user` (Hippolyte, 2026-12-02 : le reste de la gestion et de l'admin ne
+  redemande rien). Le refus porte `verify_required` : le front ouvre une petite fenêtre (PIN ou
+  passkey, `POST api/auth/verify/`, essais faux comptés) et refait l'appel. Sans session liée (clé du
+  badge, jeton de 12 h) : comme avant, jeton de 12 h exigé si le PIN est demandé à chaque connexion.
 - Déconnexion : `api/auth/logout/` (cet appareil), `api/me/sessions/` (liste, « Déconnecter »,
   « Déconnecter tous les autres appareils »), poste `PATCH api/users/<m>/` `logout_web`. Un appareil
   connecté avant ces sessions passe une fois par `api/auth/bind/` (clé du badge ou jeton de 12 h),

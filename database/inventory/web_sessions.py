@@ -26,7 +26,9 @@ Durees (reglables dans les Regles du serveur, ServerSettings.web_session_*) :
 - carte seule : tant que le badge est valable (comme avant) ;
 - QR code de depannage du TECH : 24 h ;
 - « Web partagé » : en plus, 1 h sans utilisation (le front deconnecte deja apres 1 h sans geste).
-Les actions de gestion et d'admin redemandent le PIN (ou la passkey) toutes les 12 h : `verified_until`.
+L'outil de debug du web (QR de depannage, cartes d'invites, codes des etiquettes, passkeys) et le deblocage d'un PIN
+redemandent le PIN (ou la passkey) toutes les 12 h : `verified_until` (views.common.badge_user, `sensitive`). Le reste
+de la gestion et de l'admin ne redemande rien (Hippolyte, 2026-12-02).
 
 Renouveler le badge, bloquer le PIN ou desactiver le compte coupe toutes les sessions, comme pour les jetons du poste.
 Le poste (kiosk, ou poste distant avec sa cle de front) garde les jetons de 12 h de sessions.py.
@@ -48,14 +50,14 @@ from django.core import signing
 from django.db.models import Q
 from django.utils import timezone
 
-from .models import Role, Secouristes, ServerSettings, WebSession
+from .models import Secouristes, ServerSettings, WebSession
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
 ACCESS_SALT = 'qrprotec.web-access'
 ACCESS_MAX_AGE = 15 * 60           # jeton court, redemande toutes les 10 min par le front
-VERIFIED_HOURS = 12                 # PIN ou passkey redemandes pour la gestion et l'admin
+VERIFIED_HOURS = 12                 # PIN ou passkey redemandes pour l'outil de debug
 PROOF_WINDOW_MS = 5 * 60 * 1000     # ecart accepte entre l'heure signee et celle du serveur
 SHARED_IDLE_SECONDS = 3600          # « Web partagé » : 1 h sans utilisation
 TEMP_HOURS = 24                     # QR code de depannage du TECH
@@ -191,15 +193,8 @@ def is_verified(session: WebSession, now: datetime | None = None) -> bool:
     return session.verified_until is not None and session.verified_until > (now or timezone.now())
 
 
-def needs_verification(session: WebSession) -> bool:
-    """Gestion et admin : PIN ou passkey a redemander toutes les 12 h, si la session en a eu un (une carte seule ne
-    peut pas le redemander : elle garde ses droits, comme avant, sauf PIN demande a chaque connexion, voir
-    views.common.badge_user)."""
-    return session.method in VERIFIED_METHODS and session.user.role in (Role.GESTION, Role.ADMIN)
-
-
 def verify(session: WebSession) -> None:
-    """PIN ou passkey verifies a l'instant : gestion et admin pour 12 h de plus (sans depasser la fin de la session)."""
+    """PIN ou passkey verifies a l'instant : outil de debug pour 12 h de plus (sans depasser la fin de la session)."""
     session.verified_until = _verified_until(timezone.now(), session.expires)
     session.save(update_fields=['verified_until'])
 

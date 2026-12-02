@@ -125,7 +125,7 @@ Deux règles :
   `adoptDeviceSession` garde la clé privée non exportable dans IndexedDB (`qrprotec-device`) et oublie
   la clé de la carte ; le jeton court (15 min) n'est gardé qu'en mémoire, redemandé toutes les 10 min
   et au démarrage (`ensureDeviceAccess`, `POST api/auth/refresh/`). Un refus `verify_required`
-  (gestion et admin, toutes les 12 h) ouvre la fenêtre « Confirmez votre identité » puis refait l'appel.
+  (outil de debug et déblocage d'un PIN, toutes les 12 h) ouvre la fenêtre « Confirmez votre identité » puis refait l'appel.
   Navigateur sans WebCrypto : jeton de 12 h et clé de la carte, comme avant. ⚙ Réglages > **Appareils
   connectés** (`api/me/sessions/`).
 - **Page d'accueil** (`#home`, `showHome`/`renderHomePage`) : plein écran, affichée à l'ouverture

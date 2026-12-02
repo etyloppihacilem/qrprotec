@@ -97,7 +97,7 @@ remarchent.
 **Combien de temps je reste connecté sur mon téléphone ?**
 Avec une passkey, ou la carte et le code PIN : 30 jours sans ouvrir l'appli, 90 jours au plus. Avec le nom et
 le code PIN : 7 jours sans ouvrir l'appli, 30 jours au plus. Avec la carte seule : tant qu'elle est valable.
-La gestion et les admins redonnent leur code (ou leur passkey) toutes les 12 h pour les actions de gestion.
+Les admins redonnent leur code (ou leur passkey) toutes les 12 h pour ouvrir l'outil de debug.
 Téléphone perdu : ⚙ Réglages > **Appareils connectés** sur un autre appareil, ou demandez au TECH.
 
 **Me connecter au poste sans carte (passkey).**
