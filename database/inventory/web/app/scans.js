@@ -70,6 +70,7 @@ async function handleCode(raw) {
     case 'pack': return scanPack(scan);
     case 'seal': return scanSeal(scan);
     case 'sealopen': return openSeal(scan);
+    case 'count': return scanCount(scan);
     case 'pinreset': return startPinReset(scan.id, scan.key);
     case 'foreign': return showForeign(scan.prefix);
     case 'remote':
@@ -482,6 +483,18 @@ async function scanLot(scan) {
   // meme lot global (vérif en cascade) : on y reste, sinon c'est une nouvelle vérif
   const same = !!state.lot && !!lotById(scan.id);
   if (state.lot && !same) toast(`Lot changé : ${state.lot.name} → nouveau lot`);
+  // sous-lot facultatif a vérif periodique entre deux ouvertures (boite de piles) : son etiquette scannee de
+  // l'exterieur le verifie sans l'ouvrir, on reste ou l'on est (toucher sa ligne permet quand meme d'y entrer)
+  const box = same ? lotById(scan.id) : null;
+  if (box && box.label_only && scan.id !== state.lotId && inCascade() && levelId() !== scan.id && !touched(scan.id)) {
+    addLabel(scan.id);
+    feedback.good();
+    showInfo('ok', '✓ ' + box.name, "Étiquette scannée : vérifié sans l'ouvrir"
+      + (box.optional_due ? ` (à ouvrir le ${fmtDate(box.optional_due)}).` : '.'));
+    save();
+    render();
+    return;
+  }
   if (scan.key && !(await keyAccepted(scan.id, scan.key))) return;
   if (!same) { state.lotKey = ''; state.lastVerif = null; state.extra = []; resetCascade(); }
   await loadLot(scan.id);
@@ -876,3 +889,156 @@ function sessionLots() {
 }
 
 const isMulti = () => sessionLots().length > 1;
+
+// Items comptes (sucres, gobelets, piles : ItemType.counted)
+
+// Compteurs d'une etiquette « Combien de … ? » : une ligne par type (−, nombre au clavier, +), le minimum attendu
+// bien visible. rows : [{name, value, min, hint}] ; resout les nombres saisis, null si annule.
+function counterDialog({ title, text = '', rows, ok = 'Valider' }) {
+  return new Promise((resolve) => {
+    const dialog = el('dialog', { class: 'big-popup ask-dialog counter-dialog' });
+    let answered = false;
+    const close = (result) => {
+      if (answered) return;
+      answered = true;
+      if (dialog.open) dialog.close();
+      dialog.remove();
+      resolve(result);
+    };
+    const inputs = rows.map((row) => el('input', { type: 'number', inputmode: 'numeric', min: '0', max: '100000', step: '1',
+      class: 'counter-input', value: String(row.value ?? 0), 'aria-label': row.name, enterkeyhint: 'done' }));
+    const read = (input) => Math.max(0, Math.min(100000, Math.round(Number(input.value) || 0)));
+    const lines = rows.map((row, index) => {
+      const input = inputs[index];
+      const status = el('div', { class: 'counter-min' });
+      const update = () => {
+        const value = read(input);
+        status.textContent = row.min ? `Minimum attendu : ${row.min}` + (value < row.min ? ` (il en manque ${row.min - value})` : ' ✔') : '';
+        status.className = 'counter-min ' + (row.min && value < row.min ? 'bad' : 'ok');
+      };
+      const step = (delta) => { input.value = String(Math.max(0, read(input) + delta)); update(); };
+      input.addEventListener('input', update);
+      input.addEventListener('focus', () => input.select());
+      input.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        if (index + 1 < inputs.length) inputs[index + 1].focus(); else close(inputs.map(read));
+      });
+      update();
+      return el('div', { class: 'counter-row' },
+        el('div', { class: 'counter-name' }, row.name),
+        el('div', { class: 'counter-controls' },
+          el('button', { type: 'button', class: 'secondary counter-step', 'aria-label': 'Moins un', onclick: () => step(-1) }, '−'),
+          input,
+          el('button', { type: 'button', class: 'secondary counter-step', 'aria-label': 'Plus un', onclick: () => step(1) }, '+')),
+        status,
+        row.hint ? el('div', { class: 'hint' }, row.hint) : '');
+    });
+    dialog.append(el('h2', {}, title), text ? el('p', {}, text) : '', ...lines,
+      el('div', { class: 'dialog-stack' },
+        el('button', { type: 'button', class: 'primary', onclick: () => close(inputs.map(read)) }, ok),
+        el('button', { type: 'button', class: 'secondary', onclick: () => close(null) }, 'Annuler')));
+    dialog.addEventListener('close', () => close(null));
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
+
+// Etiquette de comptage scannee : compteurs du lot pendant la vérif (le lot est d'abord rejoint, comme son
+// etiquette), ou compte du stock sans lot (gestion, admin)
+async function scanCount(scan) {
+  if (!scan.lot) { await openStockCount(scan.types); return; }
+  if (!state.lot || !lotById(scan.lot) || (inCascade() && levelId() !== scan.lot)) {
+    await scanLot({ kind: 'lot', id: scan.lot, key: '', code: '' });
+    if (!state.lot || !lotById(scan.lot)) return;
+  }
+  const lot = lotById(scan.lot);
+  const rows = (lot.requirements || []).filter((row) => row.check && row.counted
+    && (!scan.types.length || scan.types.includes(row.type)));
+  if (!rows.length) {
+    feedback.bad();
+    showInfo('bad', 'Étiquette de comptage', `${lot.name} n'attend plus ${scan.types.length > 1 ? 'ces items' : 'cet item'}.`);
+    return;
+  }
+  feedback.info();
+  await openCounter(lot, rows);
+}
+
+// Compteur d'items comptes d'un lot pendant la vérif : par defaut le compte deja saisi, sinon celui de la vérif
+// d'avant (jamais compte : le nombre attendu). Le compte est un scan 'check' (countsMap, verif-plan.js).
+async function openCounter(lot, rows) {
+  const values = await counterDialog({
+    title: rows.length > 1 ? `Combien dans ${lot.name} ?` : `Combien de ${rows[0].type_name} ?`,
+    text: rows.length > 1 ? 'Comptez chaque item, puis validez.' : `Dans ${lot.name}.`,
+    rows: rows.map((row) => {
+      const current = countOf(lot.id, row.type);
+      const last = row.last_count;
+      return { name: row.type_name, min: strictRow(row).required,
+        value: current !== null ? current : last !== null && last !== undefined ? last : row.expected || row.required,
+        hint: current !== null ? 'Déjà compté pendant cette vérif.'
+          : last !== null && last !== undefined ? `Valeur proposée : le compte de la dernière vérif (${last}).`
+            : 'Jamais compté : valeur proposée, le nombre prévu.' };
+    }),
+  });
+  if (!values) return;
+  scannedAgain();
+  state.lastVerif = null;
+  rows.forEach((row, index) => {
+    // notre compte precedent remplace ; celui d'un autre participant reste, le dernier compte l'emporte
+    const mine = state.scanned.findIndex((entry) => entry.kind === 'check' && entry.iid === lot.id && entry.info && entry.info.type === row.type);
+    if (mine >= 0) state.scanned.splice(mine, 1);
+    state.scanned.push({ code: `count:${lot.id}:${row.type}`, kind: 'check', iid: lot.id, key: '', expired: false, error: '',
+      items: [], place: lot.id, at: new Date().toISOString(),
+      info: { type: row.type, type_name: row.type_name, counted: true, count: values[index] } });
+  });
+  const low = rows.filter((row, index) => values[index] < strictRow(row).required);
+  if (low.length) {
+    feedback.bad();
+    showInfo('warn', 'Compté, sous le minimum', low.map((row) => `${row.type_name} : il en faut ${strictRow(row).required}`).join(' · '));
+  } else {
+    feedback.good();
+    showInfo('ok', '✓ Compté', rows.map((row, index) => `${values[index]} × ${row.type_name}`).join(' · '));
+  }
+  save();
+  render();
+}
+
+// Etiquette de comptage du stock (« Combien de … en stock ? ») : compte a la main, gestion et admin. Le stock
+// estime (dernier compte + receptions - reassorts des lots) est la valeur proposee.
+async function openStockCount(types) {
+  if (!state.user) { requireLogin('compter le stock', () => openStockCount(types)); return; }
+  if (!canSeeStock()) {
+    feedback.bad();
+    showInfo('bad', 'Compte du stock', 'Réservé aux rôles gestion et admin : prévenez le TECH.');
+    return;
+  }
+  let rows;
+  try {
+    rows = await api('counts/stock/', { user: badge(), types });
+  } catch (e) {
+    feedback.bad();
+    toast('Compte du stock impossible : ' + e.message, true);
+    return;
+  }
+  if (!rows.length) { feedback.bad(); showInfo('bad', 'Compte du stock', 'Item compté inconnu ou archivé.'); return; }
+  feedback.info();
+  const values = await counterDialog({
+    title: rows.length > 1 ? 'Combien en stock ?' : `Combien de ${rows[0].name} en stock ?`,
+    text: 'Comptez tout ce qui est rangé au stock (pas dans les lots), puis validez.',
+    ok: 'Enregistrer le compte',
+    rows: rows.map((row) => ({ name: row.name, min: row.min_quantity || 0,
+      value: row.stock_estimate ?? row.stock_count ?? 0,
+      hint: row.stock_counted_at ? `Dernier compte : ${row.stock_count}, ${fmtOn(row.stock_counted_at)}${row.stock_counted_by ? ' par ' + row.stock_counted_by : ''}.`
+        + (row.stock_estimate !== null && row.stock_estimate !== row.stock_count ? ` Valeur proposée : le stock estimé depuis (${row.stock_estimate}).` : '')
+        : 'Jamais compté.' })),
+  });
+  if (!values) return;
+  try {
+    await api('counts/stock/', { user: badge(), counts: Object.fromEntries(rows.map((row, index) => [row.type, values[index]])) });
+    feedback.good();
+    showInfo('ok', '✓ Stock compté', rows.map((row, index) => `${values[index]} × ${row.name}`).join(' · '));
+  } catch (e) {
+    feedback.bad();
+    toast('Compte refusé : ' + e.message, true);
+  }
+}

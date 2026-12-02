@@ -329,13 +329,19 @@ function sealRows(lot) {
 
 // Scannes (ou coches, pour un item a cocher) d'un attendu pendant la vérif
 // (type a unites : ses sous-types comptent leurs unites, sauf si fresh compte deja par attendu, planSession)
-const scannedOf = (lot, row, fresh, byRow = false) => (row.check ? (checkEntry(lot.id, row.type) ? row.expected || row.required : 0)
+const scannedOf = (lot, row, fresh, byRow = false) => (row.check ? (row.counted ? countOf(lot.id, row.type) || 0
+  : checkEntry(lot.id, row.type) ? row.expected || row.required : 0)
   : (fresh[row.type] || 0) + (byRow ? 0 : Object.entries(row.fills || {}).reduce((sum, [type, units]) => sum + (fresh[type] || 0) * units, 0)));
 
-const checkEntry = (lotId, type) => allScanned().find((entry) => entry.kind === 'check' && entry.iid === lotId
+const checkEntry = (lotId, type) => [...allScanned()].reverse().find((entry) => entry.kind === 'check' && entry.iid === lotId
   && entry.info && entry.info.type === type);
+// Compte d'un item compte pendant cette vérif (dernier compte, le notre ou celui d'un autre participant), null : pas
+// encore compte
+const countOf = (lotId, type) => { const entry = checkEntry(lotId, type); return entry && entry.info.counted ? entry.info.count : null; };
 
 function toggleCheck(lot, row) {
+  // item compte : la ligne ouvre son compteur, comme l'etiquette « Combien de … ? »
+  if (row.counted) { openCounter(lot, [row]); return; }
   const entry = checkEntry(lot.id, row.type);
   const index = entry ? state.scanned.indexOf(entry) : -1;
   if (entry && index < 0) { toast(`Coché par ${entry.who || 'un autre participant'}.`); return; }

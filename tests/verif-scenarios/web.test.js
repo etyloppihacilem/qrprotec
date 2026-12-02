@@ -38,7 +38,7 @@ function play(scenario) {
     parent: lot.parent || null,
     storage: !!lot.storage,
     requirements: Object.entries(lot.requirements || {}).map(([type, required]) => ({
-      type, required, check: (types[type] || {}).physical === false,
+      type, required, check: (types[type] || {}).physical === false, counted: !!(types[type] || {}).counted,
     })),
     items: (lot.items || []).map((item) => ({
       iid: iid[item.id],
@@ -49,7 +49,9 @@ function play(scenario) {
   }));
   const expired = new Set([...scenario.lots.flatMap((lot) => lot.items || []), ...(scenario.elsewhere || [])]
     .filter((item) => item.expired).map((item) => item.id));
-  const entries = scenario.scans.map((scan) => (scan.check
+  const entries = scenario.scans.map((scan) => (scan.count
+    ? { kind: 'check', iid: scan.lot, error: '', items: [], place: scan.lot, info: { type: scan.count, counted: true, count: scan.n } }
+    : scan.check
     ? { kind: 'check', iid: scan.lot, error: '', items: [], place: scan.lot, info: { type: scan.check } }
     : { kind: 'item', iid: iid[scan.item], error: '', expired: expired.has(scan.item), place: scan.place || '', info: {} }));
   // vérif en cascade cote front : le lot verifie a des sous-lots (inCascade)

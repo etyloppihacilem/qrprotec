@@ -65,7 +65,8 @@ std::vector< std::string > play(const Json &scenario) {
         for (const auto &[type, required] : lot["requirements"].members()) {
             text += std::string(first ? "" : ",") + "{\"type\":" + quote(type) + ",\"required\":"
                     + std::to_string(required.integer()) + ",\"check\":"
-                    + (types[type]["physical"].boolean(true) ? "false" : "true") + "}";
+                    + (types[type]["physical"].boolean(true) ? "false" : "true") + ",\"counted\":"
+                    + (types[type]["counted"].boolean() ? "true" : "false") + "}";
             first = false;
         }
         text += "],\"items\":[";
@@ -92,16 +93,21 @@ std::vector< std::string > play(const Json &scenario) {
     const qrprotec::Date                                today{ 2026, 11, 16 };
     std::vector< qrprotec::VerifPlanScan >               scanned;
     std::map< std::string, std::set< std::string > >     checked;
+    std::map< std::string, std::map< std::string, int > > counts;
     for (const Json &scan : scenario["scans"].items()) {
         if (scan.contains("check")) {
             checked[scan["lot"].str()].insert(scan["check"].str());
+            continue;
+        }
+        if (scan.contains("count")) {
+            counts[scan["lot"].str()][scan["count"].str()] = static_cast< int >(scan["n"].integer());
             continue;
         }
         const std::string          value  = iid[scan["item"].str()];
         const qrprotec::ParsedScan parsed = qrprotec::parse_scan(value);
         scanned.push_back({ value, parsed.item_type, scan["place"].str(), qrprotec::is_expired(parsed, today) });
     }
-    const std::vector< qrprotec::VerifPlanLot > plan = qrprotec::plan_verif(lots, scanned, checked, cascade);
+    const std::vector< qrprotec::VerifPlanLot > plan = qrprotec::plan_verif(lots, scanned, checked, cascade, counts);
 
     std::vector< std::string > errors;
     const Json                &expected = scenario["expected"];

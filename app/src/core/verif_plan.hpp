@@ -54,9 +54,11 @@ struct VerifPlanScan {
 // jouent sur les scenarios communs au serveur et au front web (tests/verif-scenarios/). Meme regle que
 // services.assign_items / _complete_lots et planVerif (web/app/verif-plan.js).
 // checked : items a cocher coches, {lot: {types}} ; cascade : un item scanne dans un lot qui ne le contient pas y a
-// ete trouve.
+// ete trouve ; counts : items comptes (sucres, gobelets : attendu "counted"), {lot: {type: nombre}}, complets au
+// minimum.
 std::vector< VerifPlanLot > plan_verif(const std::vector< const Json * > &lots, const std::vector< VerifPlanScan > &scanned,
-                                       const std::map< std::string, std::set< std::string > > &checked, bool cascade);
+                                       const std::map< std::string, std::set< std::string > > &checked, bool cascade,
+                                       const std::map< std::string, std::map< std::string, int > > &counts = {});
 
 // Perime (inutilisable, desactive) scanne : outsider s'il n'etait pas dans le lot qui le recoit (a jeter, jamais
 // range) ; sinon need / have, minimum et items frais de son attendu (en unites pour un type a unites) : a jeter si

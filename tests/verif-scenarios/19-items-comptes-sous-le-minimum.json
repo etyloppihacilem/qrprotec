@@ -1,0 +1,52 @@
+{
+  "description": "Sucres comptes sous le minimum (7 pour 10) : la pochette est incomplete, meme avec les gobelets.",
+  "types": {
+    "compre": {},
+    "sucres": {
+      "physical": false,
+      "counted": true
+    },
+    "gobele": {
+      "physical": false,
+      "counted": true
+    }
+  },
+  "lots": [
+    {
+      "id": "pochette",
+      "requirements": {
+        "compre": 1,
+        "sucres": 10,
+        "gobele": 2
+      },
+      "items": [
+        {
+          "id": "c1",
+          "type": "compre"
+        }
+      ]
+    }
+  ],
+  "scans": [
+    {
+      "item": "c1"
+    },
+    {
+      "count": "sucres",
+      "lot": "pochette",
+      "n": 7
+    },
+    {
+      "count": "gobele",
+      "lot": "pochette",
+      "n": 2
+    }
+  ],
+  "expected": {
+    "target": {
+      "c1": "pochette"
+    },
+    "complete": [],
+    "discard": []
+  }
+}

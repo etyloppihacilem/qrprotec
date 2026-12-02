@@ -30,7 +30,8 @@ class VerifScenariosTests(TestCase):
         for code, flags in scenario['types'].items():
             types[code] = ItemType.objects.create(
                 type=code, name=code, perissable=flags.get('perissable', True), consumable=flags.get('consumable', True),
-                tear_off=flags.get('tear_off', False), physical=flags.get('physical', True))
+                tear_off=flags.get('tear_off', False), physical=flags.get('physical', True),
+                counted=flags.get('counted', False))
         lots: dict[str, Lots] = {}
         for index, data in enumerate(scenario['lots']):
             lot_type = LotType.objects.create(type=f'sc{index:04d}', name=data['id'], storage=data.get('storage', False))
@@ -61,16 +62,19 @@ class VerifScenariosTests(TestCase):
         order = [iids[scan['item']] for scan in scans]
         places = {iids[scan['item']]: lots[scan['place']].id for scan in scans if scan.get('place')}
         checked: dict[str, list[str]] = {}
+        counts: dict[str, dict[str, int]] = {}
         for scan in scenario['scans']:
             if 'check' in scan:
                 checked.setdefault(lots[scan['lot']].id, []).append(scan['check'])
+            if 'count' in scan:
+                counts.setdefault(lots[scan['lot']].id, {})[scan['count']] = scan['n']
         today = timezone.localdate()
         scanned = list(Items.objects.select_related('pack__item_type').filter(iid__in=order).order_by('iid'))
         target = services.assign_items(group, scanned, today, places, cascade=True)
         not_seen = list(Items.objects.select_related('pack__item_type')
                         .filter(location__in=group, status=ItemStatus.ACTIVE).exclude(iid__in=order))
-        complete = services._complete_lots(group, scanned, not_seen, target, today, checked=checked)
-        report = services.perform_verif(root, order, 'M:TEST', places=places, checked=checked)
+        complete = services._complete_lots(group, scanned, not_seen, target, today, checked=checked, counts=counts)
+        report = services.perform_verif(root, order, 'M:TEST', places=places, checked=checked, item_counts=counts)
         return {
             'target': {label[iid]: lot_label[lot_id] for iid, lot_id in target.items()},
             'complete': sorted(lot_label[lot_id] for lot_id in complete),

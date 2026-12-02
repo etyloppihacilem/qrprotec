@@ -186,6 +186,7 @@ async function validate(partial = false, auto = false, forced = false) {
       // etiquettes de scelle scannees : lots scelles intacts, comptes comme verifies
       sealed: allScanned().filter((entry) => entry.kind === 'seal' && !entry.error).map((entry) => ({ id: entry.iid, code: entry.key })),
       checked: checkedMap(allScanned()),
+      counts: countsMap(allScanned()),
       ...scanTiming(allScanned()),
       partial,
       full: state.full,
@@ -229,7 +230,7 @@ function entriesPayload(entries) {
       if (entry.place) places[iid] = entry.place;
     }
   }
-  return { items: [...items], places, sealed, checked: checkedMap(entries), ...scanTiming(entries) };
+  return { items: [...items], places, sealed, checked: checkedMap(entries), counts: countsMap(entries), ...scanTiming(entries) };
 }
 
 // Heures de l'appareil envoyees avec la vérif : debut ("started_at", etiquette du lot ou fin de l'etape precedente) et

@@ -1954,15 +1954,20 @@ def counted_dict(item_type: ItemType) -> dict[str, Any]:
 def counts_stock(request: Request) -> Response:
     """Items comptes du stock (counted.py), gestion et admin (poste ou web, etiquette de comptage du stock).
     GET ?types=a,b : stock estime et dernier compte de ces types (defaut du compteur). POST {"user", "counts": {type:
-    nombre}} : compte a la main, l'ecart avec le stock estime est journalise."""
-    if request.method == 'GET':
-        require_front(request, GESTION)
-        codes = [code for code in str(request.query_params.get('types', '')).split(',') if code]
+    nombre}} : compte a la main, l'ecart avec le stock estime est journalise. POST {"user", "types": [...]} sans
+    "counts" : lecture, comme le GET (web : badge dans le corps)."""
+    def listing(codes: list[str]) -> Response:
         types = ItemType.objects.filter(counted=True, archived=False)
         if codes:
             types = types.filter(type__in=codes)
         return Response([counted_dict(item_type) for item_type in types.order_by('name')])
+    if request.method == 'GET':
+        require_front(request, GESTION)
+        return listing([code for code in str(request.query_params.get('types', '')).split(',') if code])
     user = connected_user(request, GESTION)
+    if 'counts' not in request.data:
+        codes = request.data.get('types')
+        return listing([str(code)[:16] for code in codes[:50]] if isinstance(codes, list) else [])
     identity = operation_identity(request) if is_front(request) else format_identity_verified(user.matricule)
     values = request.data.get('counts')
     if not isinstance(values, dict) or not values:

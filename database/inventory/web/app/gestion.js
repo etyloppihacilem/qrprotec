@@ -153,6 +153,7 @@ function openTask(row) {
   else if (row.link === 'forecast') { state.homeView = 'forecast'; renderStock(); $('#home-pages').scrollTop = 0; }
   else if (row.link === 'stock') { state.homeView = 'stock'; renderStock(); $('#home-pages').scrollTop = 0; }
   else if (row.link === 'label_prints') openLabelPrints();
+  else if (row.link === 'count' && row.type) openStockCount([row.type]);
 }
 
 function renderTasks(parts) {
@@ -180,7 +181,7 @@ function renderTasks(parts) {
         continue;
       }
       const clickable = ['lot', 'item', 'reports', 'lists', 'forecast', 'stock'].includes(row.link)
-        || row.link === 'label_prints';
+        || row.link === 'label_prints' || (row.link === 'count' && !!row.type);
       parts.push(el(clickable ? 'button' : 'div', {
         type: clickable ? 'button' : null,
         class: 'task-row stock-row' + (row.level === 'info' ? '' : ' ' + row.level),
@@ -472,7 +473,7 @@ function renderPlacedOrders(parts, placed) {
 // recalé à la main) directement depuis la carte.
 const EVENT_HORIZONS = [{ days: 30, label: '30 jours' }, { days: 90, label: '3 mois' }, { days: 365, label: '1 an' }];
 const EVENT_TAGS = { revision: 'blue', disinfection: 'teal', expiry: 'orange', list: 'navy', lot_key: 'gray', badge: 'gray',
-  order: 'violet', storage_verif: 'navy' };
+  order: 'violet', storage_verif: 'navy', count: 'navy' };
 
 async function loadEvents() {
   if (!canSeeStock()) return;
@@ -494,7 +495,8 @@ function openEvent(row) {
 
 function eventCard(row) {
   const date = parseDate(row.date);
-  const clickable = row.kind === 'order' || (['lot', 'item', 'lists', 'stock'].includes(row.link) && (row.link !== 'lot' || row.lot));
+  const clickable = row.kind === 'order' || (row.link === 'count' && !!row.type)
+    || (['lot', 'item', 'lists', 'stock'].includes(row.link) && (row.link !== 'lot' || row.lot));
   const m = row.maintenance || row.lot_maintenance; // entretien d'un item, ou desinfection du lot lui-meme
   const pseudo = !m ? null : row.lot_maintenance ? lotPseudoItem(m)
     : { iid: m.iid, type_name: m.type_name, status: 'active', maintenance: [m] };

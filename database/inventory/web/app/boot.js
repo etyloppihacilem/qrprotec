@@ -27,7 +27,7 @@ async function boot() {
   // on retire la cle de la barre d'adresse (historique, partage d'ecran)
   const cleanUrl = (lot) => history.replaceState(null, '', lot ? `verif?lot=${encodeURIComponent(lot)}` : 'verif');
   // etiquette scannee avec l'appareil photo : ecran de scan (sans demarrer la camera, il faut un geste)
-  const qrRoute = ['verif', 'seal', 'unseal', 'pinreset', 'item', 'task', 'pack'].includes(route) && [...params.keys()].length > 0;
+  const qrRoute = ['verif', 'seal', 'unseal', 'pinreset', 'item', 'task', 'count', 'pack'].includes(route) && [...params.keys()].length > 0;
   if (qrRoute) { document.body.classList.remove('home-mode'); state.homePage = 'scan'; }
   if (foreign) {
     cleanUrl(state.lotId);
@@ -73,6 +73,14 @@ async function boot() {
     const scan = parseCode(params.get('id'));
     if (scan.kind === 'item') await openFiche('item', scan.id, { push: false });
     else { cleanUrl(state.lotId); feedback.bad(); showInfo('bad', 'Code non reconnu', params.get('id')); }
+  } else if (route === 'count' && params.get('t')) {
+    // etiquette de comptage scannee avec l'appareil photo : compteur de la vérif en cours, sinon fiche du lot (le
+    // compteur s'ouvre pendant la vérif) ; sans lot, compte du stock (gestion, admin)
+    const scan = parseCode(location.href);
+    cleanUrl(state.lotId);
+    if (state.lotId) await loadLot(state.lotId);
+    if (!scan.lot || checkRunning()) await scanCount(scan);
+    else await openFiche('lot', scan.lot, { push: false });
   } else if (route === 'pack' && params.get('id')) {
     // QR d'un paquet (ou etiquette de paquet ouvert) scanne avec l'appareil photo : fiche du paquet
     if (state.lotId) await loadLot(state.lotId);
