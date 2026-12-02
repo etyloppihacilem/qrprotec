@@ -23,7 +23,8 @@ a venir (`events`, onglet « À venir » de la Gestion de la TECH, separe des ta
 desinfections, les listes de materiel prevues et les etiquettes cles et badges qui expirent, dans l'ordre des dates.
 
 Chaque tache : {category, level ('bad' rouge, 'warn' orange, 'info'), title, detail, date, lot, item, report, link}.
-`link` dit ou la traiter : 'lot' (fiche du lot), 'item' (fiche de l'item), 'reports', 'forecast', 'lists', 'users',
+`link` dit ou la traiter : 'lot' (fiche du lot), 'item' (fiche de l'item), 'count' (compteur du stock d'un item
+compte, `type`), 'reports', 'forecast', 'lists', 'users',
 'inventory', 'lot_admin', 'label_prints' (fenetres du poste ou pages du web), 'consumables' (poste seulement).
 """
 
@@ -38,6 +39,7 @@ from django.db.models import Max
 from django.utils import timezone
 
 from . import consumables
+from . import counted
 from . import forecast as stock_forecast
 from . import label_prints
 from . import min_advice
@@ -355,6 +357,26 @@ def order_dict(order: StockOrder, today: date, expected: dict[int, date] | None 
             'days': days, 'late': late, 'supplier': supplier}
 
 
+def _count_tasks(today: date) -> list[dict[str, Any]]:
+    """Comptes a la main du stock des items comptes (sucres, gobelets...) dont l'echeance est passee
+    (counted.count_schedule : tous les mois au debut, puis d'apres ce qui sort du stock)."""
+    tasks = []
+    for check in counted.count_schedule(today):
+        if check.due > today:
+            continue
+        item_type = check.item_type
+        parts = [check.why()]
+        if item_type.stock_counted_at:
+            parts.append(f'dernier compte le {_day(item_type.stock_counted_at)} : {item_type.stock_count}')
+        if check.estimate is not None:
+            parts.append(f'stock estimé : {check.estimate}')
+        row = task('stock_verif', 'info', f'Compter les {item_type.name}', ' · '.join(parts), check.due, 'count',
+                   sort=(-(today - check.due).days, 1))
+        row.update(type=item_type.type, name=item_type.name)
+        tasks.append(row)
+    return tasks
+
+
 def _min_tasks(today: date) -> list[dict[str, Any]]:
     """Minimums en stock trop bas d'apres la consommation (min_advice) : une seule tache pour tous les types, a revoir
     dans les Prévisions (« Minimums recommandés », avec les raisons de chaque minimum)."""
@@ -539,7 +561,7 @@ def todo(today: date | None = None, consumables_tasks: bool = False) -> dict[str
     lots = Lots.objects.select_related('lot_type').filter(active=True).order_by('lot_type__name', 'name')
     rows = ser.lot_list(lots, today=today)
     orders = open_orders()
-    tasks = (_report_tasks() + _lot_tasks(rows, today) + _revision_tasks(today) + _stock_verif_tasks(today)
+    tasks = (_report_tasks() + _lot_tasks(rows, today) + _revision_tasks(today) + _stock_verif_tasks(today) + _count_tasks(today)
              + _forecast_tasks(today, orders) + _min_tasks(today) + (_consumable_tasks(today) if consumables_tasks else [])
              + _periodic_tasks(today) + _unsorted_tasks())
     rank = {key: index for index, (key, _, _) in enumerate(CATEGORIES)}
@@ -570,6 +592,7 @@ EVENT_KINDS = {
     'badge': 'Badge',
     'order': 'Commande',
     'storage_verif': 'Vérif du stock',
+    'count': 'Compte du stock',
 }
 EVENT_LEVEL_ORDER = {'bad': 0, 'warn': 1, 'soon': 2, 'info': 3}
 
@@ -737,6 +760,15 @@ def _storage_verif_events(today: date, days: int) -> list[dict[str, Any]]:
     return rows
 
 
+def _count_events(today: date, days: int) -> list[dict[str, Any]]:
+    """Prochain compte a la main du stock de chaque item compte, dans l'horizon."""
+    limit = today + timedelta(days=days)
+    return [event('count', check.due, today, f'Compter les {check.item_type.name}', check.why(),
+                  'warn' if check.due < today else None, 'count', type=check.item_type.type,
+                  name=check.item_type.name)
+            for check in counted.count_schedule(today) if check.due <= limit]
+
+
 def events(today: date | None = None, days: int = EVENTS_DAYS) -> dict[str, Any]:
     """Evenements a venir sur `days` jours, separes des taches : revisions et desinfections (en retard d'abord),
     listes de materiel prevues, etiquettes cles et badges qui expirent, commandes recommandees. Un evenement par
@@ -747,7 +779,8 @@ def events(today: date | None = None, days: int = EVENTS_DAYS) -> dict[str, Any]
     lots = Lots.objects.select_related('lot_type').filter(active=True).order_by('lot_type__name', 'name')
     rows = ser.lot_list(lots, today=today)
     result = (_maintenance_events(today, days) + _lot_disinfection_events(today, days) + _list_events(today, days)
-              + _expiry_key_events(today, days) + _order_events(today, days) + _storage_verif_events(today, days))
+              + _expiry_key_events(today, days) + _order_events(today, days) + _storage_verif_events(today, days)
+              + _count_events(today, days))
     kind_rank = {key: index for index, key in enumerate(EVENT_KINDS)}
     result.sort(key=lambda row: (row['date'], EVENT_LEVEL_ORDER[row['level']], kind_rank[row['kind']],
                                  row['title']))

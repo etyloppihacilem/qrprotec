@@ -49,6 +49,8 @@ public_patterns = [
     path('tasks/summary/', views.tasks_summary),
     path('events/summary/', views.events_summary),
     path('orders/', views.orders_create),
+    path('counts/stock/', views.counts_stock),  # items comptes : stock compte a la main (gestion, admin)
+    path('counts/reception/', views.counts_reception),  # items comptes : reception (poste)
     path('orders/<int:order_id>/cancel/', views.orders_cancel),
     path('debug/codes/', views.debug_codes_list),  # admins seulement
     path('debug/temp-login/', views.debug_temp_login),  # admins seulement

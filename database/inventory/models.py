@@ -342,6 +342,14 @@ class ItemType(models.Model):
     # Item physique (par defaut), avec une etiquette. Faux : item « a cocher » (ex : 5 gobelets, 15 sucres, « piles
     # verifiees ») : pas d'etiquette, pas de stock, pas de peremption ; dans un lot, la vérif le coche a la main.
     physical = models.BooleanField(default=True)
+    # Item compte (Hippolyte, 2026-12-03) : un item sans etiquette (physical faux) qu'on compte au lieu de le cocher
+    # (sucres, gobelets, piles AA). Une etiquette de comptage (dans la pochette, ou dans le stock) ouvre a la vérif
+    # un compteur ; le compte est garde par lot (Lots.counts). Le stock est compte a la main de temps en temps
+    # (stock_count), et estime entre deux comptes : + receptions, - ce qu'on remet dans les lots (CountMovement).
+    counted = models.BooleanField(default=False)
+    stock_count = models.IntegerField(null=True, blank=True)  # dernier compte du stock (None : jamais compte)
+    stock_counted_at = models.DateTimeField(null=True, blank=True)
+    stock_counted_by = models.CharField(max_length=64, blank=True, default='')
     # Attentes en quantite (ex : « 200 mL de serum phy » des recommandations) : un type a unites (unit non vide,
     # ex : « Sérum phy », mL) ne s'imprime pas et n'a pas d'items a lui. Ses sous-types (group) sont des types d'items
     # ordinaires, interchangeables, qui remplissent chacun `fills` unites de ses attentes (sachet de 5 dosettes de
@@ -779,9 +787,19 @@ class Lots(models.Model):
     # sous-lot facultatif a la verif de son lot parent : le parent se valide sans lui (son etat compte quand meme dans
     # celui du lot global, pas sa date de verif), et tout son contenu est facultatif (voir LotRequirements.optional), sauf en « vérif complète »
     optional = models.BooleanField(default=False)
+    # Sous-lot facultatif a vérif periodique (Hippolyte, 2026-12-03, ex : la boite de piles de rechange) : entre deux
+    # echeances, scanner son etiquette de l'exterieur suffit a la vérif de son parent (comme un scelle) ; a l'echeance
+    # (storage_checks.optional_due : d'apres ce qu'on en consomme, de 1 a 6 mois), il faut l'ouvrir et le verifier.
+    # content_checked : derniere vérif ou il a ete ouvert (son contenu verifie), pas un simple scan de l'etiquette.
+    optional_periodic = models.BooleanField(default=False)
+    content_checked = models.DateTimeField(blank=True, null=True)
+    optional_due = models.DateField(blank=True, null=True)  # prochaine ouverture (None : jamais ouvert, a ouvrir)
     # Items a cocher (ItemType.physical faux) laisses non coches a la derniere vérif de ce lot : ils manquent jusqu'a
     # la prochaine. Vide : tout est la (on fait confiance aux secouristes entre deux vérifs).
     unchecked = models.JSONField(default=list, blank=True)
+    # Items comptes (ItemType.counted) : {type: nombre} du dernier compte a la vérif de ce lot. Absent : jamais
+    # compte, on fait confiance (le compte attendu est la).
+    counts = models.JSONField(default=dict, blank=True)
     # Sous-lot range dans son parent par une place « a l'assemblage » (LotTypeSlot) : temporaire, libere ensuite
     assembled = models.BooleanField(default=False)
     # Lot qui tient la place fixe d'un autre (le sac de soin du VPS en panne) et lot parent d'ou il vient, pour l'y
@@ -1523,6 +1541,26 @@ class ItemMovement(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=['item', 'kind', 'cancelled'])]
+
+
+class CountKind(models.TextChoices):
+    COUNT = 'count', 'Compté'           # compte du stock a la main (delta : ecart avec le stock estime)
+    USED = 'used', 'Utilisé'            # lot compte avec moins qu'a sa vérif d'avant (consommation)
+    REFILL = 'refill', 'Réassort'       # lot compte avec plus : pris dans le stock
+    RECEPTION = 'reception', 'Reçu'     # reception dans le stock
+
+
+class CountMovement(models.Model):
+    """Journal des items comptes (ItemType.counted) : consommation des lots (vérifs) et stock estime entre deux
+    comptes a la main. lot None : le stock."""
+    item_type = models.ForeignKey(ItemType, on_delete=models.CASCADE, related_name='count_movements')
+    lot = models.ForeignKey(Lots, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    kind = models.CharField(max_length=10, choices=CountKind.choices)
+    delta = models.IntegerField()
+    count = models.IntegerField()  # nombre dans ce lieu apres le mouvement (stock : stock estime)
+    at = models.DateTimeField(default=timezone.now, db_index=True)
+    by = models.CharField(max_length=64, blank=True, default='')
+    verif = models.ForeignKey('Verifs', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
 
 
 class Supplier(models.Model):

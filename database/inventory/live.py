@@ -227,7 +227,8 @@ def clean_entries(value: Any) -> list[dict[str, Any]]:
             'info': None if info is None else {
                 'type': _text(info.get('type'), 16), 'type_name': _text(info.get('type_name'), 64),
                 'peremption': _text(info.get('peremption'), 32) or None, 'count': _number(info.get('count')),
-                **{flag: bool(info.get(flag)) for flag in ('revision_late', 'outdated', 'unusable', 'disabled')},
+                **{flag: bool(info.get(flag)) for flag in ('revision_late', 'outdated', 'unusable', 'disabled',
+                                                           'counted')},
             },
         })
     return entries
@@ -242,6 +243,17 @@ def checked_entries(entries: list[dict[str, Any]]) -> dict[Any, Any]:
             if entry['info']['type'] not in checked[entry['iid']]:
                 checked[entry['iid']].append(entry['info']['type'])
     return checked
+
+
+def counted_entries(entries: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
+    """{lot id: {type: nombre}} des items comptes (scans 'check' avec info.counted, info.count : le compte) : les
+    "counts" d'une verif (counted.py)."""
+    counts: dict[str, dict[str, int]] = {}
+    for entry in entries:
+        info = entry['info']
+        if entry['kind'] == 'check' and info and info['type'] and info.get('counted'):
+            counts.setdefault(entry['iid'], {})[info['type']] = info['count']
+    return counts
 
 
 def clean_labels(value: Any) -> list[str]:
@@ -604,6 +616,7 @@ class LiveHub:
                   for iid in ([entry['iid']] if entry['kind'] == 'item' else entry['items'])}
         sealed = [{'id': entry['iid'], 'code': entry['key']} for entry in entries if entry['kind'] == 'seal']
         checked = checked_entries(entries)
+        item_counts = counted_entries(entries)
         if not identities or not lots or not (iids or sealed or checked):
             return False
         try:
@@ -612,7 +625,8 @@ class LiveHub:
             require_label(targets, {}, sealed=sealed_lots, extra=labels)
             with undo.capture():  # verif annulable depuis le journal, comme une verif envoyee par une requete
                 report = services.perform_verif(targets, iids, identities[0], partial, identities[1:], places,
-                                                sealed_lots, strict=session.full, checked=checked)
+                                                sealed_lots, strict=session.full, checked=checked,
+                                                item_counts=item_counts, labels=list(labels))
         except Exception as exc:  # cle expiree, etiquette d'aucun lot scannee, lot archive... : la verif est abandonnee
             if isinstance(exc, (ApiError, ValueError)):
                 logger.warning('Verif commune %s abandonnee : %s', session.id, getattr(exc, 'message', exc))

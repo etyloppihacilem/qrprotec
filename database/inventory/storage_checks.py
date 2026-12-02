@@ -121,3 +121,40 @@ def schedule(today: date | None = None) -> list[PlaceCheck]:
         checks.append(PlaceCheck(lot, content[place], per_day * DAYS_PER_MONTH, interval, last, due))
     return checks
 
+
+
+def optional_interval(lot: Lots) -> tuple[int, str]:
+    """Jours jusqu'a la prochaine ouverture d'un sous-lot facultatif a vérif periodique (Lots.optional_periodic, ex :
+    la boite de piles), et pourquoi. Le plus court de deux delais, bornes comme les rangements (1 a 6 mois) :
+    - consommation : le temps qu'un quart de son contenu soit utilise ;
+    - utilisations : le temps de 2 utilisations (jours ou quelque chose en a ete utilise ou sorti).
+    Rien n'en sort : 6 mois."""
+    from .models import CountKind, CountMovement
+    now = timezone.now()
+    history_days = qrprotec_setting('FORECAST_HISTORY_MONTHS') * DAYS_PER_MONTH
+    since = now - timedelta(days=history_days)
+    start = max(since, lot.created) if lot.created else since
+    days = max(30.0, (now - start).total_seconds() / 86400)
+    content = Items.objects.filter(location=lot, status=ItemStatus.ACTIVE).count() + sum(
+        int(value) for value in (lot.counts or {}).values())
+    used_days: set[date] = set()
+    used = 0
+    moves = ItemMovement.objects.filter(from_lot=lot, kind__in=OUT_KINDS, cancelled__isnull=True, at__gte=since)
+    for kind, to_lot, at in moves.values_list('kind', 'to_lot_id', 'at'):
+        if kind == MovementKind.MOVE and to_lot == lot.id:
+            continue
+        used += 1
+        used_days.add(timezone.localtime(at).date())
+    for delta, at in CountMovement.objects.filter(lot=lot, kind=CountKind.USED, at__gte=since).values_list('delta', 'at'):
+        used += -delta
+        used_days.add(timezone.localtime(at).date())
+    by_use = interval_days(content, used / days)
+    uses_per_day = len(used_days) / days
+    by_uses = (MAX_DAYS if uses_per_day <= 0 else
+               int(min(MAX_DAYS, max(MIN_DAYS, round(2 / uses_per_day)))))
+    interval = min(by_use, by_uses)
+    if not used:
+        return interval, 'rien n’en a été utilisé : ouverture deux fois par an'
+    reason = (f"{plural(used, 'item utilisé', 'items utilisés')} en {plural(len(used_days), 'utilisation')} sur "
+              f"{round(days / DAYS_PER_MONTH)} mois, pour {plural(content, 'item')} dedans")
+    return interval, f'à ouvrir tous les {plural(round(interval / DAYS_PER_MONTH) or 1, "mois", "mois")} : {reason}'

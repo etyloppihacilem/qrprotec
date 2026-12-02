@@ -343,7 +343,19 @@ def forecast(months: int = 6, lead_days: int | None = None, history_months: floa
     item_types = list(ItemType.objects.filter(archived=False).order_by('name'))
     _add_unit_groups(item_types, units, rates, unconfirmed)
     costs = order_size.load(today)  # frais de port, prix, duree de vie : quantite a commander
+    counted_types = [item_type for item_type in item_types if item_type.counted]
+    if counted_types:
+        from . import counted as counted_items
+        estimates = counted_items.stock_estimates([item_type.type for item_type in counted_types])
+        _, stock_out = counted_items.rates(*counted_items.history())
     for item_type in item_types:
+        if item_type.counted:
+            types.append(_counted_forecast(item_type, estimates.get(item_type.type), stock_out.get(item_type.type, 0.0),
+                                           today, horizon, month_starts, points, lead_days, weekly,
+                                           costs.get(item_type.type)))
+            continue
+        if not item_type.physical:
+            continue  # item a cocher : ni stock ni commande
         by_place: dict[str, list[tuple[float, Items]]] = units.get(item_type.type, {})
         for held in by_place.values():
             held.sort(key=lambda unit: (unit[0], unit[1].iid))
@@ -398,6 +410,47 @@ def _unit_order(row: dict[str, Any], item_type: ItemType, item_types: list[ItemT
     pack = max(1, subtype.default_pack_size)
     order.update({'units': order['quantity'], 'quantity': math.ceil(count / pack) * pack,
                   'subtype': subtype.type, 'subtype_name': subtype.name})
+
+
+def _counted_forecast(item_type: ItemType, estimate: int | None, per_day: float, today: date, horizon: int,
+                      month_starts: list[date], points: list[date], lead_days: int, weekly: bool,
+                      costs: order_size.Costs | None) -> dict[str, Any]:
+    """Previsions d'un item compte (counted.py) : pas de peremption, le stock estime baisse au rythme de ce qui en
+    sort pour reassortir les lots (comptes aux vérifs)."""
+    stock_now = estimate or 0
+    minimum = item_type.min_quantity
+
+    def point(day: date) -> dict[str, Any]:
+        left = max(0, stock_now - math.floor(per_day * (day - today).days))
+        return {'date': day, 'stock': left, 'lots': 0, 'stock_static': stock_now, 'lots_static': 0, 'expiring': 0,
+                'lost': 0, 'shortage': max(0, math.floor(per_day * (day - today).days) - stock_now)}
+
+    below = None
+    if minimum > 0:
+        below = 0.0 if stock_now < minimum else (stock_now - minimum) / per_day if per_day > 0 else None
+    order = None
+    if below is not None and below <= horizon:
+        below_day = today + timedelta(days=int(below))
+        rate_month = per_day * DAYS_PER_MONTH
+        size = order_size.choose(costs, rate_month, minimum, False)
+        left = max(0, stock_now - math.floor(per_day * below))
+        pack = max(1, item_type.default_pack_size)
+        quantity = math.ceil(max(1, minimum + math.ceil(size['months'] * rate_month) - left) / pack) * pack
+        deadline = max(today, below_day - timedelta(days=lead_days))
+        order = {'quantity': quantity, 'before': deadline, 'urgent': deadline <= today, 'below_min': below_day,
+                 'cover_months': size['months'], 'size_why': size['why'], 'size_options': size['options']}
+    return {
+        'type': item_type.type, 'name': item_type.name, 'min_quantity': minimum, 'perissable': False,
+        'pack_size': item_type.default_pack_size, 'per_month': round(per_day * DAYS_PER_MONTH, 2),
+        'stock_per_month': 0.0, 'lots_consumption': [], 'stock_now': stock_now, 'lots_now': 0, 'expired_now': 0,
+        'unconfirmed': 0, 'points': [point(day) for day in points],
+        'calendar': [{'start': start, 'expiring': {'stock': 0, 'lots': 0, 'sealed': 0},
+                      'lost': {'stock': 0, 'lots': 0, 'sealed': 0}} for start in month_starts[:-1]],
+        'below_min': today + timedelta(days=int(below)) if below is not None and below <= horizon else None,
+        'order': order, 'batches': [], 'counted': True, 'never_counted': estimate is None,
+        'weekly': [point(today + timedelta(days=7 * week)) for week in range(horizon // 7 + 1)]
+        if weekly and order else None,
+    }
 
 
 def _type_costs(item_type: ItemType, item_types: list[ItemType], costs: dict[str, order_size.Costs]
