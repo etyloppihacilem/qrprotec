@@ -124,18 +124,72 @@ class RemoteScannerTests(TransactionTestCase):
         self.assertEqual(print_hub.count(), 0)
 
     def test_label_prints_live_access(self) -> None:
-        # pas sur l'API publique ; sur l'API distante, seulement la cle du poste principal
+        # pas sur l'API publique ; sur l'API distante, une cle de front : poste principal ou autre ordinateur
         from ..models import FrontKey
         self.assertEqual(self.ws('public', '/ws/label-prints').status, 404)
         self.assertEqual(self.ws('remote', '/ws/label-prints').status, 401)
         front, key = FrontKey.create('Ordi du TECH')
-        self.assertEqual(self.ws('remote', '/ws/label-prints', {'X-QRProtec-Key': key}).status, 403)
+        laptop = self.ws('remote', '/ws/label-prints', {'X-QRProtec-Key': key})
+        self.assertEqual(laptop.status, 101)
+        self.assertEqual(laptop.receive(), {'type': 'hello', 'poste': False})
+        laptop.close()
         front.poste = True
         front.save(update_fields=['poste'])
         kiosk = self.ws('remote', '/ws/label-prints', {'X-QRProtec-Key': key})
         self.assertEqual(kiosk.status, 101)
         self.assertEqual(kiosk.receive(), {'type': 'hello'})
         kiosk.close()
+
+    def wait_watchers(self, count: int) -> None:
+        import time
+        from ..print_live import hub as print_hub
+        deadline = time.monotonic() + 5
+        while print_hub.count() != count and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertEqual(print_hub.count(), count)
+
+    def test_label_prints_live_auto_print(self) -> None:
+        # autre ordinateur, case « Imprimer automatiquement » : connecte comme le poste, ses envois partent lances
+        import base64
+        from ..models import FrontKey
+        _, key = FrontKey.create('Portable')
+        headers = {'X-QRProtec-Key': key}
+        laptop = self.ws('remote', '/ws/label-prints', headers)
+        self.assertEqual(laptop.receive(), {'type': 'hello', 'poste': False})
+        # le poste apprend a son prochain tour qu'un ordinateur est en direct, et se connecte a son tour
+        code, listing = self.http('local', 'GET', '/api/label-prints/pending/')
+        self.assertEqual(code, 200)
+        self.assertTrue(listing['live'])
+        poste = self.ws('local', '/ws/label-prints')
+        self.assertEqual(poste.receive(), {'type': 'hello'})
+        self.assertEqual(laptop.receive(), {'type': 'poste', 'live': True})
+        label = {'description': 'Lot 1/1', 'width': 8, 'height': 1, 'ppm': 8, 'bits': base64.b64encode(b'\0').decode()}
+        code, sent = self.http_key('POST', '/api/label-prints/send/', key,
+                                   {'title': 'Lot', 'labels': [label], 'launch': True})
+        self.assertEqual(code, 201)
+        self.assertIsNotNone(sent['launch_requested'])
+        self.assertEqual(poste.receive(), {'type': 'changed'})
+        self.assertEqual(laptop.receive(), {'type': 'changed'})
+        code, listing = self.http('local', 'GET', '/api/label-prints/pending/')
+        self.assertTrue(listing['queues'][0]['launch_requested'])
+        # case decochee : envoi en attente, comme avant
+        code, held = self.http_key('POST', '/api/label-prints/send/', key, {'title': 'Lot', 'labels': [label]})
+        self.assertEqual(code, 201)
+        self.assertIsNone(held['launch_requested'])
+        self.assertEqual(laptop.receive(), {'type': 'changed'})
+        poste.close()
+        self.assertEqual(laptop.receive(), {'type': 'poste', 'live': False})
+        laptop.close()
+        self.wait_watchers(0)
+        code, listing = self.http('local', 'GET', '/api/label-prints/pending/')
+        self.assertFalse(listing['live'])
+
+    def http_key(self, method: str, path: str, key: str, body: dict[str, Any]) -> tuple[int, Any]:
+        import http.client
+        connection = http.client.HTTPConnection('127.0.0.1', self.ports['remote'], timeout=5)
+        connection.request(method, path, json.dumps(body), {'Content-Type': 'application/json', 'X-QRProtec-Key': key})
+        response = connection.getresponse()
+        return response.status, json.loads(response.read() or b'null')
 
     def test_session_expires_after_disconnection(self) -> None:
         import time

@@ -149,7 +149,7 @@ def tls_server_class(cert: Path, key: Path) -> type[WSGIServer]:
 class QRProtecRequestHandler(WSGIRequestHandler):
     """Requetes HTTP ordinaires, plus les WebSockets du telephone-douchette (/ws/scanner/phone et /front), du
     suivi des verifs en direct (/ws/live/scanner et /watch, authentifies par leur premier message) et des impressions
-    en attente du poste principal (/ws/label-prints)."""
+    en attente du poste principal et des ordinateurs qui lui envoient leurs etiquettes (/ws/label-prints)."""
 
     timeout = CONNECTION_TIMEOUT  # StreamRequestHandler.setup : delai sur chaque lecture et ecriture du socket
 
@@ -209,9 +209,11 @@ class QRProtecRequestHandler(WSGIRequestHandler):
             if session is None:
                 return self.refuse(404, 'Session inconnue ou fermee')
         elif path == '/ws/label-prints':
-            refusal = self.front_refusal(role, main_poste=True)
+            # poste principal, ou autre ordinateur qui lui envoie ses etiquettes (cle de front)
+            refusal = self.front_refusal(role)
             if refusal:
                 return self.refuse(*refusal)
+            main_poste = self.is_main_poste(role)
         else:
             return self.refuse(404, 'Inconnu')
         self.send_response(101, 'Switching Protocols')
@@ -230,7 +232,7 @@ class QRProtecRequestHandler(WSGIRequestHandler):
             elif path == '/ws/scanner/phone':
                 hub.run_phone(session, websocket, self.headers.get('User-Agent', ''))
             elif path == '/ws/label-prints':
-                print_hub.run(websocket)
+                print_hub.run(websocket, poste=main_poste)
             elif path == '/ws/restock':
                 notes_hub.run(websocket)
             else:
@@ -238,9 +240,17 @@ class QRProtecRequestHandler(WSGIRequestHandler):
         finally:
             websocket.close()
 
-    def front_refusal(self, role: str, main_poste: bool = False) -> tuple[int, str] | None:
-        """WebSocket d'un front : API locale (jeton du poste), ou API distante avec une cle de front valide. main_poste :
-        seulement le poste principal (API locale, ou cle marquee poste). None si accepte, sinon (code HTTP, message)."""
+    def is_main_poste(self, role: str) -> bool:
+        """Front deja accepte par front_refusal : poste principal (API locale, ou cle marquee poste) ?"""
+        if role == 'local':
+            return True
+        address = remote_client_address(self.client_address[0], self.headers.get('X-Forwarded-For', ''))
+        front, _ = authenticate_front(self.headers.get('X-QRProtec-Key', ''), address)
+        return front is not None and front.poste
+
+    def front_refusal(self, role: str) -> tuple[int, str] | None:
+        """WebSocket d'un front : API locale (jeton du poste), ou API distante avec une cle de front valide. None si
+        accepte, sinon (code HTTP, message)."""
         if role == 'local':
             problem = local_access_error(self.client_address[0], self.headers.get('X-QRProtec-Token', ''))
             return (403, problem) if problem else None
@@ -253,8 +263,6 @@ class QRProtecRequestHandler(WSGIRequestHandler):
         refusal = maintenance_refusal(front.name)
         if refusal:
             return 503, refusal
-        if main_poste and not front.poste:
-            return 403, 'Réservé au poste principal'
         return None
 
 

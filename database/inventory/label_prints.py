@@ -28,7 +28,9 @@ admins voient les files de n'importe ou (web, autre ordinateur), les annulent ou
 imprime une file lancee a son prochain passage.
 
 Le poste interroge la file toutes les 20 s ; apres une premiere demande, il recoit les suivantes en direct pendant
-15 min par WebSocket (voir print_live.py) : chaque changement de la file le lui signale (live.changed()).
+15 min par WebSocket (voir print_live.py) : chaque changement de la file le lui signale (live.changed()). Un autre
+ordinateur dont la case « Imprimer automatiquement » est cochee envoie ses etiquettes deja lancees, sur le meme
+WebSocket : imprimees aussitot par le poste, sans passer par sa fenetre.
 """
 
 from __future__ import annotations
@@ -237,15 +239,19 @@ def _check_label_type(label_type: dict[str, Any] | None) -> dict[str, Any] | Non
     return checked
 
 
-def create_labels(by: str, front: str, title: str, labels: list[dict[str, Any]]) -> LabelPrint:
-    """« Imprimer » sur le front d'un autre ordinateur : etiquettes deja rendues, envoyees au poste."""
+def create_labels(by: str, front: str, title: str, labels: list[dict[str, Any]], launch: bool = False) -> LabelPrint:
+    """« Imprimer » sur le front d'un autre ordinateur : etiquettes deja rendues, envoyees au poste. launch : case
+    « Imprimer automatiquement » cochee sur cet ordinateur, l'envoi part deja lance (le poste l'imprime sans que
+    personne n'appuie, aussitot s'il est connecte en direct)."""
     if not isinstance(labels, list) or not labels:
         raise PrintError('Aucune étiquette à imprimer')
     if len(labels) > MAX_COUNT:
         raise PrintError(f'Au plus {MAX_COUNT} étiquettes par envoi')
     checked = [_check_label(label) for label in labels]
     row = LabelPrint.objects.create(by=by[:64], kind=LabelPrintKind.LABELS, count=len(checked),
-                                    title=str(title or '')[:128], front=str(front or '')[:64], labels=checked)
+                                    title=str(title or '')[:128], front=str(front or '')[:64], labels=checked,
+                                    launch_requested=timezone.now() if launch else None,
+                                    launch_requested_by=by[:64] if launch else '')
     live.changed()
     return row
 
@@ -285,8 +291,11 @@ def poste_list() -> dict[str, Any]:
     since = timezone.now() - timedelta(hours=RECENT_HOURS)
     recent = LabelPrint.objects.select_related('item_type').filter(printed__gte=since).order_by('-printed')
     pending = list(pending_rows().order_by('created'))
+    # live : un autre ordinateur est connecte en direct (il envoie des etiquettes pendant sa session) ; le poste ouvre
+    # alors son WebSocket sans attendre une nouvelle demande, ses prochains envois sont imprimes aussitot
     return {'pending': [print_dict(row) for row in pending], 'queues': queues(pending, matricules=True),
-            'recent': [print_dict(row) for row in recent], 'expiry_hours': LabelPrint.EXPIRY_HOURS}
+            'recent': [print_dict(row) for row in recent], 'expiry_hours': LabelPrint.EXPIRY_HOURS,
+            'live': live.remote_count() > 0}
 
 
 def admin_queues(matricules: bool = False) -> dict[str, Any]:

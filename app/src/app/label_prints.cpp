@@ -19,6 +19,9 @@
 // Le poste interroge la file toutes les 20 s. Des qu'il y voit une nouvelle demande, il ouvre un WebSocket
 // (/ws/label-prints, database/inventory/print_live.py) : chaque changement de la file lui est signale et il la relit
 // aussitot, sans attendre. 15 min sans nouvelle impression : le WebSocket se ferme, l'interrogation reprend.
+// L'autre ordinateur se connecte au meme WebSocket dans les memes conditions (15 min apres chaque envoi). Sa case
+// « Imprimer automatiquement » (fenetre des files, decochee par defaut et des que la connexion tombe) fait partir ses
+// envois deja lances ; tant qu'il est connecte, le poste l'est aussi (champ live de la file) et les imprime aussitot.
 
 #include "../core/codes.hpp"
 #include "../core/json.hpp"
@@ -112,6 +115,17 @@ void App::request_label_prints_refresh() {
     refresh_label_prints();
 }
 
+void App::stop_auto_print(const std::string &reason) {
+  LabelPrints &state = label_prints_;
+  if (!state.auto_print)
+    return;
+  state.auto_print     = false;
+  state.auto_connected = false;
+  state.auto_user.clear();
+  if (!reason.empty())
+    notify("Impression automatique décochée : " + reason, true);
+}
+
 void App::update_label_prints_live() {
   LabelPrints &state = label_prints_;
   if (label_prints_link_.session_gone()) {
@@ -119,7 +133,29 @@ void App::update_label_prints_live() {
     label_prints_link_.stop();
     state.live_unsupported = true;
   }
-  const bool wanted = kLocalPrinting && main_poste() && !state.live_unsupported && ImGui::GetTime() < state.live_until;
+  const double now = ImGui::GetTime();
+  // poste principal : il imprime ; autre ordinateur qui envoie ses etiquettes au poste : memes conditions (15 min
+  // apres son dernier envoi, ou case « Imprimer automatiquement » cochee)
+  const bool sender = !main_poste() && prints_to_poste();
+  const bool wanted = ((kLocalPrinting && main_poste()) || sender) && !state.live_unsupported && now < state.live_until;
+  // la case ne vaut que pour qui l'a cochee, et seulement tant que la connexion directe tient
+  if (state.auto_print) {
+    if (!sender || !user || !privileged() || user->matricule != state.auto_user)
+      stop_auto_print("");
+    else if (!wanted)
+      stop_auto_print(state.live_unsupported ? "serveur sans connexion directe (mettez-le à jour)."
+                                             : "connexion directe fermée après 15 min sans envoi.");
+    else if (label_prints_link_.connected())
+      state.auto_connected = true;
+    else if (state.auto_connected)
+      stop_auto_print("connexion directe avec le serveur perdue.");
+    else if (now - state.auto_since > 15.0)
+      stop_auto_print("connexion directe avec le serveur impossible" +
+                      (label_prints_link_.last_error().empty() ? std::string(".")
+                                                               : " (" + label_prints_link_.last_error() + ")."));
+  }
+  if (!label_prints_link_.connected())
+    state.poste_live = false;
   if (!wanted) {
     if (label_prints_link_.running())
       label_prints_link_.stop(); // 15 min sans impression : l'interrogation reprend
@@ -134,9 +170,16 @@ void App::update_label_prints_live() {
     const Json  message = Json::parse(text, &error);
     if (!error.empty() || !message.is_object())
       continue;
-    // hello : (re)connecte, rien n'a ete rate entre-temps ; changed : nouvelle demande, file lancee ou annulee
+    // hello : (re)connecte, rien n'a ete rate entre-temps ; changed : nouvelle demande, file lancee ou annulee ;
+    // poste (autre ordinateur) : le poste principal s'est connecte ou deconnecte
     const std::string type = message["type"].str();
-    if (type == "hello" || type == "changed")
+    if (type == "hello" && !main_poste())
+      state.poste_live = message["poste"].boolean();
+    else if (type == "poste")
+      state.poste_live = message["live"].boolean();
+    // autre ordinateur : files du poste relues seulement fenetre ouverte (gestion et admins)
+    const bool reads = main_poste() || (state.open && state.remote && privileged());
+    if ((type == "hello" || type == "changed") && reads)
       request_label_prints_refresh();
   }
 }
@@ -181,6 +224,10 @@ void App::refresh_label_prints() {
       // nouvelle impression : les suivantes arrivent en direct pendant 15 min
       label_prints_.live_until = ImGui::GetTime() + kLiveSeconds;
     }
+    // un autre ordinateur est connecte en direct (il envoie des etiquettes pendant sa session) : le poste l'est aussi,
+    // ses prochains envois sont imprimes des leur arrivee
+    if (result.data["live"].boolean())
+      label_prints_.live_until = std::max(label_prints_.live_until, ImGui::GetTime() + kLiveSeconds);
     // file lancee a distance par un admin (web ou autre ordinateur) : imprimee sans que personne n'appuie, une file
     // a la fois ; la suivante part au tour d'apres
     if (label_prints_.busy)
@@ -265,18 +312,25 @@ void App::send_to_poste(std::vector< PrintJob > jobs) {
   const std::size_t count = jobs.size();
   auto              left  = std::make_shared< std::size_t >(batches.size());
   auto              failed = std::make_shared< bool >(false);
+  // envoi au poste : connexion directe pendant 15 min, comme au poste principal ; case « Imprimer automatiquement »
+  // cochee et connexion etablie, l'envoi part deja lance (imprime sans passer par la fenetre du poste)
+  label_prints_.live_until = std::max(label_prints_.live_until, ImGui::GetTime() + kLiveSeconds);
+  const bool launch = label_prints_.auto_print && label_prints_.auto_connected && label_prints_link_.connected();
   for (Json &batch : batches) {
     Json body      = Json::object();
     body["title"]  = title;
     body["labels"] = std::move(batch);
-    api.post("/api/label-prints/send/", body, [this, count, left, failed](const ApiResult &result) {
+    if (launch)
+      body["launch"] = true;
+    api.post("/api/label-prints/send/", body, [this, count, left, failed, launch](const ApiResult &result) {
       if (!result.ok && !*failed) {
         *failed = true;
         notify("Envoi au poste refusé : " + result.error, true);
       }
       if (--*left == 0 && !*failed)
-        notify(nb(count, "étiquette envoyée", "étiquettes envoyées") + " au poste : lancez l'impression dans sa "
-               "fenêtre « Impressions en attente ».");
+        notify(nb(count, "étiquette envoyée", "étiquettes envoyées") + " au poste"
+               + (launch ? std::string(" : impression lancée automatiquement.")
+                         : std::string(" : lancez l'impression dans sa fenêtre « Impressions en attente ».")));
     });
   }
 }
@@ -348,6 +402,50 @@ std::string request_from(const Json &request) {
 }
 
 } // namespace
+
+// Autre ordinateur : case « Imprimer automatiquement », pour une session ou l'on imprime plusieurs etiquettes a la
+// suite. Cochee, la connexion directe s'ouvre (le meme WebSocket que le poste) ; une fois etablie, chaque envoi au
+// poste depuis cet ordinateur part deja lance, et le poste connecte l'imprime aussitot. Elle ne touche que la file de
+// qui l'a cochee (ses envois, et ce qui y attendait deja). Jamais cochee d'avance, et decochee des que la connexion
+// tombe (update_label_prints_live) : on ne lance pas d'impression a l'aveugle.
+void App::draw_auto_print(const Json &queues) {
+  LabelPrints &state = label_prints_;
+  const double now   = ImGui::GetTime();
+  ImGui::Spacing();
+  bool checked = state.auto_print;
+  ImGui::BeginDisabled(state.live_unsupported);
+  if (ImGui::Checkbox("Imprimer automatiquement mes envois", &checked)) {
+    if (checked) {
+      state.auto_print     = true;
+      state.auto_connected = false;
+      state.auto_since     = now;
+      state.auto_user      = user->matricule;
+      state.live_until     = std::max(state.live_until, now + kLiveSeconds);
+      // ce qui attendait deja dans ma file part aussi
+      for (const Json &queue : queues.items())
+        if (queue["matricule"].str() == user->matricule && queue["launch_requested"].str().empty())
+          label_queue_action(queue["queue"].str(), "launch");
+    } else {
+      stop_auto_print("");
+    }
+  }
+  ImGui::EndDisabled();
+  ImGui::SameLine();
+  if (state.live_unsupported)
+    ImGui::TextDisabled("(serveur sans connexion directe)");
+  else if (!state.auto_print)
+    ImGui::TextDisabled("(vos envois attendent qu'on lance l'impression)");
+  else if (!label_prints_link_.connected())
+    ImGui::TextColored(colors::orange, "Connexion directe au serveur...");
+  else if (state.poste_live)
+    ImGui::TextColored(colors::green, "Le poste imprime chaque envoi dès qu'il arrive.");
+  else
+    ImGui::TextColored(colors::blue, "Le poste imprime vos envois dans les 20 s, puis aussitôt une fois en direct.");
+  ImGui::PushTextWrapPos(0.0f);
+  ImGui::TextDisabled("Seulement vos envois depuis cet ordinateur. La case se décoche d'elle-même si la connexion "
+                      "directe tombe, et après 15 min sans envoi.");
+  ImGui::PopTextWrapPos();
+}
 
 // Demandes d'une file : ce qui sera imprime, d'ou et quand
 void App::draw_label_queue(const Json &queue) {
@@ -446,11 +544,13 @@ void App::draw_label_prints() {
     request_label_prints_refresh();
   ImGui::EndDisabled();
   ImGui::SameLine();
-  if (!state.remote && label_prints_link_.connected())
+  if (label_prints_link_.connected())
     ImGui::TextColored(colors::green, "En direct : les nouvelles impressions arrivent aussitôt.");
   else
     ImGui::TextDisabled("Nouvelles impressions vérifiées toutes les %d s%s.", static_cast< int >(kPollSeconds),
                         state.checked.empty() ? "" : (", dernière fois à " + state.checked).c_str());
+  if (state.remote && prints_to_poste() && user)
+    draw_auto_print(queues);
   ImGui::Spacing();
 
   // file affichee : la seule, celle choisie (a la main ou par badge), sinon celle de la personne connectee

@@ -330,10 +330,18 @@ struct LabelPrints {
     std::string     queue;         // file choisie (vide : pas encore choisie, plusieurs files)
     bool            queue_by_user = false; // choisie a la main ou par badge : gardee tant qu'elle existe
     double          empty_since = -1.0;    // plus rien en attente depuis (fermeture au bout de 15 min)
-    // en direct (poste principal) : WebSocket /ws/label-prints ouvert jusqu'a live_until (15 min apres la derniere
-    // impression) ; tant qu'il est connecte, la file est relue a chaque signal et toutes les minutes (au lieu de 20 s)
+    // en direct : WebSocket /ws/label-prints ouvert jusqu'a live_until (15 min apres la derniere impression au poste
+    // principal, apres le dernier envoi au poste sur un autre ordinateur) ; tant qu'il est connecte, la file est
+    // relue a chaque signal et toutes les minutes (au lieu de 20 s)
     double          live_until       = 0.0;
     bool            live_unsupported = false; // serveur sans ce WebSocket (ancienne version) : interrogation seule
+    // autre ordinateur : case « Imprimer automatiquement » de la fenetre des files, decochee par defaut et des que la
+    // connexion directe (le meme WebSocket) tombe. Cochee et connectee, les envois au poste partent deja lances.
+    bool            auto_print     = false;
+    bool            auto_connected = false; // la connexion directe a ete etablie depuis que la case est cochee
+    double          auto_since     = 0.0;   // case cochee a (connexion jamais etablie : decochee au bout de 15 s)
+    std::string     auto_user;              // matricule de qui l'a cochee : ne vaut que pour sa file
+    bool            poste_live     = false; // poste principal connecte lui aussi en direct (signale par le serveur)
     bool            again            = false; // changement signale pendant une lecture : relire a la fin
     std::string     checked;                  // heure de la derniere lecture reussie (« 21:14 »)
     // badge scanne fenetre ouverte : on montre ses impressions, la connexion attend « Se connecter »
@@ -573,6 +581,8 @@ class App {
     void request_label_prints_refresh();
     // WebSocket des impressions en direct : ouvert, lu et ferme selon live_until (voir label_prints.cpp)
     void update_label_prints_live();
+    // case « Imprimer automatiquement » decochee (connexion directe perdue, autre utilisateur...) ; reason : notifie
+    void stop_auto_print(const std::string &reason);
     // Fenetres de gestion ouvertes sur un onglet : stock, orders, transfers (Stock) ; types, items, equipment, packs
     // (Items) ; reception, past_receptions (Reception). La fenetre concernee le prend au prochain affichage.
     std::string stock_tab_to_show_;
@@ -902,6 +912,7 @@ class App {
     void launch_label_prints(std::vector< int > ids);
     void label_queue_action(const std::string &queue, const std::string &action); // admins : launch ou cancel
     void draw_label_queue(const Json &queue);
+    void draw_auto_print(const Json &queues); // autre ordinateur : case « Imprimer automatiquement »
     void print_label_request(const Json &request); // etiquettes d'une demande (items crees ou images)
     void send_problem();
     void reload_verif_lots(); // contenu a jour des lots de la verif (item signale inutilisable : a remplacer)
@@ -980,7 +991,8 @@ class App {
     ReportsAlert            reports_alert_;
     SealOpening             seal_opening_;
     LabelPrints             label_prints_;
-    WebSocketLink           label_prints_link_; // impressions en direct (poste principal, /ws/label-prints)
+    WebSocketLink           label_prints_link_; // impressions en direct (/ws/label-prints : poste principal, ou
+                                                // autre ordinateur qui lui envoie ses etiquettes)
     WebSocketLink           restock_link_;      // listes de reassort et vérifs en cours en direct (/ws/restock)
     Json                    live_verifs_;       // vérifs en cours (web) : [{lots, who}], null tant que pas connu
     bool                    restock_unsupported_ = false; // serveur d'avant /ws/restock

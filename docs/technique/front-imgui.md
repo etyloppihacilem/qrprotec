@@ -357,6 +357,16 @@ PrintQueue (thread) ── AnyPrinter ─┬─ RawLabelPrinter ── TSPL (BIT
   ordinateur) part à l'imprimante au tour suivant, une file à la fois. Sur un autre ordinateur, la
   gestion et les admins ouvrent la même fenêtre en mode `remote` (Impression > Files d'impression du poste), qui
   interroge `POST /api/label-prints/queues/`. Fenêtre fermée 15 min après la dernière demande.
+- **Impression automatique depuis un autre ordinateur** : un front qui envoie ses étiquettes au poste
+  (`App::prints_to_poste`) ouvre lui aussi `/ws/label-prints`, dans les mêmes conditions que le poste
+  (15 min après chaque envoi). Sa fenêtre des files a une case « Imprimer automatiquement mes envois »
+  (`App::draw_auto_print`), jamais cochée d'avance : cochée, elle ouvre la connexion directe et lance ce qui
+  attendait déjà dans la file de cet utilisateur ; une fois connectée, chaque envoi part avec `"launch": true`
+  (déjà lancé côté serveur). Elle se décoche d'elle-même dès que la connexion tombe (ou ne s'établit pas en
+  15 s), à la déconnexion de l'utilisateur et 15 min après le dernier envoi. Tant qu'un autre ordinateur est
+  connecté, `/api/label-prints/pending/` répond `live: true` et le poste principal ouvre son WebSocket à son
+  tour suivant : chaque envoi est ensuite imprimé dès son arrivée. La fenêtre de l'autre ordinateur dit si le
+  poste est en direct (messages `hello` / `poste` du serveur).
 - **Compteur d'impressions** (`core/print_counter.cpp`, fenêtre `print_counts_window.cpp`) : le fil
   de `PrintQueue` ajoute chaque étiquette acceptée par l'imprimante (`print` réussi) au `PrintCounter`
   de `App`, par jour et par catégorie : largeur × hauteur du type d'étiquette du modèle (sinon étiquette
