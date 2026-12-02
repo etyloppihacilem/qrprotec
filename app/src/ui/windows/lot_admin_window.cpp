@@ -145,7 +145,7 @@ class LotAdminWindow final : public AppWindow {
       if (seen_lots_version_ != app.catalog.lots_version) {
         seen_lots_version_ = app.catalog.lots_version;
         if (!selected_lot_.empty())
-          select_lot(app, selected_lot_);
+          reload_lot(app);
         if (show_archived_lots_)
           load_all_lots(app);
       }
@@ -828,22 +828,54 @@ class LotAdminWindow final : public AppWindow {
       app.api.get("/api/lots/" + url_encode(id) + "/", [this, &app, id](const ApiResult &result) {
         if (selected_lot_ != id)
           return;
-        if (result.ok) {
-          lot_         = result.data;
-          edit_name_   = lot_["name"].str();
-          edit_parent_ = lot_["parent"].str();
-          edit_key_location_ = lot_["key_location"].str();
-          edit_storage_kind_ = lot_["storage_kind"].str();
-          edit_storage_location_ = lot_["storage_location"].str();
-          edit_storage_reserve_  = lot_["storage_reserve"].boolean();
-          edit_optional_     = lot_["optional"].boolean();
-          edit_hidden_       = lot_["hidden_in_verif"].boolean();
-          edit_spare_        = lot_["spare"].boolean();
-          edit_hide_type_    = lot_["hide_type"].boolean();
-        } else {
+        if (result.ok)
+          take_lot(result.data, false);
+        else
           app.notify(result.error, true);
-        }
       });
+    }
+
+    // Liste des lots rechargee (rafraichissement automatique toutes les 2 min, reassort, fin de verif...) : le lot
+    // affiche est relu sans etre vide. Vide, ses onglets (Scelle, Etiquettes, Modifier le lot) disparaissaient le temps
+    // de la requete et ImGui revenait au premier, « État et contenu ». La saisie en cours de « Modifier le lot » reste.
+    void reload_lot(App &app) {
+      if (lot_.is_null()) { // premier chargement encore en cours : on le relance
+        select_lot(app, selected_lot_);
+        return;
+      }
+      const std::string id = selected_lot_;
+      app.api.get("/api/lots/" + url_encode(id) + "/", [this, &app, id](const ApiResult &result) {
+        if (selected_lot_ != id || lot_.is_null())
+          return;
+        if (result.ok)
+          take_lot(result.data, true);
+        else
+          app.notify(result.error, true);
+      });
+    }
+
+    // Lot recu du serveur. Les champs de « Modifier le lot » prennent ses valeurs ; avec keep_edits (meme lot relu),
+    // seulement ceux que l'utilisateur n'a pas touches (encore egaux a la valeur d'avant), les autres gardent sa saisie.
+    void take_lot(const Json &data, bool keep_edits) {
+      const auto text = [&](std::string &field, const char *key) {
+        if (!keep_edits || field == lot_[key].str())
+          field = data[key].str();
+      };
+      const auto flag = [&](bool &field, const char *key) {
+        if (!keep_edits || field == lot_[key].boolean())
+          field = data[key].boolean();
+      };
+      text(edit_name_, "name");
+      text(edit_parent_, "parent");
+      text(edit_key_location_, "key_location");
+      text(edit_storage_kind_, "storage_kind");
+      text(edit_storage_location_, "storage_location");
+      flag(edit_storage_reserve_, "storage_reserve");
+      flag(edit_optional_, "optional");
+      flag(edit_hidden_, "hidden_in_verif");
+      flag(edit_spare_, "spare");
+      flag(edit_hide_type_, "hide_type");
+      lot_ = data;
     }
 
     // apercu des deux etiquettes du lot (publique puis privee), impression depuis la fenetre d'apercu. Un rangement

@@ -59,11 +59,12 @@ class LotsWindow final : public AppWindow {
     }
 
     void draw(App &app) override {
-      // liste rechargee (Rafraichir, fin de verif...) : la fiche affichee est rechargee aussi
+      // liste rechargee (Rafraichir, rafraichissement automatique, fin de verif...) : la fiche affichee est relue
+      // aussi, sans etre videe (onglet actif et saisie gardes)
       if (seen_lots_version_ != app.catalog.lots_version) {
         seen_lots_version_ = app.catalog.lots_version;
         if (!selected_.empty())
-          select(app, selected_);
+          reload(app);
       }
       if (const std::string id = app.take_lot_to_show(); !id.empty())
         select(app, id, app.take_seal_to_show()); // etiquette publique ou scelle scanne
@@ -301,6 +302,25 @@ class LotsWindow final : public AppWindow {
           details_    = result.data;
           seal_check_ = result.data["seal_check"].str();
         }
+        else
+          app.notify(result.error, true);
+      });
+    }
+
+    // Meme lot relu (liste rechargee) : la fiche reste affichee pendant la requete. Videe, elle disparaissait avec ses
+    // onglets de gestion et revenait sur « État et contenu » ; le resultat du scelle scanne et la confirmation de « lot
+    // utilise » restent aussi.
+    void reload(App &app) {
+      if (details_.is_null()) { // premier chargement encore en cours : on le relance
+        select(app, selected_);
+        return;
+      }
+      const std::string id = selected_;
+      app.api.get("/api/lots/" + url_encode(id) + "/", [this, &app, id](const ApiResult &result) {
+        if (selected_ != id || details_.is_null())
+          return;
+        if (result.ok)
+          details_ = result.data;
         else
           app.notify(result.error, true);
       });
