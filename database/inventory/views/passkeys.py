@@ -171,7 +171,7 @@ def debug_passkeys(request: Request) -> Response:
     """Passkeys des secouristes depuis l'outil de debug du web (admins) : {"user", "matricule", "action"?} :
     "list" (defaut) ou "delete" (toutes ses passkeys : la connexion par nom et PIN redevient possible). Note au
     journal."""
-    admin = connected_user(request, ADMIN)
+    admin = connected_user(request, ADMIN, sensitive=True)
     user = Secouristes.objects.filter(matricule=str(request.data.get('matricule', ''))[:16], guest=False).first()
     if user is None:
         raise ApiError("Secouriste introuvable", status.HTTP_404_NOT_FOUND)

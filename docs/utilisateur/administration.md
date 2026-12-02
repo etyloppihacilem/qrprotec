@@ -397,9 +397,10 @@ navigateur crée et ne laisse jamais sortir (impossible à copier sur un autre a
 | QR code de dépannage du TECH | 24 h |
 | Web partagé | en plus, 1 h sans activité et fermeture de l'appli |
 
-Les durées se règlent au poste (**Réglages > Règles du serveur**, « Web, … jours »). Les actions de gestion
-et d'administration redemandent le code PIN (ou la passkey) **toutes les 12 h** : une petite fenêtre
-s'ouvre, puis l'action reprend toute seule. Renouveler la carte, bloquer le PIN ou désactiver le compte
+Les durées se règlent au poste (**Réglages > Règles du serveur**, « Web, … jours »). Seuls l'outil de
+debug du web (QR codes, cartes d'invités, passkeys) et le déblocage du PIN d'un autre redemandent le code
+PIN (ou la passkey) **toutes les 12 h** : une petite fenêtre s'ouvre, puis l'action reprend toute seule.
+Le reste de la gestion et de l'administration ne redemande rien. Renouveler la carte, bloquer le PIN ou désactiver le compte
 déconnecte tous ses appareils. Téléphone perdu : **Utilisateurs > Connexions au web > Déconnecter du web**
 (sans renouveler la carte), ou la personne elle-même dans ⚙ Réglages > **Appareils connectés**.
 

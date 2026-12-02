@@ -300,7 +300,7 @@ setTimeout(() => { showOffline(); flushOutbox(); }, 1500);
 
 // Appel de l'API. Personne connectee avec une session liee a l'appareil (web/app/device.js) : jeton court a jour avant
 // l'appel, cle publique de l'appareil jointe a une connexion, et PIN ou passkey redemandes quand le serveur l'exige
-// (gestion et admin, toutes les 12 h) : l'appel repart une fois la personne verifiee.
+// (outil de debug et deblocage d'un PIN, toutes les 12 h) : l'appel repart une fois la personne verifiee.
 async function api(path, body, retried = false) {
   if (needsDeviceAccess(path, body)) {
     await ensureDeviceAccess();

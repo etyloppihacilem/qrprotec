@@ -9,7 +9,7 @@
 // memoire seulement) : c'est lui qui part dans les identifiants {matricule, session}.
 //
 // Durees (Regles du serveur) : passkey ou carte + PIN 30 jours sans utilisation / 90 jours au plus ; nom + PIN 7 / 30
-// jours ; carte seule tant que le badge vaut. Gestion et admin : PIN ou passkey redemandes toutes les 12 h, dans une
+// jours ; carte seule tant que le badge vaut. Outil de debug et deblocage d'un PIN : PIN ou passkey redemandes toutes les 12 h, dans une
 // petite fenetre, puis l'action repart toute seule. Navigateur sans WebCrypto ni IndexedDB : comme avant (cle de la
 // carte, ou jeton de 12 h).
 
@@ -185,7 +185,7 @@ const needsDeviceAccess = (path, body) => !!(body && typeof body === 'object' &&
 const sessionLost = (e) => !!(e && e.data && e.data.pin_required && !e.data.verify_required);
 
 // ------------------------------------------------------------------------------------------------
-// PIN ou passkey redemandes (gestion et admin, toutes les 12 h). Une seule fenetre pour tous les appels en attente.
+// PIN ou passkey redemandes (outil de debug et deblocage d'un PIN, toutes les 12 h). Une seule fenetre pour tous les appels en attente.
 let verifyAsking = null;
 function askDeviceVerification(message) {
   if (!verifyAsking) verifyAsking = openVerifyDialog(message).finally(() => { verifyAsking = null; });
@@ -242,7 +242,7 @@ function openVerifyDialog(message) {
       }
     } },
     el('h2', {}, 'Confirmez votre identité'),
-    el('p', { class: 'hint' }, message || 'Les actions de gestion et d\'administration redemandent votre code toutes les 12 h.'),
+    el('p', { class: 'hint' }, message || 'L\'outil de debug (QR codes, cartes) redemande votre code ou votre passkey toutes les 12 h.'),
     usePasskey ? '' : input,
     error,
     passkeySupported() && (usePasskey || user.has_passkey) ? passkeyButton : '',
@@ -309,8 +309,7 @@ function renderDeviceSettings() {
   if (box.hidden) return;
   const rows = state.deviceSessions;
   const parts = [el('h3', {}, 'Appareils connectés'), el('p', { class: 'hint' }, deviceEndText(user)
-    + (canSeeStock() && user.device.method !== 'card'
-      ? ' Les actions de gestion redemandent votre code ou votre passkey toutes les 12 h.' : ''))];
+    + (isAdmin() ? ' L\'outil de debug redemande votre code ou votre passkey toutes les 12 h.' : ''))];
   if (rows == null) parts.push(el('p', { class: 'hint' }, 'Chargement…'));
   else {
     rows.forEach((row) => parts.push(el('div', { class: 'passkey-row' },

@@ -64,7 +64,7 @@ def debug_ux(request: Request) -> Response:
     - "report" (defaut) {"days"?: 1 a 365, "who"?: matricule} : ecrans a revoir (ux_monitor.report) ;
     - "settings" {"enabled"?, "retention_days"?} : active ou coupe le suivi, duree de conservation ;
     - "clear" : efface tous les evenements."""
-    connected_user(request, ADMIN)
+    connected_user(request, ADMIN, sensitive=True)
     data = request.data
     action = str(data.get('action') or 'report')
     if action == 'settings':
