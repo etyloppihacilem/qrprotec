@@ -529,6 +529,9 @@ function parseCode(raw) {
   if (other) return foreign(other);
   if (route === 'item' && expandIid(p.get('id'))) return itemScan(expandIid(p.get('id')));
   if (route === 'task' && expandIid(p.get('id'))) return itemScan(expandIid(p.get('id')), true);
+  // etiquette de comptage « Combien de … ? » (items comptes, serializers.count_labels) : <base>/count?lot=LOT&t=a,b
+  // dans un lot, <base>/count?t=a pour le stock
+  if (route === 'count' && p.get('t')) return { kind: 'count', code, lot: p.get('lot') || '', types: p.get('t').split(',').filter(Boolean) };
   if (route === 'verif' && p.get('lot')) return { kind: 'lot', code, id: p.get('lot'), key: p.get('key') || '' };
   // badge, ou QR code de connexion temporaire (t) cree par un admin dans l'outil de debug
   if (route === 'badge' && p.get('m')) return { kind: 'user', code, id: p.get('m'), key: p.get('key') || '', temp: p.get('t') || '' };
@@ -546,7 +549,7 @@ function parseCode(raw) {
 // de cette antenne (code de l'antenne retire) ; foreign : code d'une autre antenne, '' sinon
 function labelParams(route, search) {
   const params = new URLSearchParams(search);
-  const name = ['verif', 'seal', 'unseal'].includes(route) ? 'lot' : ['pack', 'item', 'task'].includes(route) ? 'id' : '';
+  const name = ['verif', 'seal', 'unseal', 'count'].includes(route) ? 'lot' : ['pack', 'item', 'task'].includes(route) ? 'id' : '';
   if (!name || !params.get(name)) return { params, foreign: '' };
   const value = params.get(name);
   let read;

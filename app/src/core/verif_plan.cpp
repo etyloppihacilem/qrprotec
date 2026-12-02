@@ -34,7 +34,8 @@ std::pair< std::string, int > main_row(const std::vector< std::pair< std::string
 }
 
 std::vector< VerifPlanLot > plan_verif(const std::vector< const Json * > &lots, const std::vector< VerifPlanScan > &scanned,
-                                       const std::map< std::string, std::set< std::string > > &checked, bool cascade) {
+                                       const std::map< std::string, std::set< std::string > > &checked, bool cascade,
+                                       const std::map< std::string, std::map< std::string, int > > &counts) {
   std::vector< VerifPlanLot >       plan;
   std::map< std::string, std::size_t > index;          // id du lot -> position dans plan
   std::map< std::string, std::string > location_of;    // iid connu -> lot
@@ -62,7 +63,16 @@ std::vector< VerifPlanLot > plan_verif(const std::vector< const Json * > &lots, 
       }
     for (const Json &row : (*lot)["requirements"].items()) {
       if (row["check"].boolean()) { // item a cocher : jamais scanne, coche a la main
-        if (row["required"].integer() > 0 && !(checked.count(id) && checked.at(id).count(row["type"].str())))
+        const std::string type = row["type"].str();
+        const int         need = static_cast< int >(row["required"].integer());
+        if (row["counted"].boolean()) { // item compte : compte au moins au minimum
+          const auto lot_counts = counts.find(id);
+          int        count      = -1; // pas compte
+          if (lot_counts != counts.end() && lot_counts->second.count(type))
+            count = lot_counts->second.at(type);
+          if (need > 0 && count < need)
+            unticked.insert(id);
+        } else if (need > 0 && !(checked.count(id) && checked.at(id).count(type)))
           unticked.insert(id);
         continue;
       }

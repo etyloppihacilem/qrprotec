@@ -77,6 +77,17 @@ function expectedGroups(lot, plan) {
     const items = (known[requirement.type] || []).sort((a, b) => b.expired - a.expired);
     delete known[requirement.type];
     const scanned = fresh[requirement.type] || 0;
+    if (requirement.check && requirement.counted) {
+      // item compte (sucres, gobelets) : le compte de cette vérif, complet au minimum (strictRow : vérif complete)
+      const count = countOf(lot.id, requirement.type);
+      const need = requirement.required;
+      const ticked = count !== null && count >= need;
+      const missing = ticked || requirement.optional ? 0 : Math.max(1, need - (count || 0));
+      remaining += missing ? 1 : 0; // un compteur a remplir
+      return { row: requirement, items: [], check: true, counted: true, count, ticked, scanned: count || 0, missing,
+        optional: !!requirement.optional, expected: requirement.optional ? requirement.expected || 0 : need, pending: 0,
+        extra: 0, fromStock: 0 };
+    }
     if (requirement.check) {
       // item a cocher : coche (tout est la) ou non (il manque), compte a la main
       const quantity = requirement.expected || requirement.required;
@@ -214,6 +225,21 @@ function lotGroupRows(lot, groups, others, lastScan) {
   const places = byPlace(groups, (group) => group.row.location);
   const placed = places.some((entry) => entry.place);
   const groupRows = (group) => {
+    if (group.counted) {
+      // item compte : la ligne ouvre le compteur ; dernier compte de la vérif d'avant rappele tant qu'on n'a pas compte
+      const entry = checkEntry(lot.id, group.row.type);
+      const last = group.row.last_count;
+      const cls = group.count === null ? (group.optional ? 'optional' : 'bad') : group.ticked ? 'ok' : 'partial';
+      return [el('li', { class: 'group check counted ' + cls, onclick: () => toggleCheck(lot, group.row), role: 'button' },
+        el('span', { class: 'checkbox' }, '#'),
+        el('div', { class: 'main' },
+          el('div', { class: 'name' }, `Combien de ${group.row.type_name} ?`),
+          el('div', { class: 'sub' }, [!placed && group.row.location ? '📍 ' + group.row.location : '',
+            group.count === null ? 'à compter' + (last !== null && last !== undefined ? ` (dernier compte : ${last})` : '')
+              : `compté : ${group.count}` + (entry && entry.who ? ' par ' + entry.who : ''),
+            `minimum attendu : ${need(group)}`].filter(Boolean).join(' · '))),
+        el('span', { class: 'count' }, ...countText(group.scanned, need(group), 0)))];
+    }
     if (group.check) {
       const entry = checkEntry(lot.id, group.row.type);
       const tasks = group.row.tasks || [];
@@ -415,6 +441,13 @@ function renderCascade(list) {
     } else if (sealed) {
       cls = 'ok';
       sub = '🔒 Scellé intact : enregistré à la validation';
+    } else if (child.label_only && !who.length && !touched(child.id)) {
+      // facultatif a vérif periodique (boite de piles) : entre deux ouvertures, son etiquette scannee de l'exterieur
+      // suffit, comme un scelle ; sans elle, il reste tel quel
+      const labeled = labeledIds().has(child.id);
+      cls = labeled ? 'ok' : 'optional';
+      sub = labeled ? "🏷 Étiquette scannée : vérifié sans l'ouvrir"
+        : `🏷 Scannez son étiquette sans l'ouvrir${child.optional_due ? ` · à ouvrir le ${fmtDate(child.optional_due)}` : ''}`;
     } else if (lotOptional(child) && !who.length && !touched(child.id)) {
       // sous-lot facultatif : on peut valider sans lui, ou y entrer pour scanner ce qu'il contient
       cls = 'optional';
@@ -424,6 +457,12 @@ function renderCascade(list) {
       if (who.length) { cls = 'partial'; sub = `En cours · ${who.join(', ')}`; }
       else if (touched(child.id)) { cls = 'partial'; sub = `Commencé · ${nb(scanned, 'scanné')}, pas encore validé`; }
       else if (sealWaiting(child)) { cls = 'todo'; sub = "🔒 Scellé : scannez l'étiquette du scellé"; }
+      else if (child.optional_periodic && child.periodic_due) {
+        // echeance passee (ou jamais ouvert) : cette fois, il faut l'ouvrir et verifier son contenu
+        cls = 'todo';
+        sub = child.content_checked ? `À ouvrir cette fois : contenu vérifié ${fmtOn(child.content_checked)}`
+          : 'À ouvrir cette fois : contenu jamais vérifié';
+      }
       else {
         cls = 'todo';
         const status = childStatus(child);

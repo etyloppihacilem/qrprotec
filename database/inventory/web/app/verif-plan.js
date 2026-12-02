@@ -19,6 +19,18 @@ function checkedMap(entries) {
   return checked;
 }
 
+// Items comptes (ItemType.counted : sucres, gobelets, piles) : une etiquette « Combien de … ? » ouvre un compteur.
+// Le compte est un scan 'check' avec info.counted et info.count (le nombre) ; counts d'une verif : {lot: {type: n}}
+// (services.perform_verif, counted.apply_verif_counts). Le dernier compte d'un type l'emporte.
+function countsMap(entries) {
+  const counts = {};
+  for (const entry of entries) {
+    if (entry.kind !== 'check' || entry.error || !entry.info || !entry.info.type || !entry.info.counted) continue;
+    (counts[entry.iid] = counts[entry.iid] || {})[entry.info.type] = Math.max(0, Number(entry.info.count) || 0);
+  }
+  return counts;
+}
+
 
 // Attendus d'un lot que remplit un item de ce type, avec ses unites : [[attendu, unites]]. Un item compte pour son
 // type (1) et pour le type a unites dont il est un sous-type (« 200 mL de sérum phy » : un flacon de 50 mL en
@@ -69,10 +81,14 @@ function planVerif(lots, entries, { cascade = false, full = false } = {}) {
     required[lot.id] = {};
     checks[lot.id] = [];
     for (const row of lot.requirements || []) {
-      if (row.check) { if (rowNeed(row) > 0) checks[lot.id].push(row.type); } else required[lot.id][row.type] = rowNeed(row);
+      if (row.check) { if (rowNeed(row) > 0) checks[lot.id].push({ type: row.type, need: rowNeed(row), counted: !!row.counted }); } else required[lot.id][row.type] = rowNeed(row);
     }
   }
   const ticked = checkedMap(entries);
+  const counted = countsMap(entries);
+  // item a cocher : coche ; item compte : compte au moins au minimum
+  const checkDone = (id, check) => (check.counted ? ((counted[id] || {})[check.type] || 0) >= check.need
+    : (ticked[id] || []).includes(check.type));
   const deficit = Object.fromEntries(lots.map((lot) => [lot.id, { ...required[lot.id] }]));
   const rowsOf = Object.fromEntries(lots.map((lot) => [lot.id, lot.requirements || []]));
   // l'item remplit un manque du lot (en unites pour un type a unites) : il y est compte
@@ -139,7 +155,7 @@ function planVerif(lots, entries, { cascade = false, full = false } = {}) {
   for (const row of Object.values(plan)) {
     // seul compte le minimum d'items frais : un perime en trop ne retient pas le lot (il est retire, a jeter)
     const filled = Object.entries(required[row.lot.id]).every(([type, quantity]) => (row.fresh[type] || 0) >= quantity)
-      && checks[row.lot.id].every((type) => (ticked[row.lot.id] || []).includes(type));
+      && checks[row.lot.id].every((check) => checkDone(row.lot.id, check));
     // rangement du stock : ses items sont ses attendus, complet seulement si tous sont scannes
     row.complete = filled && (row.lot.storage ? !holding[row.lot.id] : (row.touched > 0 || !holding[row.lot.id]));
   }
@@ -157,4 +173,4 @@ function planVerif(lots, entries, { cascade = false, full = false } = {}) {
 }
 
 // node (tests) : module CommonJS ; navigateur : script classique, fonctions partagees avec les autres scripts
-if (typeof module !== 'undefined' && module.exports) module.exports = { planVerif, rowWeights, mainRow, checkedMap };
+if (typeof module !== 'undefined' && module.exports) module.exports = { planVerif, rowWeights, mainRow, checkedMap, countsMap };

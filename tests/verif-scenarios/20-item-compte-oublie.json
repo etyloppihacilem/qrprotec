@@ -1,0 +1,47 @@
+{
+  "description": "Sucres comptes mais gobelets oublies (pas comptes) : la pochette est incomplete.",
+  "types": {
+    "compre": {},
+    "sucres": {
+      "physical": false,
+      "counted": true
+    },
+    "gobele": {
+      "physical": false,
+      "counted": true
+    }
+  },
+  "lots": [
+    {
+      "id": "pochette",
+      "requirements": {
+        "compre": 1,
+        "sucres": 10,
+        "gobele": 2
+      },
+      "items": [
+        {
+          "id": "c1",
+          "type": "compre"
+        }
+      ]
+    }
+  ],
+  "scans": [
+    {
+      "item": "c1"
+    },
+    {
+      "count": "sucres",
+      "lot": "pochette",
+      "n": 12
+    }
+  ],
+  "expected": {
+    "target": {
+      "c1": "pochette"
+    },
+    "complete": [],
+    "discard": []
+  }
+}

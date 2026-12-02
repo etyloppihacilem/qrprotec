@@ -89,6 +89,8 @@ class CountedItemsTests(ApiTestCase):
         self.user.save()
         code, body = self.call('POST', '/api/counts/stock/', {'user': badge, 'counts': {'sucres': 4}}, local=False)
         self.assertEqual((code, body[0]['stock_count']), (200, 4))
+        code, body = self.call('POST', '/api/counts/stock/', {'user': badge, 'types': ['sucres']}, local=False)
+        self.assertEqual((code, body[0]['stock_estimate']), (200, 4))  # lecture (defaut du compteur)
 
     def test_forecast_and_order(self) -> None:
         self.call('POST', '/api/counts/stock/', {'counts': {'sucres': 25}})
@@ -100,6 +102,20 @@ class CountedItemsTests(ApiTestCase):
         self.assertGreater(row['per_month'], 0)
         self.assertIsNotNone(row['order'])
         self.assertIn('size_why', row['order'])
+
+    def test_count_labels_grouped(self) -> None:
+        self.call('POST', '/api/item-types/', {'type': 'gobele', 'name': 'Gobelets', 'physical': False,
+                                               'counted': True})
+        gobelets = ItemType.objects.get(type='gobele')
+        LotRequirements.objects.create(lot_type=self.lot_type, item_type=gobelets, quantity=5)
+        code, body = self.call('GET', self.url)
+        self.assertEqual(code, 200, body)
+        labels = body['count_labels']
+        self.assertEqual(len(labels), 1)  # meme emplacement : une seule etiquette pour les deux
+        self.assertEqual(sorted(row['type'] for row in labels[0]['types']), ['gobele', 'sucres'])
+        self.assertIn('/count?lot=', labels[0]['url'])
+        self.assertTrue(labels[0]['url'].endswith(('t=sucres,gobele', 't=gobele,sucres')))
+        self.assertIn('count?t=sucres', self.call('GET', '/api/item-types/sucres/')[1]['count_url'])
 
     def test_counted_only_without_label(self) -> None:
         code, _ = self.call('PATCH', '/api/item-types/compre/', {'counted': True})

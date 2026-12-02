@@ -1483,3 +1483,14 @@ dialog.notes-dialog:not([open]) { display: none; }
 .list-restock .lot-notes { margin: 6px 0; padding: 8px 10px; border-radius: 10px; background: var(--orange-bg); }
 .list-restock .lot-notes .actions { display: flex; gap: 6px; margin-top: 6px; }
 .list-restock .lot-notes .actions button { flex: 1; padding: 8px; }
+
+/* Compteur des items comptes (etiquette « Combien de … ? ») */
+.counter-row { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.counter-name { font-weight: 600; font-size: 1.1em; }
+.counter-controls { display: flex; gap: 10px; align-items: center; margin: 8px 0 4px; }
+.counter-step { min-width: 56px; min-height: 56px; font-size: 1.6em; padding: 0; }
+.counter-input { flex: 1; min-width: 0; text-align: center; font-size: 1.6em; padding: 8px; }
+.counter-min { font-weight: 600; }
+.counter-min.bad { color: var(--red); }
+.counter-min.ok { color: var(--green); }
+li.group.counted .checkbox { font-weight: 700; }

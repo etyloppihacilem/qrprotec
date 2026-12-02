@@ -26,7 +26,7 @@ from .models import MAINTENANCE, PIN_OPTIONAL_ROLES, PUSH_TYPES, WEB_PREFS, Item
 from .reports import item_reports, lot_reports, pack_reports, summary as report_summary
 from . import web_sessions
 from .restock_notes import note_rows, verif_on
-from .services import restock_credit, LotPreload, fixed_slots_missing, optional_lot, periodic_label_only, periodic_due, slot_candidates, assign_slots, optional_types, ordered_requirements, lot_distribution, hidden_in_verif, virtual_lot, unplaced_lines, out_deadline, requirements_status
+from .services import restock_credit, LotPreload, fixed_slots_missing, optional_lot, periodic_label_only, periodic_due, slot_candidates, assign_slots, optional_types, ordered_requirements, lot_distribution, hidden_in_verif, lot_requirements, virtual_lot, unplaced_lines, out_deadline, requirements_status
 
 if TYPE_CHECKING:
     from datetime import date
@@ -41,7 +41,7 @@ def public_url(path: str, **params: Any) -> str:
     base = qrprotec_setting('PUBLIC_BASE_URL')
     if not base.endswith('/'):
         base += '/'
-    return f"{base}{path}?{urlencode(params)}"
+    return f"{base}{path}?{urlencode(params, safe=',')}"
 
 
 def _date(value: datetime | date | None) -> str | None:
@@ -74,6 +74,8 @@ def item_type_dict(item_type: ItemType) -> dict[str, Any]:
         'stock_count': item_type.stock_count,
         'stock_counted_at': item_type.stock_counted_at,
         'stock_counted_by': item_type.stock_counted_by,
+        # etiquette de comptage du stock (« Combien de … en stock ? »), voir count_labels pour celles des lots
+        'count_url': public_url('count', t=item_type.type) if item_type.counted else '',
         'tasks': list(item_type.tasks or []),
         # revision du materiel non consommable (0 mois : pas de revision)
         'revision_months': item_type.revision_months,
@@ -813,8 +815,25 @@ def lot_dict(lot: Lots, local: bool = False, with_items: bool = False, today: da
                                  if lot.is_sealed and lot.seal_open_code else '')
         data['own_content'] = lot_own_content(lot, preload)
         if preload is None:
+            data['count_labels'] = count_labels(lot)
+        if preload is None:
             data['distribution'] = lot_distribution(lot)  # repartition du referentiel entre ses sacs
     return data
+
+
+def count_labels(lot: Lots) -> list[dict[str, Any]]:
+    """Etiquettes de comptage d'un lot (« Combien de … ? ») : une par emplacement, avec tous les items comptes qui y
+    sont attendus (pochette sucre : sucres + gobelets ; boite de piles : AA + AAA). La scanner a la vérif ouvre leurs
+    compteurs (<base>/count?lot=<lot>&t=<types>)."""
+    groups: dict[str, list[Any]] = {}
+    for row in lot_requirements(lot):
+        if row.item_type.counted:
+            groups.setdefault(row.location or '', []).append(row)
+    return [{
+        'location': location,
+        'types': [{'type': row.item_type_id, 'name': row.item_type.name, 'required': row.required} for row in rows],
+        'url': public_url('count', lot=lot_code(lot.id), t=','.join(row.item_type_id for row in rows)),
+    } for location, rows in groups.items()]
 
 
 def _slot_lot(lot: Lots, today: date) -> dict[str, Any]:
