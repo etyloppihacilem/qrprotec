@@ -102,7 +102,7 @@ OPERATION_HELP = {
     OperationKind.USER: 'Comptes des secouristes : création, droits, badge, code PIN, passkey.',
     OperationKind.SETTINGS: 'Réglages du serveur modifiés.',
     OperationKind.REPORT: 'Signalement créé, pris en charge ou résolu.',
-    OperationKind.REVISION: 'Révision périodique de matériel faite.',
+    OperationKind.REVISION: 'Révision périodique de matériel ou d\'un lot faite.',
     OperationKind.DISINFECTION: 'Désinfection de matériel ou d\'un lot faite.',
     OperationKind.CHECKLIST: 'Liste de matériel créée, validée (sortie) ou rentrée.',
     OperationKind.LOT_USED: 'Lot marqué « utilisé » depuis sa fiche : vérif recommandée.',

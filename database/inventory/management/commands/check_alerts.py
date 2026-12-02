@@ -63,12 +63,14 @@ class Command(BaseCommand):
                 parts.append('cette semaine : ' + ', '.join(where(item) for item in week))
             if parts:
                 sentences.append(f'{noun} à faire, ' + ' ; '.join(parts))
-        lots = services.lots_disinfection_due(today, days=7)
-        if lots:
-            sentences.append('lots à désinfecter : ' + ', '.join(
-                lot.name + (' (en retard)' if lot.disinfection_due < today else '') for lot in lots))
+        lots_due = services.lots_maintenance_due(today, days=7)
+        for kind, noun in (('revision', 'lots à réviser'), ('disinfection', 'lots à désinfecter')):
+            names = [lot.name + (' (en retard)' if when < today else '') for row_kind, lot, when in lots_due
+                     if row_kind == kind]
+            if names:
+                sentences.append(f'{noun} : ' + ', '.join(names))
         if sentences:
-            kinds = {row_kind for row_kind, _, _ in due} | ({'disinfection'} if lots else set())
+            kinds = {row_kind for row_kind, _, _ in due} | {row_kind for row_kind, _, _ in lots_due}
             title = ('révisions et désinfections de matériel' if len(kinds) > 1 else
                      'révisions de matériel' if 'revision' in kinds else 'désinfections de matériel')
             notifications.notify_admins('revision_daily', title, ' · '.join(sentences), tag='revision-daily')

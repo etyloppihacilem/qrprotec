@@ -771,8 +771,13 @@ class Lots(models.Model):
     # Materiel le plus utilise du lot ({type: items utilises sur l'annee}, les plus utilises seulement), recalcule au
     # demarrage du serveur puis chaque jour (restock_notes.update_usage) : ordre de la liste « Noter le réassort »
     restock_usage = models.JSONField(default=dict, blank=True)
-    # Desinfection periodique du lot lui-meme (ex : la cellule du VPS), reglee lot par lot (0 mois : aucune) : date
-    # prevue, derniere faite et par qui. En retard : avertissement seulement, le lot reste utilisable.
+    # Revision et desinfection periodiques du lot lui-meme (ex : la cellule du VPS), reglees lot par lot (0 mois :
+    # aucune) : date prevue, derniere faite et par qui. En retard : avertissement seulement, le lot reste utilisable.
+    # Memes noms de champs que pour les items (MAINTENANCE).
+    revision_months = models.PositiveIntegerField(default=0)
+    revision_due = models.DateField(blank=True, null=True)
+    revised_at = models.DateTimeField(blank=True, null=True)
+    revised_by = models.CharField(max_length=64, blank=True, default='')
     disinfection_months = models.PositiveIntegerField(default=0)
     disinfection_due = models.DateField(blank=True, null=True)
     disinfected_at = models.DateTimeField(blank=True, null=True)

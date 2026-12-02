@@ -486,6 +486,38 @@ class RevisionTests(ApiTestCase):
         code, body = self.call('GET', '/api/maintenance/')
         self.assertEqual([lot['id'] for lot in body['lots']], [self.lot.id])
 
+    def test_lot_revision(self) -> None:
+        """Revision du lot lui-meme (onglet Entretien du poste), a cote de sa desinfection, par la route commune."""
+        url = f'/api/lots/{self.lot.id}/maintenance/'
+        code, _ = self.call('POST', url, {'kind': 'revision', 'done': True})
+        self.assertEqual(code, 400)  # pas de periodicite
+        code, _ = self.call('POST', url, {'kind': 'nettoyage', 'months': 2})
+        self.assertEqual(code, 400)
+        code, body = self.call('POST', url, {'kind': 'revision', 'months': 12})
+        self.assertEqual(code, 200)
+        self.assertEqual(body['maintenance']['due'], models.add_months(self.today, 12).isoformat())
+        self.assertEqual((body['revision_months'], body['disinfection'], body['disinfection_months']), (12, None, 0))
+        code, body = self.call('POST', url, {'kind': 'disinfection', 'months': 3})
+        self.assertEqual((body['revision']['months'], body['disinfection']['months']), (12, 3))
+        code, body = self.call('POST', url, {'kind': 'revision', 'done': True})
+        self.assertEqual(body['revision']['done_at'][:10], self.today.isoformat())
+        self.assertIsNone(body['disinfection']['done_at'])
+        past = (self.today - timedelta(days=1)).isoformat()
+        code, body = self.call('POST', url, {'kind': 'revision', 'next_due': past})
+        self.assertTrue(body['revision']['late'])
+        self.assertFalse(body['disinfection']['late'])
+        code, lot = self.call('GET', f'/api/lots/{self.lot.id}/', local=False)
+        self.assertEqual((lot['lot_revision']['kind'], lot['lot_revision']['late']), ('revision', True))
+        code, body = self.call('GET', '/api/events/?days=30')
+        row = next(row for row in body['events'] if row['kind'] == 'revision' and row['lot'] == self.lot.id)
+        self.assertEqual(row['lot_maintenance']['kind'], 'revision')
+        code, body = self.call('GET', '/api/tasks/')
+        self.assertIn('Révision du lot : Sac A', [row['title'] for row in body['tasks']])
+        code, body = self.call('GET', '/api/maintenance/')
+        self.assertEqual([(lot['id'], lot['revision']['late']) for lot in body['lots']], [(self.lot.id, True)])
+        code, body = self.call('POST', url, {'kind': 'revision', 'months': 0})
+        self.assertEqual((body['revision'], body['disinfection']['months']), (None, 3))
+
     def test_maintenance_overview(self) -> None:
         late, ok = self.create(self.aspi, None, 2)
         Items.objects.filter(iid=late.iid).update(revision_due=self.today - timedelta(days=1))
