@@ -843,6 +843,7 @@ class App {
     void snap_window(AppWindow &target, int h, int v);
     void snap_focused(int dh, int dv);
     void update_snap_drag(AppWindow *moving);
+    AppWindow *drag_out_of_fullscreen(const ImVec2 &origin, const ImVec2 &size);
     // Magnetisme : fenetre glissee ou redimensionnee a la souris, ses bords collent a ceux des autres fenetres et de
     // la zone de travail quand ils en sont tout pres. Avant Begin() : position (SetNextWindowPos) et taille (contrainte
     // de taille, appliquee par ImGui pendant le redimensionnement).
@@ -951,6 +952,8 @@ class App {
     int                     snap_drag_h_ = 0;
     int                     snap_drag_v_ = 0;
     bool                    snap_drag_restored_ = false; // fenetre rangee glissee : taille d'avant deja reprise
+    bool                    snap_drag_from_fullscreen_ = false; // sortie du plein ecran : pas de rangement avant
+                                                                // que la souris ait quitte les bords
     std::string             focused_window_; // derniere fenetre de l'application ayant eu le focus
     std::vector< Toast >    toasts_;
     bool                    login_prompt_ = false;
