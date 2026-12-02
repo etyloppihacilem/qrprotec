@@ -518,6 +518,32 @@ class RevisionTests(ApiTestCase):
         code, body = self.call('POST', url, {'kind': 'revision', 'months': 0})
         self.assertEqual((body['revision'], body['disinfection']['months']), (None, 3))
 
+    def test_lot_disinfection_covers_sub_lots(self) -> None:
+        """Desinfecter un lot desinfecte ses sous-lots suivis (chacun repart avec sa periodicite) ; pas la revision."""
+        sub = Lots.objects.create(lot_type=self.lot_type, name='Sac B', created_by='M001', parent=self.lot)
+        loose = Lots.objects.create(lot_type=self.lot_type, name='Sac C', created_by='M001', parent=self.lot)
+        url = f'/api/lots/{self.lot.id}/maintenance/'
+        for lot, months in ((self.lot, 6), (sub, 2)):
+            self.call('POST', f'/api/lots/{lot.id}/maintenance/', {'kind': 'disinfection', 'months': months})
+            self.call('POST', f'/api/lots/{lot.id}/maintenance/', {'kind': 'revision', 'months': 12})
+        late = (self.today - timedelta(days=3)).isoformat()
+        self.call('POST', f'/api/lots/{sub.id}/maintenance/', {'kind': 'disinfection', 'next_due': late})
+        self.call('POST', f'/api/lots/{sub.id}/maintenance/', {'kind': 'revision', 'next_due': late})
+        code, _ = self.call('POST', url, {'kind': 'disinfection', 'done': True})
+        self.assertEqual(code, 200)
+        sub.refresh_from_db()
+        loose.refresh_from_db()
+        self.assertEqual(sub.disinfection_due, models.add_months(self.today, 2))
+        self.assertIsNotNone(sub.disinfected_at)
+        self.assertIsNone(loose.disinfected_at)  # pas de desinfection suivie : rien
+        self.call('POST', url, {'kind': 'revision', 'done': True})
+        sub.refresh_from_db()
+        self.assertEqual((sub.revision_due.isoformat(), sub.revised_at), (late, None))
+        # derniere desinfection du lot saisie a la main avant celle du sous-lot : la date du sous-lot ne recule pas
+        self.call('POST', url, {'kind': 'disinfection', 'last_done': (self.today - timedelta(days=10)).isoformat()})
+        sub.refresh_from_db()
+        self.assertEqual(sub.disinfection_due, models.add_months(self.today, 2))
+
     def test_maintenance_overview(self) -> None:
         late, ok = self.create(self.aspi, None, 2)
         Items.objects.filter(iid=late.iid).update(revision_due=self.today - timedelta(days=1))
