@@ -43,7 +43,9 @@ Fichiers concernés :
 - **QR code de connexion au poste** : le petit bouton ▦ à côté du nom, sur l'accueil, n'apparaît que
   pour une session **ouverte avec une passkey** (jeton de session marqué `pk`), admins compris. À cette
   connexion, le serveur remet au téléphone une **clé OTP** (`poste_otp` de la réponse,
-  `sessions.poste_otp`), valable autant que la session web (12 h). Le téléphone en tire un code à 6
+  `sessions.poste_otp`), valable 12 h ; avec une session web liée à l'appareil, jusqu'à la fin de la
+  vérification de la passkey (`verified_until`, 12 h), renouvelée par `api/auth/refresh/` et
+  `api/auth/verify/` (passkey redonnée). Le téléphone en tire un code à 6
   chiffres toutes les 30 s (TOTP, RFC 6238, HMAC-SHA1), **même hors connexion**, et affiche
   `badge?m=…&o=CLE&c=CODE`. La clé `o` est un jeton signé (matricule, badge, nonce) ; le secret en est
   tiré par la clé secrète du serveur, rien n'est gardé dans la base. Le serveur accepte la période en

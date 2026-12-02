@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from datetime import datetime
     from django.http.request import QueryDict
     from django.http.response import HttpResponse
-    from inventory.models import Lots, PushSubscription, Role, Secouristes
+    from inventory.models import Lots, PushSubscription, Role, Secouristes, WebSession
     from inventory.views.common import ApiError
     from rest_framework.request import Request
     from collections.abc import Callable, Iterable
@@ -283,22 +283,47 @@ def login_response(request: Request, user: Secouristes, temporary: bool = False,
     journal.record(OperationKind.LOGIN, f'{SOURCE_VERIFIED}:{user.matricule}',
                    f'Connexion de {user} ({user.matricule})' + (' (dépannage)' if temporary else ''),
                    matricule=user.matricule)
-    data = ser.user_dict(user)
+    data = user_payload(user)
     if is_front(request):
         data['nom'] = user.nom  # le poste l'affiche ; jamais sur le front web
-    data['session'] = session_token(user, temporary, passkey=passkey, method=method)
+    device_session = open_web_session(request, user, method)
+    if device_session is not None:
+        # front web : session liee a la cle de l'appareil, jeton court (web_sessions.py) ; pas de cle de carte gardee
+        data.update(web_sessions.state(device_session))
+    else:
+        data['session'] = session_token(user, temporary, passkey=passkey, method=method)
     if passkey:
         data['passkey_session'] = True  # le web montre le bouton du QR code de connexion au poste
         data['poste_otp'] = poste_otp(user)  # cle OTP de ce QR code, calcule par le telephone meme hors connexion
-    # le web propose d'en creer une apres la connexion (jamais pour une carte d'invite)
-    data['has_passkey'] = user.passkeys.exists()
     if temporary:
         data['temporary'] = True  # connexion de depannage : la session du telephone vaut 24h
         data['session_hours'] = TEMP_SESSION_MAX_AGE // 3600
+    return data
+
+
+def user_payload(user: Secouristes) -> dict[str, Any]:
+    """Utilisateur connecte vu par un front (connexion, et jeton court renouvele du web : role et reglages a jour)."""
+    data = ser.user_dict(user)
+    # le web propose d'en creer une apres la connexion (jamais pour une carte d'invite)
+    data['has_passkey'] = user.passkeys.exists()
     # reglages des notifications web affiches seulement si l'utilisateur peut en recevoir
     data['notifications'] = bool(user.push_types()) and webpush.available()
     data['scanner_volume'] = user.effective_scanner_volume
     return data
+
+
+def open_web_session(request: Request, user: Secouristes, method: str) -> WebSession | None:
+    """Session web liee a l'appareil si le front web a envoye sa cle publique (`device_key`, `shared` : « Web
+    partagé »). Jamais pour un poste (jetons de 12 h de sessions.py), ni sans cle valable (navigateur sans WebCrypto :
+    jeton de 12 h, comme avant)."""
+    if is_front(request) or method not in web_sessions.WEB_METHODS or not request.data.get('device_key'):
+        return None
+    try:
+        return web_sessions.open_session(user, method, request.data.get('device_key'),
+                                         webpush.device_name(request.META.get('HTTP_USER_AGENT')),
+                                         shared=bool(request.data.get('shared')))
+    except ValueError:
+        return None
 
 
 NAME_LOGIN_ERROR = "Nom, prénom ou code PIN incorrect"

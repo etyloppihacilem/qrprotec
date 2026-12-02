@@ -20,7 +20,7 @@ async function loadDashboard() {
     dash.data = await api('dashboard/summary/', { user: badge() });
   } catch (e) {
     dash.error = e.message;
-    if (e.data && e.data.pin_required) { state.user = null; save(); }
+    if (sessionLost(e)) { state.user = null; save(); }
   } finally {
     dash.loading = false;
     render();

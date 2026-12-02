@@ -544,8 +544,26 @@ Calculées par `inventory/forecast.py` à chaque appel (`GET /api/stock/forecast
   blocage** : `pin_reset_notified` est pris avant l'envoi et ne revient à `False` qu'à la
   réinitialisation du PIN, donc répéter les demandes ou les essais n'envoie rien de plus. S'il n'y
   avait aucun destinataire, la tentative suivante réessaie.
-- Sur le téléphone, `POST /api/auth/` renvoie un **jeton de session** signé (12h), lié à la fin de
+- Au poste, `POST /api/auth/` renvoie un **jeton de session** signé (12h), lié à la fin de
   l'empreinte de la clé du badge : renouveler le badge invalide les sessions. Il remplace le PIN pour
   les lectures réservées (état des stocks).
+- Sur le front web, la connexion est **liée à l'appareil** (`web_sessions.py`, modèle `WebSession`) :
+  le navigateur envoie la clé publique d'une paire ECDSA P-256 non exportable (`device_key`), garde la
+  clé privée dans IndexedDB et ne garde ni la clé du badge ni de jeton durable. Toutes les 10 min, il
+  signe `qrprotec-session:<id>:<heure ms>` (`POST api/auth/refresh/`) et reçoit un jeton court (15 min,
+  sel `qrprotec.web-access`, champ `s` = la session). Une preuve ne sert qu'une fois (`last_proof`
+  croissant), à moins de 5 min de l'heure du serveur. Durées : passkey ou carte + PIN 30 jours sans
+  utilisation / 90 jours au plus, nom (ou matricule) + PIN 7 / 30 jours (Règles du serveur,
+  `web_session_*`), carte seule tant que le badge vaut, QR de dépannage 24 h, web partagé 1 h sans
+  utilisation en plus. Badge renouvelé, PIN bloqué, compte désactivé : sessions coupées.
+- **PIN redemandé toutes les 12 h** (`verified_until`) pour un appel réservé aux rôles gestion et admin
+  d'une session ouverte avec un PIN ou une passkey, et pour tout appel réservé si le PIN est demandé à
+  chaque connexion (`views.common.verification_ok`). Le refus porte `verify_required` : le front ouvre
+  une petite fenêtre (PIN ou passkey, `POST api/auth/verify/`, essais faux comptés) et refait l'appel.
+  Une carte seule (sans PIN après la carte) garde ses droits, comme avant.
+- Déconnexion : `api/auth/logout/` (cet appareil), `api/me/sessions/` (liste, « Déconnecter »,
+  « Déconnecter tous les autres appareils »), poste `PATCH api/users/<m>/` `logout_web`. Un appareil
+  connecté avant ces sessions passe une fois par `api/auth/bind/` (clé du badge ou jeton de 12 h),
+  PIN redemandé ensuite pour la gestion.
 - Première installation : tant qu'aucun admin n'a de badge valide (`GET /api/setup/`), le poste
   propose de créer le premier administrateur. Sur le serveur : `manage.py createadmin`.

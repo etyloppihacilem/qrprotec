@@ -188,6 +188,7 @@ const guestInTeam = () => !state.user && state.guest !== null && live.inTeam();
 const hasIdentity = () => !!state.user || declared() || guestInTeam();
 // identifiants de l'utilisateur connecte : la cle du badge, ou seulement le jeton de session apres une connexion
 // par nom et PIN (le serveur accepte l'un ou l'autre)
+// (connexion liee a l'appareil : le jeton court du moment, jamais la cle de la carte, voir web/app/device.js)
 const credentials = () => ({ matricule: state.user.matricule, key: state.user.key, session: state.user.session });
 const identity = () => (state.user ? { user: credentials() }
   : guestInTeam() ? { guest: true, name: state.guest } : { name: state.declaredName });
@@ -205,6 +206,14 @@ function noteActivity() {
   if (now - activityAt < 60 * 1000) return;
   activityAt = now;
   try { sessionStorage.setItem(STORAGE_ACTIVITY, String(now)); } catch (e) { /* ignore */ }
+}
+
+// Personne connectee telle que gardee par le telephone : avec une connexion liee a l'appareil (web/app/device.js), ni
+// cle de carte ni jeton (le jeton court reste en memoire, redemande au demarrage avec la cle de l'appareil)
+function keptUser(user) {
+  if (!user.device) return user;
+  const { session, sessionAt, key, ...kept } = user;
+  return kept;
 }
 
 function save() {
@@ -225,7 +234,7 @@ function save() {
     const kept = sharedWeb() ? sessionStorage : localStorage;
     const other = kept === localStorage ? sessionStorage : localStorage;
     other.removeItem(STORAGE_USER);
-    if (state.user) kept.setItem(STORAGE_USER, JSON.stringify(state.user));
+    if (state.user) kept.setItem(STORAGE_USER, JSON.stringify(keptUser(state.user)));
     else kept.removeItem(STORAGE_USER);
     if (state.declaredName) localStorage.setItem(STORAGE_NAME, state.declaredName);
     else localStorage.removeItem(STORAGE_NAME);
@@ -240,7 +249,9 @@ function restore() {
     const idle = shared && user && Date.now() - lastActivity() >= SHARED_IDLE_MS;
     // connexion par nom et PIN : pas de cle de badge, le jeton de session (12h) est le seul identifiant
     // connexion de depannage (QR code temporaire d'un admin) : 24h (sessionMs donne par le serveur)
-    const sessionOk = user && (user.key || (user.loginAt && Date.now() - user.loginAt < (user.sessionMs || NAME_SESSION_MS)));
+    // connexion liee a l'appareil (web/app/device.js) : sa duree est tenue par le serveur, verifiee au premier jeton
+    const sessionOk = user && (user.device || user.key
+      || (user.loginAt && Date.now() - user.loginAt < (user.sessionMs || NAME_SESSION_MS)));
     if (user && sessionOk && !idle && user.key_expires && new Date(user.key_expires) >= today()) state.user = user;
     state.declaredName = localStorage.getItem(STORAGE_NAME) || '';
     const session = JSON.parse(localStorage.getItem(STORAGE_SESSION) || 'null');

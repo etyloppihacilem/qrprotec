@@ -297,7 +297,7 @@ sont dépliées ; cliquez sur le titre d'une autre section pour la déplier.
 | Section | Contenu |
 |---|---|
 | Serveur | **Importer un fichier de configuration** (`.qrprotec` créé sur le serveur par `qrprotec-setup --front-key NOM --front-config FICHIER`, mot de passe demandé), adresse de l'API (`http://127.0.0.1:8001` sur la borne), **Tester la connexion** |
-| Règles du serveur (tous les fronts) | **Autoriser les vérifs et les ajouts sans badge (nom déclaré)**, désactivé par défaut : voir ci-dessous ; **Code PIN obligatoire pour** : une case par rôle (Secouriste, Chef, Gestion ; toujours pour les administrateurs), toutes décochées par défaut |
+| Règles du serveur (tous les fronts) | **Autoriser les vérifs et les ajouts sans badge (nom déclaré)**, désactivé par défaut : voir ci-dessous ; **Code PIN obligatoire pour** : une case par rôle (Secouriste, Chef, Gestion ; toujours pour les administrateurs), toutes décochées par défaut ; **durée des connexions au web** en jours (voir [Durée des connexions au web](#durée-des-connexions-au-web)) |
 | Session et affichage | **Machine partagée** (cochée par défaut ; décochée sur un poste personnel, l'utilisateur reste connecté jusqu'à « Se déconnecter », même après un redémarrage, et seul son PIN est redemandé à l'ouverture), taille du texte, réinitialisation après inactivité (15 min, machine partagée seulement), alerte péremption proche (30 jours), **Exiger l'étiquette clé pour valider une vérif** |
 | Débug | **Activer les options de débug** (décoché par défaut, à laisser décoché en service) : un administrateur peut alors ajouter à un lot des items périmés, désactivés, supprimés, remplacés ou pris dans un autre lot, pour construire des lots de test. Le serveur refuse ces options à tout autre qu'un administrateur |
 | Disposition par défaut | **Utiliser la disposition actuelle** : la position des fenêtres à laquelle le poste revient après inactivité |
@@ -383,6 +383,25 @@ tout en bas des réglages ⚙ (décoché par défaut). Le réglage vaut pour cet
 enregistré dans les données du site. Sur cet appareil, une connexion n'est plus gardée comme sur un
 téléphone personnel : elle s'arrête à la fermeture de l'appli et après **1h sans activité**. Les
 secouristes voient la case grisée ; seuls la gestion et les admins peuvent la décocher.
+
+### Durée des connexions au web
+
+Le téléphone ne garde ni la clé de la carte ni de mot de passe : la connexion est liée à une clé que le
+navigateur crée et ne laisse jamais sortir (impossible à copier sur un autre appareil). Elle dure :
+
+| Connexion | Durée |
+|---|---|
+| Passkey, ou carte + code PIN | 30 jours sans utiliser l'appli, 90 jours au plus |
+| Nom + code PIN | 7 jours sans utiliser l'appli, 30 jours au plus |
+| Carte seule (code pas demandé après la carte) | tant que la carte est valable |
+| QR code de dépannage du TECH | 24 h |
+| Web partagé | en plus, 1 h sans activité et fermeture de l'appli |
+
+Les durées se règlent au poste (**Réglages > Règles du serveur**, « Web, … jours »). Les actions de gestion
+et d'administration redemandent le code PIN (ou la passkey) **toutes les 12 h** : une petite fenêtre
+s'ouvre, puis l'action reprend toute seule. Renouveler la carte, bloquer le PIN ou désactiver le compte
+déconnecte tous ses appareils. Téléphone perdu : **Utilisateurs > Connexions au web > Déconnecter du web**
+(sans renouveler la carte), ou la personne elle-même dans ⚙ Réglages > **Appareils connectés**.
 
 ## Écrans du web à revoir (suivi de l'ergonomie)
 

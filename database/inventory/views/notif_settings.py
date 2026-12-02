@@ -116,6 +116,25 @@ def server_settings(request: Request) -> Response:
             except ValueError as exc:
                 return Response({'error': str(exc)}, status=400)
             changes.append(f"cartes d'invités valables {settings_row.guest_hours}h après leur première connexion")
+        session_fields = (('web_session_strong_idle_days', 'passkey ou carte + PIN', 'sans utilisation'),
+                          ('web_session_strong_max_days', 'passkey ou carte + PIN', 'au plus'),
+                          ('web_session_pin_idle_days', 'nom + PIN', 'sans utilisation'),
+                          ('web_session_pin_max_days', 'nom + PIN', 'au plus'))
+        for field, label, kind in session_fields:
+            if field in request.data:
+                try:
+                    value = int(request.data[field])
+                except (TypeError, ValueError):
+                    return Response({'error': f'Connexion web ({label}) : nombre de jours invalide'}, status=400)
+                if not 1 <= value <= 365:
+                    return Response({'error': f'Connexion web ({label}) : de 1 à 365 jours'}, status=400)
+                setattr(settings_row, field, value)
+                changes.append(f'connexion web ({label}) : {value} jours {kind}')
+        for idle, longest, label in (('web_session_strong_idle_days', 'web_session_strong_max_days', 'passkey ou carte + PIN'),
+                                     ('web_session_pin_idle_days', 'web_session_pin_max_days', 'nom + PIN')):
+            if getattr(settings_row, idle) > getattr(settings_row, longest):
+                return Response({'error': f'Connexion web ({label}) : la durée sans utilisation dépasse la durée '
+                                          'maximale'}, status=400)
         if 'antenna_name' in request.data:
             settings_row.antenna_name = ' '.join(str(request.data['antenna_name'] or '').split())[:64]
             changes.append(f"nom de l'antenne : {settings_row.antenna_name or '(vide)'}")

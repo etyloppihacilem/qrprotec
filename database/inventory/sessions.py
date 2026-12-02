@@ -27,7 +27,8 @@ from typing import TYPE_CHECKING, Any
 from django.conf import settings
 from django.core import signing
 
-from .models import Secouristes
+from . import web_sessions
+from .models import Secouristes, WebSession
 
 if TYPE_CHECKING:
     from rest_framework.request import Request
@@ -117,13 +118,14 @@ def passkey_session(user: Secouristes, token: str) -> bool:
 
 
 def _session_data(token: str | None) -> dict[str, Any] | None:
-    """Contenu d'un jeton de session (normale 12h, ou de depannage 24h), None s'il est invalide ou expire."""
+    """Contenu d'un jeton de session (normale 12h, ou de depannage 24h, ou jeton court d'une session web liee a
+    l'appareil, voir web_sessions.py), None s'il est invalide ou expire."""
     for salt, max_age in ((SESSION_SALT, SESSION_MAX_AGE), (TEMP_SESSION_SALT, TEMP_SESSION_MAX_AGE)):
         try:
             return signing.loads(str(token or ''), salt=salt, max_age=max_age)
         except signing.BadSignature:
             continue
-    return None
+    return web_sessions.access_data(token)
 
 
 def temp_login_token(user: Secouristes) -> str:
@@ -152,19 +154,22 @@ def totp(secret: bytes, step: int) -> str:
     return str(value % 10 ** POSTE_OTP_DIGITS).zfill(POSTE_OTP_DIGITS)
 
 
-def poste_otp(user: Secouristes) -> dict[str, Any]:
-    """Cle OTP remise a une connexion passkey : `id` (jeton signe, lie au badge, valable autant qu'une session web),
-    `secret` (base64url, pour le telephone) et de quoi calculer les codes hors connexion."""
+def poste_otp(user: Secouristes, until: float | None = None) -> dict[str, Any]:
+    """Cle OTP remise a une connexion passkey : `id` (jeton signe, lie au badge, valable 12 h, ou jusqu'a `until`
+    (timestamp) : fin de la verification de la passkey d'une session web), `secret` (base64url, pour le telephone) et
+    de quoi calculer les codes hors connexion."""
     nonce = secrets.token_urlsafe(9)
-    key_id = signing.dumps({'m': user.matricule, 'k': user.key_hash[-8:], 'o': nonce}, salt=POSTE_OTP_SALT)
     now = time.time()
+    end = min(until, now + SESSION_MAX_AGE) if until is not None else now + SESSION_MAX_AGE
+    key_id = signing.dumps({'m': user.matricule, 'k': user.key_hash[-8:], 'o': nonce, 'e': int(end)},
+                           salt=POSTE_OTP_SALT)
     return {
         'id': key_id,
         'secret': base64.urlsafe_b64encode(_poste_otp_secret(nonce)).decode().rstrip('='),
         'step': POSTE_OTP_STEP,
         'digits': POSTE_OTP_DIGITS,
         'server_time': int(now * 1000),  # le telephone corrige l'ecart de son horloge
-        'expires': int((now + SESSION_MAX_AGE) * 1000),
+        'expires': int(end * 1000),
     }
 
 
@@ -182,6 +187,8 @@ def poste_otp_check(matricule: str, key_id: str, code: str,
     nonce = str(data.get('o') or '')
     if not nonce or len(code) != POSTE_OTP_DIGITS or not code.isdigit():
         return None
+    if isinstance(data.get('e'), int) and (time.time() if now is None else now) > data['e']:
+        return None  # passkey verifiee il y a plus de 12 h (session web liee a l'appareil)
     user = Secouristes.objects.filter(matricule=str(data.get('m', ''))[:16]).first()
     if (user is None or user.matricule != str(matricule or '') or data.get('k') != user.key_hash[-8:]
             or not user.badge_valid() or user.pin_blocked is not None or not user.passkeys.exists()):
@@ -228,7 +235,29 @@ def session_valid(user: Secouristes, token: str | None) -> bool:
     if data is None:
         return False
     # un PIN bloque coupe aussi les sessions deja ouvertes
-    return data.get('m') == user.matricule and data.get('k') == user.key_hash[-8:] and user.pin_blocked is None
+    if not (data.get('m') == user.matricule and data.get('k') == user.key_hash[-8:] and user.pin_blocked is None):
+        return False
+    # jeton court du web : sa session (WebSession) doit etre encore ouverte
+    return 's' not in data or web_sessions.session_of(data, user) is not None
+
+
+def web_session(user: Secouristes, token: str | None) -> WebSession | None:
+    """Session web liee a l'appareil d'un jeton court valable de cet utilisateur, None pour tout autre jeton."""
+    data = web_sessions.access_data(token)
+    if data is None or data.get('m') != user.matricule or data.get('k') != user.key_hash[-8:]:
+        return None
+    return web_sessions.session_of(data, user)
+
+
+def session_verified(user: Secouristes, token: str | None) -> bool:
+    """Jeton de session qui vaut verification du PIN (ou de la passkey) : jeton du poste valable (12 h depuis le PIN),
+    ou session web dont le PIN ou la passkey ont ete verifies il y a moins de 12 h."""
+    if not session_valid(user, token):
+        return False
+    session = web_session(user, token)
+    if session is not None:
+        return web_sessions.is_verified(session)
+    return web_sessions.access_data(token) is None
 
 
 def credentials_user(credentials: str | dict[str, str] | None) -> Secouristes | None:

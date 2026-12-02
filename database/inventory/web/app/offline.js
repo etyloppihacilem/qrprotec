@@ -298,7 +298,29 @@ window.addEventListener('offline', () => setOffline(true));
 $('#offline-chip').addEventListener('click', explainOutbox);
 setTimeout(() => { showOffline(); flushOutbox(); }, 1500);
 
-async function api(path, body) {
+// Appel de l'API. Personne connectee avec une session liee a l'appareil (web/app/device.js) : jeton court a jour avant
+// l'appel, cle publique de l'appareil jointe a une connexion, et PIN ou passkey redemandes quand le serveur l'exige
+// (gestion et admin, toutes les 12 h) : l'appel repart une fois la personne verifiee.
+async function api(path, body, retried = false) {
+  if (needsDeviceAccess(path, body)) {
+    await ensureDeviceAccess();
+    body = withCurrentCredentials(body);
+  }
+  body = await withDeviceKey(path, body);
+  try {
+    return await rawApi(path, body);
+  } catch (e) {
+    const user = state.user;
+    if (!retried && e.status === 403 && e.data && e.data.verify_required && user && user.device
+      && await askDeviceVerification()) return api(path, body, true);
+    if (e.status === 401 && e.data && e.data.session_ended && user && user.device && !path.startsWith('auth/')) {
+      endDeviceSession(user, e.message);
+    }
+    throw e;
+  }
+}
+
+async function rawApi(path, body) {
   const options = { headers: { Accept: 'application/json' } };
   if (body !== undefined) {
     options.method = 'POST';

@@ -1793,6 +1793,13 @@ class ServerSettings(models.Model):
     # Cartes d'invites : duree de vie apres la premiere connexion (heures), reprise par chaque nouvelle carte et
     # modifiable carte par carte au poste
     guest_hours = models.PositiveSmallIntegerField(default=48)
+    # Duree des connexions du front web (web_sessions.py) : sans utilisation pendant *_idle_days jours, ou au plus
+    # *_max_days jours apres la connexion. « strong » : passkey, ou carte + PIN ; « pin » : nom (ou matricule) + PIN.
+    # Les actions de gestion et d'admin redemandent le PIN ou la passkey toutes les 12 h.
+    web_session_strong_idle_days = models.PositiveSmallIntegerField(default=30)
+    web_session_strong_max_days = models.PositiveSmallIntegerField(default=90)
+    web_session_pin_idle_days = models.PositiveSmallIntegerField(default=7)
+    web_session_pin_max_days = models.PositiveSmallIntegerField(default=30)
     # Suivi de l'ergonomie du front web (ux_monitor.py), reserve aux admins (onglet UX de l'outil de debug) : decoche
     # (defaut), le front ne charge meme pas le script qui ecoute les clics, et le serveur refuse tout evenement.
     # Les evenements (nominatifs) sont effaces au bout de ux_retention_days jours.
@@ -1871,6 +1878,34 @@ class Passkey(models.Model):
 
     def __str__(self) -> str:
         return f'passkey {self.device or self.pk} de {self.user}'
+
+
+class WebSession(models.Model):
+    """Connexion d'un appareil au front web, liee a une cle de cet appareil (Hippolyte, 2026-12-02 ; voir
+    web_sessions.py). Le navigateur garde une cle privee ECDSA P-256 non exportable (WebCrypto, IndexedDB) et
+    n'enregistre ni la cle de la carte ni de jeton durable : il demande toutes les 10 min un jeton court (15 min) en
+    signant avec cette cle. Supprimer la ligne deconnecte l'appareil."""
+    id = models.CharField(max_length=32, primary_key=True)                  # identifiant aleatoire (pas un secret)
+    user = models.ForeignKey(Secouristes, on_delete=models.CASCADE, related_name='web_sessions')
+    method = models.CharField(max_length=32)                                # moyen de connexion (sessions.AUTH_METHODS)
+    public_key = models.TextField()                                         # cle publique de l'appareil (SPKI, base64)
+    key_suffix = models.CharField(max_length=8)                             # badge de la connexion : le renouveler deconnecte
+    device = models.CharField(max_length=64, blank=True, default='')        # navigateur et systeme
+    shared = models.BooleanField(default=False)                             # « Web partagé » coche sur l'appareil
+    created = models.DateTimeField(default=timezone.now)
+    last_used = models.DateTimeField(default=timezone.now)                  # dernier jeton demande
+    last_proof = models.BigIntegerField(default=0)                          # heure (ms) de la derniere preuve : pas de rejeu
+    idle_seconds = models.PositiveIntegerField(blank=True, null=True)       # None : pas de limite d'inactivite
+    idle_expires = models.DateTimeField(blank=True, null=True)              # last_used + idle_seconds
+    expires = models.DateTimeField(blank=True, null=True)                   # fin absolue (None : fin du badge)
+    # PIN ou passkey verifie jusqu'a cette heure : actions de gestion et d'admin sans le redemander (12 h)
+    verified_until = models.DateTimeField(blank=True, null=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['user', 'last_used'])]
+
+    def __str__(self) -> str:
+        return f'connexion web {self.device or self.pk} de {self.user}'
 
 
 class PushSubscription(models.Model):

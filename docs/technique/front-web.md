@@ -120,8 +120,14 @@ Deux règles :
 - **Vérif** : `planSession` (répartition des items entre les lots, voir
   [regles-de-gestion.md](regles-de-gestion.md#répartition-des-items-entre-les-lots)), `validate`
   (`POST api/verifs/` avec les clés), `addToLot` (réassort), `showReport` (compte rendu).
-- **Connexion** : `login` (`POST api/auth/`, PIN via `askPin`), jeton de session conservé pour les
-  lectures réservées.
+- **Connexion** : `login` (`POST api/auth/`, PIN via `askPin`). Connexion **liée à l'appareil**
+  (`web/app/device.js`) : `api()` joint la clé publique de l'appareil aux connexions (`withDeviceKey`),
+  `adoptDeviceSession` garde la clé privée non exportable dans IndexedDB (`qrprotec-device`) et oublie
+  la clé de la carte ; le jeton court (15 min) n'est gardé qu'en mémoire, redemandé toutes les 10 min
+  et au démarrage (`ensureDeviceAccess`, `POST api/auth/refresh/`). Un refus `verify_required`
+  (gestion et admin, toutes les 12 h) ouvre la fenêtre « Confirmez votre identité » puis refait l'appel.
+  Navigateur sans WebCrypto : jeton de 12 h et clé de la carte, comme avant. ⚙ Réglages > **Appareils
+  connectés** (`api/me/sessions/`).
 - **Page d'accueil** (`#home`, `showHome`/`renderHomePage`) : plein écran, affichée à l'ouverture
   de `/` et après le scan d'une carte (`badge?m=...`). Bouton **Se connecter** qui ouvre un petit
   lecteur de badge dans un coin (`openReader` : la caméra en vignette ; un autre code que le badge

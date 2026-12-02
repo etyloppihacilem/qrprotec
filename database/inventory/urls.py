@@ -18,6 +18,11 @@ public_patterns = [
     path('auth/', views.auth),
     path('auth/name/', views.auth_name),
     path('auth/temp/', views.auth_temp),         # QR code de connexion temporaire (outil de debug des admins)
+    # connexions du web liees a l'appareil (web_sessions.py) : jeton court, PIN ou passkey redemandes, deconnexion
+    path('auth/refresh/', views.auth_refresh),
+    path('auth/verify/', views.auth_verify),
+    path('auth/logout/', views.auth_logout),
+    path('auth/bind/', views.auth_bind),
     path('auth/passkey/options/', views.passkey_login_options),
     path('auth/passkey/', views.passkey_login),
     # poste non kiosk : connexion par la passkey du navigateur de l'ordinateur
@@ -28,6 +33,7 @@ public_patterns = [
     path('pin-reset/', views.pin_reset),
     path('pin-forgot/', views.pin_forgot),
     path('me/pin/', views.my_pin),               # PIN choisi, change ou supprime dans les reglages web
+    path('me/sessions/', views.my_sessions),     # appareils connectes au web (liste, deconnexion)
     path('me/passkeys/', views.my_passkeys),     # passkeys de l'utilisateur (liste, creation, suppression)
     path('me/prefs/', views.my_prefs),           # reglages du front web (ligne d'info, explication de la vérif)
     path('items/out/', views.items_out),         # avant items/<iid>/

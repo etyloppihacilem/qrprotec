@@ -205,7 +205,7 @@ async function loadReports(quiet = false) {
     state.reports = await api('reports/list/', { user: credentials(), show: state.reportsShow });
   } catch (e) {
     if (!quiet) toast('Signalements : ' + e.message, true);
-    if (e.data && e.data.pin_required) { state.user = null; save(); }
+    if (sessionLost(e)) { state.user = null; save(); }
   } finally {
     state.reportsBusy = false;
     renderHomePage();
@@ -235,7 +235,7 @@ async function updateReport(row, changes) {
     toast('Signalement mis à jour.');
   } catch (e) {
     toast(e.message, true);
-    if (e.data && e.data.pin_required) { state.user = null; save(); }
+    if (sessionLost(e)) { state.user = null; save(); }
   }
   loadReports(true);
 }

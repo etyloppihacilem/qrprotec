@@ -70,12 +70,15 @@ from ..idendity import SOURCE_VERIFIED, format_identity_verified, guest_identity
 from ..remote_scanner import hub as scanner_hub
 from ..sessions import (  # noqa: F401 (tests)
     SESSION_MAX_AGE, TEMP_LOGIN_MAX_AGE, TEMP_SESSION_MAX_AGE, credentials_user, passkey_session, poste_otp,
-    poste_otp_check, session_token, session_user, session_valid, temp_login_data, temp_login_token, temp_login_user,
+    poste_otp_check, session_method, session_token, session_user, session_valid, session_verified, temp_login_data,
+    temp_login_token,
+    temp_login_user, web_session,
 )
+from .. import web_sessions
 from ..models import (
     DEFAULT_FONCTION, PIN_OPTIONAL_ROLES, PUSH_TYPES, WEB_PREFS, STOCK_LOT_TYPE, ProblemReport, TYPE_LENGTH, Items, ItemsPacks, ItemStatus, ItemType, KeyExpiry, LabelStyle, LotContent, LotRequirements, Lots, LotType, LotTypeSlot,
     SlotMode,
-    NotificationSettings, Operation, Passkey, OperationChange, OperationKind, PIN_RE, NEW_PIN_RE, NEW_PIN_ERROR, PIN_MIN_LENGTH, PinMode, PushSubscription, SealedPacks, Role, Secouristes, SeenWhile, StockOrder,
+    NotificationSettings, Operation, Passkey, WebSession, OperationChange, OperationKind, PIN_RE, NEW_PIN_RE, NEW_PIN_ERROR, PIN_MIN_LENGTH, PinMode, PushSubscription, SealedPacks, Role, Secouristes, SeenWhile, StockOrder,
     SCANNER_VOLUMES, LOST_OBJECT_MESSAGE_MAX, ConsumableRef, ServerSettings, FrontConfigDownload, FrontKey, VerifItem, VerifResult, Verifs, add_months, custom_order_key, name_key, qrprotec_setting,
     hash_key, keys_match,
     storage_kind_value, MAINTENANCE,
@@ -403,9 +406,23 @@ def badge_user(request: Request, roles: Any = None) -> Secouristes:
     if roles and user.role not in roles:
         message = "Réservé aux administrateurs" if tuple(roles) == (Role.ADMIN,) else "Réservé aux rôles gestion et admin"
         raise ApiError(message, status.HTTP_403_FORBIDDEN)
-    if roles and user.pin_required and not session_valid(user, credentials.get('session')):
+    if roles and not verification_ok(user, credentials.get('session'), roles):
+        if web_session(user, credentials.get('session')) is not None:
+            # session web liee a l'appareil : le front redemande le PIN ou la passkey (auth/verify/) et refait l'appel
+            raise ApiError("Confirmez votre identité (code PIN ou passkey) pour continuer", status.HTTP_403_FORBIDDEN,
+                           pin_required=True, verify_required=True)
         raise ApiError("Session expirée : scannez à nouveau votre badge", status.HTTP_403_FORBIDDEN, pin_required=True)
     return user
+
+
+def verification_ok(user: Secouristes, token: str | None, roles: Any) -> bool:
+    """PIN (ou passkey) verifie assez recemment pour un appel reserve a ces roles : toujours exige si le PIN est
+    demande a chaque connexion (jeton du poste de 12 h, ou session web verifiee il y a moins de 12 h) ; et pour les
+    actions de gestion et d'admin (role normal exclu) d'une session web ouverte avec un PIN ou une passkey."""
+    session = web_session(user, token)
+    needed = user.pin_required or (session is not None and Role.NORMAL not in tuple(roles)
+                                   and web_sessions.needs_verification(session))
+    return not needed or session_verified(user, token)
 
 
 def require_lot_key(request: Request, lot: Lots) -> None:

@@ -24,6 +24,7 @@ from . import packs
 from .journal import plural
 from .models import MAINTENANCE, PIN_OPTIONAL_ROLES, PUSH_TYPES, WEB_PREFS, ItemStatus, LotType, Role, STOCK_LOT_TYPE, STORAGE_KIND_DEFAULT, Verifs, custom_order_key, item_code, lot_code, pack_code, qrprotec_setting
 from .reports import item_reports, lot_reports, pack_reports, summary as report_summary
+from . import web_sessions
 from .restock_notes import note_rows, verif_on
 from .services import restock_credit, LotPreload, fixed_slots_missing, optional_lot, slot_candidates, assign_slots, optional_types, ordered_requirements, lot_distribution, hidden_in_verif, virtual_lot, unplaced_lines, out_deadline, requirements_status
 
@@ -1011,6 +1012,10 @@ def user_dict(user: Secouristes, local: bool = False) -> dict[str, Any]:
         # passkeys du front web : tant qu'il en a une, plus de connexion par nom et PIN (un admin peut les supprimer)
         passkeys = getattr(user, 'passkey_count', None)
         data['passkeys'] = user.passkeys.count() if passkeys is None else passkeys
+        # appareils connectes au front web (web_sessions.py) : bouton « Déconnecter du web » du poste
+        sessions = getattr(user, 'web_session_count', None)
+        data['web_sessions'] = (user.web_sessions.filter(web_sessions.open_filter()).count() if sessions is None
+                                else sessions)
         # reglages du front web avec leur libelle, pour les cases de la fenetre Utilisateurs du poste
         data['web_prefs_list'] = [{'name': name, 'label': label, 'value': user.web_pref(name)}
                                   for name, (label, _) in WEB_PREFS.items()]
@@ -1109,6 +1114,11 @@ def server_settings_dict(settings_row: ServerSettings) -> dict[str, Any]:
         'used_button_managers': settings_row.used_button_managers,
         'storage_verif_outings': settings_row.storage_verif_outings,
         'guest_hours': settings_row.guest_hours,  # duree de vie des cartes d'invites (heures apres activation)
+        # duree des connexions du front web (web_sessions.py), en jours : sans utilisation / au plus
+        'web_session_strong_idle_days': settings_row.web_session_strong_idle_days,
+        'web_session_strong_max_days': settings_row.web_session_strong_max_days,
+        'web_session_pin_idle_days': settings_row.web_session_pin_idle_days,
+        'web_session_pin_max_days': settings_row.web_session_pin_max_days,
         'lost_object_message': settings_row.lost_object_message,
     }
 

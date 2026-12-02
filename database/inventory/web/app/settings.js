@@ -17,6 +17,9 @@ function renderSettings() {
   state.passkeys = null;
   renderPasskeySettings();
   if (state.user) loadPasskeys();
+  state.deviceSessions = null;
+  renderDeviceSettings();
+  if (state.user && state.user.device) loadDeviceSessions();
   $('#settings-verif').hidden = !state.user;
   renderVerifSettings();
   const notifications = hasNotifications();
@@ -323,7 +326,8 @@ async function savePin(disable) {
   const pin = value('#settings-pin-new');
   if (user.has_pin && !current) { error('Saisissez votre PIN actuel.'); return; }
   if (disable) {
-    const warning = user.key ? '' : ' Sans PIN, vous ne pourrez plus vous connecter sans badge.';
+    const card = user.device ? ['card', 'card_pin'].includes(user.device.method) : !!user.key;
+    const warning = card ? '' : ' Sans PIN, vous ne pourrez plus vous connecter sans badge.';
     if (!await confirmDialog('Supprimer votre code PIN ?', 'Le badge suffira pour vous connecter.' + warning, 'Supprimer', 'danger')) return;
   } else {
     if (!NEW_PIN_RE.test(pin)) { error(NEW_PIN_ERROR); return; }

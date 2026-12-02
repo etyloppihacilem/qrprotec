@@ -564,7 +564,7 @@ async function login(matricule, key, extra = {}) {
   try {
     const user = await api('auth/', { matricule, key, ...extra });
     askPin.lastSetup = null;
-    loggedIn({ ...user, key });
+    loggedIn(await adoptDeviceSession({ ...user, key }, user)); // cle de la carte oubliee si session liee
   } catch (e) {
     if (welcomeOpen()) { // code choisi sur l'ecran de premiere connexion (web/app/welcome.js)
       if (e.data && e.data.pin_setup_required) { feedback.bad(); welcomePinError(e.message); return; }
@@ -662,7 +662,7 @@ keepAboveKeyboard($('#guest-name'));
 async function tempLogin(matricule, token) {
   try {
     const user = await api('auth/temp/', { matricule, token });
-    loggedIn({ ...user, loginAt: Date.now(), sessionMs: (user.session_hours || 24) * 3600 * 1000 - 5 * 60 * 1000 });
+    loggedIn(await adoptDeviceSession({ ...user, loginAt: Date.now(), sessionMs: (user.session_hours || 24) * 3600 * 1000 - 5 * 60 * 1000 }, user));
   } catch (e) {
     feedback.bad();
     showInfo('bad', 'QR code refusé', e.message);
@@ -689,7 +689,7 @@ function openNameLogin() {
     try {
       const user = await api('auth/name/', { nom, prenom, pin });
       dialog.close();
-      loggedIn({ ...user, loginAt: Date.now() });
+      loggedIn(await adoptDeviceSession({ ...user, loginAt: Date.now() }, user));
     } catch (e) {
       feedback.bad();
       $('#name-login-pin').value = '';

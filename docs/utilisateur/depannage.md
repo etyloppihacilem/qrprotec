@@ -94,11 +94,17 @@ Au poste, le nom et le code PIN marchent toujours.
 Téléphone perdu ou changé : le TECH supprime la passkey (poste, Utilisateurs), le nom et le PIN
 remarchent.
 
+**Combien de temps je reste connecté sur mon téléphone ?**
+Avec une passkey, ou la carte et le code PIN : 30 jours sans ouvrir l'appli, 90 jours au plus. Avec le nom et
+le code PIN : 7 jours sans ouvrir l'appli, 30 jours au plus. Avec la carte seule : tant qu'elle est valable.
+La gestion et les admins redonnent leur code (ou leur passkey) toutes les 12 h pour les actions de gestion.
+Téléphone perdu : ⚙ Réglages > **Appareils connectés** sur un autre appareil, ou demandez au TECH.
+
 **Me connecter au poste sans carte (passkey).**
 Connecté au téléphone avec votre passkey, touchez le petit bouton QR code à côté de votre prénom sur
 l'accueil et scannez le QR code avec la douchette du poste. Le code change toutes les 30 secondes et ne
 sert qu'une fois. Il marche même sans réseau sur le téléphone, pendant 12 heures après votre connexion
-avec la passkey ; ensuite, reconnectez-vous avec elle.
+avec la passkey ; ensuite, le bouton **Confirmer avec ma passkey** en donne un nouveau, sans vous reconnecter.
 
 **Ne plus taper mon code PIN sur mon ordinateur (passkey).**
 Sur un ordinateur où l'application QRProtec est installée (pas la borne), cliquez sur **Se connecter
