@@ -547,7 +547,7 @@ ParsedScan parse_scan(const std::string &input) {
   const std::string route  = path.substr(path.find_last_of('/') + 1);
   auto              params = parse_query(code.substr(question + 1));
   // id de l'etiquette sans le code de l'antenne ; etiquette d'une autre antenne : refusee (Unknown, foreign)
-  if (route == "verif" || route == "seal" || route == "unseal")
+  if (route == "verif" || route == "seal" || route == "unseal" || (route == "count" && !params["lot"].empty()))
     params["lot"] = read_id(params["lot"], kLotIdLength, &scan.foreign);
   else if (route == "pack")
     params["id"] = read_id(params["id"], kPackIdLength, &scan.foreign);
@@ -588,6 +588,10 @@ ParsedScan parse_scan(const std::string &input) {
   } else if (route == "liste" && !params["id"].empty()) {
     scan.kind = ScanKind::Checklist;
     scan.id   = params["id"];
+  } else if (route == "count" && !params["t"].empty()) {
+    scan.kind      = ScanKind::Count;
+    scan.id        = params["lot"];
+    scan.params["t"] = params["t"];
   }
   return scan;
 }
@@ -601,6 +605,7 @@ const char *scan_kind_name(ScanKind kind) {
     case ScanKind::LotSeal: return "Scellé";
     case ScanKind::LotSealOpen: return "Ouverture de scellé";
     case ScanKind::Checklist: return "Liste de matériel";
+    case ScanKind::Count: return "Étiquette de comptage";
     case ScanKind::PosteAction: return "Code d'action du poste";
     case ScanKind::Unknown: break;
   }
@@ -616,6 +621,11 @@ std::string describe_scan(const ParsedScan &scan) {
     case ScanKind::LotSeal: return "Scellé du lot " + scan.id;
     case ScanKind::LotSealOpen: return "Ouverture du scellé du lot " + scan.id;
     case ScanKind::Checklist: return "Liste de matériel " + scan.id;
+    case ScanKind::Count: {
+      const auto types = scan.params.find("t");
+      return (scan.id.empty() ? "Compte du stock : " : "Comptage du lot " + scan.id + " : ")
+             + (types != scan.params.end() ? types->second : std::string());
+    }
     case ScanKind::PosteAction: {
       if (scan.id == "rouleau") {
         const auto name = scan.params.find("t");

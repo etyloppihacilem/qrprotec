@@ -169,6 +169,43 @@ Parameters location_parameters(const Json &lot, const std::string &location) {
   return parameters;
 }
 
+// « Combien de Sucres et de Gobelets ? » ; « Combien de Sucres, de Gobelets et de Piles AA ? »
+static std::string count_question(const std::vector< std::string > &names, bool stock) {
+  std::string text = "Combien de ";
+  for (std::size_t index = 0; index < names.size(); ++index)
+    text += (index == 0 ? "" : index + 1 == names.size() ? " et de " : ", de ") + names[index];
+  return text + (stock ? " en stock ?" : " ?");
+}
+
+Parameters count_parameters(const Json *lot, const Json &label) {
+  Parameters                 parameters = lot ? lot_parameters(*lot) : Parameters();
+  std::vector< std::string > names;
+  std::string                items, minimums;
+  for (const Json &row : label["types"].items()) {
+    names.push_back(row["name"].str());
+    items += (items.empty() ? "" : "\n") + row["name"].str();
+    if (row["required"].integer() > 0)
+      minimums += (minimums.empty() ? "" : "\n") + std::to_string(row["required"].integer()) + " × " + row["name"].str();
+  }
+  parameters["count_url"]   = label["url"].str();
+  parameters["question"]    = count_question(names, lot == nullptr);
+  parameters["items"]       = items;
+  parameters["minimums"]    = minimums;
+  parameters["emplacement"] = label["location"].str();
+  return parameters;
+}
+
+Parameters stock_count_parameters(const Json &item_type) {
+  Parameters parameters;
+  parameters["lot_name"]    = "Stock";
+  parameters["count_url"]   = item_type["count_url"].str();
+  parameters["question"]    = count_question({ item_type["name"].str() }, true);
+  parameters["items"]       = item_type["name"].str();
+  parameters["minimums"]    = "";
+  parameters["emplacement"] = "";
+  return parameters;
+}
+
 Parameters user_parameters(const Json &user) {
   Parameters parameters;
   parameters["matricule"]   = user["matricule"].str();

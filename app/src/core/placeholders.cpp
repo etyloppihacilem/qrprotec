@@ -245,6 +245,22 @@ std::vector< CategoryInfo > build_categories() {
     { "contenu", "Contenu attendu dans l'emplacement, une ligne par type d'item", "4 × Compresses stériles\n2 × Bande extensible" });
   categories.push_back(lot_location);
 
+  // items comptes (sucres, gobelets : sans etiquette par item) : etiquette « Combien de … ? » d'un emplacement du lot
+  // (plusieurs items comptes sur une seule), ou du stock. Son code ouvre le compteur a la vérif.
+  CategoryInfo count_label{ TemplateCategory::CountLabel, "count_label", "Comptage (items comptés)",
+                            "Étiquette « Combien de … ? » des items comptés (sucres, gobelets, piles) : une par "
+                            "emplacement du lot, qui peut en regrouper plusieurs, ou une par type pour le stock. À la "
+                            "vérif, son code ouvre le compteur. Le QR code doit contenir {{count_url}}.",
+                            lot_placeholders() };
+  count_label.placeholders.push_back({ "count_url", "URL de comptage (contenu du QR code)",
+                                       "https://example.com/count?lot=sacpse00000001&t=sucres,gobele" });
+  count_label.placeholders.push_back({ "question", "Question du compteur", "Combien de Sucres et de Gobelets ?" });
+  count_label.placeholders.push_back({ "items", "Items comptés, un par ligne", "Sucres\nGobelets" });
+  count_label.placeholders.push_back({ "minimums", "Minimum attendu de chaque item, un par ligne (vide pour le stock)",
+                                       "15 × Sucres\n5 × Gobelets" });
+  count_label.placeholders.push_back({ "emplacement", "Emplacement dans le lot (vide pour le stock)", "Pochette sucre" });
+  categories.push_back(count_label);
+
   CategoryInfo user{ TemplateCategory::User, "user", "Badge utilisateur",
                      "Badge de connexion d'un secouriste. Le QR code doit contenir {{badge_url}}.", {} };
   user.placeholders = {

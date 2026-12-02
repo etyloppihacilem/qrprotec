@@ -89,6 +89,12 @@ static void test_scans() {
   assert(parse_scan("https://example.com/item?id=pas-un-iid").kind == ScanKind::Unknown);
   const ParsedScan checklist = parse_scan("https://example.com/liste?id=Ab12Cd34Ef56");
   assert(checklist.kind == ScanKind::Checklist && checklist.id == "Ab12Cd34Ef56");
+  // etiquette de comptage « Combien de … ? » : items comptes d'un lot (plusieurs types), ou du stock (sans lot)
+  const ParsedScan count = parse_scan("https://example.com/count?lot=sacpse00000001&t=sucres,gobele");
+  assert(count.kind == ScanKind::Count && count.id == "sacpse00000001" && count.params.at("t") == "sucres,gobele");
+  const ParsedScan stock_count = parse_scan("https://example.com/count?t=sucres");
+  assert(stock_count.kind == ScanKind::Count && stock_count.id.empty() && stock_count.params.at("t") == "sucres");
+  assert(parse_scan("https://example.com/count?lot=sacpse00000001").kind == ScanKind::Unknown);
   assert(!item_url.task);
   // etiquette de taches (TaskItem) : l'item, avec ses taches a cocher
   const ParsedScan task = parse_scan("https://example.com/task?id=defibr00000000000000A1");

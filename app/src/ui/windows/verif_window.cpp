@@ -335,6 +335,7 @@ class VerifWindow final : public AppWindow {
               bool        optional = false; // facultatif (casques du VPS) : rien ne manque, required = nombre prevu
               bool        check    = false; // item a cocher (gobelets) : une case, comptee a la main
               const Json *row      = nullptr; // type a unites (unit_row) : required, done, missing en unites
+              bool        counted  = false; // item compte (sucres) : un compteur, done = le compte
           };
           std::vector< TypeRow >  type_rows;
           std::set< std::string > required_types;
@@ -387,6 +388,15 @@ class VerifWindow final : public AppWindow {
           } else {
             for (const Json &row : lot["requirements"].items()) {
               const std::string type     = row["type"].str();
+              if (row["check"].boolean() && row["counted"].boolean()) {
+                // item compte : le compte de la verif, complet au minimum
+                const int need  = static_cast< int >(row["required"].integer());
+                const int count = app.verif_count(lot["id"].str(), type);
+                add_type(type, row["type_name"].str(), row["location"].str(), need, std::max(0, count), false, 0,
+                         row["optional"].boolean(), true);
+                type_rows.back().counted = true;
+                continue;
+              }
               if (row["check"].boolean()) {
                 // item a cocher : tout est la une fois coche
                 const int  expected = static_cast< int >(row["expected"].integer(row["required"].integer()));
@@ -429,7 +439,12 @@ class VerifWindow final : public AppWindow {
             if (placed)
               ImGui::Indent(12.0f);
             ImGui::PushID((lot["id"].str() + ":" + type).c_str());
-            if (entry.check) {
+            if (entry.counted) {
+              if (small_button("Compter"))
+                app.open_counter(lot["id"].str(), { type });
+              ImGui::SetItemTooltip("Item compté : ouvre le compteur (ou scannez l'étiquette « Combien de … ? »).");
+              ImGui::SameLine();
+            } else if (entry.check) {
               bool ticked = entry.missing == 0 && entry.done > 0;
               if (ImGui::Checkbox("##check", &ticked))
                 app.toggle_verif_check(lot["id"].str(), type);
@@ -437,7 +452,9 @@ class VerifWindow final : public AppWindow {
               ImGui::SameLine();
             }
             ImGui::PopID();
-            if (entry.check)
+            if (entry.counted)
+              ImGui::Text("Combien de %s ?", entry.type_name.c_str());
+            else if (entry.check)
               ImGui::Text("%d × %s", entry.required, entry.type_name.c_str());
             else
               ImGui::Text("%s", entry.type_name.c_str());
@@ -452,6 +469,13 @@ class VerifWindow final : public AppWindow {
               ImGui::TextColored(colors::grey, "facultatif");
               help_marker("Facultatif : le lot se valide sans, mais scannez ceux que vous voyez pour savoir où ils "
                           "sont. Non scannés, ils restent où ils étaient.");
+            } else if (entry.counted) {
+              const int count = app.verif_count(lot["id"].str(), type);
+              if (count < 0)
+                ImGui::TextColored(colors::red, "à compter (minimum %d)", entry.required);
+              else
+                ImGui::TextColored(entry.missing > 0 ? colors::orange : colors::green, "compté : %d (minimum %d)",
+                                   count, entry.required);
             } else if (entry.check)
               ImGui::TextColored(entry.missing > 0 ? colors::red : colors::green,
                                  entry.missing > 0 ? "à compter, puis cocher" : "coché");
@@ -808,6 +832,20 @@ class VerifWindow final : public AppWindow {
         } else if (app.verif_seal_waiting(id)) {
           color = colors::grey;
           text += "  –  scellé : scannez l'étiquette du scellé";
+        } else if ((*child)["label_only"].boolean()) {
+          // facultatif a vérif periodique (boite de piles) : entre deux ouvertures, son etiquette suffit
+          const bool labeled = verif.labels.count(id) > 0;
+          color = labeled ? colors::green : colors::grey;
+          rank  = labeled ? 4 : 3;
+          text += labeled ? "  –  étiquette scannée : vérifié sans l'ouvrir"
+                          : "  –  scannez son étiquette sans l'ouvrir"
+                                + ((*child)["optional_due"].is_null() ? std::string()
+                                   : " (à ouvrir le "
+                                         + Date::parse((*child)["optional_due"].str()).value_or(Date{}).display() + ")");
+        } else if ((*child)["optional_periodic"].boolean() && (*child)["periodic_due"].boolean()) {
+          color = colors::grey;
+          text += (*child)["content_checked"].is_null() ? "  –  à ouvrir cette fois : contenu jamais vérifié"
+                                                         : "  –  à ouvrir cette fois (vérif périodique du contenu)";
         } else if ((*child)["optional"].boolean()) {
           // sous-lot facultatif : on peut valider sans lui, ou y entrer pour scanner ce qu'il contient
           color = colors::grey;
