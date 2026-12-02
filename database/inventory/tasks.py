@@ -65,9 +65,9 @@ CATEGORIES = [
                                           'vérif complète les remet au vert. Réassorts notés en poste à faire.'),
     ('revisions', 'Révisions et désinfections', 'Matériel à réviser ou à désinfecter, en retard ou dans les 30 '
                                                 'jours.'),
-    ('stock_verif', 'Vérifs du stock', 'Beaucoup de sorties d\'un rangement (ou du stock sans rangement) depuis sa '
-                                       'dernière vérif, ou délai passé (de 1 à 6 mois, plus court quand il en sort '
-                                       'beaucoup) : une vérif contrôle que chaque item est bien à sa place.'),
+    ('stock_verif', 'Vérifs du stock', 'Rangements (ou stock sans rangement) dont le délai de vérif est passé : de 1 '
+                                       'à 6 mois, plus court quand il en sort beaucoup. Une vérif contrôle que chaque '
+                                       'item est bien à sa place.'),
     ('orders', 'Commandes', 'Commandes à passer dans les 30 jours pour ne pas passer sous le minimum (prévisions). '
                             'Cochez « Commandé » une fois passée : elle attend sa livraison et se clôt à la réception.'),
     ('transfers', 'Déplacements', 'Échanges qui évitent de laisser périmer du matériel dans les 30 jours (prévisions).'),
@@ -271,62 +271,33 @@ def _revision_tasks(today: date) -> list[dict[str, Any]]:
 
 
 def _stock_verif_tasks(today: date) -> list[dict[str, Any]]:
-    """Verifs du stock, par lieu : le stock hors rangement, ou chaque rangement (sa propre verif compte aussi). Deux
-    raisons, une seule tache par lieu :
-    - les sorties (a la main ou par une liste de materiel) depuis la derniere verif. Au retour d'une liste, chaque
-      item est remis dans le rangement d'ou il est sorti (on fait confiance aux secouristes) : la vérif n'est
-      proposee qu'au bout de ServerSettings.storage_verif_outings sorties (une sortie : les items sortis ensemble,
-      liste ou sortie a la main), sinon c'est beaucoup de travail pour le TECH (Hippolyte, 2026-11-11) ;
-    - le delai depuis la derniere verif, d'apres ce qui sort du lieu (storage_checks : de 1 a 6 mois, Hippolyte,
-      2026-12-03)."""
-    threshold = max(1, ServerSettings.get().storage_verif_outings)
-    last_stock = Verifs.objects.filter(lot__isnull=True).aggregate(last=Max('datetime'))['last']
-    outs = ItemMovement.objects.select_related('item_type', 'from_lot__lot_type').filter(kind=MovementKind.OUT)
-    if last_stock:
-        outs = outs.filter(at__gt=last_stock)
-    by_place = defaultdict(list)
-    for move in outs.order_by('at'):
-        lot = move.from_lot
-        if lot is not None and (not lot.lot_type.storage or not lot.active):
-            continue
-        if lot is not None and lot.last_verif and move.at <= lot.last_verif:
-            continue
-        by_place[lot.id if lot else None].append(move)
-    checks = {check.lot.id if check.lot else None: check for check in storage_checks.schedule(today)}
-    lots = {lot.id: lot for lot in Lots.objects.filter(id__in=[key for key in by_place if key])}
-    lots.update({key: check.lot for key, check in checks.items() if check.lot is not None})
+    """Verifs du stock, par lieu : le stock hors rangement, ou chaque rangement (sa propre verif compte aussi), quand le
+    delai depuis sa derniere verif est passe. Ce delai depend de ce qui sort du lieu (storage_checks : de 1 a 6 mois,
+    Hippolyte, 2026-12-03) ; il remplace la vérif proposee au bout de 10 sorties. Au retour d'une liste, chaque item est
+    remis dans le rangement d'ou il est sorti (on fait confiance aux secouristes) : la vérif controle qu'il y est. Le
+    detail dit pourquoi ce delai et ce qui est sorti depuis la derniere verif."""
     tasks = []
-    for place in sorted(set(by_place) | set(checks), key=lambda key: (key is not None, key or '')):
-        moves = by_place.get(place, [])
-        outings = len({move.at for move in moves})
-        check = checks.get(place)
-        late = check is not None and check.due <= today
-        if outings < threshold and not late:
+    for check in storage_checks.schedule(today):
+        if check.due > today:
             continue
-        lot = lots.get(place)
-        parts = []
-        if outings >= threshold:
-            counts = Counter(move.item_type.name for move in moves)
+        lot = check.lot
+        outs = ItemMovement.objects.select_related('item_type').filter(kind__in=storage_checks.OUT_KINDS,
+                                                                       cancelled__isnull=True, from_lot=lot)
+        if check.last:
+            outs = outs.filter(at__gt=check.last)
+        counts = Counter(move.item_type.name for move in outs if move.kind != MovementKind.MOVE or move.to_lot_id
+                         != move.from_lot_id)
+        when = f'dernière vérif le {_day(check.last)}' if check.last else 'jamais vérifié'
+        parts = [f'vérif {check.why()}', when]
+        if counts:
             summary = ', '.join(f'{count} × {name}' for name, count in counts.most_common(4))
             if len(counts) > 4:
                 summary += f" et {plural(len(counts) - 4, 'autre type', 'autres types')}"
-            people = sorted({identity_name(move.by) for move in moves if move.by})
-            last = (lot.last_verif if lot and lot.last_verif and (not last_stock or lot.last_verif > last_stock)
-                    else last_stock)
-            since = f'depuis la dernière vérif ({_day(last)})' if last else 'et jamais vérifié'
-            detail = (f"{plural(outings, 'sortie')} {since}, {plural(len(moves), 'item sorti', 'items sortis')} : "
-                      f"{summary}")
-            if people:
-                detail += ' · par ' + ', '.join(people[:3]) + ('…' if len(people) > 3 else '')
-            parts.append(detail)
-        if late and check is not None:
-            when = (f'dernière vérif le {_day(check.last)}' if check.last else 'jamais vérifié')
-            parts.append(f'vérif à faire {check.why()} ({when})')
-        level = 'warn' if outings >= threshold else 'info'
-        date = moves[-1].at if moves else check.due if check else None
-        tasks.append(task('stock_verif', level, f'Vérifier {lot.name}' if lot else 'Vérifier le stock',
-                          ' · '.join(parts), date, 'lot' if lot else 'stock', lot=place,
-                          sort=(-outings, (check.due - today).days if check else 0)))
+            parts.append(f"{plural(sum(counts.values()), 'item sorti', 'items sortis')} depuis : {summary}")
+        late = (today - check.due).days
+        tasks.append(task('stock_verif', 'warn' if late > 30 else 'info',
+                          f'Vérifier {lot.name}' if lot else 'Vérifier le stock', ' · '.join(parts), check.due,
+                          'lot' if lot else 'stock', lot=lot.id if lot else None, sort=(-late, 0)))
     return tasks
 
 

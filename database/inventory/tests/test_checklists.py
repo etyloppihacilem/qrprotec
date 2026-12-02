@@ -672,7 +672,7 @@ class ChecklistTests(ApiTestCase):
 
     def test_return_to_original_storage(self) -> None:
         """Retour d'une liste : chaque item revient dans le rangement d'ou il est sorti (ou le stock sans rangement),
-        sans vérif recommandee du rangement avant storage_verif_outings sorties."""
+        sans vérif recommandee du rangement (sa vérif vient a son delai, storage_checks)."""
         storage_type = LotType.objects.create(type='armoir', name='Armoire', storage=True)
         armoire = Lots(lot_type=storage_type, name='Armoire 1', created_by='test', parent=Lots.stock())
         armoire.save()
@@ -853,23 +853,10 @@ class TasksTests(ApiTestCase):
         code, lot = self.call('GET', f'/api/lots/{self.lot.id}/', local=False)
         self.assertEqual(lot['state']['code'], 'verified')
         self.assertIsNone(lot['marked_used'])
-        # sorties du stock : vérif du stock proposee au bout de storage_verif_outings sorties (10 par defaut), jusqu'a
-        # la prochaine verif du stock
-        self.assertEqual(models.ServerSettings.get().storage_verif_outings, 10)
-        models.ServerSettings.objects.filter(pk=1).update(storage_verif_outings=2)
+        # sorties du stock : plus de vérif du stock au nombre de sorties, seulement a son delai (test_stock_rhythm)
         out = self.create(self.garrot, None, 4)
-        code, _ = self.call('POST', '/api/items/out/', {'items': [out[0].iid], 'user': 'M001'})
+        code, _ = self.call('POST', '/api/items/out/', {'items': [out[0].iid, out[1].iid], 'user': 'M001'})
         self.assertEqual(code, 200)
-        code, body = self.call('GET', '/api/tasks/')
-        self.assertNotIn('stock_verif', self.categories(body))  # une seule sortie : pas encore
-        code, _ = self.call('POST', '/api/items/out/', {'items': [out[1].iid, out[2].iid], 'user': 'M001'})
-        code, body = self.call('GET', '/api/tasks/')
-        stock = [row for row in body['tasks'] if row['category'] == 'stock_verif']
-        self.assertEqual(len(stock), 1)
-        self.assertIn('2 sorties', stock[0]['detail'])
-        self.assertIn('3 × Garrot', stock[0]['detail'])
-        out = [out[0], out[3]]
-        self.call('POST', '/api/stock/verif/', {'items': [item.iid for item in out[1:]], 'user': 'M001'})
         code, body = self.call('GET', '/api/tasks/')
         self.assertNotIn('stock_verif', self.categories(body))
 
@@ -886,12 +873,6 @@ class TasksTests(ApiTestCase):
         row = body['tasks'][-1]
         self.assertEqual((row['level'], row['link']), ('info', 'inventory'))
         self.assertIn('2 × Compresses', row['detail'])
-
-    def test_storage_verif_outings_setting(self) -> None:
-        code, body = self.call('PATCH', '/api/server-settings/', {'storage_verif_outings': 5})
-        self.assertEqual((code, body['storage_verif_outings']), (200, 5))
-        code, _ = self.call('PATCH', '/api/server-settings/', {'storage_verif_outings': 0})
-        self.assertEqual(code, 400)
 
     def test_mark_used_sealed_refused(self) -> None:
         self.fill_lot()

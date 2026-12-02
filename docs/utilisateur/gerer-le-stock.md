@@ -283,8 +283,7 @@ stock, du plus important au moins important :
 3. **Lots invalides** : incomplets (avec ce qui manque), avec des périmés, ou jamais vérifiés ;
 4. **Vérifs recommandées** : lots réassortis, ouverts, rentrés d'une liste ou marqués utilisés ;
 5. **Révisions et désinfections** du matériel en retard ou dans les 30 jours ;
-6. **Vérifs du stock** : du matériel est sorti du stock (à la main ou par une liste) depuis sa dernière vérif,
-   ou le délai de vérif d'un rangement est passé (voir plus bas) ;
+6. **Vérifs du stock** : le délai de vérif d'un rangement est passé (voir plus bas) ;
 7. **Commandes** et **déplacements** recommandés par les prévisions dans les 30 jours ;
 8. **De temps en temps** : étiquettes clés et badges qui expirent, périmés restés dans le stock, listes de
    matériel sorties et pas rentrées, matériel hors lot à ranger, lots valides pas vérifiés depuis 90 jours
@@ -299,8 +298,7 @@ délai qui dépend de ce qui en sort : le temps qu'il faut pour qu'environ **un 
 Plus il en sort, plus il peut y avoir de manques et d'erreurs, plus on le vérifie souvent : **au plus une fois
 par mois**, et **au moins tous les 6 mois** même s'il n'en sort rien. La tâche dit pourquoi (« tous les 2 mois :
 40 items sortis par mois pour 160 dedans »). Une vérif du stock entier compte pour tous les rangements. Les
-prochaines vérifs de rangement sont aussi dans **À venir** (« Vérif du stock »). La tâche au bout de 10 sorties
-(ci-dessus) reste, en plus.
+prochaines vérifs de rangement sont aussi dans **À venir** (« Vérif du stock »).
 
 **Commande passée.** Une commande suggérée a une case **Commandé** et sa quantité (modifiable) : cochez-la une
 fois la commande passée. Elle quitte les tâches et attend sa livraison sous « Commandes passées, en attente de
@@ -404,7 +402,7 @@ La fenêtre **Stock** a, en plus de l'état d'aujourd'hui (ci-dessus) :
      jours par défaut), ce qui part pendant les jours en trop ;
   2. les **aléas de consommation** : la consommation varie d'une semaine à l'autre ; de quoi tenir 95 fois
      sur 100 pendant la livraison (1,65 écart type des semaines × √(jours de livraison / 7)) ;
-  3. une **marge de secours** de 2 semaines de consommation moyenne (grand évènement, interventions
+  3. une **marge de secours** de 3 mois de consommation moyenne (grand évènement, interventions
      lourdes à la suite) ;
 
   et jamais moins que de quoi **refaire en entier le lot qui en contient le plus**. Le délai de livraison
@@ -412,8 +410,8 @@ La fenêtre **Stock** a, en plus de l'état d'aujourd'hui (ci-dessus) :
   de rupture) est en rouge et donne une tâche **Relever les minimums en stock** ; **trop haut** (stock
   immobilisé, qui peut périmer) en orange. **Mettre à …** l'applique ; le formulaire du type d'item
   montre aussi le minimum recommandé (**Utiliser**). Sur le téléphone, la gestion et les admins le voient
-  dans **Prévisions** (section **Minimums recommandés**, ligne touchée = raisons et bouton pour
-  l'appliquer). Avec moins de 8 semaines d'historique, la recommandation est à revoir plus tard.
+  dans **Prévisions** (section **Minimums recommandés**, ligne touchée = raisons), en lecture seule : le
+  minimum se change au poste. Avec moins de 8 semaines d'historique, la recommandation est à revoir plus tard.
 - **Transferts** : les items qui périmeront là où ils sont (typiquement dans un scellé qui ne s'ouvre
   pas) et le lot où ils seraient utilisés à temps. Chaque ligne est un **échange** : sortir les items
   indiqués, les mettre dans le lot d'arrivée, et reprendre en échange les plus récents de ce lot, pour

@@ -101,15 +101,6 @@ def server_settings(request: Request) -> Response:
                     return Response({'error': f'Crédit de confiance : de 0 à {top} {label}'}, status=400)
                 setattr(settings_row, field, value)
                 changes.append(f'crédit de confiance du réassort : {value} {label}')
-        if 'storage_verif_outings' in request.data:
-            try:
-                value = int(request.data['storage_verif_outings'])
-            except (TypeError, ValueError):
-                return Response({'error': 'Vérif des rangements : nombre de sorties invalide'}, status=400)
-            if not 1 <= value <= 100:
-                return Response({'error': 'Vérif des rangements : de 1 à 100 sorties'}, status=400)
-            settings_row.storage_verif_outings = value
-            changes.append(f'vérif d\'un rangement du stock proposée toutes les {value} sorties')
         if 'guest_hours' in request.data:
             try:
                 settings_row.guest_hours = guests.parse_guest_hours(request.data['guest_hours'])
@@ -150,8 +141,7 @@ def server_settings(request: Request) -> Response:
                        restock_credit_outings=settings_row.restock_credit_outings,
                        restock_credit_days=settings_row.restock_credit_days,
                        restock_credit_items=settings_row.restock_credit_items,
-                       used_button_managers=settings_row.used_button_managers,
-                       storage_verif_outings=settings_row.storage_verif_outings)
+                       used_button_managers=settings_row.used_button_managers)
     return Response(ser.server_settings_dict(settings_row))
 
 

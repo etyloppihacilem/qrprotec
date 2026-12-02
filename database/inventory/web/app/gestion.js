@@ -379,8 +379,8 @@ function openOrderExplain(row) {
 }
 
 // Minimums en stock recommandes d'apres la consommation (serveur : min_advice.py, phrases comprises) : trop bas
-// (risque de rupture) et trop hauts d'abord, les adaptes replies. « Pourquoi ce minimum ? » detaille chaque raison ;
-// « Appliquer » le met comme minimum du type.
+// (risque de rupture) et trop hauts d'abord, les adaptes replies. « Pourquoi ce minimum ? » detaille chaque raison.
+// Lecture seule : le minimum se change au poste (Hippolyte, 2026-12-03).
 const MIN_STATUS = { low: { tag: 'red', label: 'Trop bas' }, high: { tag: 'orange', label: 'Trop haut' },
   ok: { tag: 'green', label: 'Adapté' } };
 
@@ -390,7 +390,8 @@ function renderMinAdvice(parts, advice) {
   if (!rows.length) return;
   parts.push(el('h3', {}, 'Minimums recommandés'));
   parts.push(el('p', { class: 'hint' }, 'Le minimum en stock qui évite de tomber en rade avant la livraison, avec '
-    + `une marge de secours (consommation mesurée sur ${nb(advice.weeks, 'semaine')}). Touchez une ligne pour ses raisons.`));
+    + `une marge de secours (consommation mesurée sur ${nb(advice.weeks, 'semaine')}). Touchez une ligne pour ses raisons ; `
+    + 'le minimum se change au poste.'));
   const rank = { low: 0, high: 1, ok: 2 };
   rows.sort((a, b) => rank[a.status] - rank[b.status] || a.name.localeCompare(b.name));
   const row = (x) => {
@@ -418,20 +419,6 @@ function openMinExplain(x) {
   const dialog = el('dialog', { class: 'order-explain' });
   const close = () => { if (dialog.open) dialog.close(); };
   dialog.addEventListener('close', () => dialog.remove());
-  const apply = el('button', { type: 'button', class: 'primary' }, `Mettre le minimum à ${x.recommended}${unit}`);
-  apply.addEventListener('click', async () => {
-    apply.disabled = true;
-    try {
-      const advice = await api('stock/min-advice/apply/', { user: badge(), type: x.type, min_quantity: x.recommended });
-      if (state.forecast) state.forecast.min_advice = advice;
-      toast(`${x.name} : minimum en stock mis à ${x.recommended}${unit}.`);
-      close();
-      loadStock();
-    } catch (e) {
-      toast('Minimum : ' + e.message, true);
-      apply.disabled = false;
-    }
-  });
   dialog.append(
     el('div', { class: 'dialog-head' }, el('h2', { tabindex: '-1' }, 'Pourquoi ce minimum ?'),
       el('button', { type: 'button', class: 'dialog-x', 'aria-label': 'Fermer', onclick: close }, '✕')),
@@ -442,9 +429,10 @@ function openMinExplain(x) {
       el('b', {}, `${reason.label} : ${String(reason.value).replace('.', ',')}${unit}. `), reason.text))),
     el('p', { class: 'hint' }, x.reasons.some((reason) => reason.key === 'refill' && reason.decides)
       ? 'Ici, c\'est le lot à refaire qui décide : la consommation demanderait moins.'
-      : 'Minimum = retard de livraison + aléas + marge de secours, jamais moins que de quoi refaire le lot qui en contient le plus.'),
-    el('div', { class: 'dialog-buttons' }, x.recommended !== x.current ? apply : '',
-      el('button', { type: 'button', class: 'secondary', onclick: close }, 'Fermer')));
+      : 'Minimum = retard de livraison + aléas + marge de secours (3 mois de consommation), jamais moins que de quoi refaire le lot qui en contient le plus.'),
+    x.recommended !== x.current ? el('p', {}, el('b', {}, 'Pour changer le minimum, passez au poste'),
+      ' (Stock > Minimums, ou le formulaire du type d\'item).') : '',
+    el('div', { class: 'dialog-buttons' }, el('button', { type: 'button', class: 'secondary', onclick: close }, 'Fermer')));
   document.body.append(dialog);
   dialog.showModal();
 }

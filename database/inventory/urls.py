@@ -46,7 +46,6 @@ public_patterns = [
     path('stock/summary/', views.stock_summary),
     path('stock/where/', views.stock_where),
     path('stock/forecast/summary/', views.stock_forecast_summary),
-    path('stock/min-advice/apply/', views.min_advice_apply),  # gestion et admin (minimum recommande, web)
     path('tasks/summary/', views.tasks_summary),
     path('events/summary/', views.events_summary),
     path('orders/', views.orders_create),

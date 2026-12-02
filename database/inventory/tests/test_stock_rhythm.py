@@ -72,7 +72,7 @@ class StorageRhythmTests(ApiTestCase):
         self.assertIsNone(check.last)
         self.assertLess(check.due, timezone.localdate())  # cree il y a 400 jours
         row = next(row for row in tasks.todo()['tasks'] if row['title'] == 'Vérifier Armoire 1')
-        self.assertEqual(row['level'], 'info')
+        self.assertEqual(row['level'], 'warn')  # plus d'un mois de retard
         self.assertIn('jamais vérifié', row['detail'])
 
 
@@ -113,7 +113,7 @@ class MinAdviceTests(ApiTestCase):
         reasons = {reason['key']: reason for reason in row['reasons']}
         self.assertEqual(set(reasons), {'delay', 'spread', 'surge', 'refill'})
         self.assertGreater(reasons['spread']['value'], 0)
-        self.assertGreater(reasons['surge']['value'], 20)  # 2 semaines a ~10,8
+        self.assertGreater(reasons['surge']['value'], 130)  # 3 mois a ~10,8 par semaine
         total = sum(reason['value'] for key, reason in reasons.items() if key != 'refill')
         self.assertLessEqual(abs(row['recommended'] - total), 1)
         self.assertEqual(row['status'], 'low')  # minimum actuel 10
@@ -130,21 +130,15 @@ class MinAdviceTests(ApiTestCase):
         spread = next(reason for reason in row['reasons'] if reason['key'] == 'spread')
         self.assertEqual(spread['value'], 0)  # toujours 7 par semaine
 
-    def test_web_apply(self) -> None:
+    def test_web_read_only(self) -> None:
         self.user.role = 'gestion'
         self.user.save()
-        code, body = self.call('POST', '/api/stock/min-advice/apply/',
-                               {'user': {'matricule': 'M001', 'key': self.user.new_key}, 'type': 'compre',
-                                'min_quantity': 25}, local=False)
+        code, body = self.call('POST', '/api/stock/forecast/summary/',
+                               {'user': {'matricule': 'M001', 'key': self.user.new_key}}, local=False)
         self.assertEqual(code, 200)
-        self.assertEqual(ItemType.objects.get(type='compre').min_quantity, 25)
-        self.assertIn('types', body)
-        self.user.role = 'secouriste'
-        self.user.save()
-        code, _ = self.call('POST', '/api/stock/min-advice/apply/',
-                            {'user': {'matricule': 'M001', 'key': self.user.new_key}, 'type': 'compre',
-                             'min_quantity': 3}, local=False)
-        self.assertEqual(code, 403)
+        self.assertIn('types', body['min_advice'])
+        code, _ = self.call('POST', '/api/stock/min-advice/apply/', {}, local=False)
+        self.assertEqual(code, 404)  # minimum change au poste seulement
 
     def test_forecast_carries_advice(self) -> None:
         code, body = self.call('GET', '/api/stock/forecast/')
