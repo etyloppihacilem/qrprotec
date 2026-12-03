@@ -166,6 +166,12 @@ void AppSettings::load() {
       forecast_history_months = std::clamp(to_int(value, forecast_history_months), 1, 36);
     else if (key == "shared_machine")
       shared_machine = to_int(value, 1) != 0;
+    else if (key == "scan_stack_display")
+      scan_stack_display = std::clamp(to_int(value, -1), -1, 2);
+    else if (key == "scan_stack_level")
+      scan_stack_level = std::clamp(to_int(value, 3), 0, 3);
+    else if (key == "scan_stack_auto_filter")
+      scan_stack_auto_filter = to_int(value, 1) != 0;
     else if (key == "print_here")
       print_here = to_int(value, 0) != 0;
     else if (key == "debug_options")
@@ -279,6 +285,9 @@ std::vector< std::pair< std::string, std::string > > AppSettings::values() const
   add("font_size", font_size);
   add("inactivity_minutes", inactivity_minutes);
   add("shared_machine", (shared_machine ? 1 : 0));
+  add("scan_stack_display", scan_stack_display);
+  add("scan_stack_level", scan_stack_level);
+  add("scan_stack_auto_filter", (scan_stack_auto_filter ? 1 : 0));
   add("print_here", (print_here ? 1 : 0));
   add("debug_options", (debug_options ? 1 : 0));
   add("auto_update", (auto_update ? 1 : 0));

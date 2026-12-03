@@ -846,6 +846,34 @@ class App {
 
     std::vector< std::unique_ptr< AppWindow > > windows;
 
+    // --- Pile de scans et autres fenetres (app_pile.cpp) ---
+    // Ce que contient la pile, pour les reperes, le filtre « Pile » et le saut au dernier scan des fenetres
+    const PileSelection &pile() const { return pile_; }
+    // 0 toujours affichee, 1 des qu'elle contient un scan, 2 masquee (F1) : reglage, ou selon « Machine partagee »
+    int                  pile_display() const;
+    // niveau de lien avec les fenetres (0 aucun, 1 reperes, 2 + filtre, 3 + dernier scan choisi) ; 0 si pile vide
+    int                  pile_level() const;
+    // fenetre de travail : la derniere au premier plan, hors pile de scans (filtre automatique, saut)
+    const std::string   &pile_work_window() const { return work_window_; }
+    // fenetres filtrees sur la pile a l'image precedente (id, titre), pour la ligne « Filtre : » de la pile
+    const std::vector< std::pair< std::string, std::string > > &pile_filtered() const { return pile_filtered_; }
+    void                 pile_note_filtered(const std::string &id, const std::string &title);
+    std::string          pile_unfilter_; // fenetre dont le filtre est retire depuis la pile (lu par PileLink)
+    void                 show_pile();    // ouvre la pile (pastille de la barre, etiquette cle sur pile masquee)
+
+  private:
+    void update_pile();                    // debut de draw_windows : selection, affichage, place des fenetres
+    void reflow_for_pile(bool shown);      // pile affichee ou masquee : fenetres collees a sa colonne ajustees
+    WindowLayout pile_layout(const std::string &id, WindowLayout layout) const; // place par defaut selon la pile
+    PileSelection                    pile_;
+    int                              pile_last_ok_ = 0;    // dernier scan reconnu deja compte dans pile_.event
+    bool                             pile_had_     = false; // pile non vide a l'image precedente
+    bool                             pile_shown_   = true;  // fenetre de la pile ouverte a l'image precedente
+    std::string                      work_window_;
+    std::vector< std::pair< std::string, std::string > > pile_filtered_, pile_filtered_next_;
+    int                              pile_lots_version_ = -1;
+    std::map< std::string, std::string > lot_parents_; // lot -> lot parent (lots du catalogue)
+
   private:
     void poll_remote();
     void resolve_item(int entry_id);

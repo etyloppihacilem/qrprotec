@@ -14,6 +14,8 @@
 #include "../core/json.hpp"
 #include "../inateck/inateck_worker.hpp"
 
+#include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -47,6 +49,27 @@ struct TargetLot {
     std::string key;
     std::string name;
     bool        valid() const { return !id.empty(); }
+};
+
+// Ce que la pile contient, vu par les autres fenetres du poste (reperes, filtre « Pile », saut au dernier scan) :
+// recalcule a chaque image par App::update_pile, a partir des scans reconnus (ni erreurs, ni doublons).
+struct PileSelection {
+    std::set< std::string >         iids;  // items scannes et contenu des paquets scannes
+    std::map< std::string, int >    types; // type d'item -> nombre d'items de la pile
+    std::map< std::string, int >    lots;  // lot -> items de la pile ranges dedans ou dans un de ses sous-lots
+    std::set< std::string >         packs; // paquets fermes scannes
+    std::string                     target_lot; // lot de l'etiquette cle scannee
+    // dernier scan reconnu (item ou paquet) : la fenetre de travail le choisit (niveau 3)
+    std::string                     last_iid;
+    std::string                     last_type;
+    std::string                     last_lot;
+    std::string                     last_pack;
+    int                             event = 0; // augmente a chaque nouveau scan reconnu
+    std::string                     key;       // contenu : change des que la pile change (listes filtrees a refaire)
+
+    bool empty() const { return iids.empty() && packs.empty() && target_lot.empty(); }
+    int  type_count(const std::string &type) const;
+    int  lot_count(const std::string &lot) const;
 };
 
 class ScanStack {

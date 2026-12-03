@@ -23,6 +23,9 @@ class ScanWindow final : public AppWindow {
   public:
     ScanWindow() : AppWindow("scan", "Pile de scans", false, false) {}
 
+    // toujours affichee (machine partagee) : pas de croix ; sinon elle se ferme et F1 la rouvre
+    bool can_close(const App &app) const override { return app.pile_display() != 0; }
+
     void draw(App &app) override {
       draw_user(app);
       ImGui::Separator();
@@ -64,6 +67,19 @@ class ScanWindow final : public AppWindow {
         ImGui::SameLine();
         if (small_button("Oublier"))
           app.stack.target = {};
+      }
+      // fenetres filtrees sur la pile : on sait pourquoi une liste est courte, ✕ retire le filtre
+      for (const auto &[id, title] : app.pile_filtered()) {
+        ImGui::PushID(id.c_str());
+        ImGui::TextColored(colors::blue, "Filtre « Pile » : %s", title.c_str());
+        ImGui::SameLine();
+        if (small_button("Voir"))
+          app.open_window(id);
+        ImGui::SameLine();
+        if (small_button("✕"))
+          app.pile_unfilter_ = id;
+        ImGui::SetItemTooltip("Retirer le filtre de cette fenêtre");
+        ImGui::PopID();
       }
     }
 

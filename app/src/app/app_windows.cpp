@@ -180,7 +180,7 @@ void App::update_snap_drag(AppWindow *moving) {
 
 void App::open_mode_windows() {
   for (const auto &[id, layout] : mode_layout())
-    if (AppWindow *target = window(id); target && layout.open && can_open(*target))
+    if (AppWindow *target = window(id); target && id != "scan" && layout.open && can_open(*target)) // pile : son reglage
       target->open = true;
 }
 

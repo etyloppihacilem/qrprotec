@@ -17,6 +17,16 @@
 
 namespace qrprotec {
 
+int PileSelection::type_count(const std::string &type) const {
+  const auto found = types.find(type);
+  return found == types.end() ? 0 : found->second;
+}
+
+int PileSelection::lot_count(const std::string &lot) const {
+  const auto found = lots.find(lot);
+  return found == lots.end() ? 0 : found->second;
+}
+
 ScanEntry &ScanStack::add(const ParsedScan &scan, ScanSource source) {
   ScanEntry entry;
   entry.id      = next_id_++;
