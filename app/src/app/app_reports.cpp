@@ -761,7 +761,7 @@ void App::open_reports_beside_lots() {
     target->last_size = ImVec2(width * last_work_size_.x, height * last_work_size_.y);
   };
   const auto  scan = mode.find("scan");
-  const float work = scan != mode.end() && scan->second.x > 0.0f ? scan->second.x : 0.72f;
+  const float work = !pile_shown_ ? 1.0f : scan != mode.end() && scan->second.x > 0.0f ? scan->second.x : 0.72f;
   reports_beside_lots_ = true;
   place("lots", 0.0f, work * 0.5f);
   place("reports", work * 0.5f, work * 0.5f);

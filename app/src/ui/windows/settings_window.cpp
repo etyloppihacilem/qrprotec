@@ -218,7 +218,10 @@ class SettingsWindow final : public AppWindow {
         { "api_url", "Adresse du serveur", false, false }, { "api_token", "Jeton de l'API locale", false, true },
         { "api_key", "Clé du poste", false, true }, { "api_ca_file", "Certificat de l'autorité", false, false },
         { "font_size", "Taille du texte", false, false }, { "inactivity_minutes", "Réinitialisation après inactivité (min)", false, false },
-        { "shared_machine", "Machine partagée", true, false }, { "print_here", "Imprimer sur ce poste", true, false },
+        { "shared_machine", "Machine partagée", true, false },
+        { "scan_stack_display", "Affichage de la pile", false, false },
+        { "scan_stack_level", "Lien de la pile avec les fenêtres", false, false },
+        { "scan_stack_auto_filter", "Filtre « Pile » automatique", true, false }, { "print_here", "Imprimer sur ce poste", true, false },
         { "debug_options", "Options de débug", true, false }, { "auto_update", "Mises à jour automatiques", true, false },
         { "expiring_soon_days", "Alerte péremption proche (jours)", false, false },
         { "order_lead_days", "Délai de livraison d'une commande (jours)", false, false },
@@ -271,6 +274,43 @@ class SettingsWindow final : public AppWindow {
       return unsaved;
     }
 
+    // Pile de scans : affichage de sa fenetre et lien avec les autres fenetres
+    void draw_pile_settings(App &app) {
+      AppSettings &settings = app.settings;
+      ImGui::SeparatorText("Pile de scans");
+      // -1 : selon « Machine partagee » (premier choix de la liste)
+      const std::string automatic = std::string("Selon la machine (") + (settings.shared_machine ? "toujours affichée"
+                                                                                                  : "dès qu'elle contient un scan")
+                                  + ")";
+      const char *const displays[] = { automatic.c_str(), "Toujours affichée", "Affichée dès qu'elle contient un scan",
+                                       "Masquée (F1 ou la pastille de la barre l'ouvre)" };
+      int display = settings.scan_stack_display + 1;
+      ImGui::SetNextItemWidth(380.0f);
+      if (ImGui::Combo("Affichage de la pile", &display, displays, IM_ARRAYSIZE(displays)))
+        settings.scan_stack_display = display - 1;
+      help_marker("Masquée ou vide, la pile reçoit toujours les scans : les autres fenêtres s'en servent pareil et la "
+                  "barre de menu affiche « Pile » avec le nombre de scans. Les fenêtres collées à sa colonne prennent "
+                  "sa place quand elle se masque et la lui rendent quand elle revient.\nPar défaut : toujours "
+                  "affichée sur une machine partagée (kiosk), dès qu'elle contient un scan sur un poste personnel.");
+      const char *const levels[] = { "Aucun : la pile ne sert qu'aux vérifs et à ses boutons",
+                                     "Repères : ce qui est dans la pile est marqué ● dans les fenêtres",
+                                     "Repères et filtre « Pile » des listes",
+                                     "Repères, filtre et dernier scan choisi dans la fenêtre de travail" };
+      ImGui::SetNextItemWidth(380.0f);
+      ImGui::Combo("Lien avec les fenêtres", &settings.scan_stack_level, levels, IM_ARRAYSIZE(levels));
+      help_marker("Repères : items, types, lots, paquets, signalements, opérations... de la pile marqués ● (avec leur "
+                  "nombre) dans toutes les fenêtres ouvertes, sans rien cacher.\nFiltre : pastille « Pile » dans la "
+                  "barre de filtres des listes, pour ne garder que ce qui touche la pile.\nDernier scan : la ligne "
+                  "du dernier item ou paquet scanné est choisie et affichée dans la fenêtre de travail (la dernière "
+                  "cliquée), sauf pendant une saisie ou une vérif.");
+      ImGui::BeginDisabled(settings.scan_stack_level < 2);
+      ImGui::Checkbox("Filtre « Pile » automatique", &settings.scan_stack_auto_filter);
+      ImGui::EndDisabled();
+      help_marker("Coché : au premier scan, la fenêtre de travail (la dernière cliquée) se filtre sur la pile. "
+                  "Décocher le filtre dans une fenêtre le laisse décoché jusqu'à ce que la pile soit vidée.\n"
+                  "Décoché : le filtre se coche à la main.");
+    }
+
     void draw(App &app) override {
       AppSettings &settings = app.settings;
       if (primary_button("Enregistrer les réglages")) {
@@ -301,6 +341,7 @@ class SettingsWindow final : public AppWindow {
         ImGui::EndDisabled();
         help_marker("La pile est vidée, l'utilisateur déconnecté et les fenêtres remises en place. 0 = jamais. "
                     "Seulement sur une machine partagée.");
+        draw_pile_settings(app);
         ImGui::SetNextItemWidth(150.0f);
         ImGui::InputInt("Alerte péremption proche (jours)", &settings.expiring_soon_days);
         settings.expiring_soon_days = std::clamp(settings.expiring_soon_days, 0, 3650);
@@ -334,7 +375,7 @@ class SettingsWindow final : public AppWindow {
 
       if (settings_section(app, "Disposition par défaut")) {
         ImGui::TextWrapped("Fenêtres ouvertes au démarrage, après une réinitialisation et avec Ctrl+Espace. La pile "
-                           "de scans est toujours ouverte. Le mode gestion a sa propre disposition (État des lots en "
+                           "de scans suit son propre réglage (Session et affichage). Le mode gestion a sa propre disposition (État des lots en "
                            "haut, tableau de bord de la TECH en bas) ; la disposition normale sert sans connexion, "
                            "aux secouristes, aux chefs et en mode normal.");
         ImGui::RadioButton("Mode normal", &layout_mode_, 0);

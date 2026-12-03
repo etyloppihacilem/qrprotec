@@ -380,7 +380,9 @@ void App::apply_default_open_state() {
   const auto &layout = mode_layout();
   for (auto &window : windows) {
     const auto found = layout.find(window->id);
-    window->open     = window->id == "scan" || (found != layout.end() && found->second.open);
+    // pile de scans : selon son reglage (toujours, des qu'elle contient un scan, ou a la demande)
+    window->open     = window->id == "scan" ? pile_display() == 0 || (pile_display() == 1 && !stack.empty())
+                                            : found != layout.end() && found->second.open;
     window->place_pending = true;
   }
 }
@@ -855,6 +857,25 @@ void App::draw_menu_bar() {
       }
     }
 
+    // pile de scans masquee : ce qu'elle contient (un scan a bien ete pris), clic pour l'ouvrir
+    if (const AppWindow *scan = window("scan"); scan && !scan->open && (!stack.empty() || stack.target.valid())) {
+      const std::size_t count = stack.entries().size();
+      std::string       label = "Pile " + std::to_string(count);
+      if (!pile_filtered().empty())
+        label += " · filtre";
+      if (bar_item(bar, (label + "###pile").c_str(), bar.blue))
+        show_pile();
+      if (ImGui::BeginItemTooltip()) {
+        ImGui::TextUnformatted(nb(count, "scan").c_str());
+        if (stack.target.valid())
+          ImGui::Text("Lot cible : %s", stack.target.name.c_str());
+        for (const auto &[id, title] : pile_filtered())
+          ImGui::Text("Filtre « Pile » : %s", title.c_str());
+        ImGui::TextDisabled("Cliquer (ou F1) : ouvrir la pile de scans.");
+        ImGui::EndTooltip();
+      }
+    }
+
     // Partie droite : etat de l'API et utilisateur connecte (l'impression est dans son menu, a gauche)
     // vérif hors connexion : envois gardes sur le poste, renvoyes au retour du reseau
     const std::string waiting = outbox.empty() ? std::string()
@@ -868,7 +889,13 @@ void App::draw_menu_bar() {
     // role entre parenthèses, sauf pour un gestionnaire : la bascule Normal / Gestion le montre deja
     const std::string who    = logged_in() ? user->display() + (manager() ? std::string() : user->role_suffix())
                                            : "Non connecté : scannez votre badge";
-    const float       button = logged_in() ? ImGui::CalcTextSize("Se déconnecter").x + ImGui::GetStyle().FramePadding.x * 2 : 0.0f;
+    // pile de scans masquee : le bouton de connexion par nom, prenom et PIN (dans la pile sinon) passe dans la barre
+    const AppWindow  *pile_window = window("scan");
+    const bool        name_login  = !logged_in() && pile_window && !pile_window->open;
+    const char       *name_label  = "Se connecter (nom et PIN)";
+    const float       button = logged_in() ? ImGui::CalcTextSize("Se déconnecter").x + ImGui::GetStyle().FramePadding.x * 2
+                             : name_login  ? ImGui::CalcTextSize(name_label).x + ImGui::GetStyle().FramePadding.x * 2
+                                           : 0.0f;
     const float       width  = ImGui::CalcTextSize((phone + status + who).c_str()).x + button + 80.0f;
     ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - width));
     if (!phone.empty()) {
@@ -894,6 +921,8 @@ void App::draw_menu_bar() {
         manual_logout();
     } else {
       ImGui::TextColored(ImVec4(0.75f, 0.35f, 0.0f, 1.0f), "%s", who.c_str());
+      if (name_login && qrprotec::button(name_label))
+        open_login();
     }
     ImGui::EndMainMenuBar();
   }
@@ -1213,6 +1242,7 @@ AppWindow *App::drag_out_of_fullscreen(const ImVec2 &origin, const ImVec2 &size)
 }
 
 void App::draw_windows() {
+  update_pile(); // pile de scans : contenu pour les autres fenetres, affichee ou non, place des fenetres
   ImVec2 origin, size;
   work_area(origin, size);
   AppWindow *moving_window = nullptr; // fenetre glissee a la souris
@@ -1246,13 +1276,13 @@ void App::draw_windows() {
     window->reload_pending = false;
     const bool place  = layout_pending_ || window->place_pending;
     const auto &mode  = mode_layout();
-    const auto layout = mode.find(window->id);
-    if (layout != mode.end()) {
+    const auto found  = mode.find(window->id);
+    if (found != mode.end()) {
+      // collee a la colonne de la pile : elle prend sa place quand la pile est masquee
+      const WindowLayout layout = pile_layout(window->id, found->second);
       const ImGuiCond cond = place ? ImGuiCond_Always : ImGuiCond_FirstUseEver;
-      ImGui::SetNextWindowPos(
-        ImVec2(origin.x + layout->second.x * size.x, origin.y + layout->second.y * size.y), cond
-      );
-      ImGui::SetNextWindowSize(ImVec2(layout->second.w * size.x, layout->second.h * size.y), cond);
+      ImGui::SetNextWindowPos(ImVec2(origin.x + layout.x * size.x, origin.y + layout.y * size.y), cond);
+      ImGui::SetNextWindowSize(ImVec2(layout.w * size.x, layout.h * size.y), cond);
     }
     if (place) {
       window->resize_pending = false;
@@ -1309,8 +1339,11 @@ void App::draw_windows() {
       }
       window->draw(*this);
     }
-    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
+    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
       focused_window_ = window->id;
+      if (window->id != "scan" && window->id != "phone")
+        work_window_ = window->id; // fenetre de travail : filtre « Pile » automatique et saut au dernier scan
+    }
     ImGui::End();
     if (!open)
       close_window(*window); // modifications non enregistrees : demande d'abord

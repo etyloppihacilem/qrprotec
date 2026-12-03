@@ -260,6 +260,7 @@ add_executable(${PROJECT_NAME}
     src/app/app_setup.cpp
     src/app/app_verifs.cpp
     src/app/app_windows.cpp
+    src/app/app_pile.cpp
     src/app/hub.cpp
     src/app/feedback.cpp
     src/app/label_prints.cpp
@@ -280,6 +281,7 @@ add_executable(${PROJECT_NAME}
     src/ui/editor.cpp
     src/ui/label_preview.cpp
     src/ui/widgets.cpp
+    src/ui/pile_link.cpp
     src/ui/unsaved.cpp
     src/ui/file_picker.cpp
     src/ui/windows/doc_window.cpp
