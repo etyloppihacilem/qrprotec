@@ -397,7 +397,7 @@ function planSession() {
 }
 
 // Etat d'un lot : verifie et complet (vert), reassort depuis la derniere verif (orange : verif complete
-// recommandee), sinon incomplet ou jamais verifie (rouge). Un lot dont le type est a scelle obligatoire est
+// recommandee), sinon incomplet, jamais verifie ou scelle ouvert (rouge). Un lot dont le type est a scelle obligatoire est
 // rouge tant qu'il n'est pas scelle. kind : 'ok', 'warn' ou 'bad'.
 function lotStatus(lot) {
   const make = (kind, label) => ({ ok: kind === 'ok', kind, label });
@@ -417,11 +417,13 @@ function lotStatus(lot) {
   if (lot.seal_required) {
     return make('bad', lot.verif_recommended ? '✘ Scellé ouvert, vérif complète puis scellé requis' : '✘ Vérifié, doit être scellé');
   }
+  // scelle ouvert depuis la derniere vérif : rouge, un scelle ouvert ne peut pas etre utilise (serializers.seal_opened)
+  if (lot.seal_opened) return make('bad', '✘ Scellé ouvert, vérif complète requise');
   // materiel consomme en poste, note : orange, le rouge l'emporte (il exige une vérif complete)
   if (lot.restock_todo) return make('warn', '⚠ Réassort à faire');
   if (lot.verif_recommended) return make('warn', lot.restocked_count ? '⚠ Vérif recommandée, réassort'
-    : lot.back_from_list ? '⚠ Vérif recommandée, retour de liste' : lot.marked_used ? '⚠ Vérif recommandée, lot utilisé'
-      : '⚠ Vérif recommandée, scellé ouvert');
+    : lot.back_from_list ? '⚠ Vérif recommandée, rentré de poste' : lot.marked_used ? '⚠ Vérif recommandée, lot utilisé'
+      : '⚠ Vérif recommandée');
   return make('ok', '✔ Vérifié, complet');
 }
 
