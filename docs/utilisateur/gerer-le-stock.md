@@ -482,12 +482,14 @@ Le départ suit six étapes, affichées en haut :
    Un lot qui ne se scanne pas (le VPS, réglé « Pris sans scanner au départ ») s'ajoute à la main ; le
    matériel non consommable (T7, tablettes) se compte sans scanner.
 2. **Les vérifs** des lots pris qui ne sont pas verts. Le réassort est proposé à la fin de chaque vérif,
-   comme d'habitude, puis on revient au départ.
+   comme d'habitude, puis on revient au départ. L'étiquette scannée pour prendre le lot compte : la vérif ne
+   la redemande pas si la plupart des items scannés sont bien rangés dans ce lot.
 3. **Le réassort**, comme une liste de courses, avant de partir.
 4. **Partir**. Partir avec des vérifs pas faites reste possible mais fortement déconseillé : il faut le
    confirmer deux fois et c'est noté sur le départ et dans le journal. Les consommables pris sortent du
    stock.
-5. **En poste** : notez le réassort à faire sur chaque lot, au fil de ce qui est utilisé.
+5. **En poste** : notez le réassort à faire sur chaque lot, au fil de ce qui est utilisé (**Noter le réassort**
+   depuis le départ y revient une fois fini).
 6. **Le retour** : rescannez les consommables pas utilisés (ils reviennent dans le rangement d'où ils
    sont sortis), faites le réassort noté, rangez les lots, puis **Clore le départ**. Un récapitulatif dit
    avant ce qui va se passer : les lots passent en **vérif recommandée** (orange, « rentré d'un départ en

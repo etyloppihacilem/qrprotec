@@ -276,6 +276,27 @@ bool App::verif_key_ok() const {
 // Lot a valider dont aucune etiquette (publique, cle ou du scelle) n'a ete scannee : celle du lot, d'un de ses
 // sous-lots ou d'un lot qui le contient, pour ne pas valider la verif d'un autre lot. Vide si au moins une l'a ete.
 // Meme regle que le serveur (views.require_label) et le front web (labelMissing).
+bool App::verif_depart_label(const std::string &top) const {
+  bool taken = false;
+  for (const std::string &id : verif.depart_labels)
+    taken = taken || id == top || verif_under(id, top) || verif_under(top, id);
+  if (!taken)
+    return false;
+  const auto inside = [this, &top](const std::string &id) { return !id.empty() && (id == top || verif_under(id, top)); };
+  int items = 0;
+  int in_lot = 0;
+  for (const ScanEntry &entry : stack.entries()) {
+    if (entry.state == EntryState::Error || entry.scan.kind != ScanKind::Item)
+      continue;
+    if (verif_cascade() && !entry.place.empty() && !inside(entry.place))
+      continue;
+    ++items;
+    if (inside(entry.data["location"].str()))
+      ++in_lot;
+  }
+  return items > 0 && in_lot * 2 > items;
+}
+
 std::string App::verif_label_missing() const {
   if (!verif.active || verif.loading)
     return "";
@@ -302,6 +323,9 @@ std::string App::verif_label_missing() const {
     for (const std::string &id : scanned)
       if (id == top || verif_under(id, top) || verif_under(top, id))
         return "";
+  for (const std::string &top : tops)
+    if (verif_depart_label(top))
+      return "";
   const Json *lot = verif_lot(tops.front());
   const std::string name = lot ? (*lot)["name"].str(tops.front()) : verif.lot["name"].str(tops.front());
   const std::string subs = verif_children_de(tops.front());

@@ -622,7 +622,7 @@ class LiveHub:
         try:
             targets = verif_lots(lots, False, verified=is_verified(identities[0]))
             sealed_lots = sealed_targets({'sealed': sealed}, targets)
-            require_label(targets, {}, sealed=sealed_lots, extra=labels)
+            require_label(targets, {}, sealed=sealed_lots, extra=labels, iids=iids)
             with undo.capture():  # verif annulable depuis le journal, comme une verif envoyee par une requete
                 report = services.perform_verif(targets, iids, identities[0], partial, identities[1:], places,
                                                 sealed_lots, strict=session.full, checked=checked,

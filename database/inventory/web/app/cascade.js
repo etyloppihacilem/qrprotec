@@ -42,7 +42,7 @@ const cascadeActive = () => inCascade() && (state.path.length > 0 || state.enter
   || Object.keys(state.done).length > 0 || Object.keys(state.keys).length > 0);
 
 function resetCascade() {
-  state.path = []; state.done = {}; state.keys = {}; state.entered = []; state.reopened = {}; state.startedIn = ''; state.labels = [];
+  state.path = []; state.done = {}; state.keys = {}; state.entered = []; state.reopened = {}; state.startedIn = ''; state.labels = []; state.departLabels = [];
   state.openSeals = []; state.full = false; state.fullBy = ''; state.fullHidden = false;
   state.restock = null; state.restockChecked = {}; state.restockLater = []; state.restockLocal = false;
 }
@@ -254,7 +254,22 @@ function labelMissing() {
   const scanned = [...labeledIds()];
   const tops = inCascade() ? [levelLot()] : [state.lot, ...state.extra.map((entry) => entry.lot)].filter(Boolean);
   const found = tops.some((top) => scanned.some((id) => id === top.id || isUnder(id, top.id) || isUnder(top.id, id)));
-  return found ? null : tops[0] || null;
+  return found || tops.some(departLabelOk) ? null : tops[0] || null;
+}
+
+// Vérif lancee depuis un depart en poste dont le lot a ete pris en scannant son etiquette (state.departLabels) :
+// l'etiquette n'est pas redemandee s'il n'y a pas d'ambiguite, la plupart des items scannes pour ce lot y etant deja
+// ranges. Meme regle que le serveur (views.depart_label) et le poste.
+function departLabelOk(top) {
+  const labels = state.departLabels || [];
+  if (!labels.some((id) => id === top.id || isUnder(top.id, id) || isUnder(id, top.id))) return false;
+  const inside = (id) => !!id && (id === top.id || isUnder(id, top.id));
+  // items deja ranges dans le lot verifie ou ses sous-lots (detail des lots de la vérif)
+  const home = new Set(sessionLots().filter((lot) => inside(lot.id))
+    .flatMap((lot) => [...(lot.items || []), ...(lot.missing_items || [])].map((item) => item.iid)));
+  const items = allScanned().filter((entry) => entry.kind === 'item' && !entry.error
+    && (!entry.place || inside(entry.place) || !inCascade()));
+  return items.length > 0 && items.filter((entry) => home.has(entry.iid)).length * 2 > items.length;
 }
 
 const labelOk = () => !labelMissing();

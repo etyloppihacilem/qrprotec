@@ -848,11 +848,12 @@ def verif_lots(entries: list[Any], local: bool, holders: tuple[()] | list[tuple[
 
 
 def require_label(lots: list[Lots], data: dict[str, Any], holders: Iterable[tuple[Lots, str]] = (),
-                  sealed: Iterable[Lots] = (), extra: Iterable[str] = ()) -> None:
+                  sealed: Iterable[Lots] = (), extra: Iterable[str] = (), iids: Iterable[str] = ()) -> None:
     """API publique : l'etiquette (publique ou cle) d'au moins un des lots verifies, d'un de leurs sous-lots ou d'un
     lot qui les contient a ete scannee pendant la verif, pour ne pas valider la verif d'un autre lot. "labels" : [id]
     des lots dont l'etiquette a ete scannee ; une cle valide envoyee (lots, keys) ou le scelle intact d'un sous-lot
-    (sealed) comptent aussi. extra : etiquettes scannees par les autres participants de la vérif à plusieurs."""
+    (sealed) comptent aussi. extra : etiquettes scannees par les autres participants de la vérif à plusieurs.
+    iids : items de la verif, pour l'etiquette scannee au depart en poste (depart_label)."""
     labels = data.get('labels') or []
     if not isinstance(labels, list):
         raise ApiError("labels : liste d'ids de lots attendue")
@@ -863,7 +864,24 @@ def require_label(lots: list[Lots], data: dict[str, Any], holders: Iterable[tupl
     covered = {sub_lot.id for sub_lot in services.verif_lots(lots)} | {up.id for lot in lots for up in lot.ancestors()}
     if scanned & covered:
         return
+    if depart_label(lots, covered, iids):
+        return
     raise ApiError(label_error(lots), status.HTTP_403_FORBIDDEN, label_required=True)
+
+
+def depart_label(lots: list[Lots], covered: set[str], iids: Iterable[str]) -> bool:
+    """Vérif d'un lot pris en scannant son etiquette (ou celle d'un lot qui le contient) pour un depart en preparation :
+    l'etiquette n'est pas redemandee s'il n'y a pas d'ambiguite, c'est-a-dire si la plupart des items scannes sont
+    deja ranges dans les lots verifies. Un lot ajoute a la main au depart (pris sans scanner) ne compte pas."""
+    iids = list(dict.fromkeys(iids))
+    if not iids:
+        return False
+    if not DepartLot.objects.filter(lot_id__in=covered, manual=False, depart__stage=DepartStage.PREP).exists():
+        return False
+    tree = {sub_lot.id for sub_lot in services.verif_lots(lots)}
+    locations = list(Items.objects.filter(iid__in=iids).values_list('location_id', flat=True))
+    inside = sum(1 for location in locations if location in tree)
+    return inside * 2 > len(iids)
 
 
 def de_name(name: str) -> str:
@@ -966,7 +984,7 @@ def lot_verif(request: Request, lot_id: str) -> Response:
     lots = verif_targets(request, [{'id': lot_id, 'key': request.data.get('key')}], identity)
     sealed = sealed_targets(request.data, lots)
     if not is_local(request):
-        require_label(lots, request.data, sealed=sealed)
+        require_label(lots, request.data, sealed=sealed, iids=iid_list(request.data))
     report = services.perform_verif(lots, iid_list(request.data), identity, bool(request.data.get('partial')),
                                     places=place_map(request.data), sealed=sealed,
                                     strict=bool(request.data.get('full')), checked=checked_map(request.data),
@@ -1011,7 +1029,7 @@ def verifs(request: Request) -> Response:
     lots = verif_lots(entries, is_local(request), holders, is_verified(identity))
     sealed = sealed_targets(request.data, lots)
     if not is_local(request):
-        require_label(lots, request.data, holders, sealed, team['labels'] if team else ())
+        require_label(lots, request.data, holders, sealed, team['labels'] if team else (), iids)
     participants = [value for value in team['identities'] if value != identity] if team else []
     when = verif_time(request.data)
     started, scan_times = device_times(request.data, when or timezone.now())

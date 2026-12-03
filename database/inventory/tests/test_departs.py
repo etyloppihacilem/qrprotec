@@ -41,6 +41,27 @@ class DepartTests(ApiTestCase):
     def act(self, depart: dict[str, Any], action: str, user: Secouristes | None = None, **data: Any) -> Any:
         return self.as_(user or self.user, f"/api/departs/{depart['id']}/{action}/", data)
 
+    def test_verif_label_scanned_at_depart(self) -> None:
+        """Lot pris en scannant son etiquette : sa vérif ne la redemande pas si la plupart des items y sont deja."""
+        inside = [item.iid for item in self.fresh[:2]]
+        stock = [item.iid for item in self.fresh[2:]]
+
+        def verif(iids: list[str]) -> Any:
+            return self.as_(self.user, '/api/verifs/', {'lots': [{'id': self.lot.id}], 'items': iids})
+
+        code, body = verif(inside)
+        self.assertEqual(code, 403)  # pas de depart : etiquette demandee
+        self.assertTrue(body['label_required'])
+        depart = self.new_depart()
+        self.act(depart, 'scan', lot=self.lot.id)
+        code, body = verif(stock)
+        self.assertEqual(code, 403)  # items venus d'ailleurs : ambiguite, etiquette demandee
+        code, body = verif(inside + stock[:1])
+        self.assertEqual(code, 200, body)
+        self.act(depart, 'leave')
+        code, body = verif(inside)
+        self.assertEqual(code, 403)  # parti : plus en preparation
+
     def test_full_flow(self) -> None:
         depart = self.new_depart()
         self.assertEqual((depart['stage'], depart['step'], depart['member']), ('prep', 1, True))

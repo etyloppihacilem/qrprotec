@@ -147,6 +147,7 @@ const state = {
   done: {},               // lots valides pendant cette vérif : {id: {at, by, complete, sealed}}
   keys: {},               // etiquettes cles de sous-lots scannees pendant la vérif : {id: cle}
   labels: [],             // lots dont l'etiquette (publique ou cle) a ete scannee pendant la vérif (labelMissing)
+  departLabels: [],       // vérif lancee d'un depart : lots pris en scannant leur etiquette (departLabelOk)
   entered: [],            // lots ou l'on est entre : leurs sous-lots non faits sont laisses de cote, pas manquants
   reopened: {},           // lots valides rouverts (« Le refaire ») : {id: validation d'avant}, rendue si l'on en ressort sans scan
   startedIn: '',          // sous-lot dont on a lance la vérif (ex : un kit dans le VPS)
