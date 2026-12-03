@@ -12,6 +12,7 @@
 #include "core/template.hpp"
 #include "imgui.h"
 #include "imgui_stdlib.h"
+#include "unsaved.hpp"
 #include "widgets.hpp"
 #ifdef __APPLE__
 #include <OpenGL/gl.h>
@@ -29,6 +30,8 @@
 #include <cmath>
 #include <cstdio>
 #include <future>
+#include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -541,7 +544,77 @@ void Editor::reset_history() {
   committed_        = document_;
   committed_serial_ = serialize_template(document_);
   saved_serial_     = committed_serial_;
+  saved_document_   = document_;
   dirty_            = false;
+}
+
+namespace {
+
+// Nom court d'un element pour le descriptif : debut de son texte, ou son genre
+std::string element_label(const TemplateElement &element) {
+  switch (element.kind) {
+    case ElementKind::Text: {
+      std::string text = std::get< TextElement >(element.content).text;
+      std::replace(text.begin(), text.end(), '\n', ' ');
+      return "texte « " + short_value(text, 24) + " »";
+    }
+    case ElementKind::QrCode: return "QR code";
+    case ElementKind::Image: return "image";
+    case ElementKind::Barcode: return "code-barres";
+  }
+  return "élément";
+}
+
+std::string element_serial(const TemplateElement &element) {
+  TemplateDocument alone;
+  alone.elements = { element };
+  return serialize_template(alone);
+}
+
+} // namespace
+
+std::vector< std::string > Editor::changes() const {
+  ChangeList list;
+  if (!dirty_)
+    return list.lines;
+  list.text("Nom du modèle", saved_document_.name, document_.name);
+  list.changed("Usage du modèle modifié", saved_document_.category != document_.category);
+  // format, type d'etiquette, sens : tout sauf le nom, l'usage et les elements
+  TemplateDocument before = saved_document_, after = document_;
+  before.elements.clear();
+  after.elements.clear();
+  after.name     = before.name;
+  after.category = before.category;
+  list.changed("Format ou type d'étiquette modifié", serialize_template(before) != serialize_template(after));
+  std::map< std::string, const TemplateElement * > old_elements;
+  for (const TemplateElement &element : saved_document_.elements)
+    old_elements[element.id] = &element;
+  std::set< std::string > kept;
+  for (const TemplateElement &element : document_.elements) {
+    const auto found = old_elements.find(element.id);
+    if (found == old_elements.end()) {
+      list.add("Ajout : " + element_label(element));
+      continue;
+    }
+    kept.insert(element.id);
+    if (element_serial(element) != element_serial(*found->second))
+      list.add("Modifié : " + element_label(element));
+  }
+  for (const TemplateElement &element : saved_document_.elements)
+    if (!kept.count(element.id))
+      list.add("Supprimé : " + element_label(element));
+  // seulement l'ordre des elements (premier plan) a change
+  if (list.lines.empty())
+    list.add("Ordre des éléments modifié");
+  return list.lines;
+}
+
+void Editor::discard_changes() {
+  document_         = saved_document_;
+  selected_element_ = -1;
+  preview_dirty_    = true;
+  refresh_placeholders();
+  reset_history();
 }
 
 // Appele a chaque image : une modification terminee (champ quitte, souris relachee) devient une etape
@@ -660,6 +733,7 @@ bool Editor::save_to(const std::string &name) {
   template_path_ = file;
   document_.path = file;
   saved_serial_  = serialize_template(document_);
+  saved_document_ = document_;
   dirty_         = false;
   message_       = "Modèle enregistré dans " + path.string();
   reload_templates();
@@ -806,7 +880,12 @@ void Editor::draw_unsaved_popup() {
   }
   if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     return;
-  ImGui::Text("Le modèle « %s » a été modifié.", document_.name.c_str());
+  ImGui::Text("Le modèle « %s » a été modifié :", document_.name.c_str());
+  const std::vector< std::string > lines = changes();
+  for (std::size_t index = 0; index < lines.size() && index < 8; ++index)
+    ImGui::BulletText("%s", lines[index].c_str());
+  if (lines.size() > 8)
+    ImGui::TextDisabled("… et %zu autres modifications.", lines.size() - 8);
   ImGui::TextUnformatted("Enregistrer les modifications avant de continuer ?");
   ImGui::Spacing();
   if (button(template_path_.empty() ? "Enregistrer sous..." : "Enregistrer") || enter_pressed()) {

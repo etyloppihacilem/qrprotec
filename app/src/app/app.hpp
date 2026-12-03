@@ -743,6 +743,10 @@ class App {
     // Fermeture par la croix, Ctrl+W, le menu ou le raccourci : demande d'abord quoi faire des modifications non
     // enregistrees de la fenetre (AppWindow::unsaved_changes)
     void        close_window(AppWindow &target);
+    // Reglages tels qu'enregistres dans le fichier (dernier write_settings) : la fenetre Reglages compare a ceux-ci
+    const AppSettings &saved_settings() const { return saved_settings_; }
+    bool               write_settings(std::string &error); // settings.save, puis saved_settings() a jour
+    void               discard_settings();                 // settings remis comme saved_settings()
     // Quitter un formulaire : `proceed` tout de suite s'il n'a rien de modifie, sinon apres la popup
     // « Modifications non enregistrées » (Enregistrer reussi, ou Ne pas enregistrer ; rien sur Annuler)
     void        leave_form(UnsavedChanges changes, std::function< void() > proceed);
@@ -898,6 +902,7 @@ class App {
     void draw_update_menu(bool dark_bar); // barre de menu : mise a jour prete a installer
     void window_menu_item(AppWindow &window);
     void draw_leave_modal(); // « Modifications non enregistrées » (leave_form)
+    AppSettings saved_settings_;
     struct LeaveForm {
         bool                    active  = false;
         bool                    opening = false; // OpenPopup a la prochaine image

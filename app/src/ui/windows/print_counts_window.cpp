@@ -11,6 +11,7 @@
 #include "../../core/paths.hpp"
 #include "../../core/plural.hpp"
 #include "../../core/template_io.hpp"
+#include "../unsaved.hpp"
 #include "../widgets.hpp"
 #include "imgui_stdlib.h"
 #include "windows.hpp"
@@ -654,13 +655,15 @@ class PrintCountsWindow final : public AppWindow {
     void draw_refs(App &app) {
       ImGui::Checkbox("Voir les références archivées", &show_archived_);
       ImGui::SameLine();
-      if (button("+ Nouvelle référence")) {
-        edit_            = Json::object();
-        edit_["kind"]    = "labels";
-        edit_["support"] = "direct";
-        edit_["per_box"] = 1;
-        price_.clear();
-      }
+      if (button("+ Nouvelle référence"))
+        app.leave_form(unsaved_parts(app, false), [this] {
+          edit_                 = Json::object();
+          edit_["kind"]         = "labels";
+          edit_["support"]      = "direct";
+          edit_["per_box"]      = 1;
+          ref_snapshot_pending_ = true;
+          price_.clear();
+        });
       const Json &refs = consumables_["refs"];
       if (ImGui::BeginTable("consumable_refs", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH,
                             ImVec2(0, edit_.is_null() ? 0.0f : ImGui::GetContentRegionAvail().y * 0.4f))) {
@@ -688,12 +691,14 @@ class PrintCountsWindow final : public AppWindow {
           if (archived)
             ImGui::PopStyleColor();
           ImGui::TableNextColumn();
-          if (small_button("Modifier")) {
-            edit_  = ref;
-            price_ = ref["box_price"].is_null() ? std::string() : euros(ref["box_price"]);
-            if (!price_.empty())
-              price_ = price_.substr(0, price_.find(' '));
-          }
+          if (small_button("Modifier"))
+            app.leave_form(unsaved_parts(app, false), [this, ref] {
+              edit_                 = ref;
+              ref_snapshot_pending_ = true;
+              price_ = ref["box_price"].is_null() ? std::string() : euros(ref["box_price"]);
+              if (!price_.empty())
+                price_ = price_.substr(0, price_.find(' '));
+            });
           ImGui::PopID();
         }
         ImGui::EndTable();
@@ -772,12 +777,9 @@ class PrintCountsWindow final : public AppWindow {
       ImGui::SetNextItemWidth(width);
       input_limited("prix d'une boîte (€, facultatif)", price_, 12, "ex. 57,00");
 
-      Json body = edit_;
-      std::string price = price_;
-      for (char &c : price)
-        if (c == ',')
-          c = '.';
-      body["box_price"] = price;
+      const Json body = ref_body();
+      if (std::exchange(ref_snapshot_pending_, false))
+        ref_saved_ = body; // reference telle qu'ouverte (valeurs par defaut des champs comprises)
       if (primary_button(creating ? "Ajouter la référence" : "Enregistrer")) {
         if (creating)
           send(app, "POST", "/api/consumables/refs/", body, "Référence ajoutée.", true);
@@ -797,6 +799,94 @@ class PrintCountsWindow final : public AppWindow {
       }
       if (button("Annuler##ref"))
         edit_ = Json();
+    }
+
+    // Reference du formulaire telle qu'envoyee (prix avec un point)
+    Json ref_body() const {
+      Json        body  = edit_;
+      std::string price = price_;
+      for (char &c : price)
+        if (c == ',')
+          c = '.';
+      body["box_price"] = price;
+      return body;
+    }
+
+    // Seuil d'alerte, saisie de stock (reception, inventaire), reference : ce qui n'est pas encore enregistre
+    UnsavedChanges unsaved_changes(App &app) override { return unsaved_parts(app, true); }
+
+    // stock : seuil d'alerte et saisie de stock aussi (sinon la reference seule, quand on en ouvre une autre)
+    UnsavedChanges unsaved_parts(App &app, bool stock) {
+      ChangeList              list;
+      std::vector< SaveStep > steps;
+      if (stock && consumables_.contains("alert_days") && alert_days_ != consumables_["alert_days"].integer()) {
+        list.number("Alerte « Commander » sous (jours de stock)", consumables_["alert_days"].integer(), alert_days_);
+        Json body;
+        body["alert_days"] = alert_days_;
+        steps.push_back([this, &app, body](SaveDone done) {
+          send(app, "PATCH", "/api/consumables/", body, "Seuil d'alerte enregistré.", false, std::move(done));
+        });
+      }
+      const Json *ref = find_ref(move_.ref);
+      if (stock && ref && (move_.boxes > 0 || move_.rolls > 0 || (move_.inventory && move_.loose > 0))) {
+        const bool  ribbon = (*ref)["kind"].str() == "ribbon";
+        std::string line   = (move_.inventory ? "Inventaire de " : "Réception de ") + (*ref)["name"].str() + " : "
+                         + nb(move_.boxes, "boîte") + ", "
+                         + nb(move_.rolls, ribbon ? "rouleau" : "bobine", ribbon ? "rouleaux" : "bobines");
+        if (move_.inventory && move_.loose > 0)
+          line += ribbon ? ", " + std::to_string(move_.loose) + " m en plus" : ", " + nb(move_.loose, "étiquette") + " en plus";
+        list.add(line);
+        Json body;
+        body["ref"]   = move_.ref;
+        body["kind"]  = move_.inventory ? "inventory" : "reception";
+        body["boxes"] = move_.boxes;
+        body["rolls"] = move_.rolls;
+        body["loose"] = move_.inventory ? move_.loose : 0;
+        const bool inventory = move_.inventory;
+        steps.push_back([this, &app, body, inventory](SaveDone done) {
+          send(app, "POST", "/api/consumables/moves/", body, inventory ? "Inventaire enregistré." : "Réception enregistrée.",
+               false, [this, done](bool ok) {
+                 if (ok)
+                   move_.boxes = move_.rolls = move_.loose = 0;
+                 done(ok);
+               });
+        });
+      }
+      if (!edit_.is_null() && !ref_snapshot_pending_) {
+        const Json body = ref_body();
+        if (body.dump() != ref_saved_.dump()) {
+          const bool creating = !edit_.contains("id");
+          ChangeList fields;
+          fields.json(ref_saved_, body,
+                      { { "name", "Nom" }, { "supplier", "Fournisseur" }, { "kind", "Bobines ou rubans" },
+                        { "width_mm", "Largeur (mm)" }, { "height_mm", "Hauteur (mm)" }, { "support", "Support" },
+                        { "per_roll", "Étiquettes par bobine" }, { "length_m", "Mètres par rouleau" },
+                        { "per_box", "Par boîte" }, { "box_price", "Prix d'une boîte" } });
+          const std::string what = creating ? "Nouvelle référence" : "Référence « " + ref_saved_["name"].str() + " »";
+          for (std::string &line : fields.lines)
+            list.add(what + ", " + line);
+          const std::string path = creating ? "/api/consumables/refs/"
+                                            : "/api/consumables/refs/" + std::to_string(edit_["id"].integer()) + "/";
+          steps.push_back([this, &app, body, creating, path](SaveDone done) {
+            send(app, creating ? "POST" : "PATCH", path, body, creating ? "Référence ajoutée." : "Référence enregistrée.",
+                 true, std::move(done));
+          });
+        }
+      }
+      UnsavedChanges unsaved;
+      unsaved.changes = std::move(list.lines);
+      if (unsaved.empty())
+        return unsaved;
+      unsaved.subject = "Les consommables de l'imprimante";
+      unsaved.save    = [steps](SaveDone done) { save_in_order(steps, std::move(done)); };
+      unsaved.discard = [this, stock] {
+        if (stock) {
+          alert_days_ = consumables_["alert_days"].integer(60);
+          move_.boxes = move_.rolls = move_.loose = 0;
+        }
+        edit_ = Json();
+      };
+      return unsaved;
     }
 
     void load_consumables(App &app) {
@@ -822,11 +912,13 @@ class PrintCountsWindow final : public AppWindow {
 
     // POST / PATCH qui renvoie le resume des consommables
     void send(App &app, const std::string &method, const std::string &path, const Json &body,
-              const std::string &done, bool close_form = false) {
+              const std::string &done, bool close_form = false, SaveDone finished = {}) {
       const int request = ++consumables_request_;
-      auto callback = [this, &app, request, done, close_form](const ApiResult &result) {
+      auto callback = [this, &app, request, done, close_form, finished](const ApiResult &result) {
         if (!result.ok) {
           app.notify(result.error, true);
+          if (finished)
+            finished(false);
           return;
         }
         if (close_form)
@@ -834,6 +926,8 @@ class PrintCountsWindow final : public AppWindow {
         app.notify(done);
         if (request == consumables_request_)
           apply_consumables(result.data);
+        if (finished)
+          finished(true);
       };
       if (method == "PATCH")
         app.api.patch(path, body, callback);
@@ -892,6 +986,8 @@ class PrintCountsWindow final : public AppWindow {
     int                      alert_days_          = 60;
     MoveForm                 move_;
     Json                     edit_; // reference en cours de creation ou de modification (null : aucune)
+    Json                     ref_saved_; // ref_body() a l'ouverture du formulaire : modifications reperees
+    bool                     ref_snapshot_pending_ = false; // ref_saved_ pris au prochain affichage du formulaire
     std::string              price_;
     bool                     show_archived_ = false;
     std::string              code_roll_; // QR d'un rouleau : rouleau du code et rouleau sur lequel il est imprime

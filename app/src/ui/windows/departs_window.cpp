@@ -8,6 +8,7 @@
 
 ##################################################################################################################### */
 
+#include "../unsaved.hpp"
 #include "../widgets.hpp"
 #include "../../core/plural.hpp"
 #include "windows.hpp"
@@ -78,6 +79,8 @@ class DepartsWindow final : public AppWindow {
       form_open_   = false;
       closed_open_ = false;
     }
+
+    UnsavedChanges unsaved_changes(App &app) override { return unsaved_form(app); }
 
     void draw(App &app) override {
       if (!app.logged_in()) {
@@ -216,6 +219,53 @@ class DepartsWindow final : public AppWindow {
       form_before_  = Json::array();
       form_plans_   = Json::array();
       load_options(app);
+      form_saved_   = form_json();
+    }
+
+    // Formulaire du depart, compare a celui de depart (vide, ou depart a modifier)
+    Json form_json() const {
+      Json body;
+      body["name"]   = form_name_;
+      body["note"]   = form_note_;
+      body["date"]   = form_date_;
+      body["urgent"] = form_urgent_;
+      Json members   = Json::array();
+      for (const Json &member : form_members_.items())
+        members.push_back(member["name"].str());
+      body["members"] = members;
+      Json plans      = Json::array();
+      for (const Json &plan : form_plans_.items())
+        plans.push_back(std::to_string(plan["quantity"].integer()) + " " + plan["name"].str());
+      body["plans"] = plans;
+      return body;
+    }
+
+    // Depart en creation ou en modification pas encore enregistre
+    UnsavedChanges unsaved_form(App &app) {
+      UnsavedChanges unsaved;
+      if (!form_open_ || form_json().dump() == form_saved_.dump())
+        return unsaved;
+      const Json now = form_json();
+      ChangeList list;
+      list.json(form_saved_, now, { { "name", "Nom" }, { "note", "Note" }, { "date", "Date du départ" },
+                                    { "urgent", "Départ urgent" } });
+      list.changed("Secouristes : " + std::to_string(now["members"].size()) + " au lieu de "
+                     + std::to_string(form_saved_["members"].size()),
+                   now["members"].dump() != form_saved_["members"].dump()
+                     && now["members"].size() != form_saved_["members"].size());
+      list.changed("Secouristes : modifications", now["members"].dump() != form_saved_["members"].dump()
+                                                    && now["members"].size() == form_saved_["members"].size());
+      list.changed("Matériel prévu : modifications", now["plans"].dump() != form_saved_["plans"].dump());
+      unsaved.changes    = std::move(list.lines);
+      unsaved.subject    = !form_id_.empty() ? "Le départ « " + form_saved_["name"].str() + " »"
+                         : form_planned_     ? std::string("Le départ prévu")
+                                             : std::string("Le nouveau départ");
+      unsaved.save_label = !form_id_.empty() ? "Enregistrer" : form_planned_ ? "Prévoir le départ" : "Créer le départ";
+      if (form_planned_ && date_iso(form_date_).empty())
+        unsaved.problem = "date du départ attendue en JJ/MM/AAAA.";
+      unsaved.save    = [this, &app](SaveDone done) { save_form(app, std::move(done)); };
+      unsaved.discard = [this] { form_open_ = false; };
+      return unsaved;
     }
 
     void edit_form(App &app) {
@@ -235,6 +285,7 @@ class DepartsWindow final : public AppWindow {
         row["quantity"] = plan["quantity"].integer();
         form_plans_.push_back(row);
       }
+      form_saved_ = form_json();
     }
 
     bool can_plan() const { return index_["can_plan"].boolean() || depart_["can_plan"].boolean(); }
@@ -356,9 +407,12 @@ class DepartsWindow final : public AppWindow {
         form_open_ = false;
     }
 
-    void save_form(App &app) {
-      if (busy_)
+    void save_form(App &app, SaveDone done = {}) {
+      if (busy_) {
+        if (done)
+          done(false);
         return;
+      }
       Json body;
       body["user"] = app.user_ref();
       body["name"] = form_name_;
@@ -369,6 +423,8 @@ class DepartsWindow final : public AppWindow {
         const std::string iso = date_iso(form_date_);
         if (iso.empty()) {
           app.notify("Date du départ : JJ/MM/AAAA", true);
+          if (done)
+            done(false);
           return;
         }
         body["date"] = iso;
@@ -408,10 +464,12 @@ class DepartsWindow final : public AppWindow {
       const bool        created = form_id_.empty();
       const bool        planned = form_planned_;
       const std::string path    = created ? "/api/departs/" : "/api/departs/" + url_encode(form_id_) + "/update/";
-      app.api.post(path, body, [this, &app, created, planned](const ApiResult &result) {
+      app.api.post(path, body, [this, &app, created, planned, done](const ApiResult &result) {
         busy_ = false;
         if (!result.ok) {
           app.notify("Départ : " + result.error, true);
+          if (done)
+            done(false);
           return;
         }
         form_open_ = false;
@@ -419,8 +477,10 @@ class DepartsWindow final : public AppWindow {
         depart_ = result.data;
         load(app);
         app.notify(!created ? "Départ modifié." : planned ? "Départ prévu." : "Départ créé : scannez ce que vous prenez.");
-        if (created && !planned)
+        if (created && !planned && !done) // depuis la popup (fenetre fermee...) : pas de mode scan
           start_scan(app);
+        if (done)
+          done(true);
       });
     }
 
@@ -1095,6 +1155,7 @@ class DepartsWindow final : public AppWindow {
     std::string form_name_;
     std::string form_note_;
     std::string form_date_; // JJ/MM/AAAA
+    Json        form_saved_; // form_json() a l'ouverture du formulaire : modifications reperees
     Json        form_members_ = Json::array();
     Json        form_before_  = Json::array();
     Json        form_plans_   = Json::array();

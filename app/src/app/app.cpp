@@ -159,6 +159,7 @@ App::App(Inateck &inateck_ref) : feedback(inateck_ref), inateck(inateck_ref) {
   });
   settings = AppSettings::defaults();
   settings.load();
+  saved_settings_ = settings; // tels que dans le fichier : modifications de la fenetre Reglages reperees
   set_code_prefix(settings.code_prefix); // etiquettes lues hors connexion : code de l'antenne vu en dernier
   set_public_base_url(settings.public_base_url); // apercu de l'editeur d'etiquettes avec les vraies URLs
   // envois de verif faits hors connexion avant un redemarrage : renvoyes au retour du reseau
@@ -237,13 +238,30 @@ void App::select_default_templates() {
     }
   }
   std::string error;
-  if (changed && !settings.save(error))
+  if (changed && !write_settings(error))
     notify(error, true);
+}
+
+bool App::write_settings(std::string &error) {
+  if (!settings.save(error))
+    return false;
+  saved_settings_ = settings;
+  return true;
+}
+
+// « Ne pas enregistrer » de la fenetre Reglages : reglages remis comme dans le fichier (disposition des fenetres gardee)
+void App::discard_settings() {
+  AppSettings restored    = saved_settings_;
+  restored.layout         = settings.layout;
+  restored.gestion_layout = settings.gestion_layout;
+  settings                = restored;
+  ImGui::GetStyle().FontSizeBase = settings.font_size;
+  apply_settings();
 }
 
 bool App::save_settings() {
   std::string error;
-  if (!settings.save(error)) {
+  if (!write_settings(error)) {
     notify(error, true);
     return false;
   }
@@ -274,7 +292,7 @@ void App::add_missing_label_types() {
   });
   settings.print.loaded_label_type = common->first;
   std::string error;
-  if (!settings.save(error))
+  if (!write_settings(error))
     notify(error, true);
   printer.set_loaded_label_type(common->first);
 }
@@ -282,7 +300,7 @@ void App::add_missing_label_types() {
 void App::set_loaded_label_type(const std::string &name) {
   settings.print.loaded_label_type = name;
   std::string error;
-  if (!settings.save(error))
+  if (!write_settings(error))
     notify(error, true);
   printer.set_loaded_label_type(name);
   notify(name.empty() ? "Étiquettes chargées : format libre (Réglages)." : "Étiquettes chargées : « " + name + " ».");

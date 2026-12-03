@@ -377,6 +377,11 @@ if(BUILD_TESTING)
     target_link_libraries(QRProtecCoreTest PRIVATE QRProtecCore)
     add_test(NAME QRProtecCoreTest COMMAND QRProtecCoreTest)
 
+    # descriptif de la popup « Modifications non enregistrées » (ui/unsaved.cpp)
+    add_executable(QRProtecUnsavedTest tests/unsaved_test.cpp src/ui/unsaved.cpp)
+    target_link_libraries(QRProtecUnsavedTest PRIVATE QRProtecCore)
+    add_test(NAME QRProtecUnsavedTest COMMAND QRProtecUnsavedTest)
+
     # lecteur de documentation du poste : Markdown, liens, arborescence, et les vraies pages de docs/
     add_executable(QRProtecMarkdownTest tests/markdown_test.cpp)
     target_link_libraries(QRProtecMarkdownTest PRIVATE QRProtecCore)
@@ -421,7 +426,7 @@ if(BUILD_TESTING)
     add_test(NAME QRProtecSdkJsonTest COMMAND QRProtecSdkJsonTest)
 
     # Les tests reposent sur assert() (parfois avec effets de bord) : le garder actif en Release
-    foreach(test_target QRProtecCoreTest QRProtecMarkdownTest QRProtecCodesTest QRProtecVerifScenariosTest QRProtecPrinterTest QRProtecHidClassifierTest QRProtecSdkJsonTest)
+    foreach(test_target QRProtecCoreTest QRProtecMarkdownTest QRProtecCodesTest QRProtecVerifScenariosTest QRProtecPrinterTest QRProtecHidClassifierTest QRProtecSdkJsonTest QRProtecUnsavedTest)
         target_compile_options(${test_target} PRIVATE -UNDEBUG)
     endforeach()
 endif()
