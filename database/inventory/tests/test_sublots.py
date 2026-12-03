@@ -137,7 +137,7 @@ class SealTests(ApiTestCase):
         self.assertTrue(body['lot']['verif_recommended'])
         self.assertEqual(body['lot']['restocked_count'], 0)
         self.assertEqual(ser.lot_state(body['lot'])['code'], 'opened')
-        self.assertEqual(ser.lot_state(body['lot'])['kind'], 'warn')
+        self.assertEqual(ser.lot_state(body['lot'])['kind'], 'bad')  # scelle ouvert : rouge
         sub_lot.refresh_from_db()
         self.assertTrue(sub_lot.verif_recommended)
         # un nouveau scan ne change rien, une vérif complète remet le lot au vert

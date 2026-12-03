@@ -964,6 +964,9 @@ LotStatus lot_status(const Json &lot) {
   // type a scelle obligatoire : rouge tant qu'un nouveau scelle n'est pas pose
   if (lot["seal_required"].boolean())
     return lot["verif_recommended"].boolean() ? LotStatus::SealOpened : LotStatus::MustSeal;
+  // scelle ouvert depuis la derniere vérif : rouge, un scelle ouvert ne peut pas etre utilise (serializers.seal_opened)
+  if (lot["seal_opened"].boolean())
+    return LotStatus::SealOpened;
   // materiel consomme en poste, note : orange, le rouge l'emporte (il exige une vérif complete)
   if (lot["restock_todo"].integer() > 0)
     return LotStatus::RestockTodo;
@@ -1030,7 +1033,7 @@ std::string lot_status_banner(const Json &lot) {
     case LotStatus::Recommended: {
       // sans reassort depuis la derniere verif : recommandee par l'ouverture du scelle (etiquette d'ouverture)
       if (lot["restocked_count"].integer() == 0 && !lot["back_from_list"].str().empty()) {
-        banner = "! VÉRIF COMPLÈTE RECOMMANDÉE – sorti avec la liste « " + lot["back_from_list"].str() + " »";
+        banner = "! VÉRIF COMPLÈTE RECOMMANDÉE – rentré du départ « " + lot["back_from_list"].str() + " »";
         if (const auto when = Date::parse(lot["restocked"].str()))
           banner += " le " + when->display();
         if (!lot["restocked_by"].str().empty())
@@ -1045,14 +1048,8 @@ std::string lot_status_banner(const Json &lot) {
           banner += " par " + lot["marked_used_by"].str();
         return banner;
       }
-      if (lot["restocked_count"].integer() == 0) {
-        banner = "! VÉRIF COMPLÈTE RECOMMANDÉE – scellé ouvert";
-        if (const auto when = Date::parse(lot["unsealed"].str()))
-          banner += " le " + when->display();
-        if (!lot["unsealed_by"].str().empty())
-          banner += " par " + lot["unsealed_by"].str();
-        return banner;
-      }
+      if (lot["restocked_count"].integer() == 0)
+        return "! VÉRIF COMPLÈTE RECOMMANDÉE";
       banner = "! VÉRIF COMPLÈTE RECOMMANDÉE – réassort";
       if (lot["restocked_count"].integer() > 0)
         banner += " de " + nb(lot["restocked_count"].integer(), "item");
@@ -1063,7 +1060,10 @@ std::string lot_status_banner(const Json &lot) {
       return banner;
     }
     case LotStatus::SealOpened: {
-      banner = "✘ SCELLÉ OUVERT – vérif complète puis nouveau scellé requis";
+      // type a scelle obligatoire : vérif complete puis nouveau scelle ; autre type : vérif complete (un scelle
+      // ouvert ne peut pas etre utilise, Hippolyte 2026-12-03)
+      banner = lot["seal_required"].boolean() ? "✘ SCELLÉ OUVERT – vérif complète puis nouveau scellé requis"
+                                              : "✘ SCELLÉ OUVERT – vérif complète requise avant de s'en servir";
       if (const auto when = Date::parse(lot["unsealed"].str()))
         banner += " (ouvert le " + when->display()
                   + (lot["unsealed_by"].str().empty() ? "" : " par " + lot["unsealed_by"].str()) + ")";

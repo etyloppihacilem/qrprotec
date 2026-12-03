@@ -252,3 +252,20 @@ class DepartTests(ApiTestCase):
         body = self.call('GET', f'/api/lots/{self.lot.id}/')[1]
         self.assertEqual(body['departure']['depart']['id'], depart['id'])
         self.assertFalse(body['departure']['depart']['out'])
+
+
+class SealOpenedTests(ApiTestCase):
+    """Un scelle ouvert ne peut pas etre utilise : rouge partout jusqu'a une vérif complete (Hippolyte, 2026-12-03)."""
+
+    def test_opened_seal_is_red(self) -> None:
+        items = self.create(self.compresses, self.today + timedelta(days=200), 2)
+        code, body = self.call('POST', f'/api/lots/{self.lot.id}/verif/', {'items': [item.iid for item in items],
+                                                                            'user': 'M001'})
+        self.assertEqual(code, 200, body)
+        services.seal_lot(Lots.objects.get(id=self.lot.id), 'M:M001', '42')
+        services.open_seal_with_label(Lots.objects.get(id=self.lot.id), 'M:M001')
+        state = self.call('GET', f'/api/lots/{self.lot.id}/')[1]['state']
+        self.assertEqual((state['kind'], state['code']), ('bad', 'opened'))
+        self.call('POST', f'/api/lots/{self.lot.id}/verif/', {'items': [item.iid for item in items], 'user': 'M001'})
+        state = self.call('GET', f'/api/lots/{self.lot.id}/')[1]['state']
+        self.assertEqual(state['kind'], 'ok')

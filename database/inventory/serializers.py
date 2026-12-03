@@ -403,7 +403,7 @@ STATE_LABELS = {
     'required': '✘ Vérif nécessaire',
     'restock': '⚠ Réassort à faire',
     'recommended': '⚠ Vérif recommandée, réassort',
-    'opened': '⚠ Vérif recommandée, scellé ouvert',
+    'opened': '✘ Scellé ouvert, vérif complète requise',
     'list_back': '⚠ Vérif recommandée, rentré de poste',
     'used': '⚠ Vérif recommandée, lot utilisé',
     'seal_opened': '✘ Scellé ouvert, vérif complète puis scellé requis',
@@ -435,16 +435,20 @@ def lot_state(data: dict[str, Any]) -> dict[str, str]:
     elif data.get('seal_required'):
         # type a scelle obligatoire : un lot ouvert est rouge, meme verifie, jusqu'a un nouveau scelle
         code = 'seal_opened' if data['verif_recommended'] else 'must_seal'
+    elif data.get('seal_opened'):
+        # scelle ouvert (etiquette d'ouverture, vérif, ajout ou retrait) : rouge, un scelle ouvert ne peut pas etre
+        # utilise (Hippolyte, 2026-12-03), jusqu'a la prochaine vérif complete ; un reassort ne suffit pas
+        code = 'opened'
     elif data.get('restock_todo'):
         # materiel consomme en poste, note (restock_notes) : orange, le rouge l'emporte (il exige une vérif complete)
         code = 'restock'
     elif data['verif_recommended']:
         # sans reassort depuis la derniere verif : recommandee par l'ouverture du scelle (etiquette d'ouverture)
         code = ('recommended' if data['restocked_count'] else 'list_back' if data.get('back_from_list')
-                else 'used' if data.get('marked_used') else 'opened')
+                else 'used' if data.get('marked_used') else 'recommended')
     else:
         code = 'verified'
-    kind = 'ok' if code in ('sealed', 'verified', 'optional') else 'warn' if code in ('restock', 'recommended', 'opened', 'list_back', 'used') else 'bad'
+    kind = 'ok' if code in ('sealed', 'verified', 'optional') else 'warn' if code in ('restock', 'recommended', 'list_back', 'used') else 'bad'
     label = STATE_LABELS[code]
     if code == 'sealed_expired' and data.get('outdated_count', data['expired_count']) < data['expired_count']:
         # pas (seulement) des perimes : items signales inutilisables, desactives... (meme texte que le web)
@@ -490,6 +494,14 @@ def replace_case(item: Items, today: date) -> str:
         if item.maintenance_late(kind, today) and not getattr(item.item_type, fields['usable']):
             return kind
     return 'disabled'
+
+
+def seal_opened(lot: Lots) -> bool:
+    """Scelle ouvert (etiquette d'ouverture, vérif, ajout ou retrait) et pas de vérif depuis : le lot ne peut pas
+    etre utilise tel quel (rouge, Hippolyte 2026-12-03). La vérif complete qui suit le remet en etat ; un nouveau
+    scelle aussi."""
+    return bool(lot.unsealed and not lot.is_sealed and lot.verif_recommended
+                and (lot.last_verif is None or lot.unsealed > lot.last_verif))
 
 
 def replace_cases(items: list[Items], today: date) -> list[dict[str, Any]]:
@@ -561,6 +573,9 @@ def _lot_core(lot: Lots, today: date, items: list[Items] | None = None, preload:
         'seal_number': lot.seal_number if lot.is_sealed else '',
         'unsealed': _date(lot.unsealed),
         'unsealed_by': _who(lot.unsealed_by),
+        # scelle ouvert depuis la derniere vérif : rouge jusqu'a une vérif complete (lot_state, memes regles au web
+        # et au poste)
+        'seal_opened': seal_opened(lot),
         # un lot scelle reste valide jusqu'a la premiere peremption de son contenu
         'valid_until': _date(min((item.pack.peremption for item in items if item.pack.peremption), default=None)),
         'created': _date(lot.created),
