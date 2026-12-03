@@ -12,6 +12,7 @@
 #include "../../core/plural.hpp"
 #include "../../core/search.hpp"
 #include "../unsaved.hpp"
+#include "../pile_link.hpp"
 #include "../widgets.hpp"
 #include "imgui_stdlib.h"
 #include "implot.h"
@@ -211,7 +212,7 @@ class InventoryWindow final : public AppWindow {
       search_status_     = 0;
       search_stock_only_ = false;
       search_lot_.clear();
-      search_scanned_ = false;
+      pile_.reset();
       selected_item_     = Json();
       selected_iids_.clear();
       select_anchor_.clear();
@@ -231,6 +232,7 @@ class InventoryWindow final : public AppWindow {
     }
 
     void draw(App &app) override {
+      pile_changed_ = pile_.sync(app, *this); // pile de scans : filtre « Pile », repere, dernier scan
       // onglet demande d'ailleurs (menu, bouton d'une autre fenetre) : seulement s'il est dans cette fenetre
       static const char *const kStockTabs[]     = { "stock", "projection", "orders", "transfers" };
       static const char *const kItemsTabs[]     = { "types", "items", "equipment", "packs" };
@@ -280,7 +282,7 @@ class InventoryWindow final : public AppWindow {
           search_type_.clear();
           search_status_         = 0;
           search_stock_only_     = false;
-          search_scanned_        = false;
+          pile_.set_filter(false);
           selected_item_         = Json::object();
           selected_item_["iid"] = iid; // choisi des que la recherche revient
           selected_iids_         = { iid };
@@ -725,10 +727,21 @@ class InventoryWindow final : public AppWindow {
       input_limited("##item_type_search", type_search_, 64, "Rechercher un type d'item (nom, code)…");
       ImGui::SameLine();
       ImGui::Checkbox("Types archivés", &show_archived_);
+      // pastille « Pile » : seulement les types des items scannes (avec leur parent)
+      pile_.chip(app, static_cast< int >(app.pile().types.size()), "les types d'items");
+      // dernier scan (niveau 3) : son type choisi, sauf modification en cours du type affiche
+      if (pile_.take_jump() && !app.pile().last_type.empty() && unsaved_type(app).empty())
+        for (const Json &item_type : app.catalog.item_types.items())
+          if (item_type["type"].str() == app.pile().last_type) {
+            edit_type(item_type);
+            scroll_type_ = app.pile().last_type;
+          }
       // Hierarchie : chaque type parent (is_group) suivi de ses sous-types, decales sous lui. Par nom, archives en
       // dernier, a chaque niveau. Un sous-type trouve par la recherche ramene son parent (pour le situer) ; un parent
       // trouve ramene tous ses sous-types. Un sous-type dont le parent est cache (archive) reste au premier niveau.
-      const auto matches = [this](const Json &item_type) {
+      const auto matches = [this, &app](const Json &item_type) {
+        if (pile_.filtering() && app.pile().type_count(item_type["type"].str()) == 0)
+          return false;
         return type_search_.empty() || search_matches(type_search_, item_type["name"].str())
             || search_matches(type_search_, item_type["type"].str());
       };
@@ -756,8 +769,10 @@ class InventoryWindow final : public AppWindow {
       for (const Json *root : roots) {
         std::vector< const Json * > subtypes = children[(*root)["type"].str()];
         std::sort(subtypes.begin(), subtypes.end(), by_name);
-        const bool root_matches = matches(*root);
-        if (!root_matches
+        // pile : un parent n'y est que par ses sous-types, qui restent seuls sous lui
+        const bool root_in      = matches(*root);
+        const bool root_matches = root_in && !pile_.filtering();
+        if (!root_in
             && std::none_of(subtypes.begin(), subtypes.end(), [&](const Json *t) { return matches(*t); }))
           continue;
         types.emplace_back(root, 0);
@@ -803,6 +818,16 @@ class InventoryWindow final : public AppWindow {
             ImGui::TextDisabled("└");
             ImGui::SameLine();
           }
+          if (scroll_type_ == code) { // dernier scan : amene au milieu de la liste
+            ImGui::SetScrollHereY(0.5f);
+            scroll_type_.clear();
+          }
+          // repere : items de la pile de ce type (un parent compte ceux de ses sous-types)
+          int in_pile = app.pile().type_count(code);
+          if (depth == 0)
+            for (const Json *subtype : children[code])
+              in_pile += app.pile().type_count((*subtype)["type"].str());
+          pile_mark(app, in_pile, "Items de ce type dans la pile de scans");
           ImGui::TextUnformatted(item_type["name"].str().c_str());
           ImGui::SameLine();
           ImGui::TextDisabled("%s%s%s", code.c_str(), archived ? " - archivé" : "",
@@ -1531,7 +1556,7 @@ class InventoryWindow final : public AppWindow {
         query += "&location=" + url_encode(search_lot_);
       else if (search_stock_only_)
         query += "&location=stock";
-      if (search_scanned_) {
+      if (pile_.filtering()) {
         scanned_query_ = scanned_iids(app);
         query += "&iids=" + url_encode(scanned_query_);
       }
@@ -1630,16 +1655,29 @@ class InventoryWindow final : public AppWindow {
       ImGui::BeginDisabled(!search_lot_.empty()); // un lot choisi : « En stock » ne compte plus
       changed |= ImGui::Checkbox("En stock", &search_stock_only_);
       ImGui::EndDisabled();
+      const std::size_t stack_count = app.pile().iids.size();
+      // pastille « Pile » : seulement les items de la pile de scans (la liste suit la pile)
+      changed |= pile_.chip(app, static_cast< int >(stack_count), "les items");
       ImGui::SameLine();
-      const std::size_t stack_count = app.stack.iids().size();
-      changed |= ImGui::Checkbox(("Scannés (" + std::to_string(stack_count) + ")###scanned").c_str(), &search_scanned_);
-      ImGui::SetItemTooltip("Seulement les items de la pile de scans (douchette ou saisie manuelle).");
-      ImGui::SameLine();
-      if (button("Rechercher") || changed)
+      if (button("Rechercher") || changed || pile_changed_)
         search(app);
-      // pile de scans changee pendant que le filtre est coche : la liste suit
-      else if (search_scanned_ && scanned_iids(app) != scanned_query_)
-        search(app);
+      // dernier scan (niveau 3) : sa ligne choisie et amenee au milieu, s'il est dans la liste ou qu'elle suit la pile
+      if (pile_.take_jump() && !app.pile().last_iid.empty()) {
+        const std::string iid = app.pile().last_iid;
+        bool              listed = pile_.filtering();
+        for (const Json &item : items_.items())
+          listed = listed || item["iid"].str() == iid;
+        if (listed) {
+          selected_iids_      = { iid };
+          select_anchor_      = iid;
+          scroll_to_selected_ = true;
+          sync_selected_item();
+          if (selected_item_.is_null()) { // pas encore revenu de la recherche : choisi a son retour
+            selected_item_        = Json::object();
+            selected_item_["iid"] = iid;
+          }
+        }
+      }
       ImGui::SameLine();
       ImGui::BeginDisabled(items_.size() == 0);
       if (button(("Tout sélectionner (" + std::to_string(items_.size()) + ")").c_str())) {
@@ -1649,8 +1687,8 @@ class InventoryWindow final : public AppWindow {
         sync_selected_item();
       }
       ImGui::EndDisabled();
-      if (search_scanned_ && stack_count == 0)
-        ImGui::TextDisabled("La pile de scans est vide : scannez des items pour les voir ici.");
+      if (pile_.filtering() && stack_count == 0)
+        ImGui::TextDisabled("La pile de scans ne contient pas d'item : scannez des items pour les voir ici.");
 
       // la liste prend la hauteur restante moins celle du bas (item choisi, actions avancees) mesuree a l'image
       // precedente : deplier les actions avancees retrecit la liste au lieu de faire defiler toute la fenetre.
@@ -1681,6 +1719,7 @@ class InventoryWindow final : public AppWindow {
           ImGui::TableNextColumn();
           // toute la ligne se choisit (les boutons de la derniere colonne restent cliquables)
           const bool is_selected = selected_iids_.count(iid) > 0;
+          pile_mark(app, app.pile().iids.count(iid) ? 1 : 0);
           if (ImGui::Selectable(iid.c_str(), is_selected,
                                 ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap))
             click_item(iid);
@@ -2162,9 +2201,18 @@ class InventoryWindow final : public AppWindow {
       ImGui::InputTextWithHint("##equipment_q", "Rechercher (type, iid, lieu)", &equipment_search_);
       ImGui::SameLine();
       ImGui::Checkbox("En retard ou dans les 30 jours", &equipment_soon_only_);
+      // pastille « Pile » : seulement le materiel scanne
+      int equipment_in_pile = 0;
+      for (const Json &item : equipment_["items"].items())
+        equipment_in_pile += app.pile().iids.count(item["iid"].str()) ? 1 : 0;
+      pile_.chip(app, equipment_in_pile, "le matériel");
       ImGui::SameLine();
       if (button(equipment_loading_ ? "Chargement..." : "Rafraîchir"))
         load_equipment(app);
+      // dernier scan (niveau 3) : choisi s'il est du materiel suivi
+      std::string jump_iid;
+      if (pile_.take_jump())
+        jump_iid = app.pile().last_iid;
 
       const float min_list = ImGui::GetTextLineHeightWithSpacing() * 6;
       const float list_h   = std::max(min_list, ImGui::GetContentRegionAvail().y - equipment_bottom_h_);
@@ -2202,6 +2250,9 @@ class InventoryWindow final : public AppWindow {
           }
           if (equipment_soon_only_ && !late && !soon)
             continue;
+          const bool in_pile = app.pile().iids.count(iid) > 0;
+          if (pile_.filtering() && !in_pile)
+            continue;
           ++shown;
           ImGui::TableNextRow();
           if (late)
@@ -2210,6 +2261,11 @@ class InventoryWindow final : public AppWindow {
             row_color(colors::grey, 0.3f);
           ImGui::TableNextColumn();
           ImGui::PushID(iid.c_str());
+          if (!jump_iid.empty() && jump_iid == iid) {
+            equipment_item_ = item;
+            ImGui::SetScrollHereY(0.5f);
+          }
+          pile_mark(app, in_pile ? 1 : 0);
           if (ImGui::Selectable(item["type_name"].str().c_str(), std::as_const(equipment_item_)["iid"].str() == iid,
                                 ImGuiSelectableFlags_SpanAllColumns))
             equipment_item_ = item;
@@ -2311,6 +2367,9 @@ class InventoryWindow final : public AppWindow {
       ImGui::SameLine();
       if (ImGui::Checkbox("Afficher les paquets déjà ouverts", &show_opened_))
         load_packs(app);
+      // pastille « Pile » : seulement les paquets scannes ; dernier paquet scanne amene au milieu
+      pile_.chip(app, static_cast< int >(app.pile().packs.size()), "les paquets");
+      const std::string jump_pack = pile_.take_jump() ? app.pile().last_pack : std::string();
       if (!ImGui::BeginTable("packs", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_ScrollY
                                              | ImGuiTableFlags_Resizable))
         return;
@@ -2327,8 +2386,14 @@ class InventoryWindow final : public AppWindow {
       ImGui::TableHeadersRow();
       for (const Json &pack : packs_.items()) {
         const std::string id = pack["id"].str();
+        const bool        in_pile = app.pile().packs.count(id) > 0;
+        if (pile_.filtering() && !in_pile)
+          continue;
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
+        if (!jump_pack.empty() && jump_pack == id)
+          ImGui::SetScrollHereY(0.5f);
+        pile_mark(app, in_pile ? 1 : 0, "Paquet scanné (pile de scans)");
         ImGui::TextUnformatted(id.c_str());
         ImGui::TableNextColumn();
         ImGui::Text("%d x %s", pack["count"].integer(), pack["type_name"].str().c_str());
@@ -2428,7 +2493,9 @@ class InventoryWindow final : public AppWindow {
     bool        search_stock_only_ = false;
     Json        items_ = Json::array();
     std::string search_lot_;             // lot (ou rangement) dont on veut les items, vide : tous
-    bool        search_scanned_ = false; // seulement les items de la pile de scans
+    std::string scroll_type_;            // type a amener au milieu de la liste (dernier scan)
+    PileLink    pile_;                   // pile de scans : filtre « Pile » (items, types, stock...), repere, dernier scan
+    bool        pile_changed_ = false;   // filtre ou pile changes a cette image : liste filtree a refaire
     std::string scanned_query_;          // iids de la pile envoyes a la derniere recherche
     float       items_bottom_h_ = 0.0f; // hauteur du bas de l'onglet Items, image precedente
     Json        selected_item_;          // seul item choisi (actions avancees), nul si plusieurs ou aucun
@@ -2472,6 +2539,11 @@ class InventoryWindow final : public AppWindow {
       ImGui::Checkbox("Sous le minimum uniquement", &only_low_);
       ImGui::SameLine();
       ImGui::Checkbox("Compter les lots", &include_lots_);
+      // pastille « Pile » : seulement les types des items scannes ; dernier scan : sa ligne amenee au milieu
+      pile_.chip(app, static_cast< int >(app.pile().types.size()), "les types");
+      if (pile_.take_jump())
+        scroll_type_ = app.pile().last_type;
+      ImGui::SameLine();
       help_marker("La barre compare les items non périmés au minimum du type. Par défaut seul le stock est compté : "
                   "items hors lots et items rangés dans un rangement du stock (armoire, tiroir : lots dont le type "
                   "est un rangement).");
@@ -2484,6 +2556,8 @@ class InventoryWindow final : public AppWindow {
     // filtre par nom, code ou description du type (ex: nom commercial d'un medicament generique)
     bool filter_matches(const App &app, const Json &row) const {
       const std::string type = row["type"].str();
+      if (pile_.filtering() && app.pile().type_count(type) == 0)
+        return false;
       return search_matches(filter_, row["name"].str() + " " + type + " " + app.catalog.item_type_description(type));
     }
 
@@ -2520,13 +2594,17 @@ class InventoryWindow final : public AppWindow {
           continue;
         if (only_low_ && quantity >= minimum && (quantity > 0 || minimum == 0))
           continue;
-        (minimum <= 0 && filter_.empty() ? zero : shown).push_back(row_ptr);
+        // type de la pile : jamais replie (son repere doit se voir)
+        (minimum <= 0 && filter_.empty() && !pile_.filtering() && app.pile().type_count(row["type"].str()) == 0
+             ? zero
+             : shown)
+          .push_back(row_ptr);
       }
       for (const Json *row_ptr : shown)
-        draw_current_row(*row_ptr);
+        draw_current_row(app, *row_ptr);
       if (zero_fold_row(zero.size(), 7))
         for (const Json *row_ptr : zero)
-          draw_current_row(*row_ptr);
+          draw_current_row(app, *row_ptr);
       ImGui::EndTable();
     }
 
@@ -2548,11 +2626,16 @@ class InventoryWindow final : public AppWindow {
       return zero_open_;
     }
 
-    void draw_current_row(const Json &row) {
+    void draw_current_row(const App &app, const Json &row) {
       const int quantity = count(row);
       const int minimum  = row["min_quantity"].integer();
       ImGui::TableNextRow();
       ImGui::TableNextColumn();
+      if (!scroll_type_.empty() && scroll_type_ == row["type"].str()) {
+        ImGui::SetScrollHereY(0.5f);
+        scroll_type_.clear();
+      }
+      pile_mark(app, app.pile().type_count(row["type"].str()), "Items de ce type dans la pile de scans");
       ImGui::TextUnformatted(stock_name(row).c_str());
       ImGui::TextDisabled("%s", row["type"].str().c_str());
       ImGui::TableNextColumn();
