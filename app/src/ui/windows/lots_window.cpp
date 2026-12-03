@@ -8,6 +8,7 @@
 
 ##################################################################################################################### */
 
+#include "../pile_link.hpp"
 #include "../widgets.hpp"
 #include "../../core/codes.hpp"
 #include "../../core/plural.hpp"
@@ -58,11 +59,13 @@ class LotsWindow final : public AppWindow {
       mode_            = Mode::List;
       wide_            = false;
       panel_->reset();
+      pile_.reset();
     }
 
     UnsavedChanges unsaved_changes(App &app) override { return unsaved(app); }
 
     void draw(App &app) override {
+      pile_.sync(app, *this); // pile de scans : filtre « Pile », reperes, lot du dernier item
       // liste rechargee (Rafraichir, rafraichissement automatique, fin de verif...) : la fiche affichee est relue
       // aussi, sans etre videe (onglet actif et saisie gardes)
       if (seen_lots_version_ != app.catalog.lots_version) {
@@ -92,6 +95,17 @@ class LotsWindow final : public AppWindow {
       ImGui::Checkbox("Seulement les lots à traiter", &only_problems_);
       ImGui::SameLine();
       ImGui::Checkbox("Afficher les rangements du stock", &show_storage_);
+      // pastille « Pile » : seulement les lots ou sont ranges les items scannes (et les lots au-dessus) et le lot cible
+      int pile_lots = static_cast< int >(app.pile().lots.size());
+      if (!app.pile().target_lot.empty() && !app.pile().lots.count(app.pile().target_lot))
+        ++pile_lots;
+      pile_.chip(app, pile_lots, "les lots où sont rangés les items scannés");
+      // dernier scan (niveau 3) : le lot de l'item choisi si aucune fiche n'est ouverte, sinon amene au milieu
+      if (pile_.take_jump() && !app.pile().last_lot.empty()) {
+        scroll_lot_ = app.pile().last_lot;
+        if (selected_.empty() && mode_ == Mode::List)
+          select(app, scroll_lot_);
+      }
       if (app.catalog.loading_lots) {
         ImGui::SameLine();
         ImGui::TextDisabled("chargement...");
@@ -219,11 +233,24 @@ class LotsWindow final : public AppWindow {
           continue;
         if (only_problems_ && ok && soon == 0 && revisions == 0 && disinfections == 0)
           continue;
+        const int  in_pile = app.pile().lot_count(id);
+        const bool target  = app.pile().target_lot == id;
+        if (pile_.filtering() && in_pile == 0 && !target)
+          continue;
         ImGui::TableNextRow();
         // vert = verifie et complet, rouge sinon (incomplet, perimes, jamais verifie)
         row_color(color, ok ? 0.22f : 0.30f);
         ImGui::TableNextColumn();
         ImGui::Indent(depth * 18.0f + 1.0f);
+        if (scroll_lot_ == id) { // lot du dernier item scanne : amene au milieu
+          ImGui::SetScrollHereY(0.5f);
+          scroll_lot_.clear();
+        }
+        if (target && in_pile == 0)
+          pile_mark(app, 1, "Lot cible : étiquette clé scannée (pile de scans)");
+        else
+          pile_mark(app, in_pile, target ? "Lot cible (étiquette clé) et items de la pile de scans rangés dedans"
+                                         : "Items de la pile de scans rangés dans ce lot (ou ses sous-lots)");
         const std::string label = (depth > 0 ? "└ " : "") + name + "##" + id;
         if (ImGui::Selectable(label.c_str(), selected_ == id, ImGuiSelectableFlags_SpanAllColumns)) {
           if (selected_ == id)
@@ -896,6 +923,7 @@ class LotsWindow final : public AppWindow {
                        item["type_name"].str() + " (" + item["iid"].str() + ")" };
           ImGui::PopID();
           ImGui::SameLine();
+          pile_mark(app, app.pile().iids.count(item["iid"].str()) ? 1 : 0);
           ImGui::TextUnformatted(item["type_name"].str().c_str());
           if (item["disabled"].boolean()) {
             ImGui::SameLine();
@@ -1144,6 +1172,8 @@ class LotsWindow final : public AppWindow {
     bool        show_storage_  = false;
     int         seen_privileged_ = -1;
     std::string selected_;
+    PileLink    pile_;       // pile de scans : filtre « Pile », reperes, lot du dernier item
+    std::string scroll_lot_; // lot a amener au milieu de la liste (dernier scan)
     int         seen_lots_version_ = -1;
     bool        confirm_used_      = false; // « Marquer ce lot comme utilisé » : confirmation affichee
     bool        confirm_stop_[2]   = { false, false }; // onglet Entretien : « Plus de révision / désinfection »
