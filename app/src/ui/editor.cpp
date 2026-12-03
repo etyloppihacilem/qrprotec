@@ -527,8 +527,25 @@ void Editor::draw_label_types() {
   ImGui::EndTable();
 }
 
+void Editor::show_scanned_item(const Parameters &values, const std::string &label) {
+  if (values == scanned_values_)
+    return;
+  scanned_values_ = values;
+  scanned_label_  = label;
+  preview_dirty_  = true;
+}
+
 void Editor::rebuild_preview() {
-  preview_ = render_template(document_);
+  if (!scanned_values_.empty() && document_.category == TemplateCategory::Item) {
+    // item scanne : ses valeurs par-dessus celles d'apercu, sur une copie (le modele ne change pas)
+    TemplateDocument shown = document_;
+    for (const auto &[name, value] : scanned_values_)
+      if (name != "titre")
+        shown.parameters[name] = value;
+    preview_ = render_template(shown);
+  } else {
+    preview_ = render_template(document_);
+  }
   upload_texture(preview_, texture_, false);
   texture_width_  = preview_.width;
   texture_height_ = preview_.height;
@@ -1836,6 +1853,13 @@ void Editor::draw_document_properties() {
   ImGui::SeparatorText("Valeurs d'aperçu");
   ImGui::TextDisabled("Remplacent les placeholders dans l'aperçu ;\nà l'impression, ce sont les vraies valeurs.\n"
                       "Les URLs et iid courts suivent ceux du serveur\n(code de l'antenne compris) : le QR a la taille du vrai.");
+  if (!scanned_values_.empty() && document_.category == TemplateCategory::Item) {
+    ImGui::TextColored(ImVec4(0.14f, 0.39f, 0.70f, 1.0f), "● Aperçu avec %s", scanned_label_.c_str());
+    ImGui::SetItemTooltip("Dernier item scanné (pile de scans) : ses vraies valeurs remplacent celles ci-dessous "
+                          "dans l'aperçu seulement.");
+    if (small_button("Revenir aux valeurs d'exemple"))
+      show_scanned_item({}, "");
+  }
   ImGui::PushID("parameters"); // un parametre peut porter le meme nom qu'un element
   for (const std::string &placeholder : placeholder_names_) {
     ImGui::BeginDisabled(placeholder == "titre");

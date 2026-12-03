@@ -247,8 +247,28 @@ void App::open_revision(const Json &item, const std::string &kind) {
       revision_.tasks.push_back(task.str());
     revision_.checked.assign(revision_.tasks.size(), 0);
     revision_.next_due     = add_months(today(), revision_.months).display();
+    if (revision_series_total_ > 1)
+      revision_.series = std::to_string(revision_series_total_ - static_cast< int >(revision_series_.size())) + "/"
+                       + std::to_string(revision_series_total_);
     revision_.open_pending = true;
   }, false);
+}
+
+void App::open_revision_series(std::vector< Json > items, const std::string &kind) {
+  revision_series_       = std::move(items);
+  revision_series_kind_  = kind;
+  revision_series_total_ = static_cast< int >(revision_series_.size());
+  next_revision_in_series();
+}
+
+void App::next_revision_in_series() {
+  if (revision_series_.empty()) {
+    revision_series_total_ = 0;
+    return;
+  }
+  const Json item = revision_series_.front();
+  revision_series_.erase(revision_series_.begin());
+  open_revision(item, revision_series_kind_);
 }
 
 void App::draw_revision_modal() {
@@ -260,7 +280,8 @@ void App::draw_revision_modal() {
   }
   const ImGuiViewport *viewport = ImGui::GetMainViewport();
   ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-  const std::string title = revision_.label + "###revision"; // meme id : « Révision » ou « Désinfection »
+  // meme id : « Révision » ou « Désinfection » (et « 2/5 » pendant une serie)
+  const std::string title = revision_.label + (revision_.series.empty() ? "" : " " + revision_.series) + "###revision";
   if (!ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     return;
   if (revision_.iid.empty() && revision_.lot.empty()) { // enregistree ou annulee
@@ -320,8 +341,11 @@ void App::draw_revision_modal() {
     send_revision();
   ImGui::EndDisabled();
   ImGui::SameLine();
-  if (button("Annuler", ImVec2(-1, 0)) || (!revision_.busy && escape_pressed())) {
+  if (button(revision_series_.empty() ? "Annuler" : "Arrêter la série", ImVec2(-1, 0))
+      || (!revision_.busy && escape_pressed())) {
     revision_ = RevisionPrompt{};
+    revision_series_.clear(); // serie arretee
+    revision_series_total_ = 0;
     ImGui::CloseCurrentPopup();
   }
   ImGui::EndPopup();
@@ -372,6 +396,7 @@ void App::send_revision() {
     notify(result.data["type_name"].str() + " : " + label + " enregistrée, prochaine le "
            + display_date(result.data[kind + "_due"]) + ".");
     after_maintenance(iid);
+    next_revision_in_series(); // serie : l'item suivant
   });
 }
 

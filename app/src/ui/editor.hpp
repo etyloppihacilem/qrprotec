@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../core/placeholders.hpp"
 #include "../core/template.hpp"
 #include "../render/raster.hpp"
 #include "../printer/printer.hpp"
@@ -39,6 +40,9 @@ public:
     // Modeles choisis dans les Reglages pour chaque usage (id de categorie -> fichier .qr), signales dans le
     // navigateur d'etiquettes
     void set_selected_templates(const std::map< std::string, std::string > &selected) { selected_templates_ = selected; }
+    // Apercu d'un modele d'item avec les vraies valeurs d'un item scanne (pile de scans), sans toucher aux valeurs
+    // d'apercu du modele (ni a son etat « modifie ») ; values vides : retour aux valeurs d'exemple
+    void show_scanned_item(const Parameters &values, const std::string &label);
 
     // Modifications non enregistrees du modele ouvert (fenetre fermee : popup de l'application)
     bool                       modified() const { return dirty_; }
@@ -49,6 +53,9 @@ public:
     void                       discard_changes(); // modele remis tel qu'enregistre (ou neuf)
 
 private:
+    Parameters  scanned_values_; // item scanne montre dans l'apercu (modeles d'item seulement)
+    std::string scanned_label_;
+
     struct PrintResult {
         bool success = false;
         std::string error;
