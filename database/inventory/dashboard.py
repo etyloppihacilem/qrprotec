@@ -43,12 +43,12 @@ from . import serializers as ser
 from .idendity import SOURCE_VERIFIED
 from .journal import pl, plural
 from .models import (
-    Checklist, ChecklistStatus, ItemMovement, Items, ItemStatus, Lots, MovementKind, Operation, OperationKind,
+    Depart, DepartStage, ItemMovement, Items, ItemStatus, Lots, MovementKind, Operation, OperationKind,
     ProblemReport, ReportResolution, ReportStatus, RestockNote, Secouristes, Verifs, VerifItem, VerifResult,
     qrprotec_setting,
 )
 from .reports import target_name
-from .tasks import LIST_RETURN_DAYS
+from .tasks import DEPART_LATE_HOURS
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -624,34 +624,37 @@ def _reports_section(start: datetime, keys: list[str]) -> dict[str, Any]:
 
 
 def _lists_section(start: datetime, keys: list[str]) -> dict[str, Any]:
-    part = section('lists', '🎒', 'Listes et départs', 'Listes de matériel sorties pour des postes de secours, lots '
-                   'marqués utilisés.', 'lists')
-    lists = list(Checklist.objects.filter(is_template=False, validated__gte=start).values_list(
-        'validated', 'returned', 'status'))
-    part['tiles'].append(tile(len(lists), pl(len(lists), 'liste sortie', 'listes sorties'), 'sur 12 mois'))
-    since = timezone.now() - timedelta(days=LIST_RETURN_DAYS)
-    out = Checklist.objects.filter(is_template=False, status=ChecklistStatus.VALIDATED, validated__lt=since).count()
+    part = section('lists', '🎒', 'Départs en poste', 'Départs en poste de secours, lots marqués utilisés.', 'depart')
+    departs = list(Depart.objects.filter(left__gte=start).values_list('left', 'closed', 'urgent'))
+    part['tiles'].append(tile(len(departs), pl(len(departs), 'départ', 'départs'), 'sur 12 mois'))
+    urgent = sum(1 for row in departs if row[2])
+    if urgent:
+        part['tiles'].append(tile(urgent, pl(urgent, 'départ urgent', 'départs urgents'), 'sur 12 mois'))
+    late = timedelta(hours=DEPART_LATE_HOURS)
+    since = timezone.now() - late
+    out = Depart.objects.filter(stage__in=(DepartStage.OUT, DepartStage.BACK), left__lt=since).count()
     if out:
-        part['tiles'].append(tile(out, pl(out, 'liste pas rentrée', 'listes pas rentrées'),
-                                  f"sorties depuis plus de {plural(LIST_RETURN_DAYS, 'jour')}", 'warn'))
-        part['lines'].append(line(f"{plural(out, 'liste')} {pl(out, 'sortie')} depuis plus de "
-                                  f"{plural(LIST_RETURN_DAYS, 'jour')} sans retour : le matériel n'est pas revenu.", 'warn'))
+        part['tiles'].append(tile(out, pl(out, 'départ pas clos', 'départs pas clos'),
+                                  f'partis depuis plus de {DEPART_LATE_HOURS} h', 'warn'))
+        part['lines'].append(line(f"{plural(out, 'départ')} {pl(out, 'parti')} depuis plus de {DEPART_LATE_HOURS} h "
+                                  "sans être clos : retour, réassort et rangement à vérifier.", 'warn'))
+    unverified = Depart.objects.filter(left__gte=start, lots__unverified=True).distinct().count()
+    if unverified:
+        part['tiles'].append(tile(unverified, pl(unverified, 'départ sans toutes ses vérifs',
+                                                 'départs sans toutes leurs vérifs'), 'sur 12 mois', 'warn'))
     used = list(Operation.objects.filter(kind=OperationKind.LOT_USED, at__gte=start, cancelled_by__isnull=True)
                 .values_list('at', flat=True))
     if used:
         part['tiles'].append(tile(len(used), pl(len(used), 'lot marqué utilisé', 'lots marqués utilisés'),
                                   'bouton de la fiche'))
-    due = [row for row in lists if row[0] < since]
-    back = sum(1 for row in due if row[1] is not None and row[1] - row[0] <= timedelta(days=LIST_RETURN_DAYS))
-    returned = percent(back, len(due))
-    score(part, 'Listes', returned, f"listes sorties rentrées (retour scanné) dans les {plural(LIST_RETURN_DAYS, 'jour')}",
-          [f"{back} sur {len(due)} {pl(len(due), 'liste')} {pl(back, 'rentrée')} à temps"] if due
-          else ['pas encore de liste sortie'])
-    templates = Checklist.objects.filter(is_template=True).count()
-    if templates:
-        part['tiles'].append(tile(templates, pl(templates, 'modèle de liste', 'modèles de liste')))
-    part['charts'].append(chart('Listes sorties par mois', keys, [
-        ('Listes', by_month(keys, [row[0] for row in lists]), BLUE),
+    due = [row for row in departs if row[0] < since]
+    back = sum(1 for row in due if row[1] is not None and row[1] - row[0] <= late)
+    closed = percent(back, len(due))
+    score(part, 'Départs', closed, f'départs clos dans les {DEPART_LATE_HOURS} h après être partis',
+          [f"{back} sur {len(due)} {pl(len(due), 'départ')} {pl(back, 'clos', 'clos')} à temps"] if due
+          else ['pas encore de départ'])
+    part['charts'].append(chart('Départs par mois', keys, [
+        ('Départs', by_month(keys, [row[0] for row in departs]), BLUE),
         ('Lots marqués utilisés', by_month(keys, used), ORANGE)]))
     return part
 

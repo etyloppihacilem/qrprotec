@@ -12,7 +12,7 @@
 imprimer, pour les reafficher a l'ecran et les scanner a la douchette.
 
 Items (QR de l'URL, QR reduit ou code-barres de l'iid court, version taches), lots (etiquette publique, etiquette
-cle, scelle et etiquette d'ouverture du scelle en cours), paquets scelles et listes de materiel. Jamais les badges
+cle, scelle et etiquette d'ouverture du scelle en cours), paquets scelles. Jamais les badges
 ni les liens de deblocage de PIN : ce sont des identifiants de personnes. Les secouristes sont listes (nom court)
 pour leur creer a la demande un QR code de connexion temporaire (views.debug_temp_login), jamais leur badge.
 """
@@ -26,7 +26,7 @@ from django.utils import timezone
 from . import serializers as ser
 from . import services
 from .idendity import short_names
-from .models import Checklist, Items, LabelStyle, Lots, Role, SealedPacks, Secouristes, lot_code, pack_code
+from .models import Items, LabelStyle, Lots, Role, SealedPacks, Secouristes, lot_code, pack_code
 from .models import item_code as printed_iid
 
 
@@ -143,12 +143,5 @@ def catalog() -> dict[str, Any]:
             'opened': pack.opened is not None,
             'code': ser.public_url('pack', id=pack_code(pack.id)),
         } for pack in SealedPacks.objects.select_related('item_type').order_by('opened', '-created')],
-        'lists': [{
-            'id': checklist.id,
-            'name': checklist.name,
-            'status': checklist.status,
-            'template': checklist.is_template,
-            'code': ser.public_url('liste', id=checklist.id),
-        } for checklist in Checklist.objects.order_by('is_template', '-updated')],
         'users': rescuers(),
     }

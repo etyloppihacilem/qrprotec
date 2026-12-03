@@ -53,7 +53,7 @@ from inventory.middleware import (RoleWSGIHandler, authenticate_front, local_acc
                                   remote_client_address)
 from inventory.live import hub as live_hub
 from inventory.print_live import hub as print_hub
-from inventory import restock_notes
+from inventory import departs, restock_notes
 from inventory.restock_notes import hub as notes_hub
 from inventory.remote_scanner import RECEIVE_TIMEOUT, WebSocket, accept_key, hub
 
@@ -343,6 +343,8 @@ class Command(BaseCommand):
             threads.append(thread)
         # ordre du materiel le plus utilise de chaque lot (« Noter le réassort ») : au demarrage puis chaque jour
         threading.Thread(target=restock_notes.usage_loop, daemon=True, name='restock-usage').start()
+        # departs en poste partis et pas clos depuis 24 h : une notification au TECH (departs.check_late)
+        departs.start_late_loop()
         if scheme == 'https':
             self.stdout.write("Certificat auto-signe : acceptez l'avertissement du navigateur a la premiere visite.")
         try:

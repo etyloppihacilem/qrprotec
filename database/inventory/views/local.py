@@ -78,6 +78,7 @@ def _create_item_type(request: Request, data: dict[str, Any], code: str, name: s
         disinfection_usable=bool(data.get('disinfection_usable', True)),
         lost_object=bool(data.get('lost_object', False)),
         web_search_hidden=bool(data.get('web_search_hidden', False)),
+        depart_show=parse_depart_show(data.get('depart_show')),
     )
     if any(key in data for key in ('is_group', 'unit', 'group', 'fills', 'default_subtype')):
         apply_units(item_type, data)
@@ -123,6 +124,8 @@ def item_type_detail(request: Request, type_code: str) -> Response:
             item_type.lost_object = bool(data['lost_object'])
         if 'web_search_hidden' in data:
             item_type.web_search_hidden = bool(data['web_search_hidden'])
+        if 'depart_show' in data:
+            item_type.depart_show = parse_depart_show(data['depart_show'])
         check_tear_off_tasks(item_type.tear_off, item_type.tasks)
         if 'physical' in data and bool(data['physical']) != item_type.physical:
             if not data['physical'] and ItemsPacks.objects.filter(item_type=item_type).exists():
@@ -192,10 +195,11 @@ ITEM_TYPE_FIELDS = {
     'archived': 'archivage', 'is_group': 'type parent', 'unit': 'unité', 'group': 'sous-type de', 'fills': 'unités remplies',
     'default_subtype': 'sous-type par défaut', 'lost_object': 'message objet perdu',
     'web_search_hidden': 'masqué des recherches du web',
+    'depart_show': 'au départ',
 }
 LOT_TYPE_FIELDS = {'name': 'nom', 'description': 'description', 'storage': 'rangement', 'unique': 'lot unique',
                    'seal_required': 'scellé obligatoire', 'archived': 'archivage', 'referentiel': 'référentiel',
-                   'part_of': 'rangement de'}
+                   'part_of': 'rangement de', 'depart_show': 'au départ', 'depart_no_scan': 'pris sans scanner au départ'}
 
 
 def apply_referentiel(lot_type: LotType, data: dict[str, Any]) -> None:
@@ -714,6 +718,8 @@ def lot_types(request: Request) -> Response:
         lot_type = LotType(
             type='', name=name, description=str(data.get('description', '')), created_by=identity,
             storage=storage, unique=unique, seal_required=bool(data.get('seal_required', False)),
+            depart_show=parse_depart_show(data.get('depart_show')),
+            depart_no_scan=bool(data.get('depart_no_scan', False)),
         )
         apply_referentiel(lot_type, data)
         lot_type.type = code
@@ -768,6 +774,10 @@ def lot_type_detail(request: Request, type_code: str) -> Response:
             lot_type.description = str(data['description'])
         if 'seal_required' in data:
             lot_type.seal_required = bool(data['seal_required'])
+        if 'depart_show' in data:
+            lot_type.depart_show = parse_depart_show(data['depart_show'])
+        if 'depart_no_scan' in data:
+            lot_type.depart_no_scan = bool(data['depart_no_scan'])
         if 'referentiel' in data or 'part_of' in data:
             apply_referentiel(lot_type, data)
         storage = bool(data.get('storage', lot_type.storage))
@@ -1488,6 +1498,8 @@ def lot_update(request: Request, lot_id: str) -> Response:
         lot.optional_periodic = False  # vérif periodique : seulement un sous-lot facultatif
     if 'hidden_in_verif' in data:
         lot.hidden_in_verif = bool(data['hidden_in_verif'])
+    if 'depart_show' in data:
+        lot.depart_show = parse_depart_show(data['depart_show'], allow_default=True)
     if lot.optional and 'optional' in data or lot.optional and 'parent' in data:
         check_optional_lot(lot)
     if 'active' in data:
@@ -1528,6 +1540,9 @@ def lot_update(request: Request, lot_id: str) -> Response:
                        else 'facultatif sans échéance')
     if 'hidden_in_verif' in data:
         changes.append('caché dans la vérif en cascade' if lot.hidden_in_verif else 'affiché dans la vérif en cascade')
+    if 'depart_show' in data:
+        changes.append('au départ : ' + (DepartShow(lot.depart_show).label.lower() if lot.depart_show
+                                         else 'comme son type'))
     if 'spare' in data:
         changes.append('sac de rechange' if lot.spare else 'pas un sac de rechange')
     if 'active' in data:
@@ -1867,6 +1882,19 @@ def guest_cards(request: Request) -> Response:
             row['badge_url'] = ser.public_url('badge', m=card.matricule, key=card.new_key)
             rows.append(row)
     return Response({'cards': rows}, status=status.HTTP_201_CREATED)
+
+
+def parse_depart_show(value: Any, allow_default: bool = False) -> str:
+    """« Au départ » d'un type de lot, d'un type d'item ou d'un lot : mis en avant, normal ou masque ; '' (un lot
+    seulement) : comme son type."""
+    text = str(value or '')
+    if allow_default and not text:
+        return ''
+    if not text:
+        return DepartShow.NORMAL
+    if text not in DepartShow.values:
+        raise ApiError('« Au départ » : featured, normal ou hidden attendu')
+    return text
 
 
 def parse_fonction(value: str) -> str:

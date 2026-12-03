@@ -31,7 +31,7 @@ from .. import idendity
 from .. import lot_sheet
 from .. import services
 from ..models import (
-    ABSENCE_KINDS, ConsumableMove, ConsumableRef, PrintCount, PrintCountBatch, Checklist, ChecklistStatus, FrontKey, ItemMovement, ItemStatus, Items, ItemsPacks, ItemType,
+    ABSENCE_KINDS, ConsumableMove, ConsumableRef, PrintCount, PrintCountBatch, FrontKey, ItemMovement, ItemStatus, Items, ItemsPacks, ItemType,
     LotRequirements, Lots, LotType, MovementKind, Operation, OperationKind, Secouristes, STOCK_LOT_TYPE, VerifItem, Verifs,
     compact_iid, expand_iid,
 )

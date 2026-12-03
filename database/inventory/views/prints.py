@@ -20,7 +20,7 @@ from .public import *  # noqa: F401,F403
 from .local import *  # noqa: F401,F403
 from .notif_settings import *  # noqa: F401,F403
 from .douchette import *  # noqa: F401,F403
-from .lists import *  # noqa: F401,F403
+from .departs import *  # noqa: F401,F403
 
 if TYPE_CHECKING:
     from rest_framework.request import Request

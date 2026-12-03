@@ -77,7 +77,6 @@ public_patterns = [
     path('lots/<str:lot_id>/restock/', views.lot_restock),
     path('lots/<str:lot_id>/maintenance/', views.lot_maintenance),  # revision, desinfection du lot lui-meme (gestion)
     path('lots/<str:lot_id>/disinfection/', views.lot_disinfection),  # idem, desinfection (fronts d'avant)
-    path('lots/<str:lot_id>/return/', views.lot_return),
     path('lots/<str:lot_id>/slots/<str:action>/', views.lot_slot_action),
     path('packs/<str:pack_id>/', views.sealed_pack_detail),
     path('packs/<str:pack_id>/send-labels/', views.sealed_pack_send_labels),  # web : ouvrir, etiquettes au poste
@@ -89,13 +88,12 @@ public_patterns = [
     path('push/test/', views.push_test),
     path('push/devices/', views.push_devices),
     path('push/devices/<int:device_id>/', views.push_device),
-    path('checklists/', views.checklists_create),
-    path('checklists/list/', views.checklists_list),
-    path('checklists/options/', views.checklists_options),
-    path('checklists/departure/', views.checklists_departure),
-    path('checklists/users/', views.checklists_users),
-    path('checklists/<str:checklist_id>/', views.checklist_action),
-    path('checklists/<str:checklist_id>/<str:action>/', views.checklist_action),
+    path('departs/', views.departs_create),
+    path('departs/list/', views.departs_list),
+    path('departs/options/', views.departs_options),
+    path('departs/users/', views.departs_users),
+    path('departs/<str:depart_id>/', views.depart_action),
+    path('departs/<str:depart_id>/<str:action>/', views.depart_action),
     path('reports/', views.reports_create),
     path('reports/list/', views.reports_list),
     path('reports/<int:report_id>/', views.report_update),

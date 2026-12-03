@@ -20,11 +20,11 @@ Les peremptions des 30 jours ne sont pas des taches (choix d'Hippolyte, 2026-11-
 items une fois perimes, pendant la verif du lot rouge. Seuls comptent ce qu'elles demandent au TECH : une commande
 (categorie orders) ou un echange pour utiliser plus tot ce qui va perimer (transfers). Elles sont dans les evenements
 a venir (`events`, onglet « À venir » de la Gestion de la TECH, separe des taches, 2026-11-17) avec les revisions, les
-desinfections, les listes de materiel prevues et les etiquettes cles et badges qui expirent, dans l'ordre des dates.
+desinfections, les departs prevus et les etiquettes cles et badges qui expirent, dans l'ordre des dates.
 
 Chaque tache : {category, level ('bad' rouge, 'warn' orange, 'info'), title, detail, date, lot, item, report, link}.
 `link` dit ou la traiter : 'lot' (fiche du lot), 'item' (fiche de l'item), 'count' (compteur du stock d'un item
-compte, `type`), 'reports', 'forecast', 'lists', 'users',
+compte, `type`), 'reports', 'forecast', 'depart' (ecran des departs), 'users',
 'inventory', 'lot_admin', 'label_prints' (fenetres du poste ou pages du web), 'consumables' (poste seulement).
 """
 
@@ -50,7 +50,7 @@ from . import storage_checks
 from .idendity import format_identity_verified, identity_name
 from .journal import plural
 from .models import (
-    MAINTENANCE, Checklist, ChecklistStatus, ItemMovement, Items, ItemStatus, Lots, MovementKind, ProblemReport,
+    MAINTENANCE, Depart, DepartStage, ItemMovement, Items, ItemStatus, Lots, MovementKind, ProblemReport,
     ReportStatus,
     STOCK_LOT_TYPE, Secouristes, ServerSettings, StockOrder, Verifs, lot_keys_expire, qrprotec_setting,
 )
@@ -80,7 +80,7 @@ CATEGORIES = [
 ]
 ORDER_WINDOW_DAYS = 30
 REVISION_WINDOW_DAYS = 30
-LIST_RETURN_DAYS = 2  # liste sortie depuis plus longtemps : retour a faire
+DEPART_LATE_HOURS = 24  # depart parti et pas clos depuis plus longtemps : retour a verifier (departs.LATE_HOURS)
 LEVEL_ORDER = {'bad': 0, 'warn': 1, 'info': 2}
 SEAL_ORDER = {'seal_opened': 0, 'must_seal': 1}
 INVALID_ORDER = {'unusable': 0, 'sealed_expired': 1, 'incomplete': 2, 'never': 3}
@@ -491,14 +491,14 @@ def _periodic_tasks(today: date) -> list[dict[str, Any]]:
                           f"{plural(len(expired_items), 'item périmé, inutilisable ou désactivé', 'items périmés, inutilisables ou désactivés')} : "
                           f'{summary}',
                           None, 'inventory', sort=(1, 0)))
-    # listes de materiel sorties et pas rentrees
-    since = timezone.now() - timedelta(days=LIST_RETURN_DAYS)
-    for checklist in Checklist.objects.filter(is_template=False, status=ChecklistStatus.VALIDATED,
-                                              validated__lte=since).order_by('validated'):
-        tasks.append(task('periodic', 'info', f'Retour de la liste « {checklist.name} »',
-                          f'sortie le {_day(checklist.validated)} par {identity_name(checklist.validated_by)} : '
-                          'rescanner ce qui rentre puis clôturer le retour', checklist.validated, 'lists',
-                          sort=(1, checklist.validated.timestamp())))
+    # departs en poste partis et pas clos depuis 24 h (rares departs de plusieurs jours : jamais clos tout seuls)
+    since = timezone.now() - timedelta(hours=DEPART_LATE_HOURS)
+    for depart in Depart.objects.filter(stage__in=(DepartStage.OUT, DepartStage.BACK),
+                                        left__lte=since).order_by('left'):
+        tasks.append(task('periodic', 'warn', f'Départ pas clos : « {depart.name} »',
+                          f'parti le {_day(depart.left)} par {identity_name(depart.left_by)} : retour, réassort et '
+                          'rangement à vérifier, puis clore le départ', depart.left, 'depart',
+                          sort=(1, depart.left.timestamp())))
     # materiel non consommable retire d'un lot, ni dans un lot ni en stock
     loose = list(Items.objects.select_related('pack__item_type').filter(status=ItemStatus.LOOSE))
     if loose:
@@ -588,7 +588,7 @@ EVENT_KINDS = {
     'revision': 'Révision',
     'disinfection': 'Désinfection',
     'expiry': 'Péremption',
-    'list': 'Liste de matériel',
+    'depart': 'Départ prévu',
     'lot_key': 'Étiquette clé',
     'badge': 'Badge',
     'order': 'Commande',
@@ -699,14 +699,12 @@ def _expiry_groups(rows: list[dict[str, Any]], today: date, days: int) -> list[d
 
 
 def _list_events(today: date, days: int) -> list[Any]:
-    """Listes de materiel a preparer, datees dans l'horizon (depart ou evenement prevu)."""
-    lists = (Checklist.objects.select_related('owner')
-             .filter(is_template=False, status=ChecklistStatus.DRAFT, date__gte=today,
-                     date__lte=today + timedelta(days=days)).order_by('date', 'name'))
-    return [event('list', checklist.date, today, f'« {checklist.name} »',
-                  'à préparer · par ' + identity_name(format_identity_verified(checklist.owner_id)), 'info', 'lists',
-                  checklist=checklist.id)
-            for checklist in lists]
+    """Departs prevus par un chef, dates dans l'horizon."""
+    departs = (Depart.objects.filter(stage=DepartStage.PLANNED, date__gte=today,
+                                     date__lte=today + timedelta(days=days)).order_by('date', 'name'))
+    return [event('depart', depart.date, today, f'« {depart.name} »',
+                  'départ prévu · par ' + identity_name(depart.created_by), 'info', 'depart', depart=depart.id)
+            for depart in departs]
 
 
 def _expiry_key_events(today: date, days: int) -> list[dict[str, Any]]:
@@ -774,7 +772,7 @@ def _count_events(today: date, days: int) -> list[dict[str, Any]]:
 
 def events(today: date | None = None, days: int = EVENTS_DAYS) -> dict[str, Any]:
     """Evenements a venir sur `days` jours, separes des taches : revisions et desinfections (en retard d'abord),
-    listes de materiel prevues, etiquettes cles et badges qui expirent, commandes recommandees. Un evenement par
+    departs prevus, etiquettes cles et badges qui expirent, commandes recommandees. Un evenement par
     ligne, par date croissante (le retard en tete) ; a date egale, le plus grave d'abord. Pas les cartes d'invites : ce ne sont pas des
     echeances (onglet Cartes d'invités des Utilisateurs).
     groups : a la fin, replies, les peremptions par mois (« Péremptions de décembre : 34 »)."""

@@ -100,6 +100,7 @@ def item_type_dict(item_type: ItemType) -> dict[str, Any]:
         'lost_object': item_type.lost_object,
         # jamais propose par les barres de recherche du web (liste de materiel, reassort note, etiquettes demandees)
         'web_search_hidden': item_type.web_search_hidden,
+        'depart_show': item_type.depart_show,  # « Au départ » : mis en avant, normal ou masque (departs.py)
     }
 
 
@@ -359,6 +360,8 @@ def lot_type_dict(lot_type: LotType) -> dict[str, Any]:
         'unique': lot_type.unique,
         'seal_required': lot_type.seal_required,
         'archived': lot_type.archived,
+        'depart_show': lot_type.depart_show,        # « Au départ » (departs.py)
+        'depart_no_scan': lot_type.depart_no_scan,  # pris sans scanner au départ (VPS)
         'lot': lot.id if lot else '',
         'lot_count': lot_type.lots_set.count(),
         'locations': list(lot_type.locations or []),
@@ -401,7 +404,7 @@ STATE_LABELS = {
     'restock': '⚠ Réassort à faire',
     'recommended': '⚠ Vérif recommandée, réassort',
     'opened': '⚠ Vérif recommandée, scellé ouvert',
-    'list_back': '⚠ Vérif recommandée, sorti avec une liste',
+    'list_back': '⚠ Vérif recommandée, rentré de poste',
     'used': '⚠ Vérif recommandée, lot utilisé',
     'seal_opened': '✘ Scellé ouvert, vérif complète puis scellé requis',
     'must_seal': '✘ Vérifié, doit être scellé',
@@ -551,6 +554,7 @@ def _lot_core(lot: Lots, today: date, items: list[Items] | None = None, preload:
         'hide_type': lot.hide_type,  # web : pas de type sous le nom hors de la fiche (le nom le dit deja)
         'spare': lot.spare,  # sac de rechange (rangement libre, voir Lots.spare)
         'hidden_in_verif': lot.hidden_in_verif,  # case de la gestion (effet reel : 'hidden' des descendants)
+        'depart_show': lot.depart_show,  # « Au départ » propre au lot, '' : comme son type (departs.py)
         'is_sealed': lot.is_sealed,
         'sealed': _date(lot.sealed) if lot.is_sealed else None,
         'sealed_by': _who(lot.sealed_by) if lot.is_sealed else '',

@@ -29,7 +29,7 @@ from django.utils import timezone
 from django.core.management.base import BaseCommand
 
 from inventory.models import (
-    Checklist, ChecklistScan, ChecklistStatus, ItemMovement, Items, ItemStatus, Lots, Operation, OperationChange, OperationKind,
+    Depart, DepartItem, DepartStage, ItemMovement, Items, ItemStatus, Lots, Operation, OperationChange, OperationKind,
     ProblemReport, ReportStatus, SealedPacks, VerifItem, Verifs, qrprotec_setting,
 )
 
@@ -54,8 +54,7 @@ def purge(years: int, now: datetime | None = None, dry_run: bool = False) -> dic
     changes = OperationChange.objects.filter(at__lt=cutoff)  # ecritures gardees pour annuler (undo.py)
     reports = ProblemReport.objects.filter(status=ReportStatus.RESOLVED).filter(
         Q(resolved__lt=cutoff) | Q(resolved__isnull=True, created__lt=cutoff))
-    checklists = Checklist.objects.filter(is_template=False).filter(
-        Q(status=ChecklistStatus.RETURNED, updated__lt=cutoff) | Q(status=ChecklistStatus.DRAFT, updated__lt=cutoff))
+    departs = Depart.objects.filter(stage=DepartStage.CLOSED, updated__lt=cutoff)
 
     def old_items() -> QuerySet[Items]:
         """Items hors circulation depuis la retention, sans reference restante (a evaluer apres les purges)."""
@@ -63,7 +62,7 @@ def purge(years: int, now: datetime | None = None, dry_run: bool = False) -> dic
                 .filter(Q(deleted__isnull=True) | Q(deleted__lt=cutoff))
                 .exclude(Exists(VerifItem.objects.filter(item=OuterRef('pk'))))
                 .exclude(Exists(ProblemReport.objects.filter(item=OuterRef('pk'))))
-                .exclude(Exists(ChecklistScan.objects.filter(item=OuterRef('pk')))))
+                .exclude(Exists(DepartItem.objects.filter(item=OuterRef('pk')))))
 
     def old_packs() -> QuerySet[SealedPacks]:
         return (SealedPacks.objects.filter(opened__lt=cutoff)
@@ -73,13 +72,13 @@ def purge(years: int, now: datetime | None = None, dry_run: bool = False) -> dic
     if dry_run:
         # approximation : les items references seulement par l'historique purge ne sont pas comptes
         return {'verifs': verifs.count(), 'mouvements': moves.count(), 'operations': operations.count(),
-                'signalements': reports.count(), 'listes': checklists.count(), 'items': old_items().count(),
+                'signalements': reports.count(), 'départs': departs.count(), 'items': old_items().count(),
                 'paquets': old_packs().count(), 'écritures annulables': changes.count()}
     with transaction.atomic():
         counts = {'verifs': verifs.delete()[1].get('inventory.Verifs', 0),
                   'mouvements': moves.delete()[0], 'operations': operations.delete()[0],
                   'signalements': reports.delete()[0],
-                  'listes': checklists.delete()[1].get('inventory.Checklist', 0)}
+                  'départs': departs.delete()[1].get('inventory.Depart', 0)}
         counts['items'] = old_items().delete()[1].get('inventory.Items', 0)
         counts['paquets'] = old_packs().delete()[0]
         counts['écritures annulables'] = changes.delete()[0]
