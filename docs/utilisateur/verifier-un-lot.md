@@ -57,7 +57,7 @@ Tout se fait sans souris :
 
 | Touche | Effet |
 |---|---|
-| `F1` à `F4` | Pile de scans, Lots, Listes de matériel, Téléphone-douchette |
+| `F1` à `F4` | Pile de scans, Lots, Départs, Téléphone-douchette |
 | `F5` à `F12` | mode gestion (rôle gestion ou admin) : Gestion de la TECH, Stock, Items, Types de lots, Réception, Éditeur d'étiquettes (admin), Signalements, Réglages (admin) |
 | `Ctrl+G` | passer du mode normal au mode gestion, et inversement (rôle gestion ou admin) |
 | `Ctrl+K` | « Aller à… » : un lot, un type, un item, une fenêtre ou une action |
@@ -150,13 +150,10 @@ L'adresse du site (ou le scan de votre carte avec l'appareil photo) ouvre la **p
   confirmer que ses équipiers ont fait leur vérif. Badge demandé. Une vérif faite sans réseau est
   datée à l'heure de ses scans ; l'heure où le serveur l'a reçue est donnée à côté (« 📶 Faite hors
   connexion · reçue par le serveur le … »).
-- **Départ** (pour un poste de secours) : onglet **Ma liste**, les listes de matériel qui vous sont
-  attribuées et pas encore rentrées (touchez-la pour scanner le matériel demandé) ; onglet **Lots**, tous
-  les lots avec une barre de recherche (nom, type) : **cochez tout ce que vous prenez**, puis « Partir avec N
-  lots » crée votre liste de départ, où vous scannez l'étiquette de chaque lot (un sous-lot part avec son lot ;
-  un lot déjà pris par une autre liste ou rangé pour de bon dans un autre lot ne se coche pas ; la flèche ›
-  ouvre la fiche). Sans liste attribuée, la page s'ouvre sur l'onglet Lots.
-- **Listes de matériel**, puis en larges boutons **Signalements**, **État des lots** (tous les lots et leur état ; toucher un lot l'ouvre) et tout en bas **Gestion de la TECH** (tâches, état des stocks, prévisions) : rôles gestion et admin (badge demandé, grisé pour les autres).
+- **Départ**, en grand sur la deuxième ligne (pour un poste de secours) : les départs en cours, en
+  direct, et **Créer un départ**. Un départ suit six étapes (matériel, vérifs, réassort, départ, réassort
+  noté en poste, retour) et se fait à plusieurs : voir [Départs en poste](gerer-le-stock.md#départs-en-poste).
+- En larges boutons de même taille **État des lots** (tous les lots et leur état ; toucher un lot l'ouvre) et **Signalements**, puis tout en bas **Gestion de la TECH** (tâches, état des stocks, prévisions) : rôles gestion et admin (badge demandé, grisé pour les autres).
 - ⚙ : vos réglages, une fois connecté : **code PIN** (le choisir, le changer avec l'ancien, ou le
   supprimer s'il n'est pas obligatoire : jamais pour un admin, ni quand le TECH l'a imposé ; case
   **Demander à chaque connexion** : décochée, le code ne sert qu'à se connecter sans badge), puis
@@ -345,8 +342,8 @@ les téléphones et au poste.
 - **Vérif en cours** : la fiche du lot l'indique (« Vérif en cours (Jeanne) »). Pendant ce temps, pas
   de réassort ni de note : la vérif s'en charge. Une vérif incomplète remplace la liste par ce qui
   manque vraiment ; une vérif complète la vide.
-- **Retour de poste** : la liste de matériel rentrée montre une étape **Réassort** qui reprend la liste
-  de chaque lot pris, avec **Faire le réassort** pour chacun.
+- **Retour de poste** : l'étape **Retour** du départ reprend la liste de réassort de chaque lot pris,
+  avec **Faire le réassort** pour chacun.
 - Les réassorts apparaissent dans **Vérifs récentes**, avec leur résumé.
 
 La gestion et les admins ont aussi **Vérif nécessaire** sur la fiche : le lot passe rouge jusqu'à une

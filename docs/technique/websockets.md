@@ -502,7 +502,10 @@ libre) est testé avec le téléphone-douchette.
 poste) s'y abonne sans s'identifier et ne fait que recevoir.
 
 - `{"type":"changed","lots":[...]}` : la liste de réassort de ces lots a changé (envoyé après le
-  commit) ; le client relit la fiche ouverte, la liste des lots, la liste de matériel ouverte.
+  commit) ; le client relit la fiche ouverte, la liste des lots, le départ ouvert.
+- `{"type":"departs","ids":[...]}` : ces départs en poste ont changé (création, lot ou matériel pris,
+  vérif, départ, retour, clôture) ; web et poste relisent la liste des départs et le départ ouvert. C'est
+  ce qui permet de faire tout le parcours de départ à plusieurs en même temps.
 - `{"type":"verifs","verifs":[{"lots":[...],"who":"Jeanne"}]}` : vérifs en cours (`LiveHub.verifying`,
   à chaque `broadcast`), sans les écrans de réassort (`state.restock`) ; envoyé aussi à la connexion.
   Les clients en déduisent « Vérif en cours » sur la fiche ; hors connexion, ils se fient à

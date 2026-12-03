@@ -667,7 +667,7 @@ disposition par défaut des fenêtres, signal de mauvais scan.
   temps restant avant la fermeture de la session (délai réglable). « Nouveau QR code » et « Fermer la
   session » sont dans la même fenêtre.
 - **Clavier** : tout se fait sans souris. Chaque fenêtre a sa touche de fonction : `F1` Pile de scans,
-  `F2` Lots, `F3` Listes de matériel, `F4` Téléphone-douchette (la Vérif s'ouvre d'elle-même au scan d'un lot), puis en
+  `F2` Lots, `F3` Départs, `F4` Téléphone-douchette (la Vérif s'ouvre d'elle-même au scan d'un lot), puis en
   mode gestion `F5` Gestion de la TECH, `F6` Stock, `F7` Items, `F8` Types de lots, `F9` Réception, `F10` Éditeur
   d'étiquettes, `F11` Signalements, `F12` Réglages. `Ctrl+K` ouvre « Aller à… » : un lot, un type, un item, une
   fenêtre ou une action. `Ctrl+G` passe du mode normal au mode gestion et inversement (rôles gestion et admin). La touche d'une fenêtre déjà au premier plan la ferme.
