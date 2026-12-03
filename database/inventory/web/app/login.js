@@ -91,10 +91,9 @@ function logout(message, { local = false } = {}) {
   save();
   live.identity();
   state.reports = null;
-  lists.index = null;
-  lists.list = null;
-  Object.assign(depart, { lists: null, tab: 'lots' });
-  if (inHome() && ['live', 'stock', 'reports', 'lists'].includes(state.homePage)) showHome('menu', false);
+  stopDepartScan();
+  Object.assign(depart, { index: null, id: '', data: null, form: null, options: null });
+  if (inHome() && ['live', 'stock', 'reports'].includes(state.homePage)) showHome('menu', false);
   else if (settingsOpen()) renderSettings(); // reglages ouverts : sections des connectes masquees
   render();
 }
@@ -122,7 +121,7 @@ $('#home-user').addEventListener('click', async () => {
 
 // La fleche du haut ramene toujours a l'accueil, jamais a la page precedente (Hippolyte, 2026-11-10) : l'historique
 // repasserait par chaque liste ouverte (meme supprimee). Pour revenir en arriere, « ← Toutes les listes » et autres.
-$('#home-back').addEventListener('click', () => { lists.id = ''; lists.list = null; showHome('menu'); });
+$('#home-back').addEventListener('click', () => { depart.id = ''; depart.data = null; depart.form = null; showHome('menu'); });
 $('#go-home').addEventListener('click', (event) => { event.stopPropagation(); showHome('menu'); });
 document.querySelectorAll('.tile').forEach((tile) => tile.addEventListener('click', () => {
   const page = tile.dataset.go;
@@ -130,15 +129,13 @@ document.querySelectorAll('.tile').forEach((tile) => tile.addEventListener('clic
   if (page === 'live' && !state.user) { openReader('live'); toast('Scannez votre badge pour suivre les vérifs.'); return; }
   if (page === 'stock' && !state.user) { openReader('stock'); toast('Scannez votre badge pour voir les stocks.'); return; }
   if (page === 'reports' && !state.user) { openReader('reports'); toast('Scannez votre badge pour suivre les signalements.'); return; }
-  if (page === 'lists') { lists.id = ''; lists.list = null; }
-  if (page === 'lists' && !state.user) { openReader('lists'); toast('Scannez votre badge pour voir les listes de matériel.'); return; }
+  if (page === 'depart') { depart.id = ''; depart.data = null; depart.form = null; }
+  if (page === 'depart' && !state.user) { openReader('depart'); toast('Scannez votre badge pour voir les départs.'); return; }
   if (page === 'stock' && !canSeeStock()) { toast("La gestion de la TECH est réservée aux rôles gestion et admin.", true); return; }
   showHome(page);
 }));
 // bouton retour du telephone : l'adresse dit quoi afficher (fiche d'un lot ou d'un item, lecteur, page de l'accueil)
 window.addEventListener('popstate', () => {
-  // editeur de liste ouvert : le retour arriere le ferme (comme « ← Toutes les listes »), la page sous lui revient
-  listEditorPopped();
   const route = location.pathname.replace(/\/+$/, '').split('/').pop();
   const { params } = labelParams(route, location.search);  // ids sans le code de l'antenne
   if (route === 'verif' && params.get('lot')) { openFiche('lot', params.get('lot'), { push: false }); return; }
@@ -148,9 +145,10 @@ window.addEventListener('popstate', () => {
   }
   if ((route === 'item' || route === 'task') && expandIid(params.get('id'))) { openFiche('item', expandIid(params.get('id')), { push: false }); return; }
   if (route === 'pack' && params.get('id')) { openFiche('pack', params.get('id'), { key: params.get('o') || '', push: false }); return; }
-  if (route === 'liste' && params.get('id')) { closeFiche(); openList(params.get('id'), false); return; }
   closeFiche();
-  lists.id = '';
+  const departId = new URLSearchParams(location.search).get('depart') || '';
+  if (depart.id !== departId) { stopDepartScan(); depart.id = departId; depart.data = null; }
+  depart.form = null;
   const page = route === 'verif' ? 'scan' : pageFromHash(location.hash);
   if (page === 'scan') enterScanner(true, false);
   else showHome(page, false);
@@ -266,10 +264,7 @@ function renderHomePage() {
   const posteQr = $('#home-poste-qr');
   posteQr.hidden = typeof posteQrAllowed !== 'function' || !posteQrAllowed();
   if (!posteQr.hidden && !posteQr.firstChild) posteQr.append(icon('qr'));
-  // tuiles masquees selon le role (sans connexion tout reste, chacun peut se connecter) : un secouriste n'a ni les
-  // Listes de matériel (les siennes sont dans « Départ ») ni la Gestion de la TECH, un chef pas la Gestion de la TECH
-  const role = state.user && state.user.role;
-  $('#tile-lists').hidden = role === 'normal';
+  // tuile de la Gestion de la TECH masquee sans le role (sans connexion tout reste, chacun peut se connecter)
   const stockTile = $('#tile-stock');
   stockTile.hidden = !!state.user && !canSeeStock();
   $('#tile-stock-sub').textContent = !state.user ? 'Connexion requise' : state.tasks ? (state.tasks.count ? `${nb(state.tasks.count, 'tâche')} à faire` : 'Rien à faire')
@@ -287,7 +282,6 @@ function renderHomePage() {
   if (page === 'lots') renderLotsPage();
   if (page === 'live') renderLive();
   if (page === 'reports') renderReports();
-  if (page === 'lists') renderListsPage();
   if (page === 'depart') renderDepartPage();
   if (page === 'debug') renderDebugPage();
   if (page === 'stats') renderFunStats();
@@ -364,7 +358,7 @@ function lotRows(rerender, pick = null) {
           top ? 'lot global' : '', lot.is_sealed ? '' : `vérif${top ? ' la plus ancienne' : ''} : ` + (verif ? fmtDateTime(verif) : 'jamais')]
           .filter(Boolean).join(' · ')),
         lot.is_sealed ? el('div', { class: 'sub' }, sealedUntil(lot)) : null,
-        lot.out_with ? el('div', { class: 'sub out-with', title: `Liste « ${lot.out_with} »` }, '🚑 En poste') : null,
+        lot.out_with ? el('div', { class: 'sub out-with', title: `Départ « ${lot.out_with} »` }, '🚑 En poste') : null,
         note ? el('div', { class: 'sub pick-note' }, note) : null),
       el('span', { class: 'lot-state ' + status.kind }, stateBadge(status.kind), stateWord(lot, status, top)),
       pick ? el('button', { type: 'button', class: 'pick-fiche', title: 'Ouvrir la fiche du lot', 'aria-label': 'Ouvrir la fiche du lot',

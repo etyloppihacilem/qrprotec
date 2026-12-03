@@ -81,6 +81,8 @@ class DepartTests(ApiTestCase):
         code, body = self.act(depart, 'close')
         self.assertEqual(code, 200, body)
         self.assertEqual(body['stage'], 'closed')
+        self.assertEqual(body['lots'][0]['id'], self.lot.id)  # les lots du depart, pas ecrases par le resume
+        self.assertEqual(body['closed_summary']['lots'][0], self.lot.name)
         lot = Lots.objects.get(id=self.lot.id)
         self.assertTrue(lot.verif_recommended)
         self.assertEqual(lot.back_from_list, depart['name'])

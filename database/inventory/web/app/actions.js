@@ -199,7 +199,7 @@ async function validate(partial = false, auto = false, forced = false) {
     forgetLot(report ? 'Vérif enregistrée. Scannez un item ou l\'étiquette d\'un lot pour en commencer une autre.'
       : `✔ Vérif de ${name} gardée sur ce téléphone (hors connexion) : elle sera envoyée dès le retour du réseau.`);
     loadLots();
-    backToList();
+    backToDepart();
   } catch (e) {
     identityRefused(e);
     if (team || auto) live.unvalidate();
@@ -504,20 +504,21 @@ function finishCascade(report = null, message = '') {
   resetCascade();
   forgetLot(message || `Vérif de ${name} terminée : ${nb(done, 'lot validé', 'lots validés')}` + (left ? `, ${nb(left, 'scan non validé oublié', 'scans non validés oubliés')}.` : '.'));
   if (!report) feedback.good();
-  backToList();
+  backToDepart();
   if (verifs.length && !(report && report.offline)) {
     if ($('#report').open) $('#report').close(); // celui de la derniere etape est dans le compte rendu commun
     openVerifReport(verifs, true);
   }
 }
 
-// Vérif lancee depuis une liste de depart (« Lancer la vérif ») : une fois enregistree (ou quittee), retour a la
-// liste pour finir le depart ; le compte rendu eventuel reste ouvert par-dessus
-function backToList(saved = true) {
-  const back = lists.verifBack;
+// Vérif lancee depuis un depart (« Faire la vérif ») : une fois enregistree (ou quittee), retour au depart pour
+// la suite ; le compte rendu (et le reassort de fin de vérif) reste ouvert par-dessus
+function backToDepart(saved = true) {
+  const back = depart.verifBack;
   if (!back) return false;
-  openList(back.id);
-  if (saved) toast(`Vérif enregistrée : retour à la liste « ${back.name} ».`);
+  depart.verifBack = null;
+  openDepart(back.id);
+  if (saved) toast(`Vérif enregistrée : retour au départ « ${back.name} ».`);
   return true;
 }
 
@@ -731,8 +732,8 @@ async function quitVerif() {
   if (live.inTeam()) live.leave();
   state.scanned = [];
   forgetLot();
-  // vérif lancee depuis une liste de depart : retour a la liste
-  if (!backToList(false)) showHome('menu');
+  // vérif lancee depuis un depart : retour au depart
+  if (!backToDepart(false)) showHome('menu');
 }
 
 $('#user-chip').addEventListener('click', async () => {

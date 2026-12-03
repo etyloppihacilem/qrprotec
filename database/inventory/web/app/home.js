@@ -6,10 +6,10 @@
 // revient a l'accueil, et un rechargement rouvre la meme page.
 
 const badge = credentials;
-const HOME_PAGES = { menu: '', lots: 'lots', live: 'suivi', stock: 'stock', reports: 'signalements', lists: 'listes',
+const HOME_PAGES = { menu: '', lots: 'lots', live: 'suivi', stock: 'stock', reports: 'signalements',
   depart: 'depart', debug: 'debug', stats: 'stats', dashboard: 'tableau-de-bord', settings: 'reglages' };
 const HOME_TITLES = { menu: 'QRProtec', lots: 'État des lots', live: 'Suivi des vérifs', stock: 'Gestion de la TECH',
-  reports: 'Signalements', lists: 'Listes de matériel', depart: 'Départ', debug: 'Debug des codes',
+  reports: 'Signalements', depart: 'Départ', debug: 'Debug des codes',
   stats: 'Stats de l\'année', dashboard: 'Tableau de bord', settings: 'Réglages' };
 // reglages des notifications : seulement pour les utilisateurs qui peuvent en recevoir (gestion et admin)
 const hasNotifications = () => !!state.user && (state.user.notifications !== undefined ? !!state.user.notifications : canSeeStock());
@@ -31,11 +31,11 @@ function pageFromHash(hash) {
 // Ouvre une page de l'accueil. push : nouvelle entree d'historique (le bouton retour y ramene)
 function showHome(page = 'menu', push = true) {
   if (push) {
-    history.pushState(null, '', page === 'lists' && lists.id ? listUrl(lists.id)
+    history.pushState(null, '', page === 'depart' && depart.id ? departUrl(depart.id)
       : new URL(HOME_PAGES[page] ? './#' + HOME_PAGES[page] : './', document.baseURI).href);
   }
   if (ficheOpen()) closeFiche();
-  if (page !== 'lists') { stopListScan(); lists.verifBack = null; }
+  if (page !== 'depart') { stopDepartScan(); depart.verifBack = null; }
   state.homePage = page;
   if (!readerOpen()) { cameraWanted = false; syncCamera(); }
   document.body.classList.add('home-mode');
@@ -44,7 +44,6 @@ function showHome(page = 'menu', push = true) {
   if (page === 'stats' && canSeeStock() && !fun.data) loadFunStats();
   if (page === 'dashboard' && canSeeStock()) loadDashboard();
   if (page === 'live') watchStart(); else watchStop();
-  if (page === 'lists') listsShown(); else { clearInterval(lists.timer); lists.timer = 0; }
   if (page === 'depart') departShown();
   if (page === 'settings') renderSettings();
   renderHomePage();
@@ -53,7 +52,7 @@ function showHome(page = 'menu', push = true) {
 
 // Retour sur une page de l'accueil (← Accueil, retour arriere, retour sur l'onglet) : ses infos sont rechargees,
 // sans vider ce qui est deja affiche. Le menu recharge les compteurs de ses tuiles (tâches de la Gestion de la TECH,
-// signalements). Les listes, le départ et le suivi rechargent deja a chaque ouverture.
+// signalements). Le départ et le suivi rechargent deja a chaque ouverture.
 let homeRefreshedAt = 0;
 function refreshHome(page = state.homePage || 'menu') {
   homeRefreshedAt = Date.now();
@@ -72,10 +71,7 @@ function refreshShownHome() {
   if (document.hidden || !inHome() || ficheOpen() || gateOpen() || Date.now() - homeRefreshedAt < 3000) return;
   const page = state.homePage || 'menu';
   homeRefreshedAt = Date.now();
-  if (page === 'lists') { if (!lists.edit) listsShown(); } else if (page === 'depart') { // sans changer d'onglet
-    if (state.loading !== 'lots') loadLots();
-    if (state.user) { loadDepartLists(); loadDepartBlocked(); }
-  } else refreshHome(page);
+  if (page === 'depart') { if (!depart.form) departShown(); } else refreshHome(page);
 }
 document.addEventListener('visibilitychange', refreshShownHome);
 window.addEventListener('pageshow', (event) => { if (event.persisted) refreshShownHome(); });
@@ -120,8 +116,8 @@ function openReader(after = '', action = null) {
 function closeReader() {
   pendingAfterLogin = '';
   loginAction = null;
-  lists.mode = false;
-  document.body.classList.remove('login-reader', 'list-scan');
+  depart.mode = false;
+  document.body.classList.remove('login-reader', 'depart-scan');
   if (inHome() || ficheOpen()) { cameraWanted = false; syncCamera(); }
   renderHomePage();
 }

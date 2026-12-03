@@ -1,202 +1,717 @@
-/* QRProtec - front web : page Depart (listes attribuees, lots a prendre). */
+/* QRProtec - front web : departs en poste (liste en direct, creation, parcours en 6 etapes). */
 'use strict';
 
-// « Départ » (pour un poste de secours) : onglet 1, les listes de matériel attribuées au secouriste connecté et
-// pas encore rentrées ; onglet 2, les lots avec une recherche. Onglet 2 par défaut sans liste attribuée.
+// « Départ » (departs.py) : les departs en cours, tenus a jour en direct (WebSocket /ws/restock, message
+// {"type": "departs"}), et « Créer un départ ». Un depart se fait a plusieurs : chaque scan va tout de suite au
+// serveur, et tous les telephones ouverts dessus relisent le depart.
+//   1. Matériel : on scanne ce qu'on prend (lot pris sans scanner, comme le VPS : ajoute a la main).
+//   2. Vérifs : les lots pas verts ; le reassort est propose a la fin de chaque vérif, lot par lot.
+//   3. Réassort avant de partir (depart urgent : liste de courses des lots rouges).
+//   4. On part (un lot pas verifie : fortement deconseille, trace).
+//   5. En poste : on note le reassort sur les lots.
+//   6. Retour : reassort, consommables rescannes, puis on clot (lots en vérif recommandee).
 
+const DEPART_STEPS = ['Matériel', 'Vérifs', 'Réassort', 'Départ', 'En poste', 'Retour'];
+const DEPART_TAGS = { planned: 'blue', prep: 'orange', out: 'red', back: 'orange', closed: 'green' };
 const depart = {
-  tab: '',        // 'lists' | 'lots' ; '' : choisi a la reception des listes
-  lists: null,    // listes attribuees (null : pas encore lues)
+  index: null,      // {departs, closed, can_plan}
+  id: '',           // depart ouvert
+  data: null,       // son detail (depart_dict)
+  options: null,    // ce que l'ecran propose : {lots, lot_types, types}
+  form: null,       // creation ou modification : {id, planned, urgent, name, note, date, members, plans}
+  mode: false,      // lecteur ouvert sur le depart (coin de l'ecran)
+  message: null,    // dernier scan : {kind: 'ok' | 'bad' | 'info', text}
   busy: false,
-  query: '',
-  input: null,    // champ de recherche garde d'un rendu a l'autre (le clavier du telephone reste ouvert)
-  selected: new Set(), // lots coches pour partir (gardes jusqu'au depart, meme apres une connexion)
-  blocked: {},    // lots qu'on ne peut pas cocher : {id: raison} (pris par une liste, place fixe dans leur lot)
+  error: '',
+  verifBack: null,  // vérif lancee depuis le depart : {id, name}, retour au depart une fois enregistree
+  closedOpen: false,
 };
 
-function departShown() {
-  depart.tab = state.user ? '' : 'lots';
-  if (state.loading !== 'lots') loadLots(); // etat des lots a jour a chaque ouverture de la page
-  if (state.user) { loadDepartLists(); loadDepartBlocked(); }
+const departUrl = (id) => new URL(`./?depart=${encodeURIComponent(id)}#depart`, document.baseURI).href;
+const onDepartPage = () => inHome() && state.homePage === 'depart';
+// scans du lecteur : pour le depart ouvert, avant de partir (pris) ou au retour (consommables qui rentrent)
+const departScanning = () => onDepartPage() && depart.mode && !!depart.data && !depart.form
+  && ['prep', 'out', 'back'].includes(depart.data.stage);
+const departLotName = (row) => (row.hide_type || !row.lot_type_name ? row.name : `${row.name} (${row.lot_type_name})`);
+const departStateText = (st) => String((st && st.label) || '').replace(/^[✔✘⚠!] */, '');
+
+function openDepart(id, push = true) {
+  depart.id = id;
+  depart.data = null;
+  depart.form = null;
+  depart.message = null;
+  if (onDepartPage()) { if (push) history.pushState(null, '', departUrl(id)); departShown(); } else showHome('depart', push);
 }
 
-async function loadDepartBlocked() {
+function openDepartIndex(push = true) {
+  stopDepartScan();
+  depart.id = '';
+  depart.data = null;
+  depart.form = null;
+  if (push) history.pushState(null, '', new URL('./#depart', document.baseURI).href);
+  departShown();
+}
+
+function departShown() {
+  if (!state.user) { renderDepartPage(); return; }
+  if (depart.id) loadDepart(); else loadDeparts();
+}
+
+async function loadDeparts() {
   try {
-    depart.blocked = (await api('checklists/departure/', { user: badge(), blocked: true })).blocked || {};
-    Object.keys(depart.blocked).forEach((id) => depart.selected.delete(id));
+    depart.index = await api('departs/list/', { user: badge() });
+    depart.error = '';
   } catch (e) {
-    depart.blocked = {};
+    depart.error = e.message;
   }
   renderDepartPage();
 }
 
-// lot coche, ou qui part avec un lot coche au-dessus de lui (sous-lot)
-function departParentPicked(lot) {
-  const byId = new Map((state.lots || []).map((row) => [row.id, row]));
-  for (let parent = byId.get(lot.parent); parent; parent = byId.get(parent.parent)) {
-    if (depart.selected.has(parent.id)) return parent;
+async function loadDepart(quiet = false) {
+  const id = depart.id;
+  try {
+    const data = await api(`departs/${encodeURIComponent(id)}/`, { user: badge() });
+    if (depart.id !== id) return;
+    depart.data = data;
+    depart.error = '';
+    if (data.stage === 'prep' && !depart.options) loadDepartOptions();
+  } catch (e) {
+    if (depart.id !== id) return;
+    if (e.status === 404) { toast('Ce départ n\'existe plus (annulé).', true); openDepartIndex(false); return; }
+    if (!quiet) depart.error = e.message;
   }
-  return null;
+  renderDepartPage();
+  if (scanPick && scanPick.refresh) scanPick.refresh();
 }
 
-// lots coches sans ceux qui partent deja avec un lot coche au-dessus d'eux
-function departCount() {
-  return (state.lots || []).filter((lot) => depart.selected.has(lot.id) && !departParentPicked(lot)).length;
+async function loadDepartOptions() {
+  try {
+    depart.options = await api('departs/options/', { user: badge(), depart: depart.id });
+  } catch (e) {
+    depart.options = { lots: [], lot_types: [], types: [] };
+  }
+  renderDepartPage();
 }
 
-function departToggle(lot) {
-  // sac d'un B+ de referentiel (sans etiquette) : on coche le B+ entier ; un sac se retire ensuite par sa croix dans
-  // la liste
-  const up = (state.lots || []).find((row) => row.id === lot.parent);
-  if (up && up.virtual) {
-    if (!depart.selected.has(up.id) && !depart.blocked[up.id] && !departParentPicked(up)) toast(`${lot.name} fait partie de ${up.name} : ${up.name} entier est coché.`);
-    departToggle(up);
-    return;
+// Changement annonce par le serveur (/ws/restock) : le depart ouvert, ou la liste des departs, est relu
+function departsChanged(ids) {
+  state.lots = null;
+  if (!onDepartPage() || !state.user) return;
+  if (depart.id) { if (ids.includes(depart.id)) loadDepart(true); } else if (!depart.form) loadDeparts();
+}
+
+async function departCall(action, body = {}) {
+  const result = await api(`departs/${encodeURIComponent(depart.id)}/${action}/`, { user: badge(), ...body });
+  if (result && result.id === depart.id) depart.data = result;
+  return result;
+}
+
+async function departAction(action, body = {}, done = null) {
+  if (depart.busy) return null;
+  depart.busy = true;
+  renderDepartPage();
+  try {
+    const result = await departCall(action, body);
+    if (result && result.message) toast(result.message);
+    if (done) done(result);
+    return result;
+  } catch (e) {
+    feedback.bad();
+    toast(e.message, true);
+    return null;
+  } finally {
+    depart.busy = false;
+    renderDepartPage();
+    if (scanPick && scanPick.refresh) scanPick.refresh();
   }
-  const reason = depart.blocked[lot.id];
-  const parent = departParentPicked(lot);
-  if (reason) { toast(`${lot.name} : ${reason.charAt(0).toLowerCase() + reason.slice(1)}.`, true); return; }
-  if (parent) { toast(`${lot.name} part déjà avec ${parent.name}.`); return; }
-  if (depart.selected.has(lot.id)) depart.selected.delete(lot.id);
-  else depart.selected.add(lot.id);
+}
+
+// -- lecteur ---------------------------------------------------------------------------------------------------------
+
+function startDepartScan() {
+  depart.mode = true;
+  depart.message = null;
+  document.body.classList.add('login-reader', 'depart-scan');
+  $('#scan-hint').textContent = depart.data && depart.data.stage !== 'prep' ? '↩ Scannez ce qui rentre' : 'Scannez ce que vous prenez';
+  startCamera();
+  renderDepartPage();
+}
+
+function stopDepartScan() {
+  if (scanPick) scanPick.close();
+  if (!depart.mode) return;
+  depart.mode = false;
+  document.body.classList.remove('depart-scan');
+  if (readerOpen()) closeReader();
+}
+
+async function departScanCode(scan) {
+  const body = scan.kind === 'lot' ? { lot: scan.id } : { item: scan.id };
+  try {
+    const result = await departCall('scan', body);
+    feedback.good();
+    depart.message = { kind: 'ok', text: result.message || 'Scanné' };
+  } catch (e) {
+    feedback.bad();
+    depart.message = { kind: 'bad', text: e.message };
+  }
+  renderDepartPage();
+  if (scanPick && scanPick.refresh) scanPick.refresh();
+}
+
+// Grande fenetre de scan (etiquette d'un lot, items d'un type) : camera placee sur #lot-pick-cam, comme la grande
+// fenetre de connexion. Fermee d'elle-meme quand c'est fait (done), ou par « Fermer ».
+let scanPick = null; // { close, refresh }
+function placeScanPickCamera() {
+  const cam = $('#lot-pick-cam');
+  if (!cam) return;
+  const box = cam.getBoundingClientRect();
+  const style = document.body.style;
+  style.setProperty('--gate-left', `${box.left}px`);
+  style.setProperty('--gate-top', `${box.top}px`);
+  style.setProperty('--gate-width', `${box.width}px`);
+  style.setProperty('--gate-height', `${box.height}px`);
+}
+window.addEventListener('resize', placeScanPickCamera);
+
+// { title, text, manual: [{label, onclick}], count: () => texte du compteur, done: () => bool, doneText }
+function openScanPick({ title, text, manual = [], count = null, done = null, doneText = '' }) {
+  if (scanPick) scanPick.close();
+  const scanning = depart.mode;
+  const counter = el('b', {});
+  const close = () => {
+    if (!scanPick || scanPick.close !== close) return;
+    scanPick = null;
+    overlay.remove();
+    document.body.classList.remove('lot-pick');
+    if (!scanning) stopDepartScan();
+    renderDepartPage();
+  };
+  const refresh = () => {
+    if (count) counter.textContent = count();
+    if (done && done()) { if (doneText) toast(doneText); close(); }
+  };
+  const overlay = el('div', { id: 'lot-pick', role: 'dialog', 'aria-modal': 'true' },
+    el('h2', {}, title),
+    text ? el('p', {}, text) : '',
+    count ? el('div', { class: 'pick-progress' }, counter) : '',
+    el('div', { id: 'lot-pick-cam' }),
+    manual.length ? el('div', { class: 'lot-pick-manual' }, ...manual.map((row) => el('button', { type: 'button', class: 'text-link',
+      onclick: () => { close(); row.onclick(); } }, row.label))) : '',
+    el('button', { type: 'button', class: 'secondary lot-pick-cancel', onclick: () => close() }, 'Fermer'));
+  scanPick = { close, refresh };
+  document.body.append(overlay);
+  document.body.classList.add('lot-pick');
+  if (!depart.mode) startDepartScan();
+  refresh();
+  placeScanPickCamera();
+}
+
+const takenLot = (id) => !!depart.data && depart.data.lots.some((row) => row.id === id || (row.sub_ids || []).includes(id));
+
+// Lot a prendre : son etiquette a scanner (ce qu'on veut encourager) ; lot pris sans scanner (VPS) : ajoute tout de
+// suite. Un lot d'un autre depart est refuse par le serveur.
+function pickLot(lot) {
+  if (lot.taken) { feedback.bad(); toast(`${lot.name} : pris par le départ « ${lot.taken} ».`, true); return; }
+  if (lot.no_scan) { departAction('add-lot', { lot: lot.id }); return; }
+  openScanPick({
+    title: `Scannez l'étiquette de ${lot.name}`,
+    text: 'Le QR code collé sur le lot l\'ajoute au départ.' + (lot.parts ? ` (${lot.parts.join(', ')} : une étiquette par sac)` : ''),
+    done: () => takenLot(lot.id),
+    doneText: `${lot.name} ajouté au départ`,
+  });
+}
+
+// Type de lot prevu (« 2 × Sac PSE ») : les lots de ce type disponibles, verts d'abord
+function pickLotType(plan) {
+  const lots = ((depart.options && depart.options.lots) || []).filter((lot) => lot.lot_type === plan.lot_type && !lot.taken && !takenLot(lot.id));
+  const rank = { ok: 0, warn: 1, bad: 2 };
+  lots.sort((a, b) => rank[a.state.kind] - rank[b.state.kind]);
+  const left = () => {
+    const row = depart.data.plans.find((p) => p.kind === 'lot' && p.lot_type === plan.lot_type);
+    return row ? row.quantity - row.taken : 0;
+  };
+  openScanPick({
+    title: `Scannez l'étiquette d'un ${plan.name}`,
+    text: lots.length ? 'Disponibles : ' + lots.map((lot) => lot.name + (lot.state.kind === 'ok' ? '' : ` (${departStateText(lot.state).toLowerCase()})`)).join(', ') + '.'
+      : 'Aucun lot de ce type disponible dans la liste : scannez celui que vous prenez.',
+    manual: plan.no_scan ? lots.map((lot) => ({ label: `Prendre ${lot.name} sans scanner`, onclick: () => departAction('add-lot', { lot: lot.id }) })) : [],
+    count: () => `${plan.quantity - left()}/${plan.quantity}`,
+    done: () => left() <= 0,
+    doneText: `${plan.name} : tout est pris`,
+  });
+}
+
+// Materiel : un consommable se scanne (il sort du stock au depart, rescanne au retour) ; le materiel non
+// consommable (T7, tablette) se compte a la main, sans scan
+function pickType(type, wanted = 0) {
+  if (!type.consumable) { departAction('count', { type: type.type, delta: 1 }); return; }
+  const taken = () => (depart.data ? depart.data.items.filter((row) => row.type === type.type).reduce((sum, row) => sum + row.quantity, 0) : 0);
+  const start = taken();
+  openScanPick({
+    title: `Scannez chaque « ${type.name} » pris`,
+    text: 'Prenez-les dans le stock et scannez-les un par un.',
+    count: () => (wanted ? `${taken()}/${wanted}` : `${nb(taken() - start, 'scanné', 'scannés')}`),
+    done: wanted ? () => taken() >= wanted : null,
+    doneText: `${type.name} : tout est pris`,
+  });
+}
+
+// -- creation et modification --------------------------------------------------------------------------------------
+
+function newDepartForm(planned = false) {
+  depart.form = { id: '', planned, urgent: false, name: '', note: '', date: '', members: [], plans: [] };
+  if (planned && !depart.options) loadDepartOptions();
   renderDepartPage(true);
 }
 
-// « Partir avec N lots » : liste de depart a son nom, puis la liste ouverte pour scanner l'etiquette de chaque lot
-async function departGo() {
-  if (!state.user) {
-    openReader('depart');
-    toast('Scannez votre badge pour partir avec ces lots.');
-    return;
-  }
+function editDepartForm() {
+  const data = depart.data;
+  depart.form = { id: data.id, planned: data.stage === 'planned', urgent: data.urgent, name: data.name, note: data.note,
+    date: data.date || '', members: data.members.map((m) => ({ ...m })), before: data.members.map((m) => m.matricule),
+    plans: data.plans.map((p) => ({ kind: p.kind, id: p.kind === 'lot' ? p.lot_type : p.type, name: p.name, quantity: p.quantity })) };
+  if (!depart.options) loadDepartOptions();
+  renderDepartPage(true);
+}
+
+async function saveDepartForm() {
+  const form = depart.form;
   if (depart.busy) return;
+  if (form.planned && !form.date) { toast('Choisissez la date du départ prévu.', true); return; }
+  const plans = form.plans.map((p) => (p.kind === 'lot' ? { lot_type: p.id, quantity: p.quantity } : { type: p.id, quantity: p.quantity }));
+  const body = { name: form.name, note: form.note };
+  if (canPlanDepart()) body.urgent = form.urgent;
+  if (form.planned) Object.assign(body, { date: form.date, plans });
   depart.busy = true;
+  renderDepartPage(true);
   try {
-    const list = await api('checklists/departure/', { user: badge(), lots: [...depart.selected] });
-    depart.selected.clear();
+    let result;
+    if (form.id) {
+      const now = form.members.map((m) => m.matricule);
+      if (form.planned) {
+        body.add = now.filter((m) => !form.before.includes(m));
+        body.remove = form.before.filter((m) => !now.includes(m));
+      }
+      result = await api(`departs/${encodeURIComponent(form.id)}/update/`, { user: badge(), ...body });
+    } else {
+      if (form.planned) Object.assign(body, { planned: true, members: form.members.map((m) => m.matricule) });
+      result = await api('departs/', { user: badge(), ...body });
+    }
+    depart.form = null;
     depart.busy = false;
-    openList(list.id);
+    toast(form.id ? 'Départ modifié.' : form.planned ? `Départ prévu ${fmtListDate(result.date).replace('📅 ', '')}.` : 'Départ créé : scannez ce que vous prenez.');
+    depart.data = result;
+    openDepart(result.id);
+    if (!form.id && !form.planned) startDepartScan();
   } catch (e) {
     depart.busy = false;
     toast(e.message, true);
-    loadDepartBlocked();
+    renderDepartPage(true);
   }
 }
 
-async function loadDepartLists() {
+const canPlanDepart = () => !!(depart.index ? depart.index.can_plan : depart.data && depart.data.can_plan);
+
+function departForm() {
+  const form = depart.form;
+  const redraw = () => renderDepartPage(true);
+  const field = (label, input) => el('label', { class: 'field' }, label, input);
+  const parts = [
+    el('button', { type: 'button', class: 'text-link', onclick: () => { depart.form = null; redraw(); } }, '← Retour'),
+    el('h3', {}, form.id ? 'Modifier le départ' : form.planned ? 'Prévoir un départ' : 'Créer un départ'),
+    field('Nom (facultatif)', el('input', { type: 'text', value: form.name, maxlength: '80', placeholder: 'ex : Poste du marathon',
+      oninput: (event) => { form.name = event.target.value; } })),
+  ];
+  if (form.planned) {
+    parts.push(field('Date du départ', el('input', { type: 'date', value: form.date, min: new Date().toISOString().slice(0, 10),
+      oninput: (event) => { form.date = event.target.value; } })));
+  }
+  parts.push(field('Note (facultatif)', el('textarea', { rows: '2', maxlength: '500', placeholder: 'Lieu, horaires, consignes…',
+    oninput: (event) => { form.note = event.target.value; } }, form.note)));
+  if (canPlanDepart()) {
+    parts.push(el('label', { class: 'check depart-urgent-check' + (form.urgent ? ' on' : '') },
+      el('input', { type: 'checkbox', checked: form.urgent || null, onchange: (event) => { form.urgent = event.target.checked; redraw(); } }),
+      el('span', {}, el('b', {}, '🚨 Départ urgent'),
+        el('small', {}, "À cocher seulement pour un déclenchement urgent. Pas de vérif pour les lots orange ; les lots "
+          + 'rouges (périmés, signalés, réassort pas fait) ont leur liste de courses tout de suite et une vérif quand même.'))));
+  }
+  if (form.planned) {
+    parts.push(el('h3', {}, 'Secouristes'));
+    if (form.members.length) {
+      parts.push(el('ul', { class: 'list' }, ...form.members.map((member) => el('li', { class: 'static' },
+        el('div', { class: 'main' }, el('div', { class: 'name' }, member.name)),
+        el('button', { type: 'button', class: 'list-remove', 'aria-label': 'Retirer', title: 'Retirer du départ',
+          onclick: () => { form.members = form.members.filter((m) => m !== member); redraw(); } }, '✕')))));
+    }
+    parts.push(memberPicker(new Set(form.members.map((m) => m.matricule)), (user) => { form.members.push(user); redraw(); }),
+      el('p', { class: 'hint' }, 'Ils verront « Vous faites partie de ce départ ».'));
+    parts.push(el('h3', {}, 'Matériel prévu'));
+    if (form.plans.length) {
+      parts.push(el('ul', { class: 'list' }, ...form.plans.map((plan) => el('li', { class: 'static' },
+        el('div', { class: 'main' }, el('div', { class: 'name' }, plan.name),
+          el('div', { class: 'sub' }, plan.kind === 'lot' ? 'type de lot' : 'matériel')),
+        qtyStepper(plan),
+        el('button', { type: 'button', class: 'list-remove', 'aria-label': 'Retirer', title: 'Retirer',
+          onclick: () => { form.plans = form.plans.filter((p) => p !== plan); redraw(); } }, '✕')))));
+    }
+    const options = depart.options;
+    const items = options ? [
+      ...options.lot_types.map((row) => ({ key: row.type, label: row.name, description: row.description, kind: { id: 'lot-type', label: 'Lot', order: 0 }, row, plan: 'lot' })),
+      ...options.types.map((row) => ({ key: row.type, label: row.name, description: row.description, kind: { id: 'type', label: 'Matériel', order: 1 }, row, plan: 'item' })),
+    ] : [];
+    parts.push(searchPicker(options ? '＋ Ajouter : type de lot ou matériel…' : 'Chargement…', items, (item) => {
+      const same = form.plans.find((p) => p.kind === item.plan && p.id === item.row.type);
+      if (same) same.quantity += 1; else form.plans.push({ kind: item.plan, id: item.row.type, name: item.row.name, quantity: 1 });
+      redraw();
+    }));
+    parts.push(el('p', { class: 'hint' }, 'Le plus souvent des types (« 2 Sac PSE ») : ceux qui partent prennent les lots disponibles.'));
+  }
+  parts.push(el('button', { type: 'button', class: 'primary depart-save', disabled: depart.busy || null, onclick: saveDepartForm },
+    depart.busy ? 'Enregistrement…' : form.id ? 'Enregistrer' : form.planned ? 'Prévoir le départ' : 'Créer le départ'));
+  return parts;
+}
+
+// Quantite : petits − et + de part et d'autre du chiffre, qui reste modifiable au clavier
+function qtyStepper(row, onChange = null, max = 999) {
+  const clamp = (value) => Math.max(1, Math.min(max, value));
+  const set = (value) => { row.quantity = clamp(value); if (onChange) onChange(row.quantity); };
+  const input = el('input', { type: 'number', class: 'list-qty', min: '1', max: String(max), value: String(row.quantity), 'aria-label': 'Quantité',
+    inputmode: 'numeric', enterkeyhint: 'done',
+    oninput: (event) => { if (!onChange) set(parseInt(event.target.value, 10) || 1); },
+    onkeydown: (event) => { if (event.key === 'Enter') { event.preventDefault(); event.target.blur(); } },
+    onchange: (event) => { if (onChange) set(parseInt(event.target.value, 10) || 1); event.target.value = String(row.quantity); } });
+  const step = (delta, label) => el('button', { type: 'button', class: 'list-qty-step', 'aria-label': label, tabindex: '-1',
+    onmousedown: (event) => event.preventDefault(),
+    onclick: () => { set((row.quantity || 1) + delta); input.value = String(row.quantity); } }, delta < 0 ? '−' : '+');
+  return el('div', { class: 'list-qty-box' }, step(-1, 'Un de moins'), input, step(1, 'Un de plus'));
+}
+
+// -- liste des departs ----------------------------------------------------------------------------------------------
+
+function departStepper(data) {
+  const current = data.step >= 7 ? 7 : data.step;
+  return el('ol', { class: 'depart-steps' }, ...DEPART_STEPS.map((label, index) => {
+    const n = index + 1;
+    const cls = current > n ? 'done' : current === n ? 'now' : '';
+    return el('li', { class: cls, title: label }, el('b', {}, current > n ? '✓' : String(n)), el('span', {}, label));
+  }));
+}
+
+function departCard(row) {
+  return el('li', { class: 'depart-card' + (row.late ? ' late' : ''), onclick: () => openDepart(row.id) },
+    el('div', { class: 'main' },
+      el('div', { class: 'name' }, row.urgent ? '🚨 ' : '', row.name),
+      el('div', { class: 'sub' }, [row.date && row.stage === 'planned' ? fmtListDate(row.date) : '', row.step_label,
+        row.lots.length ? nb(row.lots.length, 'lot') : '', row.members.map((m) => m.name).join(', ')].filter(Boolean).join(' · ')),
+      row.member ? el('div', { class: 'sub depart-mine' }, '👤 Vous faites partie de ce départ') : '',
+      row.late ? el('div', { class: 'sub depart-late' }, '⏰ Parti depuis plus de 24 h : à clore au retour') : ''),
+    el('span', { class: 'tag ' + (DEPART_TAGS[row.stage] || 'blue') }, row.stage_label));
+}
+
+function departIndex() {
+  const index = depart.index;
+  if (!index) return [el('p', { class: 'hint' }, depart.error || 'Chargement des départs…')];
+  const parts = [];
+  const mine = index.departs.filter((row) => row.member && row.stage === 'planned');
+  mine.forEach((row) => parts.push(el('div', { class: 'banner info depart-banner', onclick: () => openDepart(row.id) },
+    `👤 Vous faites partie du départ « ${row.name} »` + (row.date ? ` (${fmtListDate(row.date).replace('📅 ', '')})` : ''))));
+  parts.push(el('button', { type: 'button', class: 'primary depart-new', onclick: () => newDepartForm(false) }, '🎒 Créer un départ'));
+  if (index.can_plan) {
+    parts.push(el('button', { type: 'button', class: 'secondary depart-new', onclick: () => newDepartForm(true) }, '📅 Prévoir un départ'));
+  }
+  if (index.departs.length) parts.push(el('h3', {}, 'En cours'), el('ul', { class: 'list' }, ...index.departs.map(departCard)));
+  else parts.push(el('p', { class: 'hint' }, 'Aucun départ en cours. « Créer un départ », puis scannez ce que vous prenez.'));
+  if (index.closed.length) {
+    parts.push(el('button', { type: 'button', class: 'text-link depart-closed-toggle', onclick: () => { depart.closedOpen = !depart.closedOpen; renderDepartPage(true); } },
+      `${depart.closedOpen ? '[−]' : '[+]'} Départs clos (${index.closed.length})`));
+    if (depart.closedOpen) {
+      parts.push(el('ul', { class: 'list' }, ...index.closed.map((row) => el('li', { onclick: () => openDepart(row.id) },
+        el('div', { class: 'main' }, el('div', { class: 'name' }, (row.urgent ? '🚨 ' : '') + row.name),
+          el('div', { class: 'sub' }, 'clos ' + fmtDateTime(row.closed))),
+        el('span', { class: 'tag green' }, 'Clos')))));
+    }
+  }
+  return parts;
+}
+
+// -- detail d'un depart ----------------------------------------------------------------------------------------------
+
+// Vérif d'un lot du depart : le compte rendu (et le reassort de fin de vérif) puis retour au depart
+function verifFromDepart(lot) {
+  if (!depart.data) return;
+  const back = { id: depart.data.id, name: depart.data.name };
+  stopDepartScan();
+  watchStop();
+  document.body.classList.remove('home-mode', 'login-reader');
+  state.homePage = 'scan';
+  depart.verifBack = back;
+  launchVerif(lot, '');
+}
+
+async function notesFromDepart(id) {
+  await openFiche('lot', id);
+  if (fiche.lot && fiche.lot.id === id) openNotes(fiche.lot);
+}
+
+async function restockFromDepart(id) {
+  await openFiche('lot', id);
+  if (fiche.lot && fiche.lot.id === id && !$('#fiche-restock').hidden) startRestock(fiche.lot);
+}
+
+function departLotRow(data, row) {
+  const st = row.state || { kind: 'ok', label: '' };
+  const prep = data.stage === 'prep';
+  const sub = [row.lot_type_name && !row.hide_type ? row.lot_type_name : '', row.sub_lots.length ? row.sub_lots.join(', ') : '',
+    row.manual ? 'pris sans scanner' : '', row.added_by ? `par ${row.added_by}` : ''].filter(Boolean).join(' · ');
+  const children = [];
+  if (prep) {
+    row.verifs.forEach((verif) => children.push(el('button', { type: 'button', class: 'warning depart-verif',
+      onclick: (event) => { event.stopPropagation(); verifFromDepart(verif.id); } },
+    icon('verif'), `Faire la vérif de ${verif.name}`)));
+    if (row.shopping && row.shopping.length) {
+      children.push(el('div', { class: 'depart-shopping' }, el('b', {}, '🛒 À prendre au stock (départ urgent)'),
+        el('ul', {}, ...row.shopping.map((need) => el('li', {}, `${need.quantity} × ${need.type_name}`,
+          el('small', {}, ` (${need.reasons.join(', ')})`))))));
+    }
+  }
+  if (data.stage === 'out' || data.stage === 'back') {
+    if (row.notes.length) {
+      children.push(el('ul', { class: 'depart-notes' }, ...row.notes.map((note) => el('li', {}, `${note.quantity} × ${note.type_name}`
+        + (note.lot !== row.id ? ` (${note.lot_name})` : '')))));
+    }
+    const buttons = [el('button', { type: 'button', onclick: (event) => { event.stopPropagation(); notesFromDepart(row.id); } },
+      icon('restock'), row.restock_todo ? 'Noter du réassort en plus' : 'Noter le réassort')];
+    if (data.stage === 'back' && row.restock_todo) {
+      buttons.push(el('button', { type: 'button', class: 'warning', onclick: (event) => { event.stopPropagation(); restockFromDepart(row.id); } },
+        icon('restock'), `Faire le réassort (${nb(row.restock_todo, 'item')})`));
+    }
+    children.push(el('div', { class: 'actions depart-lot-actions' }, ...buttons));
+  }
+  return el('li', { class: 'depart-lot ' + st.kind, onclick: () => openFiche('lot', row.id) },
+    el('div', { class: 'main' },
+      el('div', { class: 'name' }, row.name),
+      sub ? el('div', { class: 'sub' }, sub) : '',
+      row.unverified ? el('div', { class: 'sub depart-late' }, `⚠ Parti sans vérif (${row.unverified_state})`) : '',
+      ...children),
+    el('span', { class: 'lot-state ' + st.kind }, stateBadge(st.kind), departStateText(st)),
+    prep ? el('button', { type: 'button', class: 'list-remove', 'aria-label': 'Retirer du départ', title: 'Retirer du départ',
+      disabled: depart.busy || null, onclick: (event) => { event.stopPropagation(); departAction('remove-lot', { lot: row.id }); } }, '✕') : '');
+}
+
+function departItemRows(data) {
+  const prep = data.stage === 'prep';
+  const groups = new Map();
+  data.items.forEach((row) => {
+    const key = row.consumable ? 'c:' + row.type : 'n:' + row.type;
+    if (!groups.has(key)) groups.set(key, { ...row, rows: [] });
+    groups.get(key).rows.push(row);
+  });
+  return [...groups.values()].map((group) => {
+    if (!group.consumable) {
+      const row = group.rows[0];
+      return el('li', { class: 'static' },
+        el('div', { class: 'main' }, el('div', { class: 'name' }, group.type_name), el('div', { class: 'sub' }, 'sans scan (non consommable)')),
+        prep ? qtyStepper({ quantity: row.quantity }, (quantity) => departAction('count', { type: row.type, quantity }))
+          : el('b', { class: 'list-count' }, `× ${row.quantity}`),
+        prep ? el('button', { type: 'button', class: 'list-remove', 'aria-label': 'Retirer', title: 'Retirer du départ',
+          onclick: () => departAction('remove-item', { row: row.row }) }, '✕') : '');
+    }
+    const back = group.rows.filter((row) => row.returned).length;
+    const total = group.rows.length;
+    return el('li', { class: 'static' + (!prep && back < total ? ' warn' : '') },
+      el('div', { class: 'main' }, el('div', { class: 'name' }, group.type_name),
+        el('div', { class: 'sub' }, prep ? 'consommable scanné' : data.stage === 'closed' ? `${back} rentré${back > 1 ? 's' : ''}`
+          : back < total ? `${total - back} à rescanner au retour` : 'tout est rentré')),
+      el('b', { class: 'list-count' + (!prep && back >= total ? ' done' : '') }, prep ? `× ${total}` : `${back}/${total}`),
+      prep ? el('button', { type: 'button', class: 'list-remove', 'aria-label': 'Retirer un', title: 'Retirer un (remis en stock)',
+        onclick: () => departAction('remove-item', { row: group.rows[group.rows.length - 1].row }) }, '✕') : '');
+  });
+}
+
+function departPlans(data) {
+  if (!data.plans.length) return [];
+  const options = depart.options || { types: [] };
+  return [el('h3', {}, 'Matériel prévu'), el('ul', { class: 'list' }, ...data.plans.map((plan) => {
+    const done = plan.taken >= plan.quantity;
+    const click = data.stage !== 'prep' || done ? null : plan.kind === 'lot' ? () => pickLotType(plan)
+      : () => pickType(options.types.find((t) => t.type === plan.type) || { type: plan.type, name: plan.name, consumable: plan.consumable }, plan.quantity);
+    return el('li', { class: (click ? '' : 'static ') + (done ? 'ok' : ''), onclick: click },
+      el('div', { class: 'main' }, el('div', { class: 'name' }, plan.name),
+        el('div', { class: 'sub' }, plan.kind === 'lot' ? (plan.no_scan ? 'lot pris sans scanner' : 'scannez son étiquette') : plan.consumable ? 'à scanner' : 'sans scan')),
+      el('b', { class: 'list-count' + (done ? ' done' : '') }, `${plan.taken}/${plan.quantity}`));
+  }))];
+}
+
+// Ce qu'on peut prendre : mis en avant en boutons, le reste par la recherche (un scan prend aussi ce qui est masque)
+function departAdd() {
+  const options = depart.options;
+  if (!options) return [el('p', { class: 'hint' }, 'Chargement du matériel…')];
+  const lots = options.lots.filter((lot) => !takenLot(lot.id));
+  const featuredLots = lots.filter((lot) => lot.featured && !lot.taken).slice(0, 8);
+  const featuredTypes = options.types.filter((type) => type.featured).slice(0, 8);
+  const chip = (label, sub, cls, onclick) => el('button', { type: 'button', class: 'depart-chip ' + cls, onclick },
+    el('span', {}, label), sub ? el('small', {}, sub) : '');
+  const items = [
+    ...lots.map((lot) => ({ key: lot.lot_type_name + (isAdmin() ? ' ' + lot.id : ''), label: lot.name, description: lot.description,
+      sub: lot.taken ? `pris (${lot.taken})` : departStateText(lot.state).toLowerCase(), kind: { id: 'lot', label: 'Lot', order: 0 }, pick: () => pickLot(lot) })),
+    ...options.types.map((type) => ({ key: type.type, label: type.name, description: type.description,
+      kind: { id: 'type', label: 'Matériel', order: 1 }, pick: () => pickType(type) })),
+  ];
+  return [
+    el('h3', {}, 'Prendre'),
+    featuredLots.length ? el('div', { class: 'depart-chips' }, ...featuredLots.map((lot) => chip(lot.name,
+      lot.no_scan ? 'sans scanner' : departStateText(lot.state).toLowerCase(), lot.state.kind, () => pickLot(lot)))) : '',
+    featuredTypes.length ? el('div', { class: 'depart-chips' }, ...featuredTypes.map((type) => chip(type.name,
+      type.consumable ? 'à scanner' : '+1 sans scan', 'type', () => pickType(type)))) : '',
+    searchPicker('🔍 Rechercher un lot ou du matériel…', items, (item) => item.pick()),
+  ];
+}
+
+// « Partir » : des vérifs pas faites → fortement deconseille, « Faire les vérifs » en grand, « Partir quand meme »
+// en petit et en rouge (trace sur le depart et dans le journal)
+async function departLeave(force = false) {
+  if (depart.busy) return;
   depart.busy = true;
   renderDepartPage();
   try {
-    const data = await api('checklists/list/', { user: badge(), show: 'assigned' });
-    // a preparer d'abord (c'est pour partir), puis les listes sorties dont le retour reste a faire
-    depart.lists = data.lists.slice().sort((a, b) => (a.status === 'draft' ? 0 : 1) - (b.status === 'draft' ? 0 : 1));
-  } catch (e) {
-    depart.lists = depart.lists || [];
-    toast('Listes : ' + e.message, true);
-  } finally {
+    const result = await departCall('leave', { force });
     depart.busy = false;
-    if (!depart.tab) depart.tab = depart.lists && depart.lists.length ? 'lists' : 'lots';
-    renderDepartPage();
+    stopDepartScan();
+    feedback.good();
+    toast('Bon poste ! Notez le réassort sur les lots pendant le poste.'
+      + (result.refused && result.refused.length ? ` Plus en stock, pas pris : ${result.refused.join(', ')}.` : ''));
+  } catch (e) {
+    depart.busy = false;
+    if (e.status === 409 && e.data && e.data.confirm) {
+      feedback.warn();
+      const lots = e.data.lots || [];
+      const choice = await askDialog({
+        title: '⚠ Des lots ne sont pas vérifiés',
+        text: 'Partir avec un lot pas vérifié, c\'est risquer de manquer de matériel en intervention. Faites leur vérif avant de partir.',
+        body: el('ul', { class: 'depart-unverified' }, ...lots.map((lot) => el('li', {}, el('b', {}, lot.name), ' : ' + departStateText(lot.state)))),
+        choices: [{ label: 'Faire les vérifs', value: 'verif', cls: 'primary' },
+          { label: 'Partir quand même (sera noté)', value: 'force', cls: 'danger small-danger' }],
+      });
+      if (choice === 'verif' && lots.length) verifFromDepart(lots[0].id);
+      else if (choice === 'force' && await confirmDialog('Partir sans vérif ?', 'Le départ garde la trace des lots partis sans vérif, et le TECH le verra.', 'Partir quand même', 'danger')) departLeave(true);
+    } else {
+      feedback.bad();
+      toast(e.message, true);
+    }
+  }
+  renderDepartPage();
+}
+
+async function departClose() {
+  let preview;
+  try {
+    preview = await departCall('close-preview');
+  } catch (e) {
+    toast(e.message, true);
+    return;
+  }
+  const lines = [];
+  if (preview.lots.length) lines.push(el('li', {}, `${nb(preview.lots.length, 'lot passe', 'lots passent')} en vérif recommandée : ${preview.lots.join(', ')}.`));
+  if (preview.restock.length) lines.push(el('li', {}, `Réassort encore à faire : ${preview.restock.join(', ')} (reste orange).`));
+  if (preview.used.length) lines.push(el('li', {}, `${nb(preview.used.length, 'consommable pas rescanné', 'consommables pas rescannés')}, ${pl(preview.used.length, 'compté utilisé', 'comptés utilisés')} : ${preview.used.join(', ')}.`));
+  const ok = await askDialog({ title: `Clore « ${depart.data.name} » ?`, text: 'Le réassort est fait et le matériel est rangé ?',
+    body: lines.length ? el('ul', {}, ...lines) : '', choices: [{ label: 'Clore le départ', value: true, cls: 'primary' }] });
+  if (!ok) return;
+  stopDepartScan();
+  departAction('close', {}, () => { feedback.good(); toast('Départ clos. Merci !'); });
+}
+
+async function departCancel() {
+  if (!await confirmDialog(`Annuler « ${depart.data.name} » ?`, 'Rien n\'est encore parti : le départ disparaît pour tout le monde.', 'Annuler le départ', 'danger')) return;
+  try {
+    await departCall('cancel');
+    toast('Départ annulé.');
+    openDepartIndex();
+  } catch (e) {
+    toast(e.message, true);
   }
 }
 
-function departListsTab() {
-  if (!state.user) {
-    return [
-      el('p', { class: 'hint' }, 'Connectez-vous pour voir les listes de matériel qui vous sont attribuées.'),
-      el('button', { type: 'button', class: 'primary', onclick: () => openReader('depart') }, 'Scanner mon badge'),
-      el('button', { type: 'button', class: 'secondary list-gap', onclick: () => { pendingAfterLogin = 'depart'; loginAction = null; openNameLogin(); } },
-        'Sans badge : nom et code PIN'),
-    ];
-  }
-  if (!depart.lists) return [el('p', { class: 'hint' }, 'Chargement des listes…')];
-  if (!depart.lists.length) {
-    return [el('p', { class: 'hint' }, "Aucune liste de matériel ne vous est attribuée pour l'instant. Un chef peut vous en "
-      + 'attribuer une, ou ouvrez son lien ou son QR code. Sinon, prenez un lot dans l\'onglet « Lots ».')];
-  }
-  return [
-    el('p', { class: 'hint' }, 'Touchez la liste du poste pour scanner le matériel demandé avant de partir.'),
-    el('ul', { class: 'list' }, ...depart.lists.map((row) => el('li', { onclick: () => openList(row.id) },
-      el('div', { class: 'main' },
-        el('div', { class: 'name' }, row.name),
-        el('div', { class: 'sub' }, [fmtListDate(row.date), row.owner_name, `${row.done_count}/${nb(row.line_count, 'ligne prête', 'lignes prêtes')}`,
-          'modifiée ' + fmtDateTime(row.updated)].filter(Boolean).join(' · '))),
-      el('span', { class: 'tag ' + (LIST_TAGS[row.status] || 'blue') }, row.status_label)))),
+function departScanBar(data, label) {
+  return el('div', { class: 'depart-scanbar' },
+    el('button', { type: 'button', class: depart.mode ? 'secondary' : 'primary', onclick: () => (depart.mode ? stopDepartScan() : startDepartScan()) },
+      icon('camera'), depart.mode ? 'Arrêter le scan' : label),
+    depart.message ? el('div', { class: 'banner ' + (depart.message.kind === 'bad' ? 'bad' : depart.message.kind === 'ok' ? 'ok' : 'info') }, depart.message.text) : '');
+}
+
+function departDetail() {
+  const data = depart.data;
+  if (!data) return [el('p', { class: 'hint' }, depart.error || 'Chargement du départ…')];
+  const parts = [
+    el('button', { type: 'button', class: 'text-link', onclick: () => openDepartIndex() }, '← Tous les départs'),
+    el('h3', { class: 'depart-title' }, data.urgent ? '🚨 ' : '', data.name, el('span', { class: 'tag ' + (DEPART_TAGS[data.stage] || 'blue') }, data.stage_label)),
   ];
-}
-
-// lots trouves par la recherche (nom, type, description ; id pour les admins), les plus proches d'abord, puis
-// dans l'ordre de state.lots (lots a traiter en haut)
-function departLotResults() {
-  if (!state.lots) {
-    return el('p', { class: 'hint' }, state.loading === 'lots' ? 'Chargement des lots…' : 'Liste non chargée.');
+  if (data.stage !== 'planned') parts.push(departStepper(data));
+  if (data.urgent && data.stage === 'prep') parts.push(el('div', { class: 'banner bad' }, '🚨 Départ urgent : pas de vérif pour les lots orange, liste de courses pour les lots rouges (vérif quand même).'));
+  if (data.member) parts.push(el('p', { class: 'depart-mine' }, '👤 Vous faites partie de ce départ'));
+  if (data.late) parts.push(el('div', { class: 'banner bad' }, '⏰ Parti depuis plus de 24 h : le TECH est prévenu. Clôturez-le au retour.'));
+  const info = [data.date && data.stage === 'planned' ? fmtListDate(data.date) : '', data.created_by ? `créé par ${data.created_by}` : '',
+    data.members.length ? 'secouristes : ' + data.members.map((m) => m.name).join(', ') : ''].filter(Boolean).join(' · ');
+  if (info) parts.push(el('p', { class: 'hint' }, info));
+  if (data.note) parts.push(el('p', { class: 'list-note' }, data.note));
+  const buttons = [];
+  if (data.stage === 'planned') {
+    parts.push(...departPlans(data));
+    buttons.push(el('button', { type: 'button', class: 'primary', onclick: () => departAction('start', {}, () => startDepartScan()) }, '🎒 Commencer le départ'));
+    if (data.can_plan) buttons.push(el('button', { type: 'button', onclick: editDepartForm }, 'Modifier'));
+  } else if (data.stage === 'prep') {
+    parts.push(departScanBar(data, 'Scanner ce que vous prenez'));
+    parts.push(...departPlans(data));
+    parts.push(el('h3', {}, data.lots.length ? `Lots pris (${data.lots.length})` : 'Lots pris'));
+    parts.push(data.lots.length ? el('ul', { class: 'list' }, ...data.lots.map((row) => departLotRow(data, row)))
+      : el('p', { class: 'hint' }, 'Scannez l\'étiquette de chaque lot pris. Un lot pris sans scanner (VPS) s\'ajoute avec « Prendre ».'));
+    if (data.items.length) parts.push(el('h3', {}, 'Matériel en plus'), el('ul', { class: 'list' }, ...departItemRows(data)));
+    parts.push(...departAdd());
+    const pending = data.verif_count;
+    parts.push(el('div', { class: 'depart-go' },
+      el('button', { type: 'button', class: pending ? 'warning' : 'primary', disabled: depart.busy || (!data.lots.length && !data.items.length) || null,
+        onclick: () => departLeave(false) }, pending ? `Partir (${nb(pending, 'vérif à faire', 'vérifs à faire')})` : '🚑 Partir')));
+    if (data.can_plan) buttons.push(el('button', { type: 'button', onclick: editDepartForm }, 'Modifier'));
+  } else if (data.stage === 'out') {
+    parts.push(el('div', { class: 'banner info' }, `🚑 En poste depuis ${fmtDateTime(data.left)} : notez sur chaque lot le matériel utilisé.`));
+    parts.push(el('h3', {}, 'Lots'), el('ul', { class: 'list' }, ...data.lots.map((row) => departLotRow(data, row))));
+    if (data.items.length) parts.push(el('h3', {}, 'Matériel en plus'), el('ul', { class: 'list' }, ...departItemRows(data)));
+    parts.push(el('div', { class: 'depart-go' }, el('button', { type: 'button', class: 'primary', disabled: depart.busy || null,
+      onclick: () => departAction('back', {}, () => { if (data.to_return) startDepartScan(); }) }, '🏠 On est rentrés')));
+  } else if (data.stage === 'back') {
+    parts.push(el('div', { class: 'banner info' }, 'Retour : faites le réassort de chaque lot, rescannez les consommables, rangez, puis clôturez.'));
+    if (data.to_return) parts.push(departScanBar(data, `Scanner ce qui rentre (${data.to_return})`));
+    parts.push(el('h3', {}, data.restock_todo ? `Lots (réassort : ${nb(data.restock_todo, 'item')})` : 'Lots'),
+      el('ul', { class: 'list' }, ...data.lots.map((row) => departLotRow(data, row))));
+    if (data.items.length) parts.push(el('h3', {}, 'Matériel en plus'), el('ul', { class: 'list' }, ...departItemRows(data)));
+    parts.push(el('div', { class: 'depart-go' }, el('button', { type: 'button', class: 'primary', disabled: depart.busy || null, onclick: departClose }, '✔ Clore le départ')));
+  } else {
+    parts.push(el('div', { class: 'banner ok' }, `Clos ${fmtDateTime(data.closed)}${data.closed_by ? ` par ${data.closed_by}` : ''}.`));
+    parts.push(el('h3', {}, 'Lots'), el('ul', { class: 'list' }, ...data.lots.map((row) => departLotRow(data, row))));
+    if (data.items.length) parts.push(el('h3', {}, 'Matériel en plus'), el('ul', { class: 'list' }, ...departItemRows(data)));
   }
-  const { lotRow, hidden } = lotRows(() => renderDepartPage(true), {
-    lead: (lot) => {
-      const on = depart.selected.has(lot.id) || !!departParentPicked(lot);
-      return el('span', { class: 'pick-box' + (on ? ' on' : '') + (depart.blocked[lot.id] ? ' off' : '') }, on ? '✓' : '');
-    },
-    click: departToggle,
-    note: (lot) => {
-      const parent = departParentPicked(lot);
-      return depart.blocked[lot.id] || (parent ? `Part avec ${parent.name}` : '');
-    },
-    cls: (lot) => (depart.blocked[lot.id] ? 'pick-blocked' : depart.selected.has(lot.id) ? 'pick-on' : ''),
-  });
-  const lots = state.lots.filter((lot) => !lot.storage);
-  const words = searchKey(depart.query).split(/\s+/).filter(Boolean);
-  if (!words.length) return el('ul', { class: 'list' }, ...lots.filter((lot) => !hidden(lot)).map((lot) => lotRow(lot)));
-  const found = lots.map((lot, index) => ({ lot, index, score: searchScore({ label: lot.name,
-    key: lot.lot_type_name + (isAdmin() ? ' ' + lot.id : ''), description: lot.description }, words) }))
-    .filter((row) => row.score >= 0)
-    .sort((a, b) => b.score - a.score || a.index - b.index);
-  if (!found.length) return el('p', { class: 'hint' }, 'Aucun lot trouvé.');
-  return el('ul', { class: 'list' }, ...found.map((row) => lotRow(row.lot, true)));
-}
-
-function departLotsTab() {
-  if (!depart.input) {
-    depart.input = el('input', { type: 'search', class: 'depart-search', placeholder: '🔍 Rechercher un lot : nom, type…',
-      autocomplete: 'off', 'aria-label': 'Rechercher un lot' });
-    depart.input.addEventListener('input', () => {
-      depart.query = depart.input.value;
-      const results = $('#depart-results');
-      if (results) results.replaceChildren(departLotResults());
-    });
-  }
-  depart.input.value = depart.query;
-  return [
-    depart.input,
-    el('p', { class: 'hint' }, 'Cochez tout ce que vous prenez pour le poste, puis « Partir » : vous scannerez '
-      + "l'étiquette de chaque lot. La flèche › ouvre la fiche d'un lot."),
-    el('div', { id: 'depart-results' }, departLotResults()),
-    departCount() ? el('div', { class: 'depart-go' },
-      el('button', { type: 'button', class: 'primary', onclick: departGo },
-        depart.busy ? 'Création de la liste…' : `🎒 Partir avec ${nb(departCount(), 'lot')}`),
-      el('button', { type: 'button', class: 'secondary', onclick: () => { depart.selected.clear(); renderDepartPage(true); } },
-        'Tout décocher')) : '',
-  ];
+  if (data.can_cancel) buttons.push(el('button', { type: 'button', class: 'text-link danger-link', onclick: departCancel }, 'Annuler ce départ'));
+  if (buttons.length) parts.push(el('div', { class: 'list-buttons' }, ...buttons));
+  return parts;
 }
 
 function renderDepartPage(force = false) {
   const view = $('#home-depart');
-  if (!view || !inHome() || state.homePage !== 'depart') return;
-  // saisie en cours : seuls les resultats changent, le champ garde son focus
-  if (!force && depart.tab === 'lots' && depart.input && document.activeElement === depart.input && $('#depart-results')) {
-    $('#depart-results').replaceChildren(departLotResults());
-    return;
-  }
-  const count = depart.lists ? depart.lists.length : 0;
-  const choose = (tab) => () => { depart.tab = tab; renderDepartPage(); };
-  const parts = [
-    el('div', { class: 'segmented' },
-      el('button', { type: 'button', class: depart.tab === 'lists' ? 'active' : '', onclick: choose('lists') },
-        count > 1 ? `Mes listes (${count})` : 'Ma liste'),
-      el('button', { type: 'button', class: depart.tab === 'lots' ? 'active' : '', onclick: choose('lots') }, 'Lots')),
-  ];
-  if (depart.tab === 'lists') parts.push(...departListsTab());
-  else if (depart.tab === 'lots') parts.push(...departLotsTab());
-  else parts.push(el('p', { class: 'hint' }, 'Chargement…'));
-  view.classList.toggle('with-go', depart.tab === 'lots' && !!departCount());
+  if (!view || !onDepartPage()) return;
+  // saisie en cours (recherche, nom) : la page n'est pas redessinee sous le clavier, sauf demande
+  const active = document.activeElement;
+  if (!force && active && view.contains(active) && ['INPUT', 'TEXTAREA'].includes(active.tagName)) return;
+  let parts;
+  if (!state.user) {
+    parts = [
+      el('p', { class: 'hint' }, 'Connectez-vous pour voir les départs en cours ou en créer un.'),
+      el('button', { type: 'button', class: 'primary', onclick: () => openReader('depart') }, 'Scanner mon badge'),
+      el('button', { type: 'button', class: 'secondary list-gap', onclick: () => { pendingAfterLogin = 'depart'; loginAction = null; openNameLogin(); } },
+        'Sans badge : nom et code PIN'),
+    ];
+  } else if (depart.form) parts = departForm();
+  else if (depart.id) parts = departDetail();
+  else parts = departIndex();
+  view.classList.toggle('with-go', !!(depart.id && depart.data && !depart.form && ['prep', 'out', 'back'].includes(depart.data.stage)));
   view.replaceChildren(...parts);
 }

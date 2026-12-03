@@ -7,7 +7,7 @@
 // sujet avec ses chiffres, ses phrases, ses graphes par mois et ses tableaux. Prénoms seulement (API publique).
 
 const dash = { data: null, loading: false, error: '', open: {} };
-const DASH_LINKS = { lots: 'État des lots', reports: 'Signalements', lists: 'Listes de matériel', forecast: 'Prévisions',
+const DASH_LINKS = { lots: 'État des lots', reports: 'Signalements', depart: 'Départs', forecast: 'Prévisions',
   stats: 'Stats de l\'année', purchases: 'Au poste : Réception > Commandes fournisseurs',
   consumables: 'Au poste : Étiquettes > Consommables' };
 
@@ -30,7 +30,7 @@ async function loadDashboard() {
 function dashGo(link) {
   if (link === 'lots') showHome('lots');
   else if (link === 'reports') showHome('reports');
-  else if (link === 'lists') showHome('lists');
+  else if (link === 'depart') showHome('depart');
   else if (link === 'stats') showHome('stats');
   else if (link === 'forecast') { state.homeView = 'forecast'; showHome('stock'); }
 }

@@ -125,7 +125,7 @@ def line(text: str, level: str = '', emoji: str = '') -> dict[str, Any]:
 
 
 def section(key: str, emoji: str, title: str, help_text: str, link: str = '') -> dict[str, Any]:
-    """link : ou aller plus loin ('lots', 'reports', 'lists', 'forecast', 'purchases', 'stats', 'consumables'...)."""
+    """link : ou aller plus loin ('lots', 'reports', 'forecast', 'purchases', 'stats', 'consumables'...)."""
     return {'key': key, 'emoji': emoji, 'title': title, 'help': help_text, 'link': link, 'tiles': [], 'lines': [],
             'charts': [], 'tables': [], 'score': None}
 
