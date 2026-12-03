@@ -32,10 +32,14 @@ class LotTypesWindow final : public AppWindow {
 
     void reset_view(App &) override { panel_->reset(); }
 
+    UnsavedChanges unsaved_changes(App &app) override { return panel_->unsaved_lot_type(app); }
+
     void draw(App &app) override {
-      // type choisi depuis « Aller a... » : son formulaire
-      if (app.type_to_show_.rfind("lot:", 0) == 0)
-        panel_->select_lot_type(app, std::exchange(app.type_to_show_, std::string()).substr(4));
+      // type choisi depuis « Aller a... » : son formulaire (apres la question si le type affiche est modifie)
+      if (app.type_to_show_.rfind("lot:", 0) == 0) {
+        const std::string code = std::exchange(app.type_to_show_, std::string()).substr(4);
+        app.leave_form(panel_->unsaved_lot_type(app), [this, &app, code] { panel_->select_lot_type(app, code); });
+      }
       panel_->draw_lot_types(app);
     }
 

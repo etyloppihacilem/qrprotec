@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <functional>
 #include <set>
 #include <vector>
 
@@ -59,6 +60,8 @@ class LotsWindow final : public AppWindow {
       panel_->reset();
     }
 
+    UnsavedChanges unsaved_changes(App &app) override { return unsaved(app); }
+
     void draw(App &app) override {
       // liste rechargee (Rafraichir, rafraichissement automatique, fin de verif...) : la fiche affichee est relue
       // aussi, sans etre videe (onglet actif et saisie gardes)
@@ -67,8 +70,10 @@ class LotsWindow final : public AppWindow {
         if (!selected_.empty())
           reload(app);
       }
-      if (const std::string id = app.take_lot_to_show(); !id.empty())
-        select(app, id, app.take_seal_to_show()); // etiquette publique ou scelle scanne
+      if (const std::string id = app.take_lot_to_show(); !id.empty()) { // etiquette publique ou scelle scanne
+        const std::string seal = app.take_seal_to_show();
+        leave_lot(app, [this, &app, id, seal] { select(app, id, seal); });
+      }
       // rangements du stock : affiches par defaut en gestion et admin, masques sinon (a chaque changement de role)
       if (const int privileged = app.privileged() ? 1 : 0; privileged != seen_privileged_) {
         seen_privileged_ = privileged;
@@ -96,14 +101,18 @@ class LotsWindow final : public AppWindow {
         panel_->sync(app);
         // mode demande depuis le hub (« Aller a... ») : nouveau lot, ordre, archives
         if (const std::string mode = std::exchange(app.lots_mode_to_open_, std::string()); !mode.empty()) {
-          if (mode == "new")
+          const Mode next = mode == "new" ? Mode::New : mode == "order" ? Mode::Order : Mode::Archived;
+          leave_lot(app, [this, next] {
+            if (next == Mode::New)
+              panel_->start_new();
+            mode_ = next;
+          });
+        }
+        if (button("Nouveau lot..."))
+          leave_lot(app, [this] {
             panel_->start_new();
-          mode_ = mode == "new" ? Mode::New : mode == "order" ? Mode::Order : Mode::Archived;
-        }
-        if (button("Nouveau lot...")) {
-          panel_->start_new();
-          mode_ = Mode::New;
-        }
+            mode_ = Mode::New;
+          });
         ImGui::SetItemTooltip("Créer un lot ou une série de lots d'un type (menu Lots › Types de lots pour les types).");
         ImGui::SameLine();
         if (button("Ordre des lots..."))
@@ -124,7 +133,7 @@ class LotsWindow final : public AppWindow {
         if (wide_)
           wide_ = false;
         else
-          selected_.clear();
+          leave_lot(app, [this] { selected_.clear(); });
       }
       // fiche agrandie (onglets de gestion) : elle prend toute la fenetre, Echap ou ⤡ la remet a cote de la liste
       const bool  wide          = wide_ && !selected_.empty();
@@ -218,9 +227,9 @@ class LotsWindow final : public AppWindow {
         const std::string label = (depth > 0 ? "└ " : "") + name + "##" + id;
         if (ImGui::Selectable(label.c_str(), selected_ == id, ImGuiSelectableFlags_SpanAllColumns)) {
           if (selected_ == id)
-            selected_.clear(); // re-clic sur le lot ouvert : la fiche de droite se ferme
+            leave_lot(app, [this] { selected_.clear(); }); // re-clic sur le lot ouvert : la fiche se ferme
           else
-            select(app, id);
+            leave_lot(app, [this, &app, id] { select(app, id); });
         }
         ImGui::Unindent(depth * 18.0f + 1.0f);
         if (!compact) {
@@ -293,6 +302,12 @@ class LotsWindow final : public AppWindow {
       }
       ImGui::EndTable();
     }
+
+    // Fiche de gestion du lot modifiee (gestion, admins) pas encore enregistree
+    UnsavedChanges unsaved(App &app) { return app.privileged() ? panel_->unsaved_lot(app) : UnsavedChanges{}; }
+
+    // Quitter la fiche du lot (autre lot, fiche fermee, nouveau lot) : demande d'abord si elle est modifiee
+    void leave_lot(App &app, std::function< void() > next) { app.leave_form(unsaved(app), std::move(next)); }
 
     void select(App &app, const std::string &id, const std::string &seal = {}) {
       selected_   = id;
@@ -578,8 +593,10 @@ class LotsWindow final : public AppWindow {
         ImGui::SameLine();
       }
       if (small_button("✕##close")) {
-        selected_.clear();
-        wide_ = false;
+        leave_lot(app, [this] {
+          selected_.clear();
+          wide_ = false;
+        });
         return;
       }
       ImGui::SetItemTooltip("Fermer la fiche (ou re-cliquer sur le lot, Échap)");
@@ -740,7 +757,7 @@ class LotsWindow final : public AppWindow {
         return;
       }
       if (button("Fermer", ImVec2(-1, 0)))
-        selected_.clear();
+        leave_lot(app, [this] { selected_.clear(); });
       draw_global(app);
 
       ImGui::SeparatorText("Contenu attendu");
@@ -1013,11 +1030,12 @@ class LotsWindow final : public AppWindow {
       } else if (mode_ == Mode::Archived) {
         ImGui::TextWrapped("Lots archivés : ils n'apparaissent plus dans les listes. Choisissez-en un pour voir sa "
                            "fiche (onglet Modifier le lot pour le désarchiver).");
-        if (const std::string chosen = panel_->draw_archived(app); !chosen.empty()) {
-          mode_ = Mode::List;
-          wide_ = true;
-          select(app, chosen);
-        }
+        if (const std::string chosen = panel_->draw_archived(app); !chosen.empty())
+          leave_lot(app, [this, &app, chosen] {
+            mode_ = Mode::List;
+            wide_ = true;
+            select(app, chosen);
+          });
       }
       ImGui::EndChild();
     }

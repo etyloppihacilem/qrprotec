@@ -55,6 +55,9 @@ class LotPanel {
     virtual void        draw_lot_types(App &app)                      = 0;
     virtual void        select_lot_type(App &app, const std::string &code) = 0; // formulaire de ce type
     virtual void        reset()                                       = 0;
+    // modifications pas encore enregistrees du lot affiche (Modifier le lot, contenu, repartition) / du type de lot
+    virtual UnsavedChanges unsaved_lot(App &app)      = 0;
+    virtual UnsavedChanges unsaved_lot_type(App &app) = 0;
 };
 std::unique_ptr< LotPanel > make_lot_panel();
 
