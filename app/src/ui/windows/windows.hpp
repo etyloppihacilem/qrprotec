@@ -42,6 +42,8 @@ std::unique_ptr< AppWindow > make_doc_window(); // documentation du projet (docs
 
 // Gestion des lots sans fenetre a elle : la fiche complete d'un lot (onglets de gestion, creation, ordre, archives)
 // vit dans Lots (F2), les types de lots dans leur fenetre (F8). Une instance par fenetre.
+class PileLink;
+
 class LotPanel {
   public:
     virtual ~LotPanel() = default;
@@ -52,7 +54,8 @@ class LotPanel {
     virtual std::string draw_new_lot(App &app)                        = 0; // id du lot cree, vide sinon
     virtual void        draw_lot_order(App &app)                      = 0;
     virtual std::string draw_archived(App &app)                       = 0; // id du lot archive choisi, vide sinon
-    virtual void        draw_lot_types(App &app)                      = 0;
+    // pile : filtre « Pile » et reperes de la fenetre Types de lots (nullptr : sans)
+    virtual void        draw_lot_types(App &app, PileLink *pile)      = 0;
     virtual void        select_lot_type(App &app, const std::string &code) = 0; // formulaire de ce type
     virtual void        reset()                                       = 0;
     // modifications pas encore enregistrees du lot affiche (Modifier le lot, contenu, repartition) / du type de lot

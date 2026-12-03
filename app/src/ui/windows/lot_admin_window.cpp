@@ -13,6 +13,7 @@
 #include "../../core/plural.hpp"
 #include "../../core/search.hpp"
 #include "../unsaved.hpp"
+#include "../pile_link.hpp"
 #include "../widgets.hpp"
 #include "imgui_stdlib.h"
 #include "windows.hpp"
@@ -1861,6 +1862,19 @@ class LotAdminWindow final : public AppWindow {
         content_.erase(content_.begin() + remove);
       if (button("+ Ajouter un item à ce lot"))
         content_.push_back({ "", 0, 1, "", "" });
+      // types des items scannes pas encore dans le contenu : en plus dans ce lot, autant que scannes
+      if (const auto missing = pile_types_missing(app, [this](const std::string &type) {
+            return std::any_of(content_.begin(), content_.end(),
+                               [&type](const LotContentRow &row) { return row.type == type; });
+          });
+          !missing.empty()) {
+        ImGui::SameLine();
+        if (button(("+ Types de la pile (" + std::to_string(missing.size()) + ")").c_str()))
+          for (const auto &[type, count] : missing)
+            content_.push_back({ type, 0, count, "", "" });
+        ImGui::SetItemTooltip("Ajoute en plus dans ce lot chaque type d'item scanné (pile de scans) qu'il ne prévoit "
+                              "pas encore, autant que scannés.");
+      }
       ImGui::SameLine();
       if (primary_button("Enregistrer le contenu du lot"))
         send_content(app, content_body());
@@ -1878,6 +1892,36 @@ class LotAdminWindow final : public AppWindow {
         }
         ImGui::TextDisabled("Enregistrez le contenu du lot pour garder l'ordre.");
       }
+    }
+
+    // Types d'items de la pile prevus par un type de lot (un sous-type compte pour la ligne de son parent)
+    static int pile_types_in(const App &app, const Json &lot_type) {
+      if (app.pile().types.empty())
+        return 0;
+      std::set< std::string > required;
+      for (const Json &row : lot_type["requirements"].items())
+        required.insert(row["type"].str());
+      int count = 0;
+      for (const auto &[type, items] : app.pile().types) {
+        bool found = required.count(type) > 0;
+        for (const Json &item_type : app.catalog.item_types.items())
+          if (!found && item_type["type"].str() == type && !item_type["group"].str().empty())
+            found = required.count(item_type["group"].str()) > 0;
+        count += found ? 1 : 0;
+      }
+      return count;
+    }
+
+    // Types d'items de la pile (avec le nombre d'items scannes) qu'un editeur de contenu n'a pas encore
+    template < typename Has > static std::vector< std::pair< std::string, int > > pile_types_missing(const App &app,
+                                                                                                     Has has) {
+      std::vector< std::pair< std::string, int > > missing;
+      if (app.pile_level() < 1)
+        return missing;
+      for (const auto &[type, count] : app.pile().types)
+        if (!has(type))
+          missing.emplace_back(type, count);
+      return missing;
     }
 
     static const Json *find_lot_type(const App &app, const std::string &type) {
@@ -1934,6 +1978,13 @@ class LotAdminWindow final : public AppWindow {
         app.leave_form(unsaved_lot_type(app), [this] { edit_lot_type(Json()); });
       ImGui::SameLine();
       ImGui::Checkbox("Types archivés", &show_archived_types_);
+      // pastille « Pile » : seulement les types de lots qui prevoient un type d'item scanne
+      if (pile_ != nullptr) {
+        int with_pile = 0;
+        for (const Json &lot_type : app.catalog.lot_types.items())
+          with_pile += pile_types_in(app, lot_type) > 0 ? 1 : 0;
+        pile_->chip(app, with_pile, "les types de lots qui prévoient un type d'item scanné", false);
+      }
       ImGui::SetNextItemWidth(-FLT_MIN);
       input_limited("##lot_type_search", lot_type_search_, 64, "Rechercher un type (nom, code)…");
       ImGui::Separator();
@@ -1941,8 +1992,9 @@ class LotAdminWindow final : public AppWindow {
       // par nom, en groupes : lots, lots uniques (un seul lot de ce type), rangements du stock, archives
       std::vector< const Json * > types;
       for (const Json &lot_type : app.catalog.lot_types.items())
-        if (lot_type_search_.empty() || search_matches(lot_type_search_, lot_type["name"].str())
-            || search_matches(lot_type_search_, lot_type["type"].str()))
+        if ((lot_type_search_.empty() || search_matches(lot_type_search_, lot_type["name"].str())
+             || search_matches(lot_type_search_, lot_type["type"].str()))
+            && (pile_ == nullptr || !pile_->filtering() || pile_types_in(app, lot_type) > 0))
           types.push_back(&lot_type);
       std::stable_sort(types.begin(), types.end(), [](const Json *a, const Json *b) {
         return name_key((*a)["name"].str()) < name_key((*b)["name"].str());
@@ -1983,6 +2035,7 @@ class LotAdminWindow final : public AppWindow {
           app.leave_form(unsaved_lot_type(app), [this, lot_type] { edit_lot_type(lot_type); });
         ImGui::SameLine();
         ImGui::SetCursorPosX(start);
+        pile_mark(app, pile_types_in(app, lot_type), "Types d'items de la pile de scans prévus par ce type de lot");
         const std::string name = (depth > 0 ? "└ " : "") + lot_type["name"].str();
         if (archived)
           ImGui::TextDisabled("%s", name.c_str());
@@ -2197,6 +2250,19 @@ class LotAdminWindow final : public AppWindow {
         requirements_.erase(requirements_.begin() + remove);
       if (button("+ Ajouter une ligne"))
         requirements_.push_back({});
+      // types des items scannes pas encore prevus : une ligne chacun, quantite = nombre scanne
+      if (const auto missing = pile_types_missing(app, [this](const std::string &type) {
+            return std::any_of(requirements_.begin(), requirements_.end(),
+                               [&type](const RequirementRow &row) { return row.type == type; });
+          });
+          !missing.empty()) {
+        ImGui::SameLine();
+        if (button(("+ Types de la pile (" + std::to_string(missing.size()) + ")").c_str()))
+          for (const auto &[type, count] : missing)
+            requirements_.push_back({ type, count, "", false });
+        ImGui::SetItemTooltip("Ajoute une ligne par type d'item scanné (pile de scans) pas encore prévu, avec le "
+                              "nombre scanné.");
+      }
       ImGui::SameLine();
       if (primary_button("Enregistrer le contenu"))
         send_requirements(app, requirements_body());
@@ -3019,6 +3085,7 @@ class LotAdminWindow final : public AppWindow {
     bool                          show_archived_types_ = false;
     std::string                   lot_type_search_;
     std::vector< RequirementRow > requirements_;
+    PileLink                     *pile_ = nullptr; // fenetre Types de lots : filtre « Pile » (pose par LotPanelImpl)
     std::vector< std::string >    locations_; // emplacements du type de lot, dans l'ordre de la verif
     // corps du type tel que charge (edit_lot_type) : modifications reperees par comparaison
     Json                          type_info_saved_;
@@ -3144,9 +3211,11 @@ class LotPanelImpl final : public LotPanel {
       return chosen;
     }
 
-    void draw_lot_types(App &app) override {
+    void draw_lot_types(App &app, PileLink *pile) override {
       admin_.sync(app);
+      admin_.pile_ = pile;
       admin_.draw_lot_types(app);
+      admin_.pile_ = nullptr;
     }
 
     void select_lot_type(App &app, const std::string &code) override {

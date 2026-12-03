@@ -8,6 +8,7 @@
 
 ##################################################################################################################### */
 
+#include "../pile_link.hpp"
 #include "../widgets.hpp"
 #include "../../core/plural.hpp"
 #include "imgui_stdlib.h"
@@ -76,6 +77,8 @@ class JournalWindow final : public AppWindow {
 
     void reset_view(App &) override {
       reset_filters();
+      pile_.reset();
+      pile_query_.clear();
       selected_      = -1;
       reload_pending = true; // journal recharge sans filtre au prochain affichage
     }
@@ -86,6 +89,11 @@ class JournalWindow final : public AppWindow {
       if (!lot.empty()) {
         reset_filters();
         lot_ = lot;
+        load(app, true);
+      }
+      // pile de scans : filtre « Pile » = operations qui ont modifie les items scannes
+      if (pile_.sync(app, *this)) {
+        set_pile_query(app);
         load(app, true);
       }
       draw_filters(app);
@@ -120,6 +128,8 @@ class JournalWindow final : public AppWindow {
         path += "&until=" + until->iso();
       if (!text_.empty())
         path += "&q=" + url_encode(text_);
+      if (!pile_query_.empty())
+        path += "&iids=" + url_encode(pile_query_);
       return path;
     }
 
@@ -222,6 +232,11 @@ class JournalWindow final : public AppWindow {
       changed |= ImGui::IsItemDeactivatedAfterEdit();
       help_marker("Cherche dans le résumé de l'opération, le nom du lot et le nom ou le matricule de la personne. "
                   "Entrée pour lancer la recherche.");
+      // pastille « Pile » : operations qui ont modifie les items de la pile de scans
+      if (pile_.chip(app, static_cast< int >(app.pile().iids.size()), "les opérations sur les items")) {
+        set_pile_query(app);
+        changed = true;
+      }
       ImGui::SameLine();
       if (button("Effacer les filtres")) {
         reset_filters();
@@ -280,6 +295,11 @@ class JournalWindow final : public AppWindow {
           ImGui::PushID(index);
           ImGui::TableNextColumn();
           const std::string when = display_datetime(operation["at"]);
+          // repere : items de la pile cites par l'operation (verifs, reassorts, receptions...)
+          int in_pile = 0;
+          for (const Json &iid : operation["details"]["items"].items())
+            in_pile += app.pile().iids.count(iid.str()) ? 1 : 0;
+          pile_mark(app, in_pile, "Items de la pile de scans dans cette opération");
           if (ImGui::Selectable(when.c_str(), selected_ == index, ImGuiSelectableFlags_SpanAllColumns))
             selected_ = selected_ == index ? -1 : index;
           ImGui::TableNextColumn();
@@ -504,6 +524,18 @@ class JournalWindow final : public AppWindow {
     std::string since_;
     std::string until_;
     std::string text_;
+    PileLink    pile_;       // pile de scans : filtre « Pile », reperes
+    std::string pile_query_; // iids de la pile envoyes quand le filtre est coche
+
+    void set_pile_query(const App &app) {
+      pile_query_.clear();
+      if (!pile_.filtering())
+        return;
+      for (const std::string &iid : app.pile().iids)
+        pile_query_ += (pile_query_.empty() ? "" : ",") + iid;
+      if (pile_query_.empty())
+        pile_query_ = "-"; // pile sans item (lot cible seul) : aucune operation
+    }
 };
 
 } // namespace

@@ -12,6 +12,7 @@
 // pour l'avoir a cote des Lots (F2) ou des Items (F7, types d'items).
 
 #include "../widgets.hpp"
+#include "../pile_link.hpp"
 #include "windows.hpp"
 
 #include <utility>
@@ -30,7 +31,10 @@ class LotTypesWindow final : public AppWindow {
       app.refresh_lots();
     }
 
-    void reset_view(App &) override { panel_->reset(); }
+    void reset_view(App &) override {
+      panel_->reset();
+      pile_.reset();
+    }
 
     UnsavedChanges unsaved_changes(App &app) override { return panel_->unsaved_lot_type(app); }
 
@@ -40,11 +44,13 @@ class LotTypesWindow final : public AppWindow {
         const std::string code = std::exchange(app.type_to_show_, std::string()).substr(4);
         app.leave_form(panel_->unsaved_lot_type(app), [this, &app, code] { panel_->select_lot_type(app, code); });
       }
-      panel_->draw_lot_types(app);
+      pile_.sync(app, *this); // pile de scans : types de lots qui prevoient les types scannes
+      panel_->draw_lot_types(app, &pile_);
     }
 
   private:
     std::unique_ptr< LotPanel > panel_ = make_lot_panel();
+    PileLink                    pile_;
 };
 
 } // namespace

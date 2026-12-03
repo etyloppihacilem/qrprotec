@@ -8,6 +8,7 @@
 
 ##################################################################################################################### */
 
+#include "../pile_link.hpp"
 #include "../widgets.hpp"
 #include "../../core/plural.hpp"
 #include "imgui_stdlib.h"
@@ -487,6 +488,7 @@ class StockWindow final : public AppWindow {
                                     : row_level == "soon" ? colors::yellow
                                                           : ImGui::GetStyleColorVec4(ImGuiCol_Text);
         ImGui::Indent();
+        pile_mark(app, touches_pile(app, row) ? 1 : 0, "Touche la pile de scans");
         ImGui::TextColored(color, "%s", row["text"].str().c_str());
         ImGui::SameLine();
         ImGui::TextDisabled("· %s", row["when"].str().c_str());
@@ -532,6 +534,7 @@ class StockWindow final : public AppWindow {
         ImGui::TextWrapped("%s", row["detail"].str().c_str());
         ImGui::PopStyleColor();
       }
+      pile_line(app, row);
       const Json       &m   = row["maintenance"];
       const std::string lot = row["lot"].str();
       bool              any = false;
@@ -572,6 +575,26 @@ class StockWindow final : public AppWindow {
       ImGui::PopStyleColor();
     }
 
+    // Tache ou echeance qui touche la pile de scans : item scanne, type d'un item scanne, lot ou sont ranges des items
+    // scannes, ou lot cible
+    static bool touches_pile(const App &app, const Json &row) {
+      if (!pile_marks(app))
+        return false;
+      const PileSelection &pile = app.pile();
+      const std::string    iid  = row["iid"].str();
+      if (!iid.empty())
+        return pile.iids.count(iid) > 0;
+      const std::string lot = row["lot"].str();
+      if (!lot.empty() && (pile.lot_count(lot) > 0 || lot == pile.target_lot))
+        return true;
+      return !row["type"].str().empty() && pile.type_count(row["type"].str()) > 0;
+    }
+
+    static void pile_line(const App &app, const Json &row) {
+      if (touches_pile(app, row))
+        ImGui::TextColored(colors::blue, "● Touche la pile de scans");
+    }
+
     void draw_task(App &app, const Json &row) {
       const std::string level = row["level"].str();
       const ImVec4      color = level == "bad" ? colors::red : level == "warn" ? colors::orange : colors::grey;
@@ -584,6 +607,7 @@ class StockWindow final : public AppWindow {
         ImGui::TextWrapped("%s", row["detail"].str().c_str());
         ImGui::PopStyleColor();
       }
+      pile_line(app, row);
       // ou traiter la tache : fiche du lot, fenetre ou onglet du poste
       const std::string link = row["link"].str();
       const std::string lot  = row["lot"].str();
