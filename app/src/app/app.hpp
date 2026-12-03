@@ -299,6 +299,7 @@ struct RevisionPrompt {
     std::string                next_due; // saisie libre (parse_user_date)
     std::string                note, error;
     bool                       busy = false;
+    std::string                series; // « 2/5 » pendant une serie (open_revision_series)
 };
 
 // Date de revision ou de desinfection saisie a la main (gestion/admin) : derniere faite et/ou prochaine, pour
@@ -587,6 +588,9 @@ class App {
     // « Réviser » / « Désinfecter » (connexion demandee d'abord) : item (fiche du serveur, ou evenement a venir avec
     // son objet maintenance) et entretien
     void open_revision(const Json &item, const std::string &kind = "revision");
+    // revision ou desinfection de plusieurs items a la suite (ex : materiel de la pile de scans), une fenetre chacun ;
+    // Annuler arrete la serie
+    void open_revision_series(std::vector< Json > items, const std::string &kind);
     // « Saisir la date » d'une revision ou d'une desinfection (gestion/admin)
     void open_maintenance_date(const Json &item, const std::string &kind);
     // revision ou desinfection d'un lot lui-meme (lot_revision / lot_disinfection du serveur : {"kind", "lot",
@@ -866,6 +870,10 @@ class App {
     void update_pile();                    // debut de draw_windows : selection, affichage, place des fenetres
     void reflow_for_pile(bool shown);      // pile affichee ou masquee : fenetres collees a sa colonne ajustees
     WindowLayout pile_layout(const std::string &id, WindowLayout layout) const; // place par defaut selon la pile
+    std::vector< Json >              revision_series_; // items de la serie pas encore revises
+    std::string                      revision_series_kind_;
+    int                              revision_series_total_ = 0;
+    void                             next_revision_in_series();
     PileSelection                    pile_;
     int                              pile_last_ok_ = 0;    // dernier scan reconnu deja compte dans pile_.event
     bool                             pile_had_     = false; // pile non vide a l'image precedente

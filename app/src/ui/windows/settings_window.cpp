@@ -8,6 +8,7 @@
 
 ##################################################################################################################### */
 
+#include "../../app/labels.hpp"
 #include "../../core/paths.hpp"
 #include "../../core/plural.hpp"
 #include "../../core/template_io.hpp"
@@ -17,6 +18,7 @@
 #include "../editor.hpp"
 #include "../file_picker.hpp"
 #include "../unsaved.hpp"
+#include "../pile_link.hpp"
 #include "../widgets.hpp"
 #include "imgui_stdlib.h"
 #include "windows.hpp"
@@ -1356,12 +1358,21 @@ class EditorWindow final : public AppWindow {
                                   ? LabelSupport::Transfer
                                   : LabelSupport::Direct);
       editor_.set_selected_templates(app.settings.label_templates);
+      // pile de scans : apercu avec le dernier item scanne (niveau 3, editeur au premier plan) ; pile videe : exemple
+      pile_.sync(app, *this);
+      if (app.pile().iids.empty())
+        editor_.show_scanned_item({}, "");
+      else if (pile_.take_jump() && !app.pile().last_iid.empty())
+        if (const ScanEntry *entry = app.stack.find_item(app.pile().last_iid); entry && entry->data.is_object())
+          editor_.show_scanned_item(item_parameters(entry->data),
+                                    entry->data["type_name"].str() + " " + app.pile().last_iid);
       editor_.draw_contents();
     }
 
   private:
-    Editor editor_;
-    bool   connected_ = false;
+    Editor   editor_;
+    bool     connected_ = false;
+    PileLink pile_;
 };
 
 } // namespace

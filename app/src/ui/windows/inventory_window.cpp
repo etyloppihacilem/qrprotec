@@ -2304,6 +2304,27 @@ class InventoryWindow final : public AppWindow {
     }
 
     void draw_equipment_actions(App &app) {
+      // materiel de la pile de scans : revision ou desinfection a la suite, une fenetre par item
+      bool series_shown = false;
+      for (const char *kind : { "revision", "disinfection" }) {
+        std::vector< Json > series;
+        for (const Json &item : equipment_["items"].items())
+          if (app.pile().iids.count(item["iid"].str()) && maintenance_kind(item, kind).is_object())
+            series.push_back(item);
+        if (series.size() < 2 || !pile_marks(app))
+          continue;
+        const bool revision = std::string(kind) == "revision";
+        const std::string label = std::string(revision ? "Réviser" : "Désinfecter") + " les "
+                                + std::to_string(series.size()) + " items de la pile##" + kind;
+        if (button(label.c_str()))
+          app.open_revision_series(std::move(series), kind);
+        ImGui::SetItemTooltip("Une fenêtre par item scanné (pile de scans), l'un après l'autre ; « Arrêter la série » "
+                              "s'arrête là.");
+        ImGui::SameLine();
+        series_shown = true;
+      }
+      if (series_shown)
+        ImGui::NewLine();
       if (!equipment_item_.is_object()) {
         ImGui::TextDisabled("Choisissez un matériel pour le réviser, le désinfecter ou saisir une date.");
         return;
