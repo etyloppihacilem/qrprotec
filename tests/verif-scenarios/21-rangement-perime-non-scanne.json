@@ -1,0 +1,37 @@
+{
+  "description": "Rangement du stock : un perime non scanne (on ne scanne pas les perimes pendant la vérif du stock) passe disparu sans le retenir, le rangement est complet.",
+  "types": {
+    "compre": {}
+  },
+  "lots": [
+    {
+      "id": "tiroir",
+      "storage": true,
+      "items": [
+        {
+          "id": "c1",
+          "type": "compre"
+        },
+        {
+          "id": "c2",
+          "type": "compre",
+          "expired": true
+        }
+      ]
+    }
+  ],
+  "scans": [
+    {
+      "item": "c1"
+    }
+  ],
+  "expected": {
+    "target": {
+      "c1": "tiroir"
+    },
+    "complete": [
+      "tiroir"
+    ],
+    "discard": []
+  }
+}

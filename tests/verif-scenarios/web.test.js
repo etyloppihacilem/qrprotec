@@ -44,6 +44,7 @@ function play(scenario) {
       iid: iid[item.id],
       tear_off: !!(types[item.type] || {}).tear_off,
       consumable: (types[item.type] || {}).consumable !== false,
+      expired: !!item.expired,
     })),
     missing_items: [],
   }));

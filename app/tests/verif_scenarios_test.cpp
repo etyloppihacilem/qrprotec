@@ -75,7 +75,8 @@ std::vector< std::string > play(const Json &scenario) {
             const Json &type = types[item["type"].str()];
             text += std::string(first ? "" : ",") + "{\"iid\":" + quote(iid[item["id"].str()]) + ",\"tear_off\":"
                     + (type["tear_off"].boolean() ? "true" : "false") + ",\"consumable\":"
-                    + (type["consumable"].boolean(true) ? "true" : "false") + "}";
+                    + (type["consumable"].boolean(true) ? "true" : "false") + ",\"expired\":"
+                    + (item["expired"].boolean() ? "true" : "false") + "}";
             first = false;
         }
         text += "]}";

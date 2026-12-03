@@ -139,7 +139,9 @@ function storageGroups(lot, done, row, plan) {
   for (const item of lot.items || []) {
     const group = byType[item.type] = byType[item.type]
       || { row: { type: item.type, type_name: item.type_name, location: '', required: 0 }, items: [], scanned: 0 };
-    group.row.required += 1;
+    // perime (a remplacer) non scanne : on ne le scanne pas pendant la vérif du stock, il passe disparu (jete)
+    // sans etre attendu ni rendre le rangement incomplet (services._complete_lots)
+    if (done.has(item.iid) || !item.expired) group.row.required += 1;
     if (done.has(item.iid)) group.scanned += 1;
     else group.items.push(item);
   }

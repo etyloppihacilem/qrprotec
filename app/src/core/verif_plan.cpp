@@ -56,9 +56,10 @@ std::vector< VerifPlanLot > plan_verif(const std::vector< const Json * > &lots, 
         location_of[item["iid"].str()] = id;
         // un item a etiquette a dechirer non scanne a ete utilise, un item non consommable non scanne d'un lot
         // ordinaire passe hors lot (services.leaves_lot), un item facultatif reste ou il etait : ils ne retiennent
-        // pas le lot
+        // pas le lot. Rangement du stock : un perime (a remplacer) non scanne passe disparu (jete) sans le retenir
+        const bool storage = (*lot)["storage"].boolean();
         if (!done.count(item["iid"].str()) && !item["tear_off"].boolean() && !item["optional"].boolean()
-            && (item["consumable"].boolean(true) || (*lot)["storage"].boolean()))
+            && (item["consumable"].boolean(true) || storage) && !(storage && item["expired"].boolean()))
           holding.insert(id);
       }
     for (const Json &row : (*lot)["requirements"].items()) {

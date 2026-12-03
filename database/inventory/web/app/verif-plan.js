@@ -71,8 +71,9 @@ function planVerif(lots, entries, { cascade = false, full = false } = {}) {
       locationOf[item.iid] = lot.id;
       // un item a etiquette a dechirer non scanne a ete utilise, un item non consommable non scanne d'un lot
       // ordinaire passe hors lot (services.leaves_lot), un item facultatif reste ou il etait : ils ne retiennent pas
-      // le lot
-      if (!done.has(item.iid) && !item.tear_off && !itemOptional(item) && (item.consumable !== false || lot.storage)) holding[lot.id] = true;
+      // le lot. Rangement du stock : un perime (a remplacer) non scanne passe disparu (jete) sans le retenir
+      if (!done.has(item.iid) && !item.tear_off && !itemOptional(item) && (item.consumable !== false || lot.storage)
+        && !(lot.storage && item.expired)) holding[lot.id] = true;
     }
   }
   const required = {};
