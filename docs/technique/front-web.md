@@ -22,10 +22,10 @@ elle tient en quelques scripts JS lisibles, sans import ni compilation. Voir [de
 ## Adresses
 
 La page répond aux adresses mêmes des QR codes : `/`, `/verif?lot=…[&key=…]`, `/badge?m=…&key=…`,
-`/item?id=…`, `/pack?id=…`, `/seal?lot=…&s=…`, `/liste?id=…` (liste de matériel : page `lists` de l'accueil, objet `lists`
-de `app/lists.js`, relue toutes les 3 s ; en mode scan, `handleCode` envoie les lots et items à la liste). Scanner une étiquette avec l'appareil photo natif du téléphone ouvre
+`/item?id=…`, `/pack?id=…`, `/seal?lot=…&s=…`, et `/liste?id=…` des anciennes étiquettes de listes de matériel (supprimées : l'adresse
+ouvre la page Départ avec un message). Un départ en poste s'ouvre par `/?depart=ID#depart` (`departUrl`). Scanner une étiquette avec l'appareil photo natif du téléphone ouvre
 donc directement la bonne vue. `/verif?lot=…` et `/item?id=…` ouvrent une **fiche** sans caméra (`openFiche`,
-section `#fiche`) : « Faire la vérif » (bas de l'écran, `#fiche-actions`, sous-titre « Une vérif est nécessaire » si `verifNeeded`, puis « Partir avec ce lot » et « J'ai utilisé du matériel de ce lot » dans `#fiche-more`) ouvre le lecteur sur le lot (`launchVerif`). La navigation entre fiches
+section `#fiche`) : « Faire la vérif » (bas de l'écran, `#fiche-actions`, sous-titre « Une vérif est nécessaire » si `verifNeeded`, puis « Créer un départ avec ce lot » (ou « Ouvrir le départ « … » » si le lot est déjà dans un départ en cours) et « J'ai utilisé du matériel de ce lot » dans `#fiche-more`) ouvre le lecteur sur le lot (`launchVerif`). La navigation entre fiches
 passe par `history.pushState` (bouton retour du téléphone, `popstate`). La fiche d'un item affiche
 `last_location`, renvoyé par `GET /api/items/<iid>/` seulement (`serializers.item_last_location`). Les fichiers sont référencés en relatif (`web/app/boot.js`) et l'API par
 `new URL('api/', document.baseURI)` : la page fonctionne aussi sous un sous-chemin.
@@ -80,8 +80,9 @@ Deux règles :
 | `gestion.js` | Gestion de la TECH (tâches, état des stocks, prévisions, étiquettes) |
 | `fiches.js` | Fiches de lot et d'item, ouverture d'un scellé |
 | `reports.js` | Signalements |
-| `lists.js`, `list-detail.js` | Listes de matériel (chargement, scans, détail, éditeur, recherches) |
-| `depart.js` | Page Départ |
+| `dialogs.js` | Petites fenêtres de confirmation, de saisie et de choix (`confirmDialog`, `promptDialog`, `askDialog`) |
+| `pickers.js` | Recherches à choix (`searchPicker`, `memberPicker`, `searchScore`) |
+| `depart.js` | Départs en poste : liste en direct, création et préparation (chefs), parcours en 6 étapes, scan du matériel |
 | `debug-codes.js` | Outil de debug des codes (admins) |
 | `ux-report.js` | Onglet UX de l'outil de debug : écrans à revoir, réglages du suivi de l'ergonomie |
 | `boot.js` | `boot()` : lecture de l'URL et démarrage, toujours chargé en dernier |
@@ -132,15 +133,17 @@ Deux règles :
   de `/` et après le scan d'une carte (`badge?m=...`). Bouton **Se connecter** qui ouvre un petit
   lecteur de badge dans un coin (`openReader` : la caméra en vignette ; un autre code que le badge
   ouvre le scanner), et ses tuiles : **Scanner** (`enterScanner`, l'écran de vérif, caméra
-  démarrée), **Suivi des vérifs** (`renderLive`), **État des lots** (`renderLotsPage`, liste publique
-  `POST api/lots/summary/`), **Départ** (`renderDepartPage`, objet `depart` : onglet « Ma liste », listes de
-  matériel attribuées et pas encore rentrées, `POST api/checklists/list/ {show: "assigned"}` ; onglet « Lots », les
-  lots hors rangements avec une recherche `searchScore` sur le nom, le type et la description du type, cochés
-  (`depart.selected`, `lotRows(rerender, pick)`) puis « Partir avec N lots » → `POST api/checklists/departure/
-  {lots: [ids]}` (liste à préparer, lignes lot, l'utilisateur attribué) ouverte pour scanner ; `{blocked: true}`
-  donne les lots non cochables (pris par une liste, place fixe dans leur lot) ; onglet Lots
-  par défaut sans liste attribuée ou sans connexion) et Listes de matériel, puis en larges tuiles Signalements,
-  État des lots et, tout en bas, **Gestion de la TECH** (`stockParts` : vues À faire `renderTasks` via `POST api/tasks/summary/`, À venir `renderEvents` via `POST api/events/summary/` (horizon `state.eventsDays`, filtre `state.eventsKind` ; commandes recommandées : `openOrderExplain`, détail `explain` calculé par `order_explain.py`), état des stocks, prévisions ; badge gestion/admin). Tuiles masquées selon le rôle (`renderHomePage`) : secouriste sans Listes de matériel (les siennes sont dans Départ) ni Gestion de la TECH, chef sans Gestion de la TECH ; sans connexion tout est affiché.
+  démarrée), **Suivi des vérifs** (`renderLive`), puis en grand sur la deuxième ligne **Départ** (`renderDepartPage`, objet `depart` de `app/depart.js` :
+  les départs en cours, `POST api/departs/list/`, rechargés en direct au message WebSocket `departs` de
+  `/ws/restock` ; « Créer un départ » ; un départ dont l'utilisateur fait partie porte « Vous faites partie de ce
+  départ ». Le détail d'un départ suit les 6 étapes (matériel, vérifs, réassort en liste de courses, départ,
+  réassort noté pendant le poste, retour) : `POST api/departs/<id>/`, actions `POST api/departs/<id>/<action>/`
+  (création `POST api/departs/`, membres `departs/users/`), matériel proposé selon « Au départ » (mis en avant,
+  normal, masqué) par `POST api/departs/options/` ; le scan du matériel passe
+  le lecteur en `body.depart-scan` et les lots pris sans scanner (VPS) s'ajoutent à la main. Une vérif lancée
+  depuis le départ y revient à la fin (`backToDepart`). Plusieurs secouristes travaillent sur le même départ en
+  même temps), puis en larges tuiles de même taille **État des lots** (`renderLotsPage`, liste publique
+  `POST api/lots/summary/`) et Signalements et, tout en bas, **Gestion de la TECH** (`stockParts` : vues À faire `renderTasks` via `POST api/tasks/summary/`, À venir `renderEvents` via `POST api/events/summary/` (horizon `state.eventsDays`, filtre `state.eventsKind` ; commandes recommandées : `openOrderExplain`, détail `explain` calculé par `order_explain.py`), état des stocks, prévisions ; badge gestion/admin). Tuiles masquées selon le rôle (`renderHomePage`) : secouriste sans Gestion de la TECH, chef sans Gestion de la TECH ; sans connexion tout est affiché.
   Chaque page a son ancre (`#lots`, `#suivi`, `#depart`, `#stock`, `#scan`) : le bouton retour du téléphone
   ramène à l'accueil. Le bouton ⚙ (**réglages**, dès qu'un utilisateur est connecté)
   ouvre la case **Bulle de scan** (`renderScanSettings`, réglage `scan_bubble` de `web_prefs` ;

@@ -136,8 +136,8 @@ Partout, ce qui demande de l'attention est **en haut** des listes, sur le web co
 - **Fiche d'un lot** : les types incomplets, puis ceux qui ont un item périmé, disparu ou signalé,
   puis les types complets ; sous chaque type, les items à remplacer d'abord.
 - **Signalements** : nouveaux, en cours (objet inutilisable), en cours (utilisable), puis résolus.
-- **Listes de matériel** : les listes sorties (retour à faire), puis à préparer, les modèles et les
-  listes rentrées ; dans une liste, ce qui n'est pas encore pris (ou pas rentré) avant le reste.
+- **Départs** : ceux qui rentrent, puis en poste, en préparation et prévus, ceux dont vous faites partie
+  en premier ; les départs clos des derniers jours tout en bas.
 
 ## Badge, PIN et rôles
 
@@ -149,8 +149,8 @@ chaque connexion**.
 
 | Rôle | Ce qu'il peut faire |
 |---|---|
-| **Secouriste** | Vérifier des lots, faire des réassorts, voir la liste des lots, vérifier les listes de matériel qui lui sont attribuées |
-| **Chef** | + créer des listes de matériel, voir toutes les listes et les modèles ; rien dans la gestion de la TECH |
+| **Secouriste** | Vérifier des lots, faire des réassorts, voir la liste des lots, créer un départ et faire tout le parcours de départ |
+| **Chef** | + prévoir un départ (date, secouristes, matériel prévu), cocher **Départ urgent** ; rien dans la gestion de la TECH |
 | **Gestion** | + gérer le stock (réception, paquets), les lots et leurs étiquettes ; voir l'état des stocks sur le téléphone |
 | **Admin** | + gérer les utilisateurs, les réglages du poste, les modèles d'étiquettes, les notifications |
 

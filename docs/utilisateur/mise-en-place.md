@@ -101,7 +101,7 @@ Conseils :
   Le message est **le même pour tous les objets** : il se modifie sous la case cochée (**Enregistrer
   le message**, rôles gestion et admin). Mettez-y de quoi vous joindre.
 - **Masqué des recherches du web** (ex : sérum phy (mL), qu'on ne choisit jamais à la main) : le
-  type n'est plus proposé par les barres de recherche du web (ajout à une liste de matériel, réassort
+  type n'est plus proposé par les barres de recherche du web (matériel d'un départ, réassort
   noté, étiquettes demandées). Il reste partout ailleurs : état des stocks, contenu des lots, vérifs,
   scan, et au poste.
 - **Révision tous les (mois)** (matériel non consommable, ex : aspirateur de mucosités tous les

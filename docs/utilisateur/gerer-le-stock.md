@@ -8,7 +8,7 @@ gestion**, la barre des menus en haut de l'écran devient bleu foncé et affiche
 Le poste a deux modes, selon pourquoi vous êtes devant. La bascule **Normal | Gestion** est tout à gauche de la
 barre (ou `Ctrl+G`) :
 
-- **Normal** : ce que fait un secouriste ou un chef (pile de scans, lots, vérif, listes de matériel,
+- **Normal** : ce que fait un secouriste ou un chef (pile de scans, lots, vérif, départs,
   téléphone-douchette). Pratique pour faire une vérif ou préparer un départ sans le reste à l'écran.
 - **Gestion** : tout le mode normal, plus un menu par domaine. Chaque domaine a sa fenêtre et sa touche, toujours
   la même ; chaque fenêtre peut être mise à côté d'une autre (les lots d'un côté, les types de lots de l'autre).
@@ -334,7 +334,7 @@ tête :
 
 - les **révisions** et les **désinfections** du matériel, en retard ou à venir, avec où en est le cycle
   (« mois 8 sur 12 ») et la dernière faite ;
-- les **listes de matériel** à préparer pour une date à venir ;
+- les **départs prévus** pour une date à venir ;
 - les **étiquettes clés** des lots et les **badges** qui expirent ;
 - les **commandes recommandées** par les prévisions, à la date limite pour commander (on les voit venir de
   loin), tant qu'elles ne sont pas cochées **Commandé**.
@@ -460,105 +460,55 @@ items **sans** scanner d'étiquette de lot. Le bouton de vérif devient **Sortir
 
 La colonne **Sortis** de l'état des stocks compte les items en attente de retour.
 
-## Listes de matériel
+## Départs en poste
 
-Une **liste de matériel** sert à demander à des secouristes de prendre du matériel précis pour un
-poste en particulier. Elle dit ce qu'il faut emporter : des lots (un sac, une armoire),
-du matériel avec sa quantité (« 2 garrots, 10 compresses ») et des **tâches** libres à cocher, qui ne
-sont ni un lot ni un item (« prendre des bonbons »). Exemple : un chef de poste prépare
-la liste, ses équipiers la vérifient en sortant le matériel.
+Un **départ** rassemble ce qu'une équipe emporte pour un poste de secours : des lots (un sac, le VPS) et
+du matériel en plus (des compresses, des talkies). Il remplace les anciennes listes de matériel. Accueil du
+téléphone > **Départ** (grande tuile de la deuxième ligne) ; poste, **Départs** (`F3`). La page montre
+les départs en cours, en direct : **tout le parcours se fait à plusieurs en même temps**, chacun voit tout
+de suite ce que les autres prennent, vérifient ou notent.
 
-- **Qui fait quoi** : les rôles **chef**, gestion et admin créent des listes, voient toutes les listes
-  et tous les modèles (partagés entre eux). Un chef modifie ses listes et tous les modèles ; la
-  gestion et les admins modifient tout. Un **secouriste** ne crée pas de liste et ne voit que celles
-  qui lui sont attribuées ; il peut quand même vérifier une liste dont il a le lien, et la partager.
-- **Attribuer** : sur la liste (pas sur un modèle), partie **Secouristes**, tapez le début d'un
-  prénom et choisissez dans les résultats (prénom seul sur le téléphone, avec le début du nom en cas
-  d'homonyme). La liste apparaît dans **Listes de matériel** chez ces secouristes. Un secouriste qui
-  ouvre le lien ou scanne le QR code de la liste se l'ajoute aussi.
+- **Créer un départ** : tout le monde, secouristes compris. Le départ commence tout de suite, à l'étape
+  du matériel.
+- **Prévoir un départ** (chef, gestion, admin) : une **date**, les **secouristes** qui en font partie (ils
+  voient « Vous faites partie de ce départ ») et le **matériel prévu**, le plus souvent par type (« 1 B+,
+  1 lot C, 2 talkies ») plutôt que des lots précis. Les départs prévus apparaissent aussi dans « À venir »
+  de la Gestion de la TECH.
 
-- **Préparer** : téléphone, accueil > **Listes de matériel** > **Créer une liste** ; poste, menu
-  Fenêtres > **Listes de matériel** > **Nouvelle liste**. Donnez un nom, la **date** du poste
-  (aujourd'hui par défaut), une remarque si besoin (rendez-vous, consignes), ajoutez les lots et le
-  matériel : tapez quelques lettres de son nom (« armo 2 », « compr ») ou son code, puis choisissez
-  dans les résultats. Les listes sont rangées la date la plus proche d'aujourd'hui en haut.
-- **Vérifs avant de partir** : un lot de la liste qui a besoin d'une vérif (orange : marqué utilisé,
-  rentré d'un poste, réassorti…) ajoute en haut de la liste une case **Vérif …**, avant la ligne
-  **Prendre …** du lot. Si seuls des sous-lots en ont besoin (le sac de soin et le sac O2 du VPS
-  marqués utilisés), une case par sous-lot : **Vérif Sac de soin**, **Vérif Sac O2**, puis **Prendre
-  VPS** ; si le lot lui-même a besoin d'une vérif complète, une seule case **Vérif VPS**. Toucher la
-  case propose de lancer la vérif (retour à la liste ensuite) ; elle se coche toute seule quand le lot
-  redevient vert.
-- **Partager** : la liste a un lien et un QR code (bouton **Partager le lien** au téléphone, le
-  bouton QR code à côté affiche le QR code et le lien ; **Copier le lien** au poste). Ouvrir le lien ou scanner le QR code ouvre la liste, connecté.
-- **Vérifier en direct, à plusieurs** : **📷 Scanner** au téléphone, **Scanner vers cette liste** au
-  poste (douchette ou téléphone-douchette). Scannez l'étiquette de chaque lot de la liste et le
-  matériel pris dans le stock : chaque scan compte tout de suite pour tous ceux qui ont la liste
-  ouverte. Un item doit venir du stock (pas d'un lot), être bon (ni périmé ni à remplacer) et ne
-  pas être déjà pris pour une autre liste. Un scan en trop se retire (✕ ou **Retirer**). Les tâches
-  se cochent à la main ; une tâche cochée le reste si l'on modifie la liste. **Un lot se coche aussi
-  sans scanner** (au téléphone) : touchez sa case, puis « Cocher sans scanner » (le VPS resté dehors
-  pendant qu'on prépare le matériel) ; pour un lot au choix, la case propose les lots disponibles.
-- **Ajouter au scan** (auteur de la liste, chef pour un modèle, gestion et admin : ceux qui peuvent
-  la modifier) : un lot ou un item scanné qui n'est pas dans la liste, ou en plus de ce qu'elle
-  demande, reste signalé « pas demandé dans cette liste » (bip d'erreur, message rouge), mais une
-  fenêtre propose **Ajouter à la liste** : un lot s'ajoute (ou remplace le lot du même type pas encore
-  coché), un item ajoute une ligne de son type ou augmente sa quantité, puis il est coché. Pour remplir
-  la liste en scannant, cochez **Mode ajout** : chaque scan hors liste y est ajouté sans question, avec
-  un signal **bleu** (son montant, message « ➕ Ajouté à la liste ») ; ce qui est demandé se scanne comme
-  d'habitude. Le mode se coupe à la validation. Pour les autres secouristes, un scan hors liste reste
-  une simple erreur.
-- **Prêt au départ** (valider) : une fenêtre récapitule ce qui manque (**Partir sans tout** : ce qui
-  manque n'est pas pris). Le matériel scanné sort du stock, comme une sortie sans lot, et **les lots pris passent en
-  vérif recommandée** (orange, « sorti avec une liste ») jusqu'à leur prochaine vérif, sauf un lot
-  scellé. La liste est alors **terminée** : pas de retour à scanner. Le matériel sorti rentre en
-  stock quand on le rescanne (vérif du stock) ; un consommable jamais revu est compté utilisé au
-  bout d'un mois (règle des sorties).
-- **Rouvrir le départ** : validée par erreur, la liste se rouvre pendant **30 minutes** (auteur ou
-  secouriste de la liste). Le matériel sorti revient où il était, les lots pris ne sont plus en
-  vérif recommandée à cause de cette liste, et la liste redevient à préparer avec ce qui est coché.
+Le départ suit six étapes, affichées en haut :
 
-Pour une liste qui revient souvent (poste de secours du stade, match du dimanche), faites-en un
-**modèle** : il ne se vérifie pas, **Utiliser ce modèle** en fait une nouvelle liste à vérifier.
-Au téléphone, un modèle se crée depuis l'onglet **Modèles** > **Créer un modèle** (le formulaire
-précise si c'est une liste ou un modèle). Pendant la création, le retour arrière du téléphone revient
-aux listes sans rien enregistrer, comme **← Toutes les listes**.
-**Dupliquer** refait une liste déjà sortie ou rentrée.
+1. **Le matériel** : **Scanner** l'étiquette de chaque lot pris (il vient avec ses sous-lots) et les
+   consommables pris dans le stock. Le matériel mis en avant est proposé en boutons, le reste se cherche.
+   Un lot qui ne se scanne pas (le VPS, réglé « Pris sans scanner au départ ») s'ajoute à la main ; le
+   matériel non consommable (T7, tablettes) se compte sans scanner.
+2. **Les vérifs** des lots pris qui ne sont pas verts. Le réassort est proposé à la fin de chaque vérif,
+   comme d'habitude, puis on revient au départ.
+3. **Le réassort**, comme une liste de courses, avant de partir.
+4. **Partir**. Partir avec des vérifs pas faites reste possible mais fortement déconseillé : il faut le
+   confirmer deux fois et c'est noté sur le départ et dans le journal. Les consommables pris sortent du
+   stock.
+5. **En poste** : notez le réassort à faire sur chaque lot, au fil de ce qui est utilisé.
+6. **Le retour** : rescannez les consommables pas utilisés (ils reviennent dans le rangement d'où ils
+   sont sortis), faites le réassort noté, rangez les lots, puis **Clore le départ**. Un récapitulatif dit
+   avant ce qui va se passer : les lots passent en **vérif recommandée** (orange, « rentré d'un départ en
+   poste ») sauf un lot scellé, les consommables pas rentrés sont comptés utilisés, le réassort pas fait
+   reste noté sur les lots.
 
-**Ajouter à la liste** : un seul champ de recherche propose tout ce qui se scanne. Chaque résultat
-porte son genre : **Lot** (ce lot-là précisément), **Lot au choix** (un type de lot, n'importe
-lequel) ou **Matériel** (un type d'item, avec sa quantité). Les tâches s'ajoutent à part, dans le
-champ **Ajouter une tâche à cocher** juste dessous.
+**Départ urgent** (chef, gestion, admin, case à cocher avec un avertissement) : pas de vérif pour les
+lots orange ; un lot rouge a tout de suite sa liste de courses (ce qui manque, périmés et signalés compris)
+et doit quand même être vérifié.
 
-**Lot au choix** : une ligne peut demander « 1 B+ » sans dire lequel (résultat **Lot au choix** de
-la recherche). On la coche en scannant l'étiquette de n'importe quel lot de ce type, sauf un lot rangé
-pour de bon dans un autre (une place fixe des lots exigés : on ne part pas avec le B+ du VPS) ou déjà
-pris par une autre liste pas encore rentrée. La ligne montre les lots disponibles, les valides en
-premier ; un lot pris qui n'est pas valide est signalé au scan.
+Un départ **ne se clôt jamais tout seul** : 24 h après être parti, le TECH (gestion, admins) reçoit une
+notification et la Gestion de la TECH montre « Départ pas clos ». Avant de partir, un départ s'annule
+(rien n'est sorti).
 
-Un lot de référentiel sans étiquette (un B+ fait d'un sac de soin et d'un sac O2) ne se scanne pas :
-choisi en lot au choix, il est décomposé en ses sacs, une ligne « Sac de soin » et une ligne « Sac O2 »
-au choix. On scanne n'importe quel sac de soin et n'importe quel sac O2, même de deux B+ différents. Deux
-B+ demandent deux sacs de chaque.
+**Au départ** : chaque type de lot, type d'item et lot est réglé **mis en avant**, **normal** ou **masqué**
+(poste : Gestion des lots, Types d'items ; un lot suit son type par défaut). Les mis en avant sont proposés
+en premier (les plus pris en tête), les masqués ne sont plus proposés mais se prennent quand même en les
+scannant.
 
-### Partir avec un lot
-
-Tout le monde, secouristes compris : **Listes de matériel** > **🚑 Partir avec un lot** (téléphone) ou
-**Partir avec un lot** (poste), puis le type de lot (« Lot C », « B+ »…). Le serveur crée la liste de
-départ, attribuée à celui qui part :
-
-- s'il existe des lots de ce type (un lot C scellé prêt au départ), une ligne « 1 lot au
-  choix » : on prend le lot entier, avec ses sous-lots ; pour un B+ (sans étiquette), un sac de soin
-  et un sac O2 au choix ;
-- sinon, le contenu du type : ses lots exigés (lots au choix), ses rangements s'ils portent sa liste,
-  ou les items de sa liste (les items à cocher deviennent des tâches).
-
-Scannez l'étiquette de chaque lot pris, puis **Valider** : le lot est noté parti avec la liste et
-n'est plus proposé ailleurs. Par défaut, pas de vérif au départ : on fait confiance aux secouristes,
-et au retour (**Retour : scanner**) chaque lot rentré passe en **vérif recommandée**. Le réglage
-**Vérif complète à chaque départ** (poste, Réglages > Règles du serveur) demande au contraire une vérif
-complète de chaque lot non scellé pris, après l'avoir scanné et avant de valider. Jamais pour un lot
-scellé.
+Le réglage **Vérif complète à chaque départ** (poste, Réglages > Règles du serveur) demande une vérif
+complète de chaque lot pris, jamais pour un lot scellé.
 
 ## Réviser et désinfecter le matériel
 

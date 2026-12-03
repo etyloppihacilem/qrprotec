@@ -122,7 +122,7 @@ puis valide. `services.perform_verif(lot, iids, identity, partial)` :
    une même forme, avec `cycle_start` et `cycle_month` (mois en cours du cycle).
    **Évènements à venir** (`tasks.events`, `GET events/?days=` poste, `POST events/summary/` web, gestion/admin,
    90 jours par défaut) : révisions et désinfections (retard compris), péremptions (`upcoming_expiries`),
-   listes de matériel à préparer datées, étiquettes clés et badges qui expirent ; triés par date puis gravité.
+   départs prévus, étiquettes clés et badges qui expirent ; triés par date puis gravité.
    Plus de `upcoming` dans `todo()`.
    **Révision et désinfection d'un lot** (`Lots.revision_months` / `revision_due` / `revised_at` / `revised_by`
    et `disinfection_*`, mêmes noms que pour les items dans `MAINTENANCE`, cellule du VPS) : jamais bloquantes.
@@ -273,50 +273,65 @@ pile de scans du poste). `services.mark_out`, `POST /api/items/out/` (même iden
   non revenue ». Délai : `QRPROTEC_OUT_DAYS` jours (30) après la sortie, ou sa péremption si elle tombe
   avant. Retrouvé plus tard, l'utilisation est annulée comme pour toute absence.
 
-## Listes de matériel
+## Départs en poste
 
-`checklists.py`, `POST /api/checklists/…` (public, utilisateur connecté : badge ou session). Une
-`Checklist` a des lignes (`ChecklistLine` : un lot actif, ou un type d'item non archivé et une
-quantité, ou une tâche libre `task` cochée avec `done` / `done_by`, 100 lignes au plus) et des scans (`ChecklistScan`, phase `out` à la vérif, `back` au retour).
+`departs.py`, `POST /api/departs/…` (public, utilisateur connecté : badge ou session). Un `Depart`
+(identifiant de 12 caractères) tient ses lots (`DepartLot`), son matériel en plus (`DepartItem` :
+un consommable scanné, ou un type non consommable avec une quantité) et, s'il est prévu, son
+matériel prévu par type (`DepartPlan`) et ses secouristes (`members`). Les listes de matériel
+(`Checklist`) sont supprimées (migration `0101` : listes sorties closes, lots en vérif recommandée).
 
-- **Droits** : les rôles `chef`, `gestion` et `admin` (`LIST_ROLES`) créent et dupliquent des listes,
-  voient toutes les listes et tous les modèles (partagés). L'auteur et un chef modifient la liste
-  (un chef : aussi tous les modèles), la gestion et les admins tout. Un secouriste (`normal`) ne crée
-  rien, ne voit pas les modèles (403) ; par le lien `<base>/liste?id=ID` il lit, vérifie et partage
-  toute liste. `show` : les siennes et celles qui lui sont attribuées (« Mes listes »), les modèles
-  (onglet Modèles, eux seuls), ou toutes les listes hors modèles (`chef`, `gestion`, `admin`).
-- **Secouristes attribués** (`members`, pas sur un modèle) : `members {add, remove}` (matricules,
-  qui modifie la liste) ; lire la liste avec `open: true` (premier chargement du lien ou du QR
-  code) y ajoute le secouriste. `POST /api/checklists/users/ {q}` cherche les secouristes actifs
-  par début de prénom, sans casse ni accents (`LIST_ROLES` seulement) ; noms courts sur le front web
-  (`identity_name` anonymisé), complets sur le poste.
-- **Statuts** : `draft` (à préparer, modifiable), `validated` (sortie), `returned` (rentrée). Un
-  modèle (`is_template`) ne se vérifie pas : on le duplique (`duplicate`, nouvelle liste à
-  l'utilisateur, `source` vers l'original). Une liste commencée ne devient pas un modèle.
-- **Scan à la vérif** : l'étiquette d'un lot de la liste coche sa ligne ; un item compte dans la
-  ligne de son type s'il est en stock (hors lot ou rangement), actif, pas à remplacer, pas déjà pris
-  par une autre liste à préparer, et dans la quantité demandée. Baisser une quantité retire les
-  scans en trop.
-- **Tâches** : `check {line, done}` coche ou décoche une tâche tant que la liste est à préparer ; une
-  tâche cochée compte comme une ligne faite et reste cochée quand les lignes sont remplacées (même texte).
-- **Validation** : au moins un scan ou une tâche cochée ; incomplète, il faut `partial`. Sans aucun
-  scan (que des tâches), la liste passe directement `returned` (« Terminée »). Les items scannés passent
-  `out` (`services.mark_out`) ; opération `checklist` au journal.
-- **Retour** : un item sorti avec la liste revient tout de suite à sa place d'origine : le rangement du
-  stock d'où il est sorti (`from_lot` de son dernier mouvement `out`, s'il est toujours actif), sinon
-  le stock sans rangement (`services.return_to_origin`, `last_seen_while=list`) ; on fait confiance
-  aux secouristes pour le ranger au bon endroit. Le rangement ne passe pas orange : la Gestion de la
-  TECH propose sa vérif (« Vérifs du stock ») quand son délai de vérif est passé
-  (`storage_checks.py` : temps pour qu'un quart du contenu sorte, au rythme des mouvements `move`, `out`,
-  `used`, `discarded` partant du lieu sur `FORECAST_HISTORY_MONTHS`, borné entre 30 et 182 jours ; compté
-  depuis la dernière vérif du lieu ou du stock entier, sinon depuis la création du rangement ; évènement
-  `storage_verif` dans « À venir »). Minimums recommandés : `min_advice.py` (ajouté à
-  `/api/stock/forecast/` et à son résumé web sous `min_advice`, lecture seule au web, tâche `orders` « Relever les minimums en stock »). Les items du stock sans rangement sont « Sans
+- **Étapes** (`stage`) : `planned` (prévu), `prep` (on prend le matériel), `out` (en poste), `back`
+  (retour), `closed`. L'étape affichée (`step_of`, 1 à 6) précise `prep` : 1 rien de pris, 2 des
+  vérifs à faire, 3 liste de courses d'un départ urgent, 4 prêt à partir.
+- **Droits** : tout connecté crée un départ (`prep` tout de suite, il en fait partie) et agit sur
+  tous les départs en cours (qui agit en devient un des secouristes). Les rôles `chef`, `gestion` et
+  `admin` (`LEAD_ROLES`) prévoient un départ (date, secouristes, matériel par type de lot ou d'item)
+  et cochent **Départ urgent**. Annuler (`cancel`, avant de partir, rien n'est sorti) : le créateur,
+  ses secouristes, `LEAD_ROLES`.
+- **Prendre** (`scan`, `add-lot`) : l'étiquette d'un lot le prend avec ses sous-lots ; un sous-lot
+  pris rejoint son lot ; un sac d'un B+ de référentiel se prend seul, le B+ est pris quand tous ses
+  sacs le sont. Refusés : rangement du stock, lot archivé, sous-lot à place fixe (on prend son lot),
+  lot tenu par un autre départ. `add-lot` (à la main) seulement pour un type **Pris sans scanner au
+  départ** (`LotType.depart_no_scan`, ex : le VPS). Un consommable scanné doit être en stock ; un
+  item non consommable (talkie, tablette) ne se scanne pas : `count {type, delta | quantity}`.
+- **Au départ** (`depart_show` : `featured`, `normal`, `hidden`) sur `LotType`, `ItemType` et `Lots`
+  (`''` : comme son type). `GET options` propose les mis en avant d'abord (les plus pris des 90
+  derniers jours en tête), sans les masqués ; sont masqués d'office les lots archivés, rangements,
+  sous-lots à place fixe, sacs d'un lot, et les types archivés, à cocher, comptés ou masqués des
+  recherches du web. Un scan prend quand même un lot ou un item masqué.
+- **Vérifs avant de partir** : pour chaque lot pris, ses lots (lui ou ses sous-lots) dont l'état
+  demande une vérif (`VERIF_STATES`, plus `never` / `incomplete` pour un lot sans sous-lot). Le
+  réassort est proposé à la fin de chaque vérif, comme d'habitude. Réglage
+  `departure_full_verif` : vérif complète de chaque lot pris. **Départ urgent** : seulement les lots
+  rouges, avec une liste de courses tout de suite (`_shopping` : ce qui manque au minimum, périmés,
+  signalés et désactivés comptés manquants, réassort noté pas fait).
+- **Partir** (`leave`) : avec des vérifs à faire, 409 `confirm` et la liste des lots, sauf `force`
+  (trace `unverified` sur le lot du départ et dans le journal). Les consommables passent `out`
+  (`services.mark_out`), les sorties sont comptées (`count_outing`) ; opération `depart` au journal.
+- **En poste** : on note le réassort sur chaque lot (`restock_notes.py`).
+- **Retour** (`back`) : un consommable rescanné revient tout de suite à sa place d'origine : le
+  rangement du stock d'où il est sorti (`from_lot` de son dernier mouvement `out`, s'il est toujours
+  actif), sinon le stock sans rangement (`services.return_to_origin`, `last_seen_while=depart`) ; on
+  fait confiance aux secouristes pour le ranger au bon endroit. Le rangement ne passe pas orange : la
+  Gestion de la TECH propose sa vérif (« Vérifs du stock ») quand son délai de vérif est passé
+  (`storage_checks.py` : temps pour qu'un quart du contenu sorte, au rythme des mouvements `move`,
+  `out`, `used`, `discarded` partant du lieu sur `FORECAST_HISTORY_MONTHS`, borné entre 30 et 182
+  jours ; compté depuis la dernière vérif du lieu ou du stock entier, sinon depuis la création du
+  rangement ; évènement `storage_verif` dans « À venir »). Minimums recommandés : `min_advice.py`
+  (ajouté à `/api/stock/forecast/` et à son résumé web sous `min_advice`, lecture seule au web, tâche
+  `orders` « Relever les minimums en stock »). Les items du stock sans rangement sont « Sans
   rangement » et leur rangement est la dernière tâche du TECH (catégorie `unsorted`, seulement s'il
-  existe des rangements). Un lot de la liste non scellé passe `verif_recommended` avec
-  `back_from_list` (nom de la liste), effacé à sa prochaine vérif ou à l'ouverture de son scellé.
-  `close-return` : les consommables non rentrés encore `out` passent `missing` avec un mouvement
-  `used` ; le matériel non consommable reste `out` jusqu'à ce qu'on le revoie (il ne s'use pas).
+  existe des rangements).
+- **Clore** (`close`, depuis `out` ou `back`, `close-preview` dit ce qui va se passer) : les lots non
+  scellés passent `verif_recommended` avec `back_from_list` (nom du départ), effacé à leur prochaine
+  vérif ou à l'ouverture de leur scellé ; les consommables pas rentrés encore `out` passent `missing`
+  avec un mouvement `used` ; le réassort noté pas fait reste sur les lots (orange).
+- **Jamais de clôture automatique** : 24 h après le départ (`LATE_HOURS`), une notification
+  `depart_late` (gestion, admins) une seule fois (`late_notified`), et la tâche « Départ pas clos »
+  dans la Gestion de la TECH. Départs clos montrés 3 jours, purgés avec l'historique.
+- **En direct** : chaque changement est annoncé sur `/ws/restock` (`{"type": "departs", "ids"}`),
+  web et poste relisent les départs ; tout le parcours se fait à plusieurs en même temps.
 
 ## Lots et sous-lots
 
@@ -426,8 +441,11 @@ une étiquette de scellé est imprimée (`seal?lot=…&s=CODE`) ; scannée hors 
   enregistrée `D:Anonyme (étiquette intérieure)` ; un nouvel appel identifié dans l'heure la signe
   (le front web rappelle la route après la connexion). Le code d'ouverture est gardé après
   l'ouverture et change au prochain scellage. Le lot, ses sous-lots et les lots parents ouverts avec
-  lui passent en **vérif recommandée** (orange, état `opened` : `verif_recommended` sans réassort,
-  `restocked_count` à 0) jusqu'à la prochaine vérif complète.
+  lui passent en **rouge** « Scellé ouvert, vérif complète requise » (état `opened`,
+  `serializers.seal_opened` : scellé ouvert après la dernière vérif, `verif_recommended`) : un scellé
+  ouvert ne peut pas être utilisé (Hippolyte, 2026-12-03). Même règle au web (`lotStatus`) et au poste
+  (`lot_status`). Un réassort ne suffit pas : la prochaine vérif complète, ou un nouveau scellé, le
+  remet en état.
 - **Scellé obligatoire** (`LotType.seal_required`, ex : kit accouchement) : un lot de ce type qui
   n'est pas scellé est toujours **rouge** (`serializers.lot_state`, `lotStatus` du front web,
   `lot_status` de l'application) : état `seal_opened` tant que `verif_recommended` est levé (scellé
@@ -508,16 +526,16 @@ Calculées par `inventory/forecast.py` à chaque appel (`GET /api/stock/forecast
 | `required` | rouge | « Vérif nécessaire » demandé par la gestion ou un admin |
 | `restock` | orange | réassort noté en poste, pas encore fait |
 | `recommended` | orange | complet mais réassorti depuis la dernière vérif |
-| `list_back` | orange | complet, rentré avec une liste de matériel depuis la dernière vérif |
-| `opened` | orange | complet, scellé ouvert par son étiquette d'ouverture depuis la dernière vérif |
+| `opened` | rouge | scellé ouvert depuis la dernière vérif (`seal_opened`) : un scellé ouvert ne peut pas être utilisé, vérif complète requise |
+| `list_back` | orange | complet, rentré d'un départ en poste depuis la dernière vérif |
 | `verified` | vert | vérifié et complet |
 
 ## Utilisateurs, rôles et PIN
 
 | Rôle | Poste | Téléphone |
 |---|---|---|
-| `normal` (Secouriste) | vérifs, pile de scans, réassort | vérifs, liste des lots, listes de matériel attribuées |
-| `chef` | + listes de matériel : créer, toutes les voir, modèles | idem |
+| `normal` (Secouriste) | vérifs, pile de scans, réassort, départs | vérifs, liste des lots, départs |
+| `chef` | + départs prévus (date, secouristes, matériel), départ urgent | idem |
 | `gestion` | + mode privilégié : stocks, inventaire, paquets, gestion des lots | + Gestion de la TECH (lecture), demandes d'étiquettes au poste, « Rendre la vérif complète », notifications web (stock, étiquettes de lot) |
 | `admin` | + Réglages, Utilisateurs, éditeur d'étiquettes | + notifications web (aussi PIN bloqué, badges) |
 

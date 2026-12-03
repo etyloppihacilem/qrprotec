@@ -46,17 +46,20 @@ PushKeys (1 ligne)   Sequence / LotSequence (compteurs)
 | `VerifItem` | Une ligne par item concerné : `present`, `missing` ou `replaced`, et s'il était périmé. C'est l'historique complet de chaque item. |
 | `CountMovement` | Journal des items comptés (`ItemType.counted` : sucres, gobelets) | `item_type`, `lot` (nul : le stock), `kind` (`count` compte du stock à la main, `used` consommation dans un lot, `refill` reassort : positif dans le lot, négatif sur le stock, `reception` livraison au stock), `delta`, `count` (compte ou stock estimé après), `at`, `by`, `verif`. Le compte du stock est aussi dans `ItemType.stock_count` / `stock_counted_at` / `stock_counted_by`, celui d'un lot dans `Lots.counts` ({type: nombre} à la dernière vérif). Voir `counted.py`. |
 | `ItemMovement` | Journal des mouvements d'un item (prévisions de stock) : déplacement (`move`, lot de départ et d'arrivée, `NULL` = stock), première absence à une vérif (`used`, ou `discarded` s'il était périmé), `replaced`, `deleted`, `restored`, `out` (sortie du stock sans lot ; un `used` suit si l'item ne revient pas). Une absence reçoit `cancelled` quand l'item est revu ensuite (vérif, déplacement, restauration). `reconstructed` : ligne reconstituée depuis `VerifItem` par la migration 0011. |
-| `Operation` | Journal des opérations (fenêtre **Journal des opérations**) : qui (`by`, identité stockée), quand, quoi (`kind` : `verif`, `stock_verif`, `restock`, `remove`, `seal`, `unseal`, `reception`, `item_delete`, `item_restore`, `pack_open`, `pack_close`, `lot`, `lot_key`, `catalog`, `user`, `settings`), lot concerné et son nom au moment de l'opération, résumé lisible et `details` (JSON : compteurs, iids, raison...). Écrit par `journal.record` dans les services et les vues de gestion. `reconstructed` : ligne reconstituée par la migration 0016 depuis les vérifs, les mouvements, les items reçus, les paquets ouverts et le dernier scellage / la dernière ouverture de chaque lot (les précédents n'étaient pas conservés). |
+| `Operation` | Journal des opérations (fenêtre **Journal des opérations**) : qui (`by`, identité stockée), quand, quoi (`kind` : `verif`, `stock_verif`, `restock`, `remove`, `seal`, `unseal`, `reception`, `item_delete`, `item_restore`, `pack_open`, `pack_close`, `lot`, `lot_key`, `catalog`, `user`, `settings`, `depart`), lot concerné et son nom au moment de l'opération, résumé lisible et `details` (JSON : compteurs, iids, raison...). Écrit par `journal.record` dans les services et les vues de gestion. `reconstructed` : ligne reconstituée par la migration 0016 depuis les vérifs, les mouvements, les items reçus, les paquets ouverts et le dernier scellage / la dernière ouverture de chaque lot (les précédents n'étaient pas conservés). |
 
-### Listes de matériel
+### Départs en poste
 
 | Modèle | Rôle |
 |---|---|
-| `Checklist` | Liste de matériel à prendre : identifiant de 12 caractères (lien `liste?id=`), `name`, `note`, `owner` (secouriste), `members` (secouristes attribués, la liste apparaît dans leurs listes), `is_template`, `status` (`draft`, `validated`, `returned`), `source` (liste dupliquée), qui et quand pour la validation et le retour. |
-| `ChecklistLine` | Une ligne : `lot`, `item_type` avec `quantity`, ou tâche libre `task` (cochée : `done`, `done_by`), `position`. |
-| `ChecklistScan` | Un scan : `phase` `out` (vérif) ou `back` (retour), `item` ou `lot`, `at`, `by`. |
+| `Depart` | Un départ en poste (`departs.py`) : identifiant de 12 caractères, `name`, `note`, `stage` (`planned`, `prep`, `out`, `back`, `closed`), `date` (départ prévu), `members` (secouristes du départ), `urgent`, qui et quand pour chaque étape (`created`, `started`, `left`, `back`, `closed` et leurs `*_by`), `late_notified` (notification des 24 h envoyée). |
+| `DepartPlan` | Matériel prévu (départ prévu par un chef) : `lot_type` ou `item_type`, `quantity`, `position`. |
+| `DepartLot` | Un lot pris (ses sous-lots partent avec lui) : `added`, `added_by`, `manual` (pris sans scanner), `unverified` et `unverified_state` (parti sans vérif). |
+| `DepartItem` | Matériel en plus : un consommable scanné (`item`, `returned`, `returned_by` au retour), ou un type non consommable compté à la main (`item` nul, `quantity`). |
 
-`Lots.back_from_list` : nom de la liste avec laquelle le lot est rentré (vérif recommandée).
+« Au départ » : `depart_show` (`featured`, `normal`, `hidden`) sur `LotType`, `ItemType` et `Lots` (`''` : comme
+son type) ; `LotType.depart_no_scan` : pris sans scanner au départ (VPS). `Lots.back_from_list` : nom du départ
+avec lequel le lot est rentré (vérif recommandée ; nom historique de l'ancienne liste de matériel).
 
 ### Utilisateurs
 
@@ -138,7 +141,7 @@ nom à afficher.
 | Badge | `<base>/badge?m=MATRICULE&key=CLÉ` | `…/badge?m=M0042&key=…` |
 | Paquet fermé | `<base>/pack?id=ID` | `…/pack?id=0000002B` |
 | Scellé | `<base>/seal?lot=ID&s=CODE` | `…/seal?lot=sacpse00000001&s=…` |
-| Liste de matériel | `<base>/liste?id=ID` | `…/liste?id=Ab12Cd34Ef56`, affiché ou partagé, jamais imprimé |
+| Ancienne liste de matériel | `<base>/liste?id=ID` | n'existe plus : web et poste ouvrent les départs |
 | Téléphone-douchette | `<base>/scanner?s=SESSION&k=CLÉ` | affiché à l'écran, jamais imprimé |
 
 `<base>` est `QRPROTEC_PUBLIC_BASE_URL` (déduit de `QRPROTEC_DOMAIN` sur la borne). L'analyse côté
@@ -151,8 +154,8 @@ Deux antennes peuvent avoir les mêmes types, les mêmes dates et les mêmes com
 existerait chez les deux. Chaque serveur a donc un **code d'antenne** de 2 lettres majuscules ou chiffres (`PC`,
 `12`), écrit **devant** l'iid et l'id du lot ou du paquet fermé dans chaque code imprimé : item, tâches, lot et
 rangement (étiquettes publique et clé), scellé, ouverture du scellé, paquet fermé. Exemples :
-`PCserphy20261029N7`, `…/verif?lot=PCsacpse00000001&key=…`, `…/pack?id=PC0000002B`. Les badges (clé aléatoire) et
-les listes (id aléatoire de 12 caractères) n'en ont pas besoin.
+`PCserphy20261029N7`, `…/verif?lot=PCsacpse00000001&key=…`, `…/pack?id=PC0000002B`. Les badges (clé aléatoire) n'en
+ont pas besoin.
 
 - **La base garde les id sans code** (pas de migration, l'API et les fronts échangent les id locaux). Le code est
   ajouté à l'écriture (`models.item_code`, `lot_code`, `pack_code`) et retiré à la lecture (`read_iid`, `read_id`
