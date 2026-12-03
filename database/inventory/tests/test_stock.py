@@ -1155,31 +1155,6 @@ class UnitGroupTests(ApiTestCase):
         self.assertEqual(row['order']['quantity'] % 4, 0)
         self.assertGreaterEqual(row['order']['quantity'] * 25, row['order']['units'])
 
-    def test_checklist_line_in_units(self) -> None:
-        """Liste de matériel « 100 mL de sérum phy » : n'importe quel sous-type, compté en mL."""
-        code, body = self.call('POST', '/api/checklists/', {'user': 'M001', 'name': 'Poste', 'lines': [
-            {'type': 'serphy', 'quantity': 100}]})
-        self.assertEqual(code, 201, body)
-        url = f"/api/checklists/{body['id']}/"
-        flacon = self.create(self.flacon, self.later, 1)[0]
-        sachets = self.create(self.sachet, self.later, 3)
-        code, body = self.call('POST', f'{url}scan/', {'user': 'M001', 'item': flacon.iid})
-        self.assertEqual(code, 200, body)
-        self.assertIn('50/100 mL', body['message'])
-        self.call('POST', f'{url}scan/', {'user': 'M001', 'item': sachets[0].iid})
-        self.call('POST', f'{url}scan/', {'user': 'M001', 'item': sachets[1].iid})
-        code, body = self.call('POST', f'{url}scan/', {'user': 'M001', 'item': sachets[2].iid})
-        # deja 100/100 mL : l'auteur de la liste peut ajouter ce sachet (la ligne passerait a 125 mL), non ici
-        self.assertEqual((code, body['ask_add']['after'], body['ask_add']['unit']), (200, 125, 'mL'))
-        body = self.call('POST', url, {'user': 'M001'})[1]
-        line = body['lines'][0]
-        self.assertEqual((line['scanned'], line['quantity'], line['unit']), (100, 100, 'mL'))
-        self.assertTrue(body['complete'])
-        code, body = self.call('POST', f'{url}add-item/', {'user': 'M001', 'item': sachets[2].iid})
-        self.assertEqual(code, 200, body)
-        line = body['lines'][0]
-        self.assertEqual((line['scanned'], line['quantity']), (125, 125))
-
     def test_coverage_in_units(self) -> None:
         """Couverture d'un referentiel en mL : 8 sachets ranges dans un sac couvrent 200 mL."""
         referentiel = LotType.objects.create(type='refbpl', name='B+', referentiel=True)
@@ -1283,15 +1258,9 @@ class GroupWithoutUnitTests(ApiTestCase):
         self.assertEqual(services.lacking_text({'type_name': 'Bandes', 'required': 4, 'present': 1, 'is_group': True,
                                                 'unit': ''}), '3 × Bandes')
 
-    def test_stock_and_checklist(self) -> None:
+    def test_stock_group(self) -> None:
         ItemType.objects.filter(type='bandes').update(min_quantity=5)
         self.create(self.large, None, 2)
-        smalls = self.create(self.small, None, 1)
+        self.create(self.small, None, 1)
         rows = {row['type']: row for row in services.stock_status()}
         self.assertEqual((rows['bandes']['stock_fresh'], rows['bandes']['is_group']), (3, True))
-        code, body = self.call('POST', '/api/checklists/', {'user': 'M001', 'name': 'Poste', 'lines': [
-            {'type': 'bandes', 'quantity': 2}]})
-        self.assertEqual(code, 201, body)
-        code, body = self.call('POST', f"/api/checklists/{body['id']}/scan/", {'user': 'M001', 'item': smalls[0].iid})
-        self.assertEqual(code, 200, body)
-        self.assertIn('1/2', body['message'])

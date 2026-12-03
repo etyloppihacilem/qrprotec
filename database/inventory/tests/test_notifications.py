@@ -498,7 +498,7 @@ class WebPushTests(ApiTestCase):
         self.assertEqual(code, 200)
         self.assertEqual([(row['device'], row['current']) for row in body['devices']],
                          [('Firefox · Linux', False), ('Navigateur', True)])
-        self.assertEqual(len(body['types']), 14)  # sans les demandes de connexion (pas de passkey)
+        self.assertEqual(len(body['types']), 15)  # sans les demandes de connexion (pas de passkey)
         # alertes d'un autre appareil, puis desabonnement a distance
         code, body = self.call('POST', f'/api/push/devices/{other.id}/', {'user': self.badge, 'stock_low': False},
                                local=False)
@@ -515,7 +515,7 @@ class WebPushTests(ApiTestCase):
         code, _ = self.call('POST', f'/api/push/devices/{mine.id}/', {'user': badge, 'delete': True}, local=False)
         self.assertEqual(code, 404)
         code, body = self.call('POST', '/api/push/devices/', {'user': badge}, local=False)
-        self.assertEqual((body['devices'], len(body['types'])), ([], 9))
+        self.assertEqual((body['devices'], len(body['types'])), ([], 10))  # avec le depart pas clos (gestion)
 
     def test_admin_disables_types_per_user(self) -> None:
         self.subscribe()

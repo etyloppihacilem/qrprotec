@@ -188,6 +188,15 @@ def peremption_code(peremption: date | None) -> str:
     return peremption.strftime('%Y%m%d') if peremption else NO_DATE
 
 
+# « Au départ » (Hippolyte, 2026-12-03) : ce que l'ecran du depart propose. Mis en avant : un bouton direct (lot C,
+# VPS, tente) ; normal : par la recherche ; masque : ni bouton ni recherche (kit accouchement, autopiqueur), mais un
+# scan l'ajoute toujours. Sur les types de lots et d'items, et sur un lot (vide : comme son type).
+class DepartShow(models.TextChoices):
+    FEATURED = 'featured', 'Mis en avant'
+    NORMAL = 'normal', 'Normal'
+    HIDDEN = 'hidden', 'Masqué'
+
+
 class SeenWhile(models.TextChoices):
     CREATE = 'create', 'Creation'
     VERIF = 'verif', 'Verification'
@@ -197,7 +206,8 @@ class SeenWhile(models.TextChoices):
     RESTORE = 'restore', 'Restauration'
     OPEN = 'open', 'Ouverture de paquet'
     OUT = 'out', 'Sortie du stock'
-    CHECKLIST = 'list', 'Liste de matériel'
+    CHECKLIST = 'list', 'Liste de matériel'  # listes supprimees (2026-12-03), gardee pour l'historique
+    DEPART = 'depart', 'Départ en poste'
     SPLIT = 'split', 'Découpage'
 
 
@@ -373,6 +383,8 @@ class ItemType(models.Model):
     # Masque des barres de recherche du web (liste de materiel, reassort note, etiquettes demandees) : type qu'on n'y
     # choisit jamais (ex : serum phy unite (mL)). Il reste partout ailleurs : etat des stocks, lots, verifs, poste.
     web_search_hidden = models.BooleanField(default=False)
+    # « Au départ » (DepartShow) : mis en avant, normal (recherche) ou masque de l'ecran du depart
+    depart_show = models.CharField(max_length=8, choices=DepartShow.choices, default=DepartShow.NORMAL)
 
     @property
     def is_unit_group(self) -> bool:
@@ -615,6 +627,11 @@ class LotType(models.Model):
     # Rangement d'un referentiel (ex : « Sac de soin » et « Sac O2 » du B+, « Sac de soin du VPS ») : contenu range
     # par emplacements, sa part de la liste du referentiel et ce qu'il a en plus.
     part_of = models.ForeignKey('self', on_delete=models.SET_NULL, null=True, blank=True, related_name='rangements')
+    # « Au départ » (DepartShow) : mis en avant, normal (recherche) ou masque de l'ecran du depart
+    depart_show = models.CharField(max_length=8, choices=DepartShow.choices, default=DepartShow.NORMAL)
+    # pris sans scanner au depart (ex : le VPS, dont on ne scanne pas l'etiquette) : ajoute a la main seulement, ses
+    # sous-lots a place fixe partent avec lui
+    depart_no_scan = models.BooleanField(default=False)
 
     def __str__(self) -> str:
         return f"{self.name} ({self.type})"
@@ -824,6 +841,8 @@ class Lots(models.Model):
     # etaient directement dans son parent. Sans effet sur un lot qui attend ou contient des items lui-meme
     # (services.hidden_in_verif). La gestion affiche toujours la vraie hierarchie.
     hidden_in_verif = models.BooleanField(default=False)
+    # « Au départ » de ce lot (DepartShow), vide : comme son type (ex : un B+ de reserve masque)
+    depart_show = models.CharField(max_length=8, blank=True, default='')
     # Ordre choisi par la TECH parmi les lots du meme niveau (lots globaux entre eux, sous-lots d'un meme lot entre
     # eux), ecran « Ordre des lots » : departage les lots de meme couleur apres le tri rouge > orange > vert. Vide :
     # apres les lots ranges, dans l'ordre d'origine (type puis nom pour les lots globaux, nom pour les sous-lots).
@@ -1004,7 +1023,8 @@ class OperationKind(models.TextChoices):
     REPORT = 'report', 'Signalement'
     REVISION = 'revision', 'Révision de matériel'
     DISINFECTION = 'disinfection', 'Désinfection de matériel'
-    CHECKLIST = 'checklist', 'Liste de matériel'
+    CHECKLIST = 'checklist', 'Liste de matériel'  # listes supprimees (2026-12-03), gardee pour l'historique
+    DEPART = 'depart', 'Départ en poste'
     LOT_USED = 'lot_used', 'Lot marqué utilisé'
     LOT_REPORT = 'lot_report', "Rapport d'état de lot"
     ORDER = 'order', 'Commande'
@@ -1084,7 +1104,7 @@ class PinMode(models.TextChoices):
 
 class Role(models.TextChoices):
     NORMAL = 'normal', 'Secouriste'
-    CHEF = 'chef', 'Chef'            # listes de materiel (creer, voir toutes, modeles), rien dans la gestion de la TECH
+    CHEF = 'chef', 'Chef'            # departs prevus et urgents, rien dans la gestion de la TECH
     GESTION = 'gestion', 'Gestion'   # consultation et gestion de l'inventaire, sans les reglages du front
     ADMIN = 'admin', 'Administrateur'
 
@@ -1118,6 +1138,8 @@ PUSH_TYPES = {
     'expired_daily': ('Résumé quotidien des lots contenant des périmés (7h45)', _GESTION_ROLES, True),
     'revision_daily': ('Résumé quotidien des révisions et désinfections de matériel à faire (7h45)',
                        _GESTION_ROLES, True),
+    # depart en poste parti depuis plus de 24 h et pas clos (une seule notification par depart, departs.py)
+    'depart_late': ('Départ en poste pas clos 24 h après le départ', _GESTION_ROLES, True),
     'verif_problem': ('Vérif de lot incomplète (manquants, périmés, disparus)', _GESTION_ROLES, False),
     # sauvegarde ou envoi sur la machine distante en echec, erreur 500... : le detail est dans les journaux
     'server_problem': ('Problème de serveur (sauvegarde, envoi des sauvegardes, erreur à lire dans les journaux)',
@@ -1973,6 +1995,7 @@ class PushSubscription(models.Model):
     verif_problem = models.BooleanField(default=False)  # verif de lot incomplete (manquants, perimes, disparus)
     server_problem = models.BooleanField(default=False)  # sauvegarde, envoi des sauvegardes, erreur du serveur (admins)
     login_request = models.BooleanField(default=True)  # demande de connexion de l'application d'un ordinateur (tous)
+    depart_late = models.BooleanField(default=True)  # depart en poste pas clos 24 h apres le depart
     device = models.CharField(max_length=64, blank=True, default='')  # navigateur et systeme, d'apres le User-Agent
     created = models.DateTimeField(default=timezone.now)
     last_sent = models.DateTimeField(blank=True, null=True)
@@ -2119,37 +2142,48 @@ class ProblemReport(models.Model):
         return 'green'
 
 
-class ChecklistStatus(models.TextChoices):
-    DRAFT = 'draft', 'À préparer'          # modifiable, verifiable (scans en direct)
-    VALIDATED = 'validated', 'Sortie'      # verifiee : items sortis du stock, retour a faire
-    RETURNED = 'returned', 'Rentrée'       # retour clos : la liste ne sert plus
+class DepartStage(models.TextChoices):
+    """Etape d'un depart en poste (departs.py). Les etapes 1 a 3 de l'ecran (materiel, vérifs, reassort avant de
+    partir) sont celles de la preparation : on peut scanner, verifier et reassortir dans l'ordre qu'on veut."""
+    PLANNED = 'planned', 'Prévu'        # prevu a l'avance par un chef (date, secouristes, materiel prevu)
+    PREP = 'prep', 'Préparation'        # 1. materiel 2. vérifs 3. reassort avant de partir
+    OUT = 'out', 'En poste'             # 4. parti ; 5. reassort note pendant le poste
+    BACK = 'back', 'Retour'             # 6. rentre : reassort, rangement, consommables a rescanner
+    CLOSED = 'closed', 'Clos'
 
 
-class Checklist(models.Model):
-    """Liste de materiel a prendre (ex : un chef demande du materiel a ses equipiers) : lots et types d'items avec
-    une quantite. Partagee par lien et QR code, verifiee en direct, validee une seule fois (items sortis du stock),
-    puis retour par la liste. Un modele (is_template) n'est jamais verifie : on en fait une copie."""
+class Depart(models.Model):
+    """Depart en poste de secours (remplace les listes de materiel, Hippolyte 2026-12-03) : le materiel scanne ou
+    ajoute a la main, les vérifs des lots qui ne sont pas verts (et leur reassort), le depart, le reassort note en
+    poste, puis le retour (reassort, rangement, vérif recommandee). Fait a plusieurs : tout connecte voit les departs
+    en cours et y participe, les ecrans suivent les changements en direct (/ws/restock, message « departs »).
+
+    Prevu a l'avance (chefs, gestion, admins) : une date, des secouristes associes et le materiel prevu par type
+    (DepartPlan) ; il devient un depart en cours quand un de ses secouristes le commence. Urgent (chefs, gestion,
+    admins, a cocher seulement pour un declenchement en urgence) : pas de vérif pour les lots orange ; les rouges
+    ont tout de suite leur liste de courses et gardent leur vérif."""
     id = models.CharField(max_length=12, primary_key=True, editable=False)
     name = models.CharField(max_length=80)
     note = models.CharField(max_length=500, blank=True, default='')
-    owner = models.ForeignKey('Secouristes', on_delete=models.PROTECT, related_name='checklists')
-    # secouristes a qui la liste est attribuee (ajoutes par un chef, ou en ouvrant son lien ou son QR code)
-    members: models.ManyToManyField[Secouristes, Any] = models.ManyToManyField(
-        'Secouristes', blank=True, related_name='assigned_checklists')
-    is_template = models.BooleanField(default=False)
-    status = models.CharField(max_length=10, choices=ChecklistStatus.choices, default=ChecklistStatus.DRAFT)
     created = models.DateTimeField(default=timezone.now)
+    created_by = models.CharField(max_length=64)  # identite stockee (M:matricule)
     updated = models.DateTimeField(default=timezone.now)
-    source = models.ForeignKey('self', on_delete=models.SET_NULL, null=True, blank=True)  # liste dupliquee
-    validated = models.DateTimeField(blank=True, null=True)
-    validated_by = models.CharField(max_length=64, blank=True, default='')
-    returned = models.DateTimeField(blank=True, null=True)
-    returned_by = models.CharField(max_length=64, blank=True, default='')
-    # date du depart ou de l'evenement (aujourd'hui par defaut) : les listes sont rangees la date la plus proche en haut
-    date = models.DateField(default=timezone.localdate)
-    # lots de la liste (ou leurs sous-lots) vus en vérif recommandee pendant la preparation : une case « Vérif <lot> »
-    # chacun, en haut de la liste, cochee quand le lot redevient vert (checklists.verif_rows), meme apres sa vérif
-    verif_lots = models.JSONField(default=list, blank=True)
+    # depart prevu : sa date et ses secouristes (« Vous faites partie de ce départ »)
+    date = models.DateField(blank=True, null=True)
+    members: models.ManyToManyField[Secouristes, Any] = models.ManyToManyField(
+        'Secouristes', blank=True, related_name='departs')
+    urgent = models.BooleanField(default=False)
+    stage = models.CharField(max_length=8, choices=DepartStage.choices, default=DepartStage.PREP)
+    started = models.DateTimeField(blank=True, null=True)  # preparation commencee (creation, ou depart prevu commence)
+    started_by = models.CharField(max_length=64, blank=True, default='')
+    left = models.DateTimeField(blank=True, null=True)
+    left_by = models.CharField(max_length=64, blank=True, default='')
+    back = models.DateTimeField(blank=True, null=True)
+    back_by = models.CharField(max_length=64, blank=True, default='')
+    closed = models.DateTimeField(blank=True, null=True)
+    closed_by = models.CharField(max_length=64, blank=True, default='')
+    # TECH deja prevenu : depart parti et pas clos depuis 24 h (une seule notification)
+    late_notified = models.DateTimeField(blank=True, null=True)
 
     class Meta:
         ordering = ['-updated']
@@ -2163,36 +2197,48 @@ class Checklist(models.Model):
         return self.name
 
 
-class ChecklistLine(models.Model):
-    """Ligne d'une liste : un lot, un type d'item avec une quantite, ou une tache libre a cocher (ni lot ni item, ex :
-    « prendre des bonbons »)."""
-    checklist = models.ForeignKey(Checklist, on_delete=models.CASCADE, related_name='lines')
+class DepartPlan(models.Model):
+    """Materiel prevu d'un depart prevu, par type : « 1 lot C », « 1 VPS », « 2 tentes » (rempli en scannant)."""
+    depart = models.ForeignKey(Depart, on_delete=models.CASCADE, related_name='plans')
     position = models.PositiveIntegerField(default=0)
-    lot = models.ForeignKey('Lots', on_delete=models.CASCADE, null=True, blank=True)
-    item_type = models.ForeignKey(ItemType, on_delete=models.PROTECT, null=True, blank=True)
+    lot_type = models.ForeignKey(LotType, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    item_type = models.ForeignKey(ItemType, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     quantity = models.PositiveIntegerField(default=1)
-    task = models.CharField(max_length=200, blank=True, default='')
-    # n'importe quel lot d'un de ces types (« 1 lot B+ », « Lot V ou B+ ou VPS ») : choisi en scannant son etiquette
-    lot_types = models.JSONField(default=list, blank=True)
-    done = models.DateTimeField(blank=True, null=True)  # tache cochee a la verif de la liste
-    done_by = models.CharField(max_length=64, blank=True, default='')
 
     class Meta:
         ordering = ['position', 'id']
 
 
-class ChecklistScan(models.Model):
-    """Scan fait sur une liste : a la verif (phase out) ou au retour (phase back). Un item ou l'etiquette d'un lot."""
-    OUT, BACK = 'out', 'back'
-    checklist = models.ForeignKey(Checklist, on_delete=models.CASCADE, related_name='scans')
-    phase = models.CharField(max_length=4, default=OUT)
-    item = models.ForeignKey(Items, on_delete=models.CASCADE, null=True, blank=True, related_name='checklist_scans')
-    lot = models.ForeignKey('Lots', on_delete=models.CASCADE, null=True, blank=True)
-    at = models.DateTimeField(default=timezone.now)
-    by = models.CharField(max_length=64)
+class DepartLot(models.Model):
+    """Lot pris avec un depart (ses sous-lots partent avec lui), scanne ou ajoute a la main (lot pris sans scanner,
+    comme le VPS). `unverified` : parti sans sa vérif (trace sur le depart et la fiche du lot)."""
+    depart = models.ForeignKey(Depart, on_delete=models.CASCADE, related_name='lots')
+    lot = models.ForeignKey(Lots, on_delete=models.CASCADE, related_name='departs')
+    added = models.DateTimeField(default=timezone.now)
+    added_by = models.CharField(max_length=64)
+    manual = models.BooleanField(default=False)
+    unverified = models.BooleanField(default=False)
+    unverified_state = models.CharField(max_length=80, blank=True, default='')  # son etat au depart
 
     class Meta:
-        ordering = ['at', 'id']
+        ordering = ['added', 'id']
+
+
+class DepartItem(models.Model):
+    """Materiel pris a part d'un depart : un consommable scanne (`item`, il sort du stock au depart et se rescanne au
+    retour, sinon il est compte utilise), ou du materiel non consommable ajoute a la main (`item_type` et `quantity`,
+    ex : T7, tablettes : rien a scanner, ni sortie ni retour du stock)."""
+    depart = models.ForeignKey(Depart, on_delete=models.CASCADE, related_name='items')
+    item = models.ForeignKey(Items, on_delete=models.CASCADE, null=True, blank=True, related_name='departs')
+    item_type = models.ForeignKey(ItemType, on_delete=models.PROTECT, related_name='+')
+    quantity = models.PositiveIntegerField(default=1)
+    added = models.DateTimeField(default=timezone.now)
+    added_by = models.CharField(max_length=64)
+    returned = models.DateTimeField(blank=True, null=True)  # consommable rescanne au retour
+    returned_by = models.CharField(max_length=64, blank=True, default='')
+
+    class Meta:
+        ordering = ['added', 'id']
 
 
 class LabelPrintKind(models.TextChoices):

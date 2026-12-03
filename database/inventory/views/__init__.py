@@ -9,7 +9,7 @@
 # ######################################################################################################################
 
 """API JSON, en plusieurs fichiers : common (aides), public (vues des deux API), local (gestion), notif_settings,
-douchette, lists (listes de materiel), prints (etiquettes demandees depuis le web), device_sessions (connexions du web liees a l'appareil), purchases (commandes
+douchette, departs (departs en poste), prints (etiquettes demandees depuis le web), device_sessions (connexions du web liees a l'appareil), purchases (commandes
 fournisseurs), ux (suivi de l'ergonomie du web). Tout est reexporte ici : urls.py, live.py et les tests ecrivent views.<nom> comme avant le
 decoupage."""
 
@@ -18,10 +18,10 @@ from .public import *  # noqa: F401,F403
 from .local import *  # noqa: F401,F403
 from .notif_settings import *  # noqa: F401,F403
 from .douchette import *  # noqa: F401,F403
-from .lists import *  # noqa: F401,F403
+from .departs import *  # noqa: F401,F403
 from .prints import *  # noqa: F401,F403
 from .passkeys import *  # noqa: F401,F403
 from .device_sessions import *  # noqa: F401,F403
 from .purchases import *  # noqa: F401,F403
 from .ux import *  # noqa: F401,F403
-from .common import _checklist_call  # noqa: F401
+from .common import _permission_call  # noqa: F401

@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from .common import *  # noqa: F401,F403
-from .common import _checklist_call
+from .common import _permission_call
 from ..models import MAINTENANCE, code_prefix
 from ..version import release_version
 
@@ -671,9 +671,9 @@ def lot_detail(request: Request, lot_id: str) -> Response:
     if not is_front(request) and not lot.active:
         raise ApiError("Lot inconnu", status.HTTP_404_NOT_FOUND)
     data = ser.lot_dict(lot, local=is_privileged(request), with_items=True)
-    from .. import checklists
-    # bouton « Partir avec ce lot » de la fiche, ou retour du lot sorti avec une liste
-    data['departure'] = checklists.lot_departure(lot)
+    from .. import departs
+    # bouton « Créer un départ avec ce lot » de la fiche, ou le depart qui le tient
+    data['departure'] = departs.lot_departure(lot)
     # QR code de scelle : ?seal=CODE -> 'valid' (scelle intact), 'unsealed' (brise), 'wrong' (ancien scelle)
     seal = request.query_params.get('seal')
     if seal is not None:
@@ -751,18 +751,6 @@ def lot_unseal(request: Request, lot_id: str) -> Response:
     with transaction.atomic():
         services.break_seal(lot, identity, str(request.data.get('reason', '')).strip()[:64] or 'ouverture')
     return Response(ser.lot_dict(lot, local=is_privileged(request), with_items=True))
-
-
-@api_view(['POST'])
-@handle_errors
-def lot_return(request: Request, lot_id: str) -> Response:
-    """Bouton « Retour de ce lot » de la fiche (tout utilisateur connecte) : le lot parti avec une liste sortie est
-    scanne rentre sur cette liste (checklists.lot_return) ; renvoie l'identifiant de la liste pour l'ouvrir."""
-    from .. import checklists
-    user = connected_user(request)
-    lot = get_object_or_404(Lots.objects.select_related('lot_type'), id=lot_id, active=True)
-    message, checklist = _checklist_call(lambda: checklists.lot_return(lot, user))
-    return Response({'message': message, 'list': checklist.id})
 
 
 @api_view(['POST'])
@@ -1521,10 +1509,10 @@ def lots_order(request: Request) -> Response:
 
 
 def _with_out(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """État des lots (web et poste) : `out_with` = nom de la liste avec laquelle le lot est en poste (parti avec une
-    liste sortie, pas encore rentre ; sous-lots compris, avec leur lot), '' sinon."""
-    from .. import checklists
-    out = checklists.lots_out()
+    """État des lots (web et poste) : `out_with` = nom du depart avec lequel le lot est en poste (parti, pas encore
+    clos ; sous-lots compris, avec leur lot), '' sinon."""
+    from .. import departs
+    out = departs.lots_out()
     parents = {row['id']: row['parent'] for row in rows}
     for row in rows:
         lot_id, hops = row['id'], 0

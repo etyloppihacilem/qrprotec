@@ -35,7 +35,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from .idendity import SOURCE_VERIFIED, anonymized, identity_name
-from .models import (Checklist, ItemMovement, Lots, MovementKind, Operation, OperationKind, ProblemReport,
+from .models import (Depart, ItemMovement, Lots, MovementKind, Operation, OperationKind, ProblemReport,
                      Secouristes, Verifs, VerifItem, VerifResult)
 from .services import VerifTitles
 
@@ -283,9 +283,9 @@ def _compute(start: datetime, end: datetime, label: str) -> dict[str, Any]:
     reports = Counter(by for by in ProblemReport.objects.filter(created__gte=start, created__lt=end)
                       .values_list('by', flat=True) if _person(by))
     add('reports', '🚨', 'Œil de lynx', 'Le plus de problèmes signalés.', _podium(reports, 'signalement'))
-    checklists = Counter(f"{SOURCE_VERIFIED}:{matricule}" for matricule in Checklist.objects.filter(
-        created__gte=start, created__lt=end, is_template=False).values_list('owner_id', flat=True))
-    add('lists', '📋', 'As de l\'organisation', 'Le plus de listes de matériel préparées.', _podium(checklists, 'liste'))
+    departs = Counter(by for by in Depart.objects.filter(created__gte=start, created__lt=end)
+                      .values_list('created_by', flat=True) if _person(by))
+    add('lists', '🎒', 'As du départ', 'Le plus de départs en poste créés.', _podium(departs, 'départ'))
 
     # lots : le plus verifie, le plus delaisse
     add('pet', '🎒', 'Lot chouchou', 'Les lots les plus vérifiés.', _podium(lot_counter, 'vérif', name=str))

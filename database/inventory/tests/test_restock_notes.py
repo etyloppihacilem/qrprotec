@@ -164,20 +164,13 @@ class RestockNotesTests(ApiTestCase):
         self.assertTrue(lot['verif_recommended'])  # plus assez fiable : vérif recommandee
         self.assertIsNone(lot['restock_credit'])
 
-    def test_checklist_restock_and_ws(self) -> None:
+    def test_restock_and_ws(self) -> None:
         sent: list[dict[str, Any]] = []
         self.addCleanup(setattr, restock_notes.hub, 'send', restock_notes.hub.send)
         restock_notes.hub.send = sent.append  # type: ignore[method-assign]
         with self.captureOnCommitCallbacks(execute=True):
             self.note({'type': 'compre', 'add': 1})
         self.assertEqual(sent, [{'type': 'changed', 'lots': [self.lot.id]}])
-        from .. import checklists
-        from ..models import Checklist, ChecklistScan, ChecklistStatus
-        checklist = Checklist.objects.create(name='Poste', owner=self.user, status=ChecklistStatus.VALIDATED)
-        ChecklistScan.objects.create(checklist=checklist, lot=self.lot, phase=ChecklistScan.OUT, by='M:M001')
-        rows = checklists.restock_rows(checklist)
-        self.assertEqual(rows[0]['lot'], self.lot.id)
-        self.assertEqual(rows[0]['todo'], 1)
 
     def test_most_used_first(self) -> None:
         # materiel le plus utilise du lot : en tete des types proposes, recalcule par update_usage

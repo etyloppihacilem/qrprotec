@@ -78,7 +78,7 @@ from ..sessions import (  # noqa: F401 (tests)
 )
 from .. import web_sessions
 from ..models import (
-    DEFAULT_FONCTION, PIN_OPTIONAL_ROLES, PUSH_TYPES, WEB_PREFS, STOCK_LOT_TYPE, ProblemReport, TYPE_LENGTH, Items, ItemsPacks, ItemStatus, ItemType, KeyExpiry, LabelStyle, LotContent, LotRequirements, Lots, LotType, LotTypeSlot,
+    DEFAULT_FONCTION, DepartShow, PIN_OPTIONAL_ROLES, PUSH_TYPES, WEB_PREFS, STOCK_LOT_TYPE, ProblemReport, TYPE_LENGTH, Items, ItemsPacks, ItemStatus, ItemType, KeyExpiry, LabelStyle, LotContent, LotRequirements, Lots, LotType, LotTypeSlot,
     SlotMode,
     NotificationSettings, Operation, Passkey, WebSession, OperationChange, OperationKind, PIN_RE, NEW_PIN_RE, NEW_PIN_ERROR, PIN_MIN_LENGTH, PinMode, PushSubscription, SealedPacks, Role, Secouristes, SeenWhile, StockOrder,
     SCANNER_VOLUMES, LOST_OBJECT_MESSAGE_MAX, ConsumableRef, ServerSettings, FrontConfigDownload, FrontKey, VerifItem, VerifResult, Verifs, add_months, custom_order_key, name_key, qrprotec_setting,
@@ -88,7 +88,6 @@ from ..models import (
 
 if TYPE_CHECKING:
     from django.db.models.query import QuerySet
-    from inventory.models import Checklist
     from rest_framework.request import Request
     from collections.abc import Iterable
     from django.http import HttpRequest
@@ -498,7 +497,7 @@ def parse_web_prefs(value: Any) -> dict[str, bool]:
     return value
 
 
-def _checklist_call(action: Callable[[], Any]) -> Any:
+def _permission_call(action: Callable[[], Any]) -> Any:
     try:
         return action()
     except PermissionError as exc:
