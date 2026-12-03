@@ -2,6 +2,11 @@
 
 Cette page concerne le rôle **admin** (sauf « Lots » et « Scellés », accessibles au rôle gestion).
 
+> **Modifications non enregistrées** : au poste, quitter un formulaire qui a un bouton **Enregistrer**
+> (fermer la fenêtre, choisir un autre utilisateur, type, lot ou commande) sans avoir enregistré ouvre une
+> question avec la liste courte des modifications : **Enregistrer** (puis on continue),
+> **Ne pas enregistrer** (les modifications sont perdues) ou **Annuler** (on reste sur le formulaire).
+
 ## Utilisateurs et badges
 
 Fenêtre **Utilisateurs** (menu **Administration › Utilisateurs**, en mode gestion).

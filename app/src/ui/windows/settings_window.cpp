@@ -16,6 +16,7 @@
 #include "../../render/label_types.hpp"
 #include "../editor.hpp"
 #include "../file_picker.hpp"
+#include "../unsaved.hpp"
 #include "../widgets.hpp"
 #include "imgui_stdlib.h"
 #include "windows.hpp"
@@ -203,6 +204,71 @@ class SettingsWindow final : public AppWindow {
       scan_templates();
       load_notifications(app);
       load_server_rules(app);
+    }
+
+    // Reglages de ce poste changes dans la fenetre sans « Enregistrer les réglages » : compares au fichier
+    UnsavedChanges unsaved_changes(App &app) override {
+      struct Known {
+          const char *key;
+          const char *label;
+          bool        flag; // case a cocher (0 / 1)
+          bool        secret; // valeur jamais affichee
+      };
+      static const Known kKnown[] = {
+        { "api_url", "Adresse du serveur", false, false }, { "api_token", "Jeton de l'API locale", false, true },
+        { "api_key", "Clé du poste", false, true }, { "api_ca_file", "Certificat de l'autorité", false, false },
+        { "font_size", "Taille du texte", false, false }, { "inactivity_minutes", "Réinitialisation après inactivité (min)", false, false },
+        { "shared_machine", "Machine partagée", true, false }, { "print_here", "Imprimer sur ce poste", true, false },
+        { "debug_options", "Options de débug", true, false }, { "auto_update", "Mises à jour automatiques", true, false },
+        { "expiring_soon_days", "Alerte péremption proche (jours)", false, false },
+        { "order_lead_days", "Délai de livraison d'une commande (jours)", false, false },
+        { "forecast_history_months", "Historique de consommation (mois)", false, false },
+        { "printer_kind", "Imprimante", false, false }, { "loaded_label_type", "Étiquettes chargées", false, false },
+        { "printer_address", "Adresse de l'imprimante", false, false }, { "printer_darkness", "Noirceur", false, false },
+        { "printer_ribbon", "Ruban de transfert", true, false }, { "printer_device", "Port de l'imprimante", false, false },
+        { "sound_enabled", "Son", true, false }, { "beep_command", "Commande du bip", false, false },
+        { "flash_enabled", "Flash de l'écran", true, false }, { "label_title", "Titre des étiquettes", false, false },
+        { "templates_dir", "Dossier des modèles", false, false }, { "code_prefix", "Code de l'antenne", false, false },
+        { "public_base_url", "Adresse publique du web", false, false },
+      };
+      const auto before_values = app.saved_settings().values();
+      const auto after_values  = app.settings.values();
+      ChangeList list;
+      bool       others = false;
+      for (std::size_t index = 0; index < after_values.size() && index < before_values.size(); ++index) {
+        const auto &[key, after] = after_values[index];
+        const std::string &before = before_values[index].second;
+        if (before == after)
+          continue;
+        const Known *known = nullptr;
+        for (const Known &entry : kKnown)
+          if (key == entry.key)
+            known = &entry;
+        if (!known)
+          others = true;
+        else if (known->secret)
+          list.add(std::string(known->label) + " : modifiée");
+        else if (known->flag)
+          list.flag(known->label, before == "1", after == "1");
+        else
+          list.text(known->label, before, after);
+      }
+      if (app.settings.label_templates != app.saved_settings().label_templates)
+        list.add("Modèles d'étiquettes par usage : modifications");
+      if (others)
+        list.add("Autres réglages modifiés");
+      UnsavedChanges unsaved;
+      unsaved.changes = std::move(list.lines);
+      if (unsaved.empty())
+        return unsaved;
+      unsaved.subject    = "Les réglages de ce poste";
+      unsaved.save_label = "Enregistrer les réglages";
+      unsaved.save       = [&app](SaveDone done) {
+        app.apply_settings();
+        done(app.save_settings());
+      };
+      unsaved.discard = [&app] { app.discard_settings(); };
+      return unsaved;
     }
 
     void draw(App &app) override {
@@ -1220,6 +1286,20 @@ class SettingsWindow final : public AppWindow {
 class EditorWindow final : public AppWindow {
   public:
     EditorWindow() : AppWindow("editor", "Éditeur d'étiquettes", true, true) { admin_only = true; }
+
+    // Modele ouvert modifie : demande avant de fermer l'editeur
+    UnsavedChanges unsaved_changes(App &) override {
+      UnsavedChanges unsaved;
+      if (!editor_.modified())
+        return unsaved;
+      unsaved.subject = "Le modèle d'étiquette « " + editor_.document_name() + " »";
+      unsaved.changes = editor_.changes();
+      if (!editor_.has_file())
+        unsaved.problem = "pas encore de nom de fichier : Annuler, puis « Enregistrer sous... » dans l'éditeur.";
+      unsaved.save    = [this](SaveDone done) { done(editor_.save_current()); };
+      unsaved.discard = [this] { editor_.discard_changes(); };
+      return unsaved;
+    }
 
     void             draw(App &app) override {
       if (!connected_) {

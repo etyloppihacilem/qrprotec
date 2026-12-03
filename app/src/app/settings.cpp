@@ -264,6 +264,64 @@ void AppSettings::load() {
       gestion_layout[id] = window;
 }
 
+// Reglages ecrits dans le fichier, dans son ordre, sans la disposition des fenetres ni les modeles par usage
+std::vector< std::pair< std::string, std::string > > AppSettings::values() const {
+  std::vector< std::pair< std::string, std::string > > result;
+  const auto add = [&result](const char *key, const auto &value) {
+    std::ostringstream text;
+    text << value;
+    result.emplace_back(key, text.str());
+  };
+  add("api_url", api_url);
+  add("api_token", api_token);
+  add("api_key", api_key);
+  add("api_ca_file", api_ca_file);
+  add("font_size", font_size);
+  add("inactivity_minutes", inactivity_minutes);
+  add("shared_machine", (shared_machine ? 1 : 0));
+  add("print_here", (print_here ? 1 : 0));
+  add("debug_options", (debug_options ? 1 : 0));
+  add("auto_update", (auto_update ? 1 : 0));
+  add("expiring_soon_days", expiring_soon_days);
+  add("order_lead_days", order_lead_days);
+  add("forecast_history_months", forecast_history_months);
+  add("printer_kind", printer_kind_id(print.kind));
+  add("loaded_label_type", print.loaded_label_type);
+  add("printer_address", print.raw.address);
+  add("printer_darkness", print.raw.darkness);
+  add("printer_ribbon", (print.raw.ribbon ? 1 : 0));
+  add("printer_gap_mm", print.raw.gap_mm);
+  add("printer_offset_x_mm", print.raw.offset_x_mm);
+  add("printer_offset_y_mm", print.raw.offset_y_mm);
+  add("printer_tear_off_mm", print.raw.tear_off_mm);
+  add("printer_speed_ips", print.raw.speed_ips);
+  add("printer_device", print.serial.device);
+  add("printer_baud", print.serial.baud_rate);
+  add("printer_density", print.density);
+  add("printer_label_type", print.label_type);
+  add("sound_enabled", (sound_enabled ? 1 : 0));
+  add("remote_scanner_timeout_minutes", remote_scanner_timeout_minutes);
+  add("beep_command", beep_command);
+  add("flash_enabled", (flash_enabled ? 1 : 0));
+  add("flash_in_sdk_mode", (flash_in_sdk_mode ? 1 : 0));
+  add("scanner_beep_on", scanner_signal.beep_on);
+  add("scanner_beep_off", scanner_signal.beep_off);
+  add("scanner_beep_count", scanner_signal.beep_count);
+  add("scanner_led_color", scanner_signal.led_color);
+  add("scanner_led_on", scanner_signal.led_on);
+  add("scanner_led_off", scanner_signal.led_off);
+  add("scanner_led_count", scanner_signal.led_count);
+  add("label_width_mm", label_width_mm);
+  add("label_height_mm", label_height_mm);
+  add("rotate_counterclockwise", (rotate_counterclockwise ? 1 : 0));
+  add("flip_labels", (flip_labels ? 1 : 0));
+  add("templates_dir", templates_dir);
+  add("code_prefix", code_prefix);
+  add("public_base_url", public_base_url);
+  add("label_title", escape_line(label_title));
+  return result;
+}
+
 bool AppSettings::save(std::string &error) const {
   const std::filesystem::path path = file_path();
   std::error_code             code;
@@ -282,55 +340,10 @@ bool AppSettings::save(std::string &error) const {
                                std::filesystem::perm_options::replace, code);
   if (code)
     error_log("Droits de " + path.string() + " non restreints au propriétaire : " + system_error_text(code), "réglages");
-  output << "# Réglages QRProtec (édités depuis la fenêtre Réglages)\n"
-         << "api_url=" << api_url << '\n'
-         << "api_token=" << api_token << '\n'
-         << "api_key=" << api_key << '\n'
-         << "api_ca_file=" << api_ca_file << '\n'
-         << "font_size=" << font_size << '\n'
-         << "inactivity_minutes=" << inactivity_minutes << '\n'
-         << "shared_machine=" << (shared_machine ? 1 : 0) << '\n'
-         << "print_here=" << (print_here ? 1 : 0) << '\n'
-         << "debug_options=" << (debug_options ? 1 : 0) << '\n'
-         << "auto_update=" << (auto_update ? 1 : 0) << '\n'
-         << "expiring_soon_days=" << expiring_soon_days << '\n'
-         << "order_lead_days=" << order_lead_days << '\n'
-         << "forecast_history_months=" << forecast_history_months << '\n'
-         << "printer_kind=" << printer_kind_id(print.kind) << '\n'
-         << "loaded_label_type=" << print.loaded_label_type << '\n'
-         << "printer_address=" << print.raw.address << '\n'
-         << "printer_darkness=" << print.raw.darkness << '\n'
-         << "printer_ribbon=" << (print.raw.ribbon ? 1 : 0) << '\n'
-         << "printer_gap_mm=" << print.raw.gap_mm << '\n'
-         << "printer_offset_x_mm=" << print.raw.offset_x_mm << '\n'
-         << "printer_offset_y_mm=" << print.raw.offset_y_mm << '\n'
-         << "printer_tear_off_mm=" << print.raw.tear_off_mm << '\n'
-         << "printer_speed_ips=" << print.raw.speed_ips << '\n'
-         << "printer_device=" << print.serial.device << '\n'
-         << "printer_baud=" << print.serial.baud_rate << '\n'
-         << "printer_density=" << print.density << '\n'
-         << "printer_label_type=" << print.label_type << '\n'
-         << "sound_enabled=" << (sound_enabled ? 1 : 0) << '\n'
-         << "remote_scanner_timeout_minutes=" << remote_scanner_timeout_minutes << '\n'
-         << "beep_command=" << beep_command << '\n'
-         << "flash_enabled=" << (flash_enabled ? 1 : 0) << '\n'
-         << "flash_in_sdk_mode=" << (flash_in_sdk_mode ? 1 : 0) << '\n'
-         << "scanner_beep_on=" << scanner_signal.beep_on << '\n'
-         << "scanner_beep_off=" << scanner_signal.beep_off << '\n'
-         << "scanner_beep_count=" << scanner_signal.beep_count << '\n'
-         << "scanner_led_color=" << scanner_signal.led_color << '\n'
-         << "scanner_led_on=" << scanner_signal.led_on << '\n'
-         << "scanner_led_off=" << scanner_signal.led_off << '\n'
-         << "scanner_led_count=" << scanner_signal.led_count << '\n'
-         << "label_width_mm=" << label_width_mm << '\n'
-         << "label_height_mm=" << label_height_mm << '\n'
-         << "rotate_counterclockwise=" << (rotate_counterclockwise ? 1 : 0) << '\n'
-         << "flip_labels=" << (flip_labels ? 1 : 0) << '\n'
-         << "templates_dir=" << templates_dir << '\n'
-         << "code_prefix=" << code_prefix << '\n'
-         << "public_base_url=" << public_base_url << '\n'
-         << "label_title=" << escape_line(label_title) << '\n'
-         << "layout_version=" << kLayoutVersion << '\n';
+  output << "# Réglages QRProtec (édités depuis la fenêtre Réglages)\n";
+  for (const auto &[key, value] : values())
+    output << key << '=' << value << '\n';
+  output << "layout_version=" << kLayoutVersion << '\n';
   for (const auto &[category, template_path] : label_templates)
     output << "template." << category << '=' << template_path << '\n';
   for (const auto &[id, window] : layout)

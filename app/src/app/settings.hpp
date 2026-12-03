@@ -18,6 +18,8 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace qrprotec {
 
@@ -92,6 +94,8 @@ struct AppSettings {
     static std::filesystem::path file_path();
     void                         load();
     bool                         save(std::string &error) const;
+    // reglages du fichier (cle, valeur ecrite), sans la disposition des fenetres ni les modeles par usage
+    std::vector< std::pair< std::string, std::string > > values() const;
     PhysicalLabel                physical_label() const;
     ApiEndpoint                  api_endpoint() const; // reglages + variables d'environnement
     // Valeur imposee par l'environnement (QRPROTEC_API_URL...) ou nullptr

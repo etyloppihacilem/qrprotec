@@ -40,6 +40,14 @@ public:
     // navigateur d'etiquettes
     void set_selected_templates(const std::map< std::string, std::string > &selected) { selected_templates_ = selected; }
 
+    // Modifications non enregistrees du modele ouvert (fenetre fermee : popup de l'application)
+    bool                       modified() const { return dirty_; }
+    std::vector< std::string > changes() const; // descriptif court, une ligne par modification
+    const std::string         &document_name() const { return document_.name; }
+    bool                       has_file() const { return !template_path_.empty(); }
+    bool                       save_current() { return !template_path_.empty() && save_to(template_path_); }
+    void                       discard_changes(); // modele remis tel qu'enregistre (ou neuf)
+
 private:
     struct PrintResult {
         bool success = false;
@@ -197,6 +205,7 @@ private:
     TemplateDocument committed_;
     std::string committed_serial_;
     std::string saved_serial_;
+    TemplateDocument saved_document_; // modele tel qu'enregistre (ou neuf) : descriptif des modifications
     bool dirty_ = false;
 
     // Dialogues

@@ -10,12 +10,14 @@
 
 #include "../../app/labels.hpp"
 #include "../../core/plural.hpp"
+#include "../unsaved.hpp"
 #include "../widgets.hpp"
 #include "imgui_stdlib.h"
 #include "implot.h"
 #include "windows.hpp"
 
 #include <algorithm>
+#include <map>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -210,6 +212,8 @@ class PurchasesWindow final : public AppWindow {
       price_type_.clear();
     }
 
+    UnsavedChanges unsaved_changes(App &app) override { return unsaved_order(app); }
+
     void draw(App &app) override {
       if (seen_version_ != app.catalog.purchases_version) {
         seen_version_ = app.catalog.purchases_version; // commande recue (fenetre Reception)
@@ -223,7 +227,7 @@ class PurchasesWindow final : public AppWindow {
         tab.clear();
       }
       if (tab == "purchase_new")
-        start_new(app);
+        app.leave_form(unsaved_order(app), [this, &app] { start_new(app); });
       if (std::exchange(select_form_, false))
         tab = "purchase_new";
       if (std::exchange(select_orders_, false))
@@ -318,10 +322,11 @@ class PurchasesWindow final : public AppWindow {
     // ---------------------------------------------------------------------------------------------------------------
     // Commandes
     void draw_orders(App &app) {
-      if (primary_button("Nouvelle commande")) {
-        start_new(app);
-        select_form_ = true;
-      }
+      if (primary_button("Nouvelle commande"))
+        app.leave_form(unsaved_order(app), [this, &app] {
+          start_new(app);
+          select_form_ = true;
+        });
       ImGui::SameLine();
       if (button("Rafraîchir"))
         reload_all(app);
@@ -470,10 +475,11 @@ class PurchasesWindow final : public AppWindow {
         }
         ImGui::SameLine();
       }
-      if (state != "cancelled" && button("Modifier")) {
-        edit(app, order);
-        select_form_ = true;
-      }
+      if (state != "cancelled" && button("Modifier"))
+        app.leave_form(unsaved_order(app), [this, &app, order] {
+          edit(app, order);
+          select_form_ = true;
+        });
       if (order["open"].boolean()) {
         ImGui::SameLine();
         if (order["received"].integer() > 0) {
@@ -513,6 +519,105 @@ class PurchasesWindow final : public AppWindow {
       form_.lines.push_back(LineForm{});
       form_open_     = true;
       form_error_.clear();
+      form_saved_ = form_json(form_);
+    }
+
+    // Formulaire de commande compare a celui de depart (nouvelle commande vide, commande a modifier, suggestion)
+    static Json form_json(const OrderForm &form) {
+      Json body;
+      body["supplier"] = form.supplier;
+      body["number"]   = form.number;
+      body["ordered"]  = form.ordered;
+      body["shipping"] = form.shipping;
+      body["note"]     = form.note;
+      body["lines"]    = Json::array();
+      for (const LineForm &line : form.lines) {
+        Json row;
+        row["type"]       = line.type;
+        row["quantity"]   = line.quantity;
+        row["unit_price"] = line.unit_price;
+        body["lines"].push_back(row);
+      }
+      return body;
+    }
+
+    // Raison pour laquelle la commande ne peut pas partir (vide : elle peut)
+    std::string form_problem() const {
+      bool bad = false;
+      parse_amount(form_.shipping, &bad);
+      for (const LineForm &line : form_.lines) {
+        bool bad_line = false;
+        parse_amount(line.unit_price, &bad_line);
+        bad = bad || bad_line;
+      }
+      if (form_.supplier.empty())
+        return "Nom du fournisseur obligatoire.";
+      if (!parse_user_date(form_.ordered))
+        return "Date de commande non reconnue.";
+      if (std::any_of(form_.lines.begin(), form_.lines.end(), [](const LineForm &line) { return line.type.empty(); }))
+        return "Choisissez le type d'item de chaque ligne (ou retirez la ligne vide).";
+      if (bad)
+        return "Un montant n'est pas un nombre.";
+      return {};
+    }
+
+    // Commande saisie ou modifiee pas encore enregistree
+    UnsavedChanges unsaved_order(App &app) {
+      UnsavedChanges unsaved;
+      if (!form_open_)
+        return unsaved;
+      const Json now = form_json(form_);
+      if (now.dump() == form_saved_.dump())
+        return unsaved;
+      ChangeList list;
+      list.json(form_saved_, now,
+                { { "supplier", "Fournisseur" }, { "number", "Numéro de commande" }, { "ordered", "Date de commande" },
+                  { "shipping", "Frais de livraison" }, { "note", "Note" } });
+      std::map< std::string, const Json * > before, after;
+      for (const Json &row : form_saved_["lines"].items())
+        if (!row["type"].str().empty())
+          before.emplace(row["type"].str(), &row);
+      for (const Json &row : now["lines"].items())
+        if (!row["type"].str().empty())
+          after.emplace(row["type"].str(), &row);
+      const auto type_name = [&app](const std::string &code) {
+        for (const Json &item_type : app.catalog.item_types.items())
+          if (item_type["type"].str() == code)
+            return item_type["name"].str();
+        return code;
+      };
+      for (const auto &[type, row] : after) {
+        const auto found = before.find(type);
+        if (found == before.end()) {
+          list.add("Article ajouté : " + type_name(type) + " (" + std::to_string((*row)["quantity"].integer()) + ")");
+          continue;
+        }
+        list.number(type_name(type) + ", quantité", (*found->second)["quantity"].num(), (*row)["quantity"].num());
+        list.text(type_name(type) + ", prix unitaire", (*found->second)["unit_price"].str(), (*row)["unit_price"].str());
+      }
+      for (const auto &[type, row] : before)
+        if (!after.count(type))
+          list.add("Article retiré : " + type_name(type));
+      if (list.lines.empty())
+        list.add("Articles : modifications");
+      unsaved.changes    = std::move(list.lines);
+      unsaved.subject    = form_.id ? "La commande n° " + (form_.number.empty() ? std::string("?") : form_.number)
+                                    : std::string("La nouvelle commande");
+      unsaved.save_label = form_.id ? "Enregistrer les modifications" : "Enregistrer la commande";
+      unsaved.problem    = form_problem();
+      unsaved.save       = [this, &app](SaveDone done) {
+        const auto ordered = parse_user_date(form_.ordered);
+        if (!ordered) {
+          done(false);
+          return;
+        }
+        save_form(app, *ordered, std::move(done));
+      };
+      unsaved.discard = [this] {
+        form_       = OrderForm{};
+        form_open_  = false; // reprise vide a l'affichage de l'onglet
+      };
+      return unsaved;
     }
 
     void edit(App &, const Json &order) {
@@ -537,6 +642,7 @@ class PurchasesWindow final : public AppWindow {
       }
       form_open_ = true;
       form_error_.clear();
+      form_saved_ = form_json(form_);
     }
 
     // dernier et meilleur prix connus d'un type (statistiques)
@@ -719,7 +825,7 @@ class PurchasesWindow final : public AppWindow {
         start_new(app);
     }
 
-    void save_form(App &app, const Date &ordered) {
+    void save_form(App &app, const Date &ordered, SaveDone done = {}) {
       Json body;
       body["user"]     = app.user_ref();
       body["supplier"] = form_.supplier;
@@ -740,10 +846,14 @@ class PurchasesWindow final : public AppWindow {
       const std::string path = form_.id ? "/api/purchases/orders/" + std::to_string(form_.id) + "/" : "/api/purchases/orders/";
       saving_ = true;
       form_error_.clear();
-      app.api.post(path, body, [this, &app](const ApiResult &result) {
+      app.api.post(path, body, [this, &app, done](const ApiResult &result) {
         saving_ = false;
         if (!result.ok) {
           form_error_ = result.error;
+          if (done) { // depuis la popup des modifications : le formulaire n'est peut-etre pas affiche
+            app.notify("Commande : " + result.error, true);
+            done(false);
+          }
           return;
         }
         app.notify(form_.id ? "Commande modifiée." : "Commande enregistrée : " + result.data["label"].str());
@@ -751,6 +861,8 @@ class PurchasesWindow final : public AppWindow {
         start_new(app);
         select_orders_ = true;
         reload_all(app);
+        if (done)
+          done(true);
       });
     }
 
@@ -846,8 +958,10 @@ class PurchasesWindow final : public AppWindow {
                              "%s", group["advice"].str().c_str());
         ImGui::BeginDisabled(checked == 0);
         if (primary_button(("Préparer cette commande (" + nb(checked, "ligne") + ")").c_str())) {
-          prepare(app, group);
-          select_form_ = true;
+          app.leave_form(unsaved_order(app), [this, &app, group] {
+            prepare(app, group);
+            select_form_ = true;
+          });
         }
         ImGui::EndDisabled();
         ImGui::PopID();
@@ -881,6 +995,7 @@ class PurchasesWindow final : public AppWindow {
       }
       if (form_.lines.empty())
         form_.lines.push_back(LineForm{});
+      form_saved_ = form_json(form_); // suggestion reprise telle quelle : rien de modifie a la main
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -1194,6 +1309,7 @@ class PurchasesWindow final : public AppWindow {
     std::string filter_;
     OrderForm   form_;
     bool        form_open_   = false;
+    Json        form_saved_; // form_json() de depart : modifications reperees
     bool        select_form_ = false; // onglet du formulaire au prochain affichage
     bool        select_orders_ = false; // onglet Commandes apres l'enregistrement
     std::set< std::string > unchecked_; // lignes suggerees decochees (« fournisseur:type »)
