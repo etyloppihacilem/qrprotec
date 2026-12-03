@@ -30,6 +30,36 @@ un type, un item (son iid), une fenêtre ou une action : tapez quelques lettres 
 réception, « rouleau » pour changer de rouleau), flèches pour choisir, `Entrée` pour ouvrir ; `Échap` ou un clic à
 côté ferme. Les fenêtres communes (Lots, pile de scans…) gardent leur place dans chaque mode.
 
+## La pile de scans et les fenêtres
+
+La **pile de scans** (`F1`) garde ce que vous venez de scanner, et les fenêtres ouvertes s'en servent : scanner
+quelques items puis ouvrir les Items, les Types d'items, le Stock ou les Lots montre tout de suite ce qui les
+concerne. Trois niveaux, au choix dans les Réglages (**Lien avec les fenêtres**) :
+
+- **Repères** : un point bleu ● marque dans chaque liste les lignes qui touchent la pile (l'item, son type, son lot
+  et les lots au-dessus, ses signalements, ses commandes…), avec le nombre d'items de la pile quand il y en a
+  plusieurs. Rien n'est caché.
+- **Filtre** : un bouton bleu **● Pile (N)** dans la barre de la liste ne garde que les lignes de la pile. Au scan, il
+  se coche tout seul dans la fenêtre où vous travailliez (la dernière utilisée), jamais pendant une vérif ; un clic le
+  décoche, et il ne se recoche plus pour cette fenêtre tant que la pile n'est pas vidée. La pile rappelle en haut
+  les fenêtres filtrées (**Voir** les ramène devant, **✕** retire le filtre). Le filtre automatique se coupe dans les
+  Réglages (**Filtre « Pile » automatique**).
+- **Saut** (par défaut) : en plus, la fenêtre de travail va à la ligne du dernier scan et la choisit (l'item dans
+  Items, son type dans Types d'items, son lot dans Lots, son signalement…).
+
+Quelques actions partent de la pile : **Réviser les N items de la pile** (ou Désinfecter) dans Entretien les enchaîne
+un par un (« Révision 2/5 »), **Commander les types de la pile** dans l'État du stock prépare une nouvelle commande,
+**+ Types de la pile** ajoute les types manquants au contenu d'un type de lot ou à une commande. Le Journal des
+opérations peut ne montrer que les opérations sur les items de la pile, et l'éditeur d'étiquettes montre l'aperçu
+avec les valeurs du dernier item scanné.
+
+**Afficher ou masquer la pile** (Réglages, **Affichage de la pile**) : **Toujours**, **Dès qu'elle contient un scan**
+ou **Masquée**. Sans choix, elle est toujours affichée sur une machine partagée et affichée dès le premier scan sur un
+poste personnel. Masquée, les fenêtres collées à sa colonne prennent sa place ; elle revient au premier scan (ou
+avec `F1`) et les fenêtres se resserrent, puis elle se masque de nouveau quand elle est vidée. Tant qu'elle est
+masquée, la barre de menus rappelle son contenu (**Pile 3 · filtre**, un clic l'affiche) et montre le bouton de
+connexion par nom et PIN.
+
 ## Suivre les commandes fournisseurs
 
 Fenêtre **Commandes fournisseurs** (menu **Réception › Commandes fournisseurs**), au poste seulement, rôles gestion et
@@ -519,7 +549,8 @@ type (voir les types d'items dans la mise en place). Ce sont deux suivis distinc
 ses tâches, sa date de prochaine échéance et son bouton. Pour réviser (ou désinfecter) un item :
 
 - **téléphone** : scannez l'étiquette de l'item, puis **🔧 Réviser** (ou **Désinfecter**) sur sa fiche ;
-- **poste** : scannez l'item, puis **Réviser** (ou **Désinfecter**) sous sa ligne dans la pile de scans ;
+- **poste** : scannez l'item, puis **Réviser** (ou **Désinfecter**) sous sa ligne dans la pile de scans ; pour plusieurs
+  items, scannez-les puis **Réviser les N items de la pile** dans Items › Entretien, qui les enchaîne ;
 - depuis sa carte dans **À venir**.
 
 Réservé aux rôles gestion et admin (les secouristes voient seulement la date sur la fiche). Connectez-vous si besoin, cochez toutes les tâches de la révision, vérifiez la date de prochaine
@@ -580,7 +611,7 @@ dans la pile de scans.
 ## Rechercher un item, réimprimer une étiquette
 
 Fenêtre **Items** (`F7`), onglet **Items** : recherche par iid, par type, par lot (**Filtrer par lot…**),
-filtre **En stock**, et **Scannés** pour ne garder que les items de la pile de scans. Un clic choisit
+filtre **En stock**, et **● Pile** pour ne garder que les items de la pile de scans (voir [La pile de scans et les fenêtres](#la-pile-de-scans-et-les-fenêtres)). Un clic choisit
 toute la ligne ; **Ctrl+clic** ajoute ou retire une ligne, **Maj+clic** choisit toutes les lignes
 depuis la dernière cliquée, **Tout sélectionner** prend toute la liste. Sous la liste, l'item choisi
 indique son type et son dernier passage (qui, quand) ; plusieurs items choisis se réimpriment d'un
