@@ -155,7 +155,7 @@ de lots à leur fenêtre (une instance par fenêtre). `inventory_window.cpp` fai
 
 | Fenêtre | Fichier | Mode |
 |---|---|---|
-| Pile de scans | `scan_window.cpp` | toujours ouverte |
+| Pile de scans | `scan_window.cpp` | selon `scan_stack_display` |
 | Lots | `lots_window.cpp` | normal |
 | Vérif | `verif_window.cpp` | normal |
 | Téléphone comme douchette | `phone_window.cpp` | normal |
@@ -185,7 +185,20 @@ vers un fichier du dépôt hors de `docs/` est signalé. Une nouvelle page de `d
 
 La disposition par défaut est enregistrée en fractions de la zone de travail (`WindowLayout`) :
 elle s'adapte à la résolution de l'écran. Par défaut, la pile de scans occupe la colonne de droite
-et les fenêtres de travail (Lots, Vérif, Stocks…) tout le reste, sans fond perdu autour. Quand la
+et les fenêtres de travail (Lots, Vérif, Stocks…) tout le reste, sans fond perdu autour.
+
+**Pile de scans et fenêtres** (`app/app_pile.cpp`, `ui/pile_link.hpp`) : `App::update_pile()`, au début de chaque
+image, résume la pile dans un `PileSelection` (iids, types comptés, lots comptés avec leurs parents, paquets, lot
+cible, dernier scan reconnu, `event` augmenté à chaque nouveau scan OK, `key` qui change avec le contenu). Chaque
+fenêtre a un `PileLink` : `sync()` coche le filtre « Pile » au nouvel `event` si elle est la fenêtre de travail
+(`App::pile_work_window()`, dernière fenêtre ayant eu le focus hors pile et téléphone), que le niveau
+(`scan_stack_level` : 0 rien, 1 repères, 2 filtre, 3 saut) le permet, que `scan_stack_auto_filter` est vrai, qu'aucune
+vérif n'est en cours et que l'utilisateur ne l'a pas décoché ; `take_jump()` donne le saut au dernier scan (niveau 3),
+`chip()` dessine le bouton « ● Pile (N) », `pile_mark()` le repère d'une ligne. Les filtres actifs sont rappelés dans
+la pile (`pile_note_filtered`). Le Journal passe `iids=` à `/api/operations/` (opérations dont un changement touche ces
+items). `scan_stack_display` (-1 selon `shared_machine`, 0 toujours, 1 dès un scan, 2 masquée) décide de l'ouverture ;
+quand la pile se masque ou revient, `App::reflow_for_pile()` élargit ou resserre les fenêtres collées à sa colonne
+(à 8 px près et en face d'elle), et `App::pile_layout()` fait de même pour les places par défaut. Quand la
 fenêtre de l'application change de taille (sur le kiosk, Cage l'agrandit à la taille de l'écran
 juste après la première image), les fenêtres déjà placées gardent leur place en proportion.
 Sur le kiosk (`QRPROTEC_KIOSK`), la fenêtre principale est créée en plein écran et sans
