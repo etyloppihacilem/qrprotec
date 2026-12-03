@@ -85,17 +85,20 @@ async function boot() {
     // QR d'un paquet (ou etiquette de paquet ouvert) scanne avec l'appareil photo : fiche du paquet
     if (state.lotId) await loadLot(state.lotId);
     await openFiche('pack', params.get('id'), { key: params.get('o') || '', push: false });
-  } else if (route === 'liste' && params.get('id')) {
-    // lien ou QR code d'une liste de materiel : la liste, a verifier en direct (connexion demandee)
-    openList(params.get('id'), false);
+  } else if (route === 'liste') {
+    // ancien lien ou QR code d'une liste de materiel : les listes sont remplacees par les departs
+    history.replaceState(null, '', './#depart');
+    showHome('depart', false);
+    toast('Les listes de matériel sont remplacées par les départs : créez un départ et scannez ce que vous prenez.');
   } else if (route === 'verif') {
     // lecteur (adresse du lecteur ouvert depuis une fiche), rechargement compris
     await resumeVerif();
   } else {
     // page d'accueil, ou la page de son ancre (#stock : depuis une notification de stock, #scan : scanner)
     const page = pageFromHash(location.hash);
+    if (page === 'depart') depart.id = new URLSearchParams(location.search).get('depart') || ''; // depart ouvert
     if (page === 'scan') enterScanner(false, false);
-    else showHome((page === 'stock' && !canSeeStock()) || (['reports', 'lists'].includes(page) && !state.user)
+    else showHome((page === 'stock' && !canSeeStock()) || (page === 'reports' && !state.user)
       || (page === 'debug' && !isAdmin()) || (['stats', 'dashboard'].includes(page) && !canSeeStock()) ? 'menu' : page, false);
   }
   if (state.expiredSession && !state.lot) toast('Vérif précédente oubliée : plus de 20 minutes sans activité.');

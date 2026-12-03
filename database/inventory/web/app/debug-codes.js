@@ -3,7 +3,7 @@
 
 // Outil de debug des codes (admins) : page cachee de l'accueil, ouverte par 5 appuis rapides sur « État des
 // stocks » de la Gestion de la TECH (comme le mode developpeur d'Android). Affiche le code de toutes les etiquettes
-// que le poste a pu imprimer (items, lots, scelles, paquets, listes ; jamais les badges), seul ou en suite a passer
+// que le poste a pu imprimer (items, lots, scelles, paquets ; jamais les badges), seul ou en suite a passer
 // vite a la douchette. Le serveur (api/debug/codes/) refuse tout autre role : la page cachee n'est pas la securite.
 
 const DEBUG_TAPS = 5;
@@ -15,7 +15,7 @@ const DEBUG_CHIPS = { public: 'Publique', key: 'Clé', seal: 'Scellé', sealopen
 const DEBUG_STYLES = { qr: 'QR code', small: 'QR réduit', barcode: 'Code-barres' };
 
 const debug = {
-  data: null,         // {lots, items, packs, lists} de api/debug/codes/
+  data: null,         // {lots, items, packs} de api/debug/codes/
   loading: false,
   error: '',
   query: '',          // recherche de l'onglet Étiquettes
@@ -116,11 +116,6 @@ function debugPackEntry(pack) {
     lines: [pack.id, pack.peremption ? `Périme le ${fmtDate(pack.peremption)}` : 'Sans péremption',
       pack.opened ? 'Déjà ouvert' : 'Fermé'],
   };
-}
-
-function debugListEntry(list) {
-  const status = { draft: 'À préparer', validated: 'Sortie', returned: 'Rentrée' }[list.status] || list.status;
-  return { code: list.code, kind: 'Liste de matériel', title: list.name, lines: [list.id, list.template ? 'Modèle' : status] };
 }
 
 // Suite d'un lot : son etiquette cle (valable partout, poste et web), puis ses items ; avec les sous-lots, chacun
@@ -551,22 +546,6 @@ function debugBrowseParts() {
       ...packs.map((pack) => el('button', { type: 'button', onclick: () => playDebug('Paquets scellés', packs.map(debugPackEntry), pack.code) },
         icon('qr'), `${pack.type_name} ×${pack.count}`))));
   }
-  parts.push(el('h3', {}, 'Listes de matériel'));
-  // listes en cours (a preparer, sorties) et modeles visibles ; les listes rentrees (terminees) sont repliees
-  // derriere un bouton, sinon elles s'accumulent. Une liste supprimee n'existe plus en base : jamais listee.
-  const listChips = (rows, title) => el('div', { class: 'debug-chips' }, ...rows.map((list) => el('button', { type: 'button',
-    onclick: () => playDebug(title, rows.map(debugListEntry), list.code) }, icon('qr'), list.name)));
-  const doneLists = data.lists.filter((list) => !list.template && list.status === 'returned');
-  const liveLists = data.lists.filter((list) => !doneLists.includes(list));
-  if (!liveLists.length) parts.push(el('p', { class: 'hint' }, doneLists.length ? 'Aucune liste en cours.' : 'Aucune liste.'));
-  else parts.push(listChips(liveLists, 'Listes de matériel'));
-  if (doneLists.length) {
-    const key = 'lists:done';
-    const open = debug.open.has(key);
-    parts.push(el('button', { type: 'button', class: 'debug-name', onclick: () => debugToggle(key) },
-      open ? '▾ ' : '▸ ', 'Listes terminées', el('span', { class: 'hint' }, ` ${nb(doneLists.length, 'liste rentrée', 'listes rentrées')}`)));
-    if (open) parts.push(listChips(doneLists, 'Listes terminées'));
-  }
   // le reste : items sortis, hors lot, disparus, remplaces, supprimes ; lots desactives ; paquets ouverts
   const others = data.items.filter((item) => item.status !== 'active');
   const offLots = data.lots.filter((lot) => !lot.active);
@@ -594,9 +573,8 @@ function debugSearchParts(needle) {
   const lots = data.lots.filter((lot) => debugMatch(needle, lot.id, lot.name, lot.type_name, lot.seal_number));
   const items = data.items.filter((item) => debugMatch(needle, item.iid, item.short, item.type_name, item.type));
   const packs = data.packs.filter((pack) => debugMatch(needle, pack.id, pack.type_name));
-  const lists = data.lists.filter((list) => debugMatch(needle, list.id, list.name));
   const users = (data.users || []).filter((user) => debugMatch(needle, user.name, user.matricule));
-  if (!lots.length && !items.length && !packs.length && !lists.length && !users.length) return [el('p', { class: 'hint' }, 'Aucun code trouvé.')];
+  if (!lots.length && !items.length && !packs.length && !users.length) return [el('p', { class: 'hint' }, 'Aucun code trouvé.')];
   const parts = [];
   // les secouristes (QR de connexion de depannage) sont dans l'onglet Cartes : un lien y mene, la recherche suit
   if (users.length) {
@@ -614,13 +592,11 @@ function debugSearchParts(needle) {
     parts.push(el('div', { class: 'debug-items' }, ...items.slice(0, DEBUG_SEARCH_MAX).map((item) => debugItemRow(item, 'Recherche', entries))));
     if (items.length > DEBUG_SEARCH_MAX) parts.push(el('p', { class: 'hint' }, `… et ${items.length - DEBUG_SEARCH_MAX} autres (▶ Tous les affiche).`));
   }
-  if (packs.length || lists.length) {
-    parts.push(el('h3', {}, 'Paquets et listes'));
+  if (packs.length) {
+    parts.push(el('h3', {}, 'Paquets'));
     parts.push(el('div', { class: 'debug-chips' },
       ...packs.map((pack) => el('button', { type: 'button', onclick: () => playDebug('Paquets scellés', [debugPackEntry(pack)]) },
-        icon('qr'), `${pack.type_name} ×${pack.count}`)),
-      ...lists.map((list) => el('button', { type: 'button', onclick: () => playDebug('Listes de matériel', [debugListEntry(list)]) },
-        icon('qr'), list.name))));
+        icon('qr'), `${pack.type_name} ×${pack.count}`))));
   }
   return parts;
 }
@@ -659,7 +635,7 @@ function debugSearchEnter(input) {
 }
 
 // Trois onglets : « Cartes » (connexion de depannage des secouristes, cartes d'invites), ouvert par defaut,
-// « Étiquettes » (codes des lots, items, paquets, listes, a passer a la douchette) et « UX » (suivi de l'ergonomie du
+// « Étiquettes » (codes des lots, items, paquets, a passer a la douchette) et « UX » (suivi de l'ergonomie du
 // web, ux-report.js) : la gestion des cartes ne se perd plus entre les lots.
 function renderDebugPage() {
   const view = $('#home-debug');

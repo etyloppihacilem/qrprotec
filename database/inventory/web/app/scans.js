@@ -29,9 +29,10 @@ async function handleCode(raw) {
     toast("Scannez d'abord votre carte de secouriste (le QR code de votre carte).", true);
     return;
   }
-  // page d'une liste de materiel a verifier ou a rentrer : l'etiquette d'un lot ou d'un item y compte
-  if (listScanning() && (scan.kind === 'item' || scan.kind === 'lot')) { listScanCode(scan); return; }
-  if (scan.kind === 'liste') { feedback.info(); if (readerOpen()) closeReader(); openList(scan.id); return; }
+  // ecran d'un depart, lecteur ouvert : l'etiquette d'un lot ou d'un item est prise (ou rentre, au retour)
+  if (departScanning() && (scan.kind === 'item' || scan.kind === 'lot')) { departScanCode(scan); return; }
+  // ancienne etiquette d'une liste de materiel : les listes sont remplacees par les departs
+  if (scan.kind === 'liste') { feedback.info(); if (readerOpen()) closeReader(); showHome('depart'); toast('Les listes de matériel sont remplacées par les départs.'); return; }
   // fenetre des taches ouverte et autre code scanne : l'item reste non valide (le rescanner reprend ses taches)
   if (taskPopup && !(scan.kind === 'item' && scan.id === taskPopup.entry.iid)) finishTasks(false);
   // fiche de desactivation affichee : rescanner l'item passe a ses taches, un autre code le laisse non valide

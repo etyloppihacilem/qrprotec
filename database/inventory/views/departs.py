@@ -88,7 +88,8 @@ def depart_action(request: Request, depart_id: str, action: str = '') -> Respons
     """Un depart : {"user"} lit ; update {name, note, urgent, date, plans, add, remove} ; start (depart prevu
     commence) ; cancel ; scan {item | lot} ; add-lot {lot} (lot pris sans scanner, ajoute a la main) ; remove-lot
     {lot} ; count {type, quantity | delta} (materiel non consommable a la main) ; remove-item {row} ; leave {force}
-    (des lots pas verifies : 409 avec confirm et lots, sauf force) ; back ; close-preview ; close."""
+    (des lots pas verifies : 409 avec confirm et lots, sauf force) ; back ; close-preview ; close (closed_summary :
+    {lots, used})."""
     from .. import departs
     from ..models import Lots
     user = connected_user(request)
@@ -131,7 +132,7 @@ def depart_action(request: Request, depart_id: str, action: str = '') -> Respons
     elif action == 'close-preview':
         return Response(departs.close_preview(depart))
     elif action == 'close':
-        extra = departs.close(depart, user)
+        extra = {'closed_summary': departs.close(depart, user)}  # sans ecraser les lots du depart
     elif action:
         raise ApiError('Action inconnue', status.HTTP_404_NOT_FOUND)
     return Response({**departs.depart_dict(_depart(depart_id), user), 'message': message, **extra})

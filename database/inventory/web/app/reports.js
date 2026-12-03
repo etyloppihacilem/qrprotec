@@ -63,54 +63,36 @@ function usedButton(lot) {
       el('span', { class: 'used-sub' }, '(une vérif sera demandée pour les suivants)')));
 }
 
-// « Partir avec ce lot » : meme depart que la page « Départ » avec ce seul lot coche (liste de depart a son nom,
-// ouverte pour scanner l'etiquette). Lot (ou lot au-dessus) deja pris par une liste : le bouton ouvre cette liste,
-// « Retour de ce lot » si elle est sortie, « Continuer le départ » si elle est a preparer. Pas de bouton pour un
-// rangement, un lot archive ou un sous-lot a place fixe (on part avec son lot)
+// « Créer un départ avec ce lot » : nouveau depart avec ce lot deja pris, ouvert pour la suite (scanner le reste,
+// les vérifs, partir). Lot (ou lot au-dessus) deja pris par un depart : le bouton ouvre ce depart. Pas de bouton
+// pour un rangement, un lot archive ou un sous-lot a place fixe (on part avec son lot)
 function departButton(lot) {
-  const departure = lot.departure || { blocked: '', list: null };
-  const taken = departure.list;
+  const departure = lot.departure || { blocked: '', depart: null };
+  const taken = departure.depart;
   if (lot.storage || !lot.active || (departure.blocked && !taken)) return '';
   // meme icone au trait que les boutons voisins (réassort, vérif nécessaire), pas un emoji en couleur
   const button = (name, title, sub, onclick) => el('button', { type: 'button', class: 'used-btn depart-btn', onclick },
     icon(name),
     el('span', { class: 'used-text' }, el('span', {}, title), el('span', { class: 'used-sub' }, sub)));
-  if (taken && taken.out) {
-    const gone = taken.gone && taken.gone.id !== lot.id ? taken.gone.name : ''; // parti avec le lot au-dessus
-    return button('undo', gone ? `Retour de ${gone}` : 'Retour de ce lot', '(le lot est en poste)',
-      () => requireLogin('noter le retour de ce lot', () => returnLot(lot, gone || lot.name)));
-  }
   if (taken) {
-    return button('backpack', 'Continuer le départ', `(liste « ${taken.name} »)`,
-      () => requireLogin('continuer le départ', () => openList(taken.id)));
+    return button('backpack', `Ouvrir le départ « ${taken.name} »`, taken.out ? '(le lot est en poste)' : '(le lot en fait partie)',
+      () => requireLogin('ouvrir le départ', () => { closeFiche(); openDepart(taken.id); }));
   }
-  return button('backpack', 'Partir avec ce lot', '(noter sa sortie en poste de secours)', () => departWithLot(lot));
-}
-
-// « Retour de ce lot » : le lot en poste est scanne rentre sur sa liste (vérif recommandee) ; tout rentre, le
-// serveur clot le retour de la liste. La fiche revient au bouton « Partir avec ce lot »
-async function returnLot(lot, name) {
-  if (!await confirmDialog(`Retour de ${name} ?`, "Son contenu a pu servir : il passe en « vérif recommandée » jusqu'à la prochaine vérif complète.", 'Noter le retour')) return;
-  try {
-    const result = await api(`lots/${encodeURIComponent(lot.id)}/return/`, { user: badge() });
-    feedback.good();
-    toast(result.message);
-    state.lots = null;
-    if (ficheOpen() && fiche.kind === 'lot' && fiche.id === lot.id) openFiche('lot', lot.id, { key: fiche.key, seal: fiche.seal, push: false, label: fiche.label });
-  } catch (e) {
-    toast(e.message, true);
-  }
+  return button('backpack', 'Créer un départ avec ce lot', '(pour un poste de secours)', () => departWithLot(lot));
 }
 
 function departWithLot(lot) {
-  requireLogin('partir avec ce lot', async () => {
+  requireLogin('créer un départ', async () => {
     if (depart.busy) return;
     depart.busy = true;
     try {
-      const list = await api('checklists/departure/', { user: badge(), lots: [lot.id] });
+      const created = await api('departs/', { user: badge(), lots: [lot.id] });
       depart.busy = false;
       state.lots = null; // lot pris : etat des lots a recharger
-      openList(list.id);
+      closeFiche();
+      depart.data = created;
+      openDepart(created.id);
+      toast(`Départ créé avec ${lot.name} : scannez le reste de ce que vous prenez.`);
     } catch (e) {
       depart.busy = false;
       toast(e.message, true);

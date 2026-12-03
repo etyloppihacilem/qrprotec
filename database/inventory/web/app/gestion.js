@@ -149,7 +149,7 @@ function openTask(row) {
   if (row.link === 'lot' && row.lot) openFiche('lot', row.lot);
   else if (row.link === 'item' && row.item) openFiche('item', row.item);
   else if (row.link === 'reports') showHome('reports');
-  else if (row.link === 'lists') showHome('lists');
+  else if (row.link === 'depart') showHome('depart');
   else if (row.link === 'forecast') { state.homeView = 'forecast'; renderStock(); $('#home-pages').scrollTop = 0; }
   else if (row.link === 'stock') { state.homeView = 'stock'; renderStock(); $('#home-pages').scrollTop = 0; }
   else if (row.link === 'label_prints') openLabelPrints();
@@ -180,7 +180,7 @@ function renderTasks(parts) {
         parts.push(orderTaskRow(row));
         continue;
       }
-      const clickable = ['lot', 'item', 'reports', 'lists', 'forecast', 'stock'].includes(row.link)
+      const clickable = ['lot', 'item', 'reports', 'depart', 'forecast', 'stock'].includes(row.link)
         || row.link === 'label_prints' || (row.link === 'count' && !!row.type);
       parts.push(el(clickable ? 'button' : 'div', {
         type: clickable ? 'button' : null,
@@ -496,7 +496,7 @@ function openEvent(row) {
 function eventCard(row) {
   const date = parseDate(row.date);
   const clickable = row.kind === 'order' || (row.link === 'count' && !!row.type)
-    || (['lot', 'item', 'lists', 'stock'].includes(row.link) && (row.link !== 'lot' || row.lot));
+    || (['lot', 'item', 'depart', 'stock'].includes(row.link) && (row.link !== 'lot' || row.lot));
   const m = row.maintenance || row.lot_maintenance; // entretien d'un item, ou du lot lui-meme
   const pseudo = !m ? null : row.lot_maintenance ? lotPseudoItem(m)
     : { iid: m.iid, type_name: m.type_name, status: 'active', maintenance: [m] };

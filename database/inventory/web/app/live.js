@@ -299,7 +299,7 @@ function teamReport(report) {
   live.done(null);
   forgetLot('Vérif enregistrée. Scannez un item ou l\'étiquette d\'un lot pour en commencer une autre.');
   loadLots();
-  backToList();
+  backToDepart();
 }
 
 // Rejoindre une vérif en cours (page de suivi) : ses scans et ses lots arrivent par la connexion

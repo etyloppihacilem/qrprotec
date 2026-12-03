@@ -31,6 +31,7 @@ const restockLive = (() => {
       let message;
       try { message = JSON.parse(event.data); } catch (e) { return; }
       if (message.type === 'changed') notesChanged(message.lots || []);
+      else if (message.type === 'departs') departsChanged(message.ids || []);
       else if (message.type === 'verifs') { state.liveVerifs = message.verifs || []; liveVerifsChanged(); }
     };
     current.onclose = () => {
@@ -56,8 +57,9 @@ function notesChanged(ids) {
   }
   if ($('#notes').open && notes.lot && touched.has(notes.lot.id)) loadNotes(notes.lot.id, false);
   if (state.restockMode && state.lot && sessionLots().some((lot) => touched.has(lot.id))) loadLot(state.lot.id, '', true).then(render);
-  // liste de materiel ouverte (retour de poste : etape du reassort)
-  if (lists.id && lists.list && lists.list.status !== 'draft') loadList(true);
+  // depart ouvert (en poste, retour : reassort de ses lots)
+  if (onDepartPage() && depart.data && ['out', 'back'].includes(depart.data.stage)
+    && depart.data.lots.some((row) => touched.has(row.id) || (row.sub_ids || []).some((id) => touched.has(id)))) loadDepart(true);
 }
 
 function liveVerifsChanged() {
@@ -462,30 +464,6 @@ async function finishRestock() {
   }
   save();
   render();
-}
-
-// -- liste de materiel : etape du reassort au retour de poste ------------------------------------------------------
-
-// La liste de reassort de la liste de materiel n'est que celle de chaque lot pris avec elle : une carte par lot, avec
-// « Noter » et « Faire le réassort » (fiche du lot, puis l'ecran de scan)
-function listRestockStep(list) {
-  const rows = list.restock || [];
-  if (list.template || !list.went_out) return '';
-  const total = rows.reduce((sum, row) => sum + row.todo, 0);
-  return el('div', { class: 'list-restock' },
-    el('h3', {}, total ? `🧾 Réassort à faire (${nb(total, 'item')})` : '🧾 Réassort'),
-    rows.length ? '' : el('p', { class: 'hint' }, 'Rien de noté. Si du matériel a servi, notez-le sur la fiche du lot (« Noter le réassort »), puis faites le réassort.'),
-    ...rows.map((row) => el('div', { class: 'lot-notes' },
-      el('b', {}, row.lot_name),
-      el('ul', {}, ...row.notes.map((note) => el('li', {}, `${note.quantity} × ${note.type_name}`))),
-      el('div', { class: 'actions' },
-        el('button', { type: 'button', onclick: () => openFiche('lot', row.lot) }, 'Voir le lot'),
-        el('button', { type: 'button', class: 'warning', onclick: () => restockFromList(row.lot) }, icon('restock'), 'Faire le réassort')))));
-}
-
-async function restockFromList(id) {
-  await openFiche('lot', id);
-  if (fiche.lot && fiche.lot.id === id && !$('#fiche-restock').hidden) startRestock(fiche.lot);
 }
 
 restockLive.connect();

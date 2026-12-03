@@ -98,7 +98,7 @@
       const page = state.homePage || 'menu';
       let name = page === 'menu' ? 'Accueil' : (HOME_TITLES[page] || page);
       if (page === 'stock') name += ' › ' + (GESTION_VIEWS[state.homeView] || state.homeView);
-      if (page === 'lists') name += lists.edit ? ' › Modifier la liste' : lists.id ? ' › Liste' : '';
+      if (page === 'depart') name += depart.form ? ' › Création ou modification' : depart.id ? ' › Départ' : '';
       if (page === 'debug') name += ' › ' + debug.tab;
       return name;
     }
@@ -177,17 +177,18 @@
     { name: 'Vérif', active: () => !!state.lot && !state.lastVerif && (state.scanned.length > 0 || !!state.lotKey),
       step: () => (scanCount() ? 'pendant le scan des items' : 'avant le premier item'), keep: true },
     { name: 'Réassort', active: () => !!state.restock, step: () => (state.restock.stage === 'scan' ? 'scan du réassort' : 'liste de courses'), keep: true },
-    { name: 'Liste : création ou modification', active: () => !!lists.edit, step: () => ((lists.edit.lines || []).length ? 'liste commencée' : 'liste vide') },
-    { name: 'Liste : départ', active: () => call(listScanning, false) && lists.list.status === 'draft' },
-    { name: 'Liste : retour', active: () => call(listScanning, false) && lists.list.status === 'validated' },
+    { name: 'Départ : création ou modification', active: () => !!depart.form, step: () => (depart.form.planned ? 'départ prévu' : 'départ') },
+    { name: 'Départ : préparation', active: () => !!depart.data && depart.data.stage === 'prep' && call(onDepartPage, false),
+      step: () => (depart.data.step === 1 ? 'matériel' : depart.data.step === 2 ? 'vérifs' : 'prêt à partir') },
+    { name: 'Départ : retour', active: () => !!depart.data && depart.data.stage === 'back' && call(onDepartPage, false) },
     { name: 'Signalement', active: () => !!($('#problem') && $('#problem').open) },
   ];
   const SUCCESS = [
     [/^verifs\/$/, ['Vérif', 'Réassort']],
     [/^lots\/[^/]+\/add\/$/, ['Vérif', 'Réassort']],
-    [/^checklists\/$|^checklists\/[^/]+\/update\/$/, ['Liste : création ou modification']],
-    [/^checklists\/[^/]+\/validate\/$/, ['Liste : départ']],
-    [/^checklists\/[^/]+\/close-return\/$/, ['Liste : retour']],
+    [/^departs\/$|^departs\/[^/]+\/update\/$/, ['Départ : création ou modification']],
+    [/^departs\/[^/]+\/leave\/$/, ['Départ : préparation']],
+    [/^departs\/[^/]+\/close\/$/, ['Départ : retour']],
     [/^reports\/$/, ['Signalement']],
   ];
   const running = new Map(); // nom -> {since, screen, step, done}

@@ -682,6 +682,7 @@ def lot_rows(depart: Depart, today: date | None = None) -> list[dict[str, Any]]:
             'notes': [{'lot': lot.id, 'lot_name': lot.name, **note} for lot in tree for note in notes.get(lot.id, [])],
             'restock_todo': sum(note['quantity'] for lot in tree for note in notes.get(lot.id, [])),
             'sub_lots': [lot.name for lot in tree[1:]],
+            'sub_ids': [lot.id for lot in tree[1:]],
         }
         if depart.urgent and depart.stage == DepartStage.PREP:
             data['shopping'] = _shopping(tree, cores, notes)
