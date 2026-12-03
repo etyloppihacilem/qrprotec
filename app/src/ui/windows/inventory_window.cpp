@@ -11,6 +11,7 @@
 #include "../../app/labels.hpp"
 #include "../../core/plural.hpp"
 #include "../../core/search.hpp"
+#include "../unsaved.hpp"
 #include "../widgets.hpp"
 #include "imgui_stdlib.h"
 #include "implot.h"
@@ -221,6 +222,14 @@ class InventoryWindow final : public AppWindow {
       reload_pending     = true; // recherche refaite sans filtre au prochain affichage
     }
 
+    UnsavedChanges unsaved_changes(App &app) override {
+      if (view_ == View::Items)
+        return unsaved_type(app);
+      if (view_ == View::Reception)
+        return unsaved_consumable(app);
+      return {};
+    }
+
     void draw(App &app) override {
       // onglet demande d'ailleurs (menu, bouton d'une autre fenetre) : seulement s'il est dans cette fenetre
       static const char *const kStockTabs[]     = { "stock", "projection", "orders", "transfers" };
@@ -252,15 +261,17 @@ class InventoryWindow final : public AppWindow {
         }
         if (seen_types_version_ != app.catalog.item_types_version) {
           seen_types_version_ = app.catalog.item_types_version;
+          // type affiche relu, sauf saisie en cours (gardee)
+          const bool editing = !unsaved_type(app).empty();
           for (const Json &item_type : app.catalog.item_types.items())
-            if (!editing_type_.empty() && item_type["type"].str() == editing_type_)
+            if (!editing && !editing_type_.empty() && item_type["type"].str() == editing_type_)
               edit_type(item_type);
         }
         if (app.type_to_show_.rfind("item:", 0) == 0) {
           const std::string code = std::exchange(app.type_to_show_, std::string()).substr(5);
           for (const Json &item_type : app.catalog.item_types.items())
-            if (item_type["type"].str() == code)
-              edit_type(item_type);
+            if (item_type["type"].str() == code && code != editing_type_)
+              leave_type(app, [this, item_type] { edit_type(item_type); });
         }
         if (std::string iid = std::exchange(app.item_to_show_, std::string()); !iid.empty()) {
           // avec son lot (iid clique sur la fiche d'un lot) : tout le lot, l'item choisi au milieu ; sinon son iid
@@ -575,26 +586,57 @@ class InventoryWindow final : public AppWindow {
       ImGui::TextDisabled("%s", (*ref)["summary"].str().c_str());
       const bool empty = consumable_boxes_ == 0 && consumable_rolls_ == 0;
       ImGui::BeginDisabled(empty || consumable_sending_);
-      if (primary_button("Enregistrer la réception##consumable")) {
-        Json body;
-        body["ref"]       = consumable_ref_;
-        body["kind"]      = "reception";
-        body["boxes"]     = consumable_boxes_;
-        body["rolls"]     = consumable_rolls_;
-        body["loose"]     = 0;
-        consumable_sending_ = true;
-        app.api.post("/api/consumables/moves/", body, [this, &app](const ApiResult &result) {
-          consumable_sending_ = false;
-          if (!result.ok) {
-            app.notify(result.error, true);
-            return;
-          }
-          consumable_boxes_ = consumable_rolls_ = 0;
-          consumable_refs_  = result.data["refs"];
-          app.notify("Réception enregistrée : le stock estimé des consommables est à jour.");
-        });
-      }
+      if (primary_button("Enregistrer la réception##consumable"))
+        save_consumable(app);
       ImGui::EndDisabled();
+    }
+
+    void save_consumable(App &app, SaveDone done = {}) {
+      Json body;
+      body["ref"]         = consumable_ref_;
+      body["kind"]        = "reception";
+      body["boxes"]       = consumable_boxes_;
+      body["rolls"]       = consumable_rolls_;
+      body["loose"]       = 0;
+      consumable_sending_ = true;
+      app.api.post("/api/consumables/moves/", body, [this, &app, done](const ApiResult &result) {
+        consumable_sending_ = false;
+        if (!result.ok) {
+          app.notify(result.error, true);
+          if (done)
+            done(false);
+          return;
+        }
+        consumable_boxes_ = consumable_rolls_ = 0;
+        consumable_refs_  = result.data["refs"];
+        app.notify("Réception enregistrée : le stock estimé des consommables est à jour.");
+        if (done)
+          done(true);
+      });
+    }
+
+    // Reception de consommables saisie (boites, bobines) pas encore enregistree
+    UnsavedChanges unsaved_consumable(App &app) {
+      UnsavedChanges unsaved;
+      const Json    *ref = nullptr;
+      for (const Json &row : consumable_refs_.items())
+        if (row["id"].integer() == consumable_ref_)
+          ref = &row;
+      if (!ref || (consumable_boxes_ == 0 && consumable_rolls_ == 0))
+        return unsaved;
+      const bool ribbon = (*ref)["kind"].str() == "ribbon";
+      std::string line  = (*ref)["name"].str() + " : ";
+      if (consumable_boxes_ > 0)
+        line += nb(consumable_boxes_, "boîte");
+      if (consumable_rolls_ > 0)
+        line += (consumable_boxes_ > 0 ? " et " : "") + nb(consumable_rolls_, ribbon ? "rouleau" : "bobine",
+                                                            ribbon ? "rouleaux" : "bobines");
+      unsaved.subject    = "La réception d'étiquettes ou de ruban";
+      unsaved.changes    = { line };
+      unsaved.save_label = "Enregistrer la réception";
+      unsaved.save       = [this, &app](SaveDone done) { save_consumable(app, std::move(done)); };
+      unsaved.discard    = [this] { consumable_boxes_ = consumable_rolls_ = 0; };
+      return unsaved;
     }
 
     void load_consumable_refs(App &app) {
@@ -674,7 +716,7 @@ class InventoryWindow final : public AppWindow {
     // Types d'items
     void draw_types(App &app) {
       if (primary_button("Nouveau type d'item"))
-        clear_type_form();
+        leave_type(app, [this] { clear_type_form(); });
       ImGui::SameLine();
       if (button("Rafraîchir"))
         app.refresh_item_types();
@@ -751,8 +793,9 @@ class InventoryWindow final : public AppWindow {
           // ligne entiere cliquable, nom puis code en gris par-dessus
           const float start = ImGui::GetCursorPosX();
           if (ImGui::Selectable(("##" + code).c_str(), editing_type_ == code,
-                                ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap))
-            edit_type(item_type);
+                                ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap)
+              && editing_type_ != code)
+            leave_type(app, [this, item_type] { edit_type(item_type); });
           ImGui::SameLine();
           // sous-type decale sous son parent, avec le meme « └ » que les sous-lots
           ImGui::SetCursorPosX(start + depth * 18.0f);
@@ -951,81 +994,30 @@ class InventoryWindow final : public AppWindow {
       form_min_       = std::max(0, form_min_);
       form_pack_size_ = std::max(1, form_pack_size_);
 
-      Json body;
-      body["name"]              = form_name_;
-      body["description"]       = form_description_;
-      body["min_quantity"]      = form_min_;
-      body["perissable"]        = form_perishable_ && !form_to_check_;
-      body["default_pack_size"] = form_pack_size_;
-      body["tear_off"]          = form_tear_off_ && !form_to_check_;
-      body["physical"]          = !form_to_check_;
-      body["counted"]           = form_to_check_ && form_counted_;
-      body["count_storage"]     = form_to_check_ && form_counted_ ? form_count_storage_ : std::string();
-      body["label_style"]       = kLabelStyles[form_label_style_];
-      body["consumable"]        = !form_non_consumable_;
-      body["lost_object"]       = form_lost_object_ && !form_to_check_;
-      body["web_search_hidden"] = form_web_search_hidden_;
-      body["depart_show"]       = form_depart_show_;
-      body["tasks"]             = Json::array();
-      for (const std::string &task : form_task_list())
-        body["tasks"].push_back(task);
-      body["revision_months"] = form_non_consumable_ && !form_to_check_ ? form_revision_months_ : 0;
-      body["revision_usable"] = form_revision_usable_;
-      body["revision_tasks"]  = Json::array();
-      for (const std::string &task : task_lines(form_revision_tasks_))
-        body["revision_tasks"].push_back(task);
-      body["disinfection_months"] = form_non_consumable_ && !form_to_check_ ? form_disinfection_months_ : 0;
-      body["disinfection_usable"] = form_disinfection_usable_;
-      body["disinfection_tasks"]  = Json::array();
-      for (const std::string &task : task_lines(form_disinfection_tasks_))
-        body["disinfection_tasks"].push_back(task);
-      // type parent (a unites ou non) : ni etiquette ni item (pas de peremption, de taches, d'etiquette a dechirer)
-      const bool unit_type = form_unit_on_ && !form_to_check_;
-      body["is_group"]     = unit_type;
-      body["unit"]         = unit_type ? form_unit_ : std::string();
-      body["group"]        = unit_type || form_to_check_ ? std::string() : form_group_;
-      body["fills"]        = form_fills_;
-      if (!editing_type_.empty())
-        body["default_subtype"] = unit_type ? form_default_subtype_ : std::string();
-      if (unit_type) {
-        body["perissable"] = false;
-        body["tear_off"]   = false;
-        body["tasks"]      = Json::array();
-      }
+      const Json body = type_body();
+      if (std::exchange(type_snapshot_pending_, false))
+        type_saved_ = body; // formulaire tel que charge (apres les bornes des champs) : rien de modifie
       if (editing_type_.empty()) {
         // type parent : l'unite est facultative (sans unite, chaque item d'un sous-type compte pour 1)
         ImGui::BeginDisabled(form_code_.size() != 6 || form_name_.empty() || name_taken || code_taken || tear_and_tasks);
-        if (primary_button("Créer le type")) {
-          body["type"] = form_code_;
-          app.api.post("/api/item-types/", body, [this, &app](const ApiResult &result) {
-            if (!result.ok) {
-              app.notify(result.error, true);
-              return;
-            }
-            app.notify("Type " + result.data["type"].str() + " créé.");
-            app.preview_labels(TemplateCategory::Item,
-                               { item_parameters(sample_item(result.data["type"].str(), result.data["name"].str(),
-                                                             result.data["perissable"].boolean(), "",
-                                                             result.data["tear_off"].boolean(), form_task_list(),
-                                                             result.data["label_style"].str("qr"))) },
-                               "Étiquette d'un item " + result.data["name"].str() + " (exemple)");
-            clear_type_form();
-            app.refresh_item_types();
-          });
-        }
+        if (primary_button("Créer le type"))
+          save_type(app);
         ImGui::EndDisabled();
       } else {
         ImGui::BeginDisabled(form_name_.empty() || name_taken || tear_and_tasks);
         if (primary_button("Enregistrer")) {
-          app.api.patch("/api/item-types/" + url_encode(editing_type_) + "/", body, [&app](const ApiResult &result) {
+          // enregistrement du type seul (le message objet perdu a son propre bouton)
+          app.api.patch("/api/item-types/" + url_encode(editing_type_) + "/", body, [this, &app, body](const ApiResult &result) {
             app.notify(result.ok ? "Type enregistré." : result.error, !result.ok);
+            if (result.ok)
+              type_saved_ = body;
             app.refresh_item_types();
           });
         }
         ImGui::EndDisabled();
         ImGui::SameLine();
         if (button("Nouveau type"))
-          clear_type_form();
+          leave_type(app, [this] { clear_type_form(); });
       }
       ImGui::SameLine();
       ImGui::BeginDisabled(form_code_.empty());
@@ -1063,27 +1055,14 @@ class InventoryWindow final : public AppWindow {
           lost_message_saved_ = lost_message_;
         });
       }
-      // limite du serveur en caracteres, pas en octets (accents)
-      const size_t length = static_cast<size_t>(std::count_if(lost_message_.begin(), lost_message_.end(),
-                                                              [](char c) { return (c & 0xC0) != 0x80; }));
+      const size_t length = message_length(lost_message_);
       ImGui::Indent();
       ImGui::TextUnformatted("Message objet perdu (commun à tous les objets)");
       ImGui::BeginDisabled(!lost_message_loaded_);
       ImGui::InputTextMultiline("##lost_message", &lost_message_, ImVec2(-FLT_MIN, ImGui::GetTextLineHeight() * 4.5f));
       ImGui::BeginDisabled(lost_message_ == lost_message_saved_ || length > 2000);
-      if (button("Enregistrer le message")) {
-        Json body;
-        body["message"] = lost_message_;
-        app.api.patch("/api/lost-object-message/", body, [this, &app](const ApiResult &result) {
-          if (!result.ok) {
-            app.notify(result.error, true);
-            return;
-          }
-          lost_message_       = result.data["message"].str();
-          lost_message_saved_ = lost_message_;
-          app.notify("Message objet perdu enregistré.");
-        });
-      }
+      if (button("Enregistrer le message"))
+        save_lost_message(app);
       ImGui::EndDisabled();
       ImGui::EndDisabled();
       if (length > 2000)
@@ -1271,7 +1250,179 @@ class InventoryWindow final : public AppWindow {
       return type ? (*type)["name"].str() : std::string();
     }
 
+    // Corps envoye a l'API pour le type du formulaire (sans le code, ajoute a la creation)
+    Json type_body() const {
+      Json body;
+      body["name"]              = form_name_;
+      body["description"]       = form_description_;
+      body["min_quantity"]      = form_min_;
+      body["perissable"]        = form_perishable_ && !form_to_check_;
+      body["default_pack_size"] = form_pack_size_;
+      body["tear_off"]          = form_tear_off_ && !form_to_check_;
+      body["physical"]          = !form_to_check_;
+      body["counted"]           = form_to_check_ && form_counted_;
+      body["count_storage"]     = form_to_check_ && form_counted_ ? form_count_storage_ : std::string();
+      body["label_style"]       = kLabelStyles[form_label_style_];
+      body["consumable"]        = !form_non_consumable_;
+      body["lost_object"]       = form_lost_object_ && !form_to_check_;
+      body["web_search_hidden"] = form_web_search_hidden_;
+      body["depart_show"]       = form_depart_show_;
+      body["tasks"]             = Json::array();
+      for (const std::string &task : form_task_list())
+        body["tasks"].push_back(task);
+      body["revision_months"] = form_non_consumable_ && !form_to_check_ ? form_revision_months_ : 0;
+      body["revision_usable"] = form_revision_usable_;
+      body["revision_tasks"]  = Json::array();
+      for (const std::string &task : task_lines(form_revision_tasks_))
+        body["revision_tasks"].push_back(task);
+      body["disinfection_months"] = form_non_consumable_ && !form_to_check_ ? form_disinfection_months_ : 0;
+      body["disinfection_usable"] = form_disinfection_usable_;
+      body["disinfection_tasks"]  = Json::array();
+      for (const std::string &task : task_lines(form_disinfection_tasks_))
+        body["disinfection_tasks"].push_back(task);
+      // type parent (a unites ou non) : ni etiquette ni item (pas de peremption, de taches, d'etiquette a dechirer)
+      const bool unit_type = form_unit_on_ && !form_to_check_;
+      body["is_group"]     = unit_type;
+      body["unit"]         = unit_type ? form_unit_ : std::string();
+      body["group"]        = unit_type || form_to_check_ ? std::string() : form_group_;
+      body["fills"]        = form_fills_;
+      if (!editing_type_.empty())
+        body["default_subtype"] = unit_type ? form_default_subtype_ : std::string();
+      if (unit_type) {
+        body["perissable"] = false;
+        body["tear_off"]   = false;
+        body["tasks"]      = Json::array();
+      }
+      return body;
+    }
+
+    // Type d'item modifie (ou nouveau type commence) pas encore enregistre, message objet perdu compris
+    UnsavedChanges unsaved_type(App &app) {
+      UnsavedChanges unsaved;
+      if (type_snapshot_pending_)
+        return unsaved; // pas encore affiche depuis son chargement
+      ChangeList list;
+      const Json body = type_body();
+      if (editing_type_.empty())
+        list.text("Code", "", form_code_);
+      list.json(type_saved_, body,
+                { { "name", "Nom" }, { "description", "Description" }, { "min_quantity", "Quantité minimale en stock" },
+                  { "perissable", "Périssable" }, { "default_pack_size", "Items par paquet" },
+                  { "tear_off", "Étiquette à déchirer" }, { "physical", "Item à cocher (sans étiquette)" },
+                  { "counted", "Item compté" }, { "count_storage", "Rangé au stock dans" },
+                  { "label_style", "Style d'étiquette" }, { "consumable", "Consommable" },
+                  { "lost_object", "Message objet perdu sur sa fiche" },
+                  { "web_search_hidden", "Masqué des recherches du web" }, { "depart_show", "Au départ" },
+                  { "tasks", "Tâches à la vérif" }, { "revision_months", "Révision tous les (mois)" },
+                  { "revision_usable", "Utilisable si la révision est en retard" },
+                  { "revision_tasks", "Tâches de la révision" },
+                  { "disinfection_months", "Désinfection tous les (mois)" },
+                  { "disinfection_usable", "Utilisable si la désinfection est en retard" },
+                  { "disinfection_tasks", "Tâches de la désinfection" }, { "is_group", "Type parent (quantité)" },
+                  { "unit", "Unité" }, { "group", "Sous-type de" }, { "fills", "Unités par item" },
+                  { "default_subtype", "Sous-type par défaut" } });
+      const bool message = lost_message_dirty() && form_lost_object_ && !form_to_check_;
+      if (message)
+        list.add("Message objet perdu : texte modifié");
+      unsaved.changes = std::move(list.lines);
+      if (unsaved.empty())
+        return unsaved;
+      const bool creating = editing_type_.empty();
+      unsaved.subject     = creating ? std::string("Le nouveau type d'item")
+                                     : "Le type d'item « " + type_saved_["name"].str() + " »";
+      unsaved.save_label  = creating ? "Créer le type" : "Enregistrer";
+      if (form_name_.empty())
+        unsaved.problem = "le nom est vide.";
+      else if (!name_taken(app.catalog.item_types, "type", form_name_, editing_type_).empty())
+        unsaved.problem = "un autre type porte déjà ce nom.";
+      else if (creating && (form_code_.size() != 6 || !name_taken_code(app, form_code_).empty()))
+        unsaved.problem = "le code doit faire 6 caractères et ne pas être déjà pris.";
+      else if (form_tear_off_ && !form_task_list().empty())
+        unsaved.problem = "une étiquette à déchirer ne peut pas avoir de tâches.";
+      else if (message && message_length(lost_message_) > 2000)
+        unsaved.problem = "le message objet perdu dépasse 2000 caractères.";
+      unsaved.save    = [this, &app](SaveDone done) { save_type(app, std::move(done)); };
+      unsaved.discard = [this, &app] {
+        lost_message_ = lost_message_saved_;
+        if (editing_type_.empty())
+          clear_type_form();
+        else if (const Json *saved = find_type(app, editing_type_))
+          edit_type(*saved);
+      };
+      return unsaved;
+    }
+
+    // Quitter le type affiche (autre type, nouveau type, fenetre fermee) : demande d'abord s'il est modifie
+    void leave_type(App &app, std::function< void() > next) { app.leave_form(unsaved_type(app), std::move(next)); }
+
+    // Creation ou enregistrement du type, puis du message objet perdu s'il a change ; done(ok) a la fin
+    void save_type(App &app, SaveDone done = {}) {
+      Json       body    = type_body();
+      const auto message = [this, &app, done](bool ok) {
+        if (ok && lost_message_dirty() && form_lost_object_ && !form_to_check_)
+          save_lost_message(app, done);
+        else if (done)
+          done(ok);
+      };
+      if (editing_type_.empty()) {
+        body["type"] = form_code_;
+        app.api.post("/api/item-types/", body, [this, &app, message](const ApiResult &result) {
+          if (!result.ok) {
+            app.notify(result.error, true);
+            message(false);
+            return;
+          }
+          app.notify("Type " + result.data["type"].str() + " créé.");
+          app.preview_labels(TemplateCategory::Item,
+                             { item_parameters(sample_item(result.data["type"].str(), result.data["name"].str(),
+                                                           result.data["perissable"].boolean(), "",
+                                                           result.data["tear_off"].boolean(), form_task_list(),
+                                                           result.data["label_style"].str("qr"))) },
+                             "Étiquette d'un item " + result.data["name"].str() + " (exemple)");
+          clear_type_form();
+          app.refresh_item_types();
+          message(true);
+        });
+        return;
+      }
+      app.api.patch("/api/item-types/" + url_encode(editing_type_) + "/", body,
+                    [this, &app, body, message](const ApiResult &result) {
+                      app.notify(result.ok ? "Type enregistré." : result.error, !result.ok);
+                      if (result.ok)
+                        type_saved_ = body; // plus de modification en attente : la liste relue reprend le type
+                      app.refresh_item_types();
+                      message(result.ok);
+                    });
+    }
+
+    bool lost_message_dirty() const { return lost_message_loaded_ && lost_message_ != lost_message_saved_; }
+
+    // limite du serveur en caracteres, pas en octets (accents)
+    static std::size_t message_length(const std::string &text) {
+      return static_cast< std::size_t >(
+        std::count_if(text.begin(), text.end(), [](char c) { return (c & 0xC0) != 0x80; }));
+    }
+
+    void save_lost_message(App &app, SaveDone done = {}) {
+      Json body;
+      body["message"] = lost_message_;
+      app.api.patch("/api/lost-object-message/", body, [this, &app, done](const ApiResult &result) {
+        if (!result.ok) {
+          app.notify(result.error, true);
+          if (done)
+            done(false);
+          return;
+        }
+        lost_message_       = result.data["message"].str();
+        lost_message_saved_ = lost_message_;
+        app.notify("Message objet perdu enregistré.");
+        if (done)
+          done(true);
+      });
+    }
+
     void edit_type(const Json &item_type) {
+      type_snapshot_pending_ = true;
       min_advice_asked_ = false;
       editing_type_     = item_type["type"].str();
       form_code_        = editing_type_;
@@ -1311,6 +1462,7 @@ class InventoryWindow final : public AppWindow {
     }
 
     void clear_type_form() {
+      type_snapshot_pending_ = true;
       editing_type_.clear();
       form_code_.clear();
       form_name_.clear();
@@ -2265,6 +2417,8 @@ class InventoryWindow final : public AppWindow {
     std::string form_group_;
     int         form_fills_ = 1;
     std::string form_default_subtype_;
+    Json        type_saved_;                  // type_body() du type tel que charge : modifications reperees
+    bool        type_snapshot_pending_ = true; // type_saved_ pris au prochain affichage du formulaire
     bool        show_archived_   = false;
     std::string type_search_;
     // Items

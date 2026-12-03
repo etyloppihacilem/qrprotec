@@ -302,4 +302,106 @@ void App::apply_edge_magnet(AppWindow &target, const std::string &label) {
     ImGui::SetNextWindowPos(snapped, ImGuiCond_Always);
 }
 
+// --- Modifications non enregistrees : fermer une fenetre, changer de selection ---
+
+void App::close_window(AppWindow &target) {
+  if (!target.open || !target.can_close(*this))
+    return;
+  leave_form(target.unsaved_changes(*this), [this, id = target.id] {
+    if (AppWindow *closing = window(id))
+      closing->open = false;
+  });
+}
+
+void App::leave_form(UnsavedChanges changes, std::function< void() > proceed) {
+  if (leave_.active)
+    return; // une question a la fois (la popup est modale)
+  if (changes.empty()) {
+    if (proceed)
+      proceed();
+    return;
+  }
+  leave_.active  = true;
+  leave_.opening = true;
+  leave_.saving  = false;
+  ++leave_.serial;
+  leave_.form    = std::move(changes);
+  leave_.proceed = std::move(proceed);
+}
+
+// Popup a la racine (hors des fenetres) : elle s'affiche meme si la fenetre du formulaire est repliee ou derriere.
+// Enregistrer envoie (le plus souvent a l'API) : la popup attend la reponse, puis l'action demandee suit ; un refus
+// laisse la popup ouverte (message d'erreur deja affiche par l'enregistrement).
+void App::draw_leave_modal() {
+  const char *title = "Modifications non enregistrées###leave_form";
+  if (leave_.opening) {
+    ImGui::OpenPopup(title);
+    leave_.opening = false;
+  }
+  ImGui::SetNextWindowSizeConstraints(ImVec2(ImGui::GetFontSize() * 22.0f, 0.0f),
+                                      ImVec2(ImGui::GetFontSize() * 40.0f, FLT_MAX));
+  if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+    return;
+  if (!leave_.active) { // enregistre (action deja faite) ou abandonne ailleurs (deconnexion)
+    ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+    return;
+  }
+  const UnsavedChanges &form = leave_.form;
+  ImGui::PushTextWrapPos(ImGui::GetFontSize() * 38.0f);
+  ImGui::TextWrapped("%s : modifications pas encore enregistrées.", form.subject.c_str());
+  ImGui::Spacing();
+  // descriptif court : les premieres lignes, puis leur nombre
+  constexpr std::size_t kShown = 8;
+  for (std::size_t index = 0; index < form.changes.size() && index < kShown; ++index)
+    ImGui::BulletText("%s", form.changes[index].c_str());
+  if (form.changes.size() > kShown)
+    ImGui::TextDisabled("… et %s.", nb(static_cast< int >(form.changes.size() - kShown), "autre modification",
+                                       "autres modifications").c_str());
+  if (!form.problem.empty()) {
+    ImGui::Spacing();
+    ImGui::TextColored(ImVec4(0.85f, 0.45f, 0.0f, 1.0f), "Pas enregistrable tel quel : %s", form.problem.c_str());
+  }
+  ImGui::PopTextWrapPos();
+  ImGui::Spacing();
+  ImGui::TextUnformatted("Enregistrer avant de continuer ?");
+  ImGui::Spacing();
+  const bool can_save = form.problem.empty() && form.save && !leave_.saving;
+  ImGui::BeginDisabled(!can_save);
+  const std::string save_label = leave_.saving ? std::string("Enregistrement...") : form.save_label;
+  if ((primary_button(save_label.c_str()) || enter_pressed()) && can_save) {
+    leave_.saving    = true;
+    const int serial = leave_.serial;
+    leave_.form.save([this, serial](bool ok) {
+      if (serial != leave_.serial || !leave_.active)
+        return;
+      leave_.saving = false;
+      if (!ok)
+        return; // erreur deja notifiee : on reste sur la question
+      leave_.active = false;
+      if (auto proceed = std::exchange(leave_.proceed, {}))
+        proceed();
+    });
+  }
+  ImGui::EndDisabled();
+  ImGui::SameLine();
+  ImGui::BeginDisabled(leave_.saving);
+  if (button("Ne pas enregistrer")) {
+    leave_.active = false;
+    ImGui::CloseCurrentPopup();
+    if (leave_.form.discard)
+      leave_.form.discard();
+    if (auto proceed = std::exchange(leave_.proceed, {}))
+      proceed();
+  }
+  ImGui::SameLine();
+  if (button("Annuler") || (escape_pressed() && !leave_.saving)) {
+    leave_.active = false;
+    leave_.proceed = {};
+    ImGui::CloseCurrentPopup();
+  }
+  ImGui::EndDisabled();
+  ImGui::EndPopup();
+}
+
 } // namespace qrprotec

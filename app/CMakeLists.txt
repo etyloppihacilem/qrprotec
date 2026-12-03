@@ -280,6 +280,7 @@ add_executable(${PROJECT_NAME}
     src/ui/editor.cpp
     src/ui/label_preview.cpp
     src/ui/widgets.cpp
+    src/ui/unsaved.cpp
     src/ui/file_picker.cpp
     src/ui/windows/doc_window.cpp
     src/ui/windows/inventory_window.cpp

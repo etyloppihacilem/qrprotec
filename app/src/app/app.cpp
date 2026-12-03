@@ -446,7 +446,7 @@ void App::handle_shortcuts() {
     if (target->shortcut && can_open(*target) && ImGui::IsKeyChordPressed(target->shortcut)) {
       // deja au premier plan : le meme raccourci la ferme (comme le menu Fenetres)
       if (target->open && focused_window_ == target->id && target->can_close(*this))
-        target->open = false;
+        close_window(*target);
       else
         open_window(target->id);
     }
@@ -465,7 +465,7 @@ void App::handle_shortcuts() {
     snap_focused(0, 1);
   if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_W))
     if (AppWindow *target = window(focused_window_); target && target->open && target->can_close(*this))
-      target->open = false;
+      close_window(*target);
 }
 
 void App::focus_next_window(int direction) {
@@ -692,6 +692,7 @@ void App::draw() {
 #endif
   draw_reports_alert();
   draw_seal_opening_modal();
+  draw_leave_modal();
   draw_label_preview(*this);
   draw_toasts();
   feedback.draw_overlay();
@@ -741,7 +742,7 @@ void App::draw_menu_bar() {
         focus_next_window(1);
       const AppWindow *focused = window(focused_window_);
       if (ImGui::MenuItem("Fermer la fenêtre", "Ctrl+W", false, focused && focused->open && focused->can_close(*this)))
-        window(focused_window_)->open = false;
+        close_window(*window(focused_window_));
       if (ImGui::MenuItem("Remettre les fenêtres en place", "Ctrl+Espace"))
         request_layout_reset();
       // rangement de la fenetre qui a le focus (aussi en la glissant sur un bord ou dans un coin de l'ecran)
@@ -1121,7 +1122,7 @@ void App::window_menu_item(AppWindow &target) {
   if (!ImGui::MenuItem(target.title.c_str(), shortcut, target.open))
     return;
   if (target.open && focused_window_ == target.id && target.can_close(*this))
-    target.open = false;
+    close_window(target);
   else
     open_window(target.id);
 }
@@ -1294,7 +1295,7 @@ void App::draw_windows() {
       focused_window_ = window->id;
     ImGui::End();
     if (!open)
-      window->open = false;
+      close_window(*window); // modifications non enregistrees : demande d'abord
     window->was_open = window->open;
   }
   layout_pending_ = false;
