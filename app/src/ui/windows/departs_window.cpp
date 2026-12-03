@@ -693,7 +693,7 @@ class DepartsWindow final : public AppWindow {
           for (const Json &verif : row["verifs"].items()) {
             ImGui::PushID(verif["id"].str().c_str());
             if (warning_button(("Faire la vérif de " + verif["name"].str()).c_str()))
-              verif_from_depart(app, verif["id"].str());
+              verif_from_depart(app, verif["id"].str(), row);
             ImGui::PopID();
           }
           if (small_button("Retirer"))
@@ -859,9 +859,13 @@ class DepartsWindow final : public AppWindow {
     }
 
     // la vérif s'ouvre sur le lot (reassort propose a la fin) ; le depart reste ouvert pour la suite
-    void verif_from_depart(App &app, const std::string &lot_id) {
+    void verif_from_depart(App &app, const std::string &lot_id, const Json &row) {
+      // lot pris en scannant son etiquette : elle n'est pas redemandee a la vérif s'il n'y a pas d'ambiguite
+      const std::string taken = row["manual"].boolean() ? std::string() : row["id"].str();
       stop_scan(app);
       app.start_verif(lot_id, "", app.lot_label_scanned(lot_id));
+      if (!taken.empty())
+        app.verif.depart_labels.insert(taken);
     }
 
     // « Partir » : des vérifs pas faites → fortement deconseille (les vérifs en premier), « Partir quand même »
@@ -892,7 +896,7 @@ class DepartsWindow final : public AppWindow {
           if (!closed && primary_button(("Faire la vérif de " + verif["name"].str()).c_str())) {
             ImGui::CloseCurrentPopup();
             closed = true;
-            verif_from_depart(app, verif["id"].str());
+            verif_from_depart(app, verif["id"].str(), row);
           }
           ImGui::PopID();
         }

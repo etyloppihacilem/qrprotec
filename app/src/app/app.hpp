@@ -201,6 +201,9 @@ struct VerifSession {
     std::map< std::string, std::string >  keys;    // etiquettes cles de sous-lots scannees
     // lots dont l'etiquette (publique, cle ou du scelle) a ete scannee : la verif est bien celle de ces lots
     std::set< std::string >               labels;
+    // vérif lancee d'un depart en poste : lots pris en scannant leur etiquette. Sans ambiguite (la plupart des items
+    // scannes deja ranges dans le lot), l'etiquette n'est pas redemandee (views.depart_label, departLabelOk du web)
+    std::set< std::string >               depart_labels;
     std::set< std::string >               entered; // lots ou l'on est entre : leurs sous-lots non faits restent tels quels
     std::map< std::string, CascadeDone >  reopened; // lots valides rouverts : validation d'avant, rendue si l'on en ressort sans scan
     // scan d'un item, d'une etiquette ou d'un scelle d'un lot hors du lot en cours, alors que celui-ci est complet : il
@@ -507,6 +510,8 @@ class App {
     std::string verif_label_missing() const;
     std::string verif_children_de(const std::string &id) const; // « de A ou de B » : sous-lots nommes
     bool verif_label_ok() const { return verif_label_missing().empty(); }
+    // etiquette scannee au depart en poste, sans ambiguite (VerifSession::depart_labels)
+    bool verif_depart_label(const std::string &top) const;
     bool verif_ready() const { return verif_key_ok() && verif_label_ok(); }
     Json verif_labels() const;
     std::string verif_place() const;

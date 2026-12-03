@@ -437,20 +437,26 @@ function departIndex() {
 // -- detail d'un depart ----------------------------------------------------------------------------------------------
 
 // Vérif d'un lot du depart : le compte rendu (et le reassort de fin de vérif) puis retour au depart
-function verifFromDepart(lot) {
+async function verifFromDepart(lot) {
   if (!depart.data) return;
   const back = { id: depart.data.id, name: depart.data.name };
+  // lots du depart pris en scannant leur etiquette : elle n'est pas redemandee a la vérif sans ambiguite
+  const labels = (depart.data.lots || []).filter((row) => !row.manual
+    && (row.id === lot || (row.sub_ids || []).includes(lot))).map((row) => row.id);
   stopDepartScan();
   watchStop();
   document.body.classList.remove('home-mode', 'login-reader');
   state.homePage = 'scan';
   depart.verifBack = back;
-  launchVerif(lot, '');
+  await launchVerif(lot, '');
+  if (state.lot && labels.length) { state.departLabels = labels; save(); render(); }
 }
 
 async function notesFromDepart(id) {
+  if (!depart.data) return;
+  const back = { id: depart.data.id, name: depart.data.name };
   await openFiche('lot', id);
-  if (fiche.lot && fiche.lot.id === id) openNotes(fiche.lot);
+  if (fiche.lot && fiche.lot.id === id) openNotes(fiche.lot, back);
 }
 
 async function restockFromDepart(id) {

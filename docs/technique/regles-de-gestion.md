@@ -302,7 +302,10 @@ matériel prévu par type (`DepartPlan`) et ses secouristes (`members`). Les lis
   recherches du web. Un scan prend quand même un lot ou un item masqué.
 - **Vérifs avant de partir** : pour chaque lot pris, ses lots (lui ou ses sous-lots) dont l'état
   demande une vérif (`VERIF_STATES`, plus `never` / `incomplete` pour un lot sans sous-lot). Le
-  réassort est proposé à la fin de chaque vérif, comme d'habitude. Réglage
+  réassort est proposé à la fin de chaque vérif, comme d'habitude ; un lot pris en scannant son étiquette
+  (pas à la main) ne la redemande pas à sa vérif tant que le départ est en préparation et que la plupart des
+  items scannés sont déjà rangés dans le lot (`views.depart_label`, `departLabelOk` du web, poste
+  `verif_depart_label`). Réglage
   `departure_full_verif` : vérif complète de chaque lot pris. **Départ urgent** : seulement les lots
   rouges, avec une liste de courses tout de suite (`_shopping` : ce qui manque au minimum, périmés,
   signalés et désactivés comptés manquants, réassort noté pas fait).

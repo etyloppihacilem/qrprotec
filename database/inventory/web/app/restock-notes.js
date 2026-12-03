@@ -10,7 +10,7 @@
 // le bouton du reassort envoie les scans (POST lots/<id>/restock/). Pendant une vérif en cours du lot (ou d'un lot qui
 // le contient), pas de reassort : la vérif s'en charge, la fiche le dit.
 
-const notes = { lot: null, types: [], rows: [], query: '', refusal: '', pending: 0, stale: false, queue: Promise.resolve(), pinned: [], firstLoad: false, free: false, confirmed: new Set() };
+const notes = { lot: null, back: null, types: [], rows: [], query: '', refusal: '', pending: 0, stale: false, queue: Promise.resolve(), pinned: [], firstLoad: false, free: false, confirmed: new Set() };
 
 // -- direct ---------------------------------------------------------------------------------------------------------
 
@@ -159,8 +159,9 @@ async function markRequired(lot, on) {
 // changements partent dans l'ordre, et la reponse du serveur n'est reprise qu'une fois la file vide. La fiche
 // derriere n'est relue qu'a la fermeture de l'ecran.
 
-async function openNotes(lot) {
+async function openNotes(lot, back = null) {
   notes.lot = lot;
+  notes.back = back; // ouvert depuis un depart : {id, name}, retour au depart a la fermeture
   notes.query = '';
   notes.rows = (lot.restock_notes || []).map((row) => ({ ...row }));
   notes.types = [];
@@ -326,7 +327,11 @@ function renderNotes() {
 
 $('#notes').addEventListener('close', () => {
   const lot = notes.lot;
+  const back = notes.back;
   notes.lot = null;
+  notes.back = null;
+  // « Noter le réassort » d'un depart : retour au depart, pas a la fiche du lot
+  if (lot && back) { notes.queue.then(() => { state.lots = null; }); openDepart(back.id); return; }
   // la fiche derriere n'est relue qu'ici, une fois les changements envoyes
   if (lot && ficheOpen() && fiche.kind === 'lot') notes.queue.then(() => { state.lots = null; refreshFiche(); });
 });
