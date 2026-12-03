@@ -560,9 +560,9 @@ class StockWindow final : public AppWindow {
           ImGui::SameLine();
         if (small_button("Ouvrir le lot"))
           app.show_lot(lot);
-      } else if (row["link"].str() == "lists") {
-        if (small_button("Listes de matériel"))
-          app.open_window("lists");
+      } else if (row["link"].str() == "depart") {
+        if (small_button("Départs"))
+          app.open_window("departs");
       } else if (row["link"].str() == "users" || row["link"].str() == "lot_admin") {
         ImGui::TextDisabled(row["link"].str() == "users" ? "Utilisateurs (menu Administration)" : "Lots (F2), fiche du lot");
       }
@@ -617,7 +617,7 @@ class StockWindow final : public AppWindow {
           app.show_stock_tab("stock");
       } else {
         static const std::pair< const char *, const char * > windows[] = {
-          { "reports", "Signalements" }, { "lists", "Listes de matériel" }, { "users", "Utilisateurs" },
+          { "reports", "Signalements" }, { "users", "Utilisateurs" },
           { "items", "Items" }, { "lots", "Lots" },
         };
         for (const auto &[window_id, name] : windows) {

@@ -194,7 +194,7 @@ App::App(Inateck &inateck_ref) : feedback(inateck_ref), inateck(inateck_ref) {
   windows.push_back(make_doc_window());
   windows.push_back(make_settings_window()); // derniere du menu Administration : toujours F12
   windows.push_back(make_phone_window());
-  windows.push_back(make_lists_window());
+  windows.push_back(make_departs_window());
   assign_shortcuts();
   feedback.on_phone_error = [this]() {
     remote.feedback_pending = true;
@@ -408,7 +408,7 @@ AppWindow *App::window(const std::string &id) {
 // dans les menus et dans « Aller a... » (Ctrl+K). Elles ne tapent rien dans les champs. Ctrl+chiffre choisit l'onglet
 // d'une fenetre (tab_item dans widgets.hpp).
 void App::assign_shortcuts() {
-  static const char *const kOrder[] = { "scan",      "lots",   "lists",     "phone",  "stock",   "inventory",
+  static const char *const kOrder[] = { "scan",      "lots",   "departs",   "phone",  "stock",   "inventory",
                                         "items",     "lot_types", "reception", "editor", "reports", "settings" };
   for (std::size_t index = 0; index < std::size(kOrder); ++index)
     if (AppWindow *target = window(kOrder[index])) {

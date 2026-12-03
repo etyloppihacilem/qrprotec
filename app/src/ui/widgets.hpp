@@ -188,4 +188,9 @@ bool        lot_is_group(const Json &lot);
 Json        without_hidden(const Json &rows);
 std::string group_banner(const Json &lot, ImVec4 &color, bool *all_ok = nullptr);
 
+// « Au départ » d'un type de lot, d'un type d'item ou d'un lot (departs.py) : "featured" (mis en avant sur l'ecran du
+// depart), "normal" (dans la recherche) ou "hidden" (pas propose, un scan le prend quand meme). with_default (un lot) :
+// "" = comme son type. Retourne true si change.
+bool depart_show_combo(const char *label, std::string &value, bool with_default = false);
+
 } // namespace qrprotec

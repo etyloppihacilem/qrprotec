@@ -116,7 +116,7 @@ void App::draw_hub() {
       { "reports", "signalements problemes" },
       { "print_counts", "impressions consommables rouleaux compteur" },
       { "phone", "douchette telephone" },
-      { "lists", "listes materiel poste depart" },
+      { "departs", "depart poste secours materiel retour" },
       { "users", "utilisateurs secouristes badges pin ordinateurs" },
       { "editor", "editeur etiquettes modeles" },
       { "settings", "reglages serveur" },

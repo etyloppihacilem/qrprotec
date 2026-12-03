@@ -901,8 +901,12 @@ class InventoryWindow final : public AppWindow {
       draw_lost_object(app);
       ImGui::Checkbox("Masqué des recherches du web", &form_web_search_hidden_);
       help_marker("Ex : sérum phy (mL), qu'on ne choisit jamais à la main. Le type n'est plus proposé par les "
-                  "barres de recherche du web (ajout à une liste de matériel, réassort noté, étiquettes demandées). "
+                  "barres de recherche du web (départ, réassort noté, étiquettes demandées). "
                   "Il reste partout ailleurs : état des stocks, contenu des lots, vérifs, scan, et ici au poste.");
+      ImGui::SetNextItemWidth(200.0f);
+      depart_show_combo("Au départ", form_depart_show_);
+      help_marker("Écran d'un départ en poste (web et poste) : « Mis en avant » en bouton (ex : couverture de survie, "
+                  "talkie), « Normal » dans la recherche, « Masqué » jamais proposé (un scan le prend quand même).");
       ImGui::TextUnformatted("Tâches à la vérif (une par ligne)");
       help_marker("Ex : DAE « Voyant vert allumé », « Électrodes dans leur date ». Les items de ce type ont une "
                   "étiquette de tâches : la scanner pendant une vérif ouvre la liste à cocher, et l'item n'est "
@@ -961,6 +965,7 @@ class InventoryWindow final : public AppWindow {
       body["consumable"]        = !form_non_consumable_;
       body["lost_object"]       = form_lost_object_ && !form_to_check_;
       body["web_search_hidden"] = form_web_search_hidden_;
+      body["depart_show"]       = form_depart_show_;
       body["tasks"]             = Json::array();
       for (const std::string &task : form_task_list())
         body["tasks"].push_back(task);
@@ -1280,6 +1285,7 @@ class InventoryWindow final : public AppWindow {
       form_non_consumable_ = !item_type["consumable"].boolean(true);
       form_lost_object_    = item_type["lost_object"].boolean();
       form_web_search_hidden_ = item_type["web_search_hidden"].boolean();
+      form_depart_show_       = item_type["depart_show"].str("normal");
       form_to_check_       = !item_type["physical"].boolean(true);
       form_counted_        = item_type["counted"].boolean();
       form_count_storage_  = item_type["count_storage"].str();
@@ -1317,6 +1323,7 @@ class InventoryWindow final : public AppWindow {
       form_non_consumable_ = false;
       form_lost_object_    = false;
       form_web_search_hidden_ = false;
+      form_depart_show_       = "normal";
       form_to_check_       = false;
       form_counted_        = false;
       form_count_storage_.clear();
@@ -2233,6 +2240,7 @@ class InventoryWindow final : public AppWindow {
     bool        form_non_consumable_ = false;
     bool        form_lost_object_    = false; // message « objet perdu » sur la fiche (ItemType.lost_object)
     bool        form_web_search_hidden_ = false; // masque des recherches du web (ItemType.web_search_hidden)
+    std::string form_depart_show_       = "normal"; // « Au départ » (ItemType.depart_show)
     bool        form_to_check_       = false; // item a cocher (ItemType.physical faux)
     bool        form_counted_        = false; // item compte (ItemType.counted) : compteur a la vérif
     std::string form_count_storage_;           // rangement du stock de l'item compte (son etiquette de comptage)

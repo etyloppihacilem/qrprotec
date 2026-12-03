@@ -874,6 +874,7 @@ class LotAdminWindow final : public AppWindow {
       flag(edit_optional_, "optional_set");
       flag(edit_periodic_, "optional_periodic");
       flag(edit_hidden_, "hidden_in_verif");
+      text(edit_depart_show_, "depart_show");
       flag(edit_spare_, "spare");
       flag(edit_hide_type_, "hide_type");
       lot_ = data;
@@ -1661,6 +1662,13 @@ class LotAdminWindow final : public AppWindow {
           ImGui::TextColored(colors::grey, "Sans effet tant que %s attend ou contient des items lui-même.",
                              lot_["name"].str().c_str());
       }
+      if (!lot_["storage"].boolean()) {
+        ImGui::SetNextItemWidth(200.0f);
+        depart_show_combo("Au départ", edit_depart_show_, true);
+        ImGui::SameLine();
+        help_marker("Écran d'un départ en poste : « Comme son type » par défaut ; « Masqué » pour un lot qu'on ne prend "
+                    "pas (ex : sac de réserve), « Mis en avant » pour un lot qu'on prend souvent.");
+      }
       ImGui::BeginDisabled(edit_name_.empty() || name_taken || !spare_ok);
       if (primary_button("Enregistrer")) {
         Json body;
@@ -1678,6 +1686,7 @@ class LotAdminWindow final : public AppWindow {
           body["optional"]        = edit_optional_ && !edit_parent_.empty();
           body["optional_periodic"] = edit_optional_ && edit_periodic_ && !edit_parent_.empty();
           body["hidden_in_verif"] = edit_hidden_ && !edit_parent_.empty();
+          body["depart_show"]     = edit_depart_show_;
         }
         if (!rangement_of(app, lot_["lot_type"].str()).empty())
           body["spare"] = edit_parent_.empty() && edit_spare_;
@@ -2111,6 +2120,15 @@ class LotAdminWindow final : public AppWindow {
                   "orange). Une vérif complète le marque « doit être scellé », toujours en rouge, jusqu'à la pose "
                   "d'un nouveau scellé.");
       ImGui::BeginDisabled(type_storage_);
+      ImGui::SetNextItemWidth(200.0f);
+      depart_show_combo("Au départ", type_depart_show_);
+      ImGui::SameLine();
+      ImGui::Checkbox("Pris sans scanner au départ", &type_depart_no_scan_);
+      ImGui::EndDisabled();
+      help_marker("Écran d'un départ en poste : « Mis en avant » en bouton (ex : B+, Sac PSE), « Normal » dans la "
+                  "recherche, « Masqué » jamais proposé (un scan le prend quand même). « Pris sans scanner » : lot qu'on "
+                  "ne scanne pas pour partir (ex : le VPS, resté dehors) ; il s'ajoute au départ d'un clic.");
+      ImGui::BeginDisabled(type_storage_);
       ImGui::Checkbox("Lot unique (le lot est créé avec le type)", &type_unique_);
       ImGui::EndDisabled();
       help_marker("Pour un lot qui n'existe qu'en un exemplaire (ex : le VPS, chacune de ses armoires) : le lot, du "
@@ -2149,6 +2167,8 @@ class LotAdminWindow final : public AppWindow {
           body["storage"]       = type_storage_;
           body["unique"]        = type_unique_;
           body["seal_required"] = type_seal_required_ && !type_storage_;
+          body["depart_show"]   = type_depart_show_;
+          body["depart_no_scan"] = type_depart_no_scan_ && !type_storage_;
           body["referentiel"]   = type_referentiel_ && !type_storage_;
           body["part_of"]       = type_storage_ || type_referentiel_ ? std::string() : type_part_of_;
           body["user"]          = app.user_ref();
@@ -2198,6 +2218,8 @@ class LotAdminWindow final : public AppWindow {
         body["storage"]       = type_storage_;
         body["unique"]        = type_unique_;
         body["seal_required"] = type_seal_required_ && !type_storage_;
+        body["depart_show"]   = type_depart_show_;
+        body["depart_no_scan"] = type_depart_no_scan_ && !type_storage_;
         body["referentiel"]   = type_referentiel_ && !type_storage_;
         body["part_of"]       = type_storage_ || type_referentiel_ ? std::string() : type_part_of_;
         app.api.patch("/api/lot-types/" + url_encode(editing_lot_type_) + "/", body, [this, &app](const ApiResult &result) {
@@ -2617,6 +2639,8 @@ class LotAdminWindow final : public AppWindow {
       type_storage_       = lot_type["storage"].boolean();
       type_unique_        = lot_type["unique"].boolean();
       type_seal_required_ = lot_type["seal_required"].boolean();
+      type_depart_show_    = lot_type["depart_show"].str("normal");
+      type_depart_no_scan_ = lot_type["depart_no_scan"].boolean();
       type_archived_      = lot_type["archived"].boolean();
       type_lot_           = lot_type["lot"].str();
       type_referentiel_   = lot_type["referentiel"].boolean();
@@ -2669,6 +2693,7 @@ class LotAdminWindow final : public AppWindow {
     bool        edit_optional_ = false;
     bool        edit_periodic_ = false; // facultatif a vérif periodique (Lots.optional_periodic)
     bool        edit_hidden_   = false; // cache dans la hierarchie de la verif en cascade
+    std::string edit_depart_show_; // « Au départ » propre au lot, "" : comme son type
     bool        edit_spare_    = false; // sac de rechange (rangement libre)
     std::string new_lot_parent_;
     bool        new_lot_spare_ = false; // rangement cree libre (sac de rechange)
@@ -2716,6 +2741,8 @@ class LotAdminWindow final : public AppWindow {
     bool                          type_storage_ = false;
     bool                          type_unique_  = false;
     bool                          type_seal_required_ = false;
+    std::string                   type_depart_show_    = "normal"; // « Au départ » (LotType.depart_show)
+    bool                          type_depart_no_scan_ = false;    // pris sans scanner au départ (VPS)
     bool                          type_archived_ = false;
     bool                          type_referentiel_ = false;
     std::string                   type_part_of_;           // referentiel dont ce type est un rangement
