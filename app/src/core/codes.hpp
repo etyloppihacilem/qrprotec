@@ -63,7 +63,7 @@ enum class ScanKind { Item, Lot, User, SealedPack, LotSeal, LotSealOpen, Checkli
 //               contenu deja etiquete : elle compte en verif les items qu'elle couvre tant qu'elle est valable)
 //   lot seal  : <base>/seal?lot=ID&s=CODE (lot scelle : valide sans verif)
 //   seal open : <base>/unseal?lot=ID&c=CODE (etiquette d'ouverture, dans le lot : son scan ouvre le scelle)
-//   checklist : <base>/liste?id=ID (liste de materiel partagee par QR code)
+//   checklist : <base>/liste?id=ID (ancienne liste de materiel : le poste ouvre les departs)
 //   count     : <base>/count?lot=ID&t=TYPE,TYPE (etiquette de comptage « Combien de … ? » des items comptes d'un lot :
 //               id = le lot, params["t"] = les types) ; <base>/count?t=TYPE : compte du stock (id vide)
 //   action    : qrprotec:poste/ACTION?param=valeur&... (code d'action rapide des postes, voir poste_action_code)

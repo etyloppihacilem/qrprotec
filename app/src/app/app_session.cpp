@@ -247,7 +247,7 @@ void App::logout(const std::string &reason) {
   if (privileged_session)
     refresh_lots(); // la liste ne garde pas les cles des lots apres la deconnexion
   pending_action_ = nullptr;
-  checklist_scan  = {};
+  depart_scan     = {};
   apply_default_scanner_volume();
   if (was_logged && !reason.empty())
     notify(reason);

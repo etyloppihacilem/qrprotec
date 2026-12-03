@@ -408,6 +408,7 @@ struct Catalog {
     int users_version      = 0;
     int packs_version      = 0; // paquet ouvert : listes a recharger
     int purchases_version  = 0; // commande fournisseur recue : commandes et statistiques a recharger
+    int departs_version     = 0; // depart change (WebSocket /ws/restock) : fenetre Départs a relire
     int maintenance_version = 0; // revision, desinfection ou date enregistree : onglet Materiel a recharger
 
     std::string item_type_name(const std::string &type) const;
@@ -425,12 +426,11 @@ class App {
     ImVec4 background_color() const;
     void   note_activity();
     void   handle_scan(const std::string &code, ScanSource source);
-    // Liste de materiel ouverte dans la fenetre Listes, scans (lot, item) diriges vers elle : verif ou retour
-    struct ChecklistScanTarget {
+    // Depart ouvert dans la fenetre Départs en mode scan : scans (lot, item) diriges vers lui (pris, ou rentre)
+    struct DepartScanTarget {
         std::string                                          id;
         std::function< void(const ParsedScan &, ScanSource) > handle;
-    } checklist_scan;
-    std::string checklist_to_open; // QR code d'une liste scanne : la fenetre Listes l'ouvre
+    } depart_scan;
 
     // Session
     bool        logged_in() const { return user.has_value(); }

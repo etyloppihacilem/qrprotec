@@ -371,8 +371,8 @@ class DashboardWindow final : public AppWindow {
         app.open_window("lots");
       else if (link == "reports" && small_button("Ouvrir les signalements"))
         app.open_window("reports");
-      else if (link == "lists" && small_button("Ouvrir les listes de matériel"))
-        app.open_window("lists");
+      else if (link == "depart" && small_button("Ouvrir les départs"))
+        app.open_window("departs");
       else if (link == "forecast" && small_button("Ouvrir la projection du stock"))
         app.show_stock_tab("projection");
       else if (link == "purchases" && small_button("Ouvrir les statistiques des achats"))

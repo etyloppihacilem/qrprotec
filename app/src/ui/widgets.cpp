@@ -1206,4 +1206,24 @@ void draw_qr(const std::string &payload, float size) {
   ImGui::Dummy(ImVec2(side, side));
 }
 
+bool depart_show_combo(const char *label, std::string &value, bool with_default) {
+  static const char *const kValues[] = { "", "featured", "normal", "hidden" };
+  static const char *const kLabels[] = { "Comme son type", "Mis en avant", "Normal", "Masqué" };
+  const int first   = with_default ? 0 : 1;
+  int       current = first == 0 ? 0 : 2;
+  for (int index = first; index < 4; ++index)
+    if (value == kValues[index])
+      current = index;
+  bool changed = false;
+  if (ImGui::BeginCombo(label, kLabels[current])) {
+    for (int index = first; index < 4; ++index)
+      if (ImGui::Selectable(kLabels[index], index == current)) {
+        value   = kValues[index];
+        changed = true;
+      }
+    ImGui::EndCombo();
+  }
+  return changed;
+}
+
 } // namespace qrprotec

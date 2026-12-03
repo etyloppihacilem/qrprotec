@@ -71,15 +71,16 @@ void App::handle_scan(const std::string &code, ScanSource source) {
   const bool label_again = scan.kind == ScanKind::Lot && scan.key.empty() && !scan.id.empty()
                         && scan.id == public_label_scanned_;
   public_label_scanned_.clear();
-  // QR code d'une liste de materiel : la liste s'ouvre ; liste ouverte en mode scan : les lots et items y comptent
+  // ancienne etiquette d'une liste de materiel : les listes sont remplacees par les departs ; depart ouvert en mode
+  // scan : les lots et items y comptent
   if (scan.kind == ScanKind::Checklist) {
-    checklist_to_open = scan.id;
-    open_window("lists");
+    open_window("departs");
+    notify("Les listes de matériel sont remplacées par les départs.");
     return;
   }
-  if (const AppWindow *lists = window("lists"); lists && lists->open && !checklist_scan.id.empty()
-      && checklist_scan.handle && (scan.kind == ScanKind::Item || scan.kind == ScanKind::Lot)) {
-    checklist_scan.handle(scan, source);
+  if (const AppWindow *departs = window("departs"); departs && departs->open && !depart_scan.id.empty()
+      && depart_scan.handle && (scan.kind == ScanKind::Item || scan.kind == ScanKind::Lot)) {
+    depart_scan.handle(scan, source);
     return;
   }
   const bool       same_item = tasks_.entry_id && scan.kind == ScanKind::Item && stack.find(tasks_.entry_id)

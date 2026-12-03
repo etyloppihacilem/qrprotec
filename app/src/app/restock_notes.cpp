@@ -46,6 +46,8 @@ void App::update_restock_live() {
       changed = true;
     else if (type == "verifs")
       live_verifs_ = message["verifs"];
+    else if (type == "departs")
+      ++catalog.departs_version; // fenetre Départs relue (depart modifie ailleurs : web, autre poste)
   }
   if (!restock_link_.connected())
     live_verifs_ = Json(); // plus a jour : la fiche se fie au serveur (verif_live)

@@ -773,8 +773,8 @@ class UsersWindow final : public AppWindow {
                   "se choisissent juste en dessous. Laissé vide, c'est « Secouriste ».");
       ImGui::SetNextItemWidth(220.0f);
       ImGui::Combo("Droits", &role_, "Secouriste\0Chef\0Gestion\0Administrateur\0");
-      help_marker("Secouriste : vérifs et scans, listes de matériel qui lui sont attribuées. Chef : crée les listes "
-                  "de matériel, voit toutes les listes et les modèles, sans rien gérer dans la TECH. Gestion : mode privilégié (stocks, inventaire, lots, étiquettes) et "
+      help_marker("Secouriste : vérifs et scans, départs en poste. Chef : prévoit des départs (date, secouristes, "
+                  "matériel) et crée des départs urgents, sans rien gérer dans la TECH. Gestion : mode privilégié (stocks, inventaire, lots, étiquettes) et "
                   "état des stocks sur le téléphone, sans les Réglages ni les Utilisateurs. Administrateur : tout.");
       if (!creating)
         ImGui::Checkbox("Compte actif", &active_);
