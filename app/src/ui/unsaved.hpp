@@ -15,6 +15,7 @@
 
 #include "../core/json.hpp"
 
+#include <functional>
 #include <initializer_list>
 #include <string>
 #include <vector>
@@ -44,6 +45,11 @@ class ChangeList {
 
     std::vector< std::string > lines;
 };
+
+// Plusieurs envois l'un apres l'autre (chacun appelle son done) : done(true) quand tous ont reussi, done(false) au
+// premier refus (les suivants ne partent pas). Chaque etape prepare son corps avant le premier envoi.
+using SaveStep = std::function< void(std::function< void(bool) >) >;
+void save_in_order(std::vector< SaveStep > steps, std::function< void(bool) > done);
 
 // Texte court pour un descriptif : « (vide) », coupe au-dela de `max` caracteres (UTF-8) avec « … »
 std::string short_value(const std::string &value, std::size_t max = 32);

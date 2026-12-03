@@ -12,6 +12,7 @@
 #include "../../core/codes.hpp"
 #include "../../core/plural.hpp"
 #include "../../core/search.hpp"
+#include "../unsaved.hpp"
 #include "../widgets.hpp"
 #include "imgui_stdlib.h"
 #include "windows.hpp"
@@ -42,6 +43,12 @@ bool can_be_optional(const Json &item_types, const std::string &type) {
 
 // Ligne du contenu propre d'un lot : un attendu de son type (base > 0) avec ce que le lot a en plus et son
 // emplacement dans ce lot, ou un item que seul ce lot contient (base 0).
+// Case de l'onglet Repartition : quantite d'une ligne du referentiel dans un sac, et son emplacement
+struct DistributionCell {
+    int         quantity = 0;
+    std::string location;
+};
+
 struct LotContentRow {
     std::string type;
     int         base  = 0; // quantite attendue par le type de lot
@@ -151,8 +158,9 @@ class LotAdminWindow final : public AppWindow {
       }
       if (seen_lot_types_version_ != app.catalog.lot_types_version) {
         seen_lot_types_version_ = app.catalog.lot_types_version;
+        const bool editing = !unsaved_lot_type(app).empty(); // saisie en cours gardee
         for (const Json &lot_type : app.catalog.lot_types.items())
-          if (!editing_lot_type_.empty() && lot_type["type"].str() == editing_lot_type_)
+          if (!editing && !editing_lot_type_.empty() && lot_type["type"].str() == editing_lot_type_)
             edit_lot_type(lot_type);
       }
     }
@@ -988,10 +996,12 @@ class LotAdminWindow final : public AppWindow {
       });
     }
 
-    void update_lot(App &app, const Json &body) {
-      app.api.patch("/api/lots/" + url_encode(selected_lot_) + "/update/", body, [this, &app](const ApiResult &result) {
+    void update_lot(App &app, const Json &body, SaveDone done = {}) {
+      app.api.patch("/api/lots/" + url_encode(selected_lot_) + "/update/", body, [this, &app, done](const ApiResult &result) {
         if (!result.ok) {
           app.notify(result.error, true);
+          if (done)
+            done(false);
           return;
         }
         lot_ = result.data;
@@ -999,6 +1009,8 @@ class LotAdminWindow final : public AppWindow {
         app.refresh_lots();
         if (show_archived_lots_)
           load_all_lots(app);
+        if (done)
+          done(true);
       });
     }
 
@@ -1303,6 +1315,7 @@ class LotAdminWindow final : public AppWindow {
               distribution_[group["referentiel"].str() + "|" + line["type"].str() + "|" + place["lot"].str()] = {
                 static_cast< int >(place["quantity"].integer()), place["location"].str()
               };
+        distribution_saved_ = distribution_;
       }
       ImGui::PushTextWrapPos(0.0f);
       ImGui::TextDisabled("La liste du référentiel répartie entre les sacs de ce lot. Le type de chaque sac donne la "
@@ -1397,31 +1410,8 @@ class LotAdminWindow final : public AppWindow {
         if (missing > 0)
           ImGui::TextColored(colors::red, "%s de la liste dans aucun sac : elle%s manquera%s à la vérif.",
                              nb(missing, "ligne").c_str(), missing > 1 ? "s" : "", missing > 1 ? "nt" : "");
-        if (primary_button("Enregistrer la répartition")) {
-          Json body;
-          body["referentiel"] = referentiel;
-          body["rows"]        = Json::array();
-          for (const Json &line : group["lines"].items())
-            for (const Json &sac : group["sacs"].items()) {
-              const DistributionCell &cell = distribution_[referentiel + "|" + line["type"].str() + "|" + sac["id"].str()];
-              Json entry;
-              entry["lot"]      = sac["id"].str();
-              entry["type"]     = line["type"].str();
-              entry["quantity"] = cell.quantity;
-              entry["location"] = cell.location;
-              body["rows"].push_back(entry);
-            }
-          app.api.put("/api/lots/" + url_encode(selected_lot_) + "/distribution/", body,
-                      [this, &app](const ApiResult &result) {
-                        if (!result.ok) {
-                          app.notify(result.error, true);
-                          return;
-                        }
-                        lot_ = result.data;
-                        app.notify("Répartition enregistrée.");
-                        app.refresh_lots();
-                      });
-        }
+        if (primary_button("Enregistrer la répartition"))
+          send_distribution(app, distribution_body(group, distribution_));
         ImGui::SameLine();
         if (button("Annuler les changements"))
           distribution_source_.clear();
@@ -1670,28 +1660,8 @@ class LotAdminWindow final : public AppWindow {
                     "pas (ex : sac de réserve), « Mis en avant » pour un lot qu'on prend souvent.");
       }
       ImGui::BeginDisabled(edit_name_.empty() || name_taken || !spare_ok);
-      if (primary_button("Enregistrer")) {
-        Json body;
-        body["name"]       = edit_name_;
-        if (!lot_["storage"].boolean())
-          body["hide_type"] = edit_hide_type_;
-        body["parent"]       = edit_parent_;
-        body["key_location"] = edit_key_location_;
-        if (storage && !lot_["storage_kind"].str().empty()) {
-          body["storage_kind"]     = edit_storage_kind_;
-          body["storage_location"] = edit_storage_location_;
-          body["storage_reserve"]  = edit_storage_reserve_;
-        }
-        if (!lot_["storage"].boolean()) {
-          body["optional"]        = edit_optional_ && !edit_parent_.empty();
-          body["optional_periodic"] = edit_optional_ && edit_periodic_ && !edit_parent_.empty();
-          body["hidden_in_verif"] = edit_hidden_ && !edit_parent_.empty();
-          body["depart_show"]     = edit_depart_show_;
-        }
-        if (!rangement_of(app, lot_["lot_type"].str()).empty())
-          body["spare"] = edit_parent_.empty() && edit_spare_;
-        update_lot(app, body);
-      }
+      if (primary_button("Enregistrer"))
+        update_lot(app, lot_info_body(app, false));
       ImGui::EndDisabled();
       if (!active)
         return; // desarchiver : bouton sous l'etat du lot
@@ -1892,31 +1862,8 @@ class LotAdminWindow final : public AppWindow {
       if (button("+ Ajouter un item à ce lot"))
         content_.push_back({ "", 0, 1, "", "" });
       ImGui::SameLine();
-      if (primary_button("Enregistrer le contenu du lot")) {
-        Json body;
-        body["locations"] = Json::array();
-        for (const std::string &place : places)
-          body["locations"].push_back(place);
-        body["content"] = Json::array();
-        for (const LotContentRow &row : content_) {
-          if (row.type.empty() || (row.base > 0 && row.extra == 0 && name_key(row.location) == name_key(row.base_location)))
-            continue; // rien de propre a ce lot
-          Json entry;
-          entry["type"]     = row.type;
-          entry["extra"]    = row.extra;
-          entry["location"] = row.location;
-          body["content"].push_back(entry);
-        }
-        app.api.put("/api/lots/" + url_encode(selected_lot_) + "/content/", body, [this, &app](const ApiResult &result) {
-          if (!result.ok) {
-            app.notify(result.error, true);
-            return;
-          }
-          lot_ = result.data;
-          app.notify("Contenu du lot enregistré.");
-          app.refresh_lots();
-        });
-      }
+      if (primary_button("Enregistrer le contenu du lot"))
+        send_content(app, content_body());
       if (places.size() > 1) {
         ImGui::SeparatorText("Ordre des emplacements de ce lot");
         ImGui::TextDisabled("Ordre dans lequel les secouristes vérifient ce lot, une pochette après l'autre.");
@@ -1976,13 +1923,15 @@ class LotAdminWindow final : public AppWindow {
         if (!row["location"].is_null())
           found->location = row["location"].str();
       }
+      content_saved_ = content_body();
+      content_lot_   = lot_["id"].str();
     }
 
     // ---------------------------------------------------------------------------------------------------------------
     void draw_lot_types(App &app) {
       ImGui::BeginChild("types_list", ImVec2(ImGui::GetContentRegionAvail().x * 0.35f, 0), ImGuiChildFlags_Borders);
       if (primary_button("Nouveau type"))
-        edit_lot_type(Json());
+        app.leave_form(unsaved_lot_type(app), [this] { edit_lot_type(Json()); });
       ImGui::SameLine();
       ImGui::Checkbox("Types archivés", &show_archived_types_);
       ImGui::SetNextItemWidth(-FLT_MIN);
@@ -2029,8 +1978,9 @@ class LotAdminWindow final : public AppWindow {
           ImGui::Indent(18.0f);
         // ligne entiere cliquable, nom puis code en gris par-dessus
         const float start = ImGui::GetCursorPosX();
-        if (ImGui::Selectable("##type", editing_lot_type_ == code, ImGuiSelectableFlags_AllowOverlap))
-          edit_lot_type(lot_type);
+        if (ImGui::Selectable("##type", editing_lot_type_ == code, ImGuiSelectableFlags_AllowOverlap)
+            && editing_lot_type_ != code)
+          app.leave_form(unsaved_lot_type(app), [this, lot_type] { edit_lot_type(lot_type); });
         ImGui::SameLine();
         ImGui::SetCursorPosX(start);
         const std::string name = (depth > 0 ? "└ " : "") + lot_type["name"].str();
@@ -2159,47 +2109,8 @@ class LotAdminWindow final : public AppWindow {
           ImGui::Unindent();
         }
         ImGui::BeginDisabled(type_code_.size() != 6 || type_name_.empty() || name_taken || code_taken);
-        if (primary_button(type_unique_ ? "Créer le type et son lot" : "Créer le type de lot")) {
-          Json body;
-          body["type"]          = type_code_;
-          body["name"]          = type_name_;
-          body["description"]   = type_description_;
-          body["storage"]       = type_storage_;
-          body["unique"]        = type_unique_;
-          body["seal_required"] = type_seal_required_ && !type_storage_;
-          body["depart_show"]   = type_depart_show_;
-          body["depart_no_scan"] = type_depart_no_scan_ && !type_storage_;
-          body["referentiel"]   = type_referentiel_ && !type_storage_;
-          body["part_of"]       = type_storage_ || type_referentiel_ ? std::string() : type_part_of_;
-          body["user"]          = app.user_ref();
-          if (type_unique_) {
-            body["parent"] = type_lot_parent_;
-          }
-          if (type_storage_) {
-            body["storage_kind"]     = type_storage_kind_;
-            body["storage_location"] = type_storage_location_;
-            body["storage_reserve"]  = type_storage_reserve_;
-          }
-          const bool print = type_unique_ && print_new_;
-          app.api.post("/api/lot-types/", body, [this, &app, print](const ApiResult &result) {
-            if (!result.ok) {
-              app.notify(result.error, true);
-              return;
-            }
-            const bool with_lot = !result.data["created_lot"].is_null();
-            if (result.data["storage"].boolean())
-              app.notify("Rangement créé.");
-            else
-              app.notify(with_lot ? "Type et lot créés : ajoutez maintenant son contenu attendu."
-                                  : "Type de lot créé : ajoutez maintenant son contenu attendu.");
-            if (with_lot && print)
-              preview_lot(app, result.data["created_lot"], !result.data["seal_required"].boolean());
-            edit_lot_type(result.data);
-            app.refresh_lot_types();
-            if (with_lot)
-              app.refresh_lots();
-          });
-        }
+        if (primary_button(type_unique_ ? "Créer le type et son lot" : "Créer le type de lot"))
+          create_lot_type(app);
         ImGui::EndDisabled();
         ImGui::EndChild();
         return;
@@ -2211,25 +2122,8 @@ class LotAdminWindow final : public AppWindow {
           app.show_lot(type_lot_); // fiche du lot dans la fenetre Lots
       }
       ImGui::BeginDisabled(type_name_.empty() || name_taken);
-      if (button("Enregistrer")) {
-        Json body;
-        body["name"]          = type_name_;
-        body["description"]   = type_description_;
-        body["storage"]       = type_storage_;
-        body["unique"]        = type_unique_;
-        body["seal_required"] = type_seal_required_ && !type_storage_;
-        body["depart_show"]   = type_depart_show_;
-        body["depart_no_scan"] = type_depart_no_scan_ && !type_storage_;
-        body["referentiel"]   = type_referentiel_ && !type_storage_;
-        body["part_of"]       = type_storage_ || type_referentiel_ ? std::string() : type_part_of_;
-        app.api.patch("/api/lot-types/" + url_encode(editing_lot_type_) + "/", body, [this, &app](const ApiResult &result) {
-          app.notify(result.ok ? "Type de lot enregistré." : result.error, !result.ok);
-          if (result.ok)
-            edit_lot_type(result.data); // emplacements effaces d'un nouveau referentiel
-          app.refresh_lot_types();
-          app.refresh_lots(); // nom du lot d'un type unique
-        });
-      }
+      if (button("Enregistrer"))
+        send_type_info(app, type_info_body());
       ImGui::EndDisabled();
       ImGui::SameLine();
       draw_archive_lot_type(app);
@@ -2304,36 +2198,8 @@ class LotAdminWindow final : public AppWindow {
       if (button("+ Ajouter une ligne"))
         requirements_.push_back({});
       ImGui::SameLine();
-      if (primary_button("Enregistrer le contenu")) {
-        Json body;
-        body["locations"] = Json::array();
-        for (const std::string &place : places)
-          body["locations"].push_back(place);
-        body["requirements"] = Json::array();
-        for (const RequirementRow &row : requirements_) {
-          if (row.type.empty())
-            continue;
-          Json entry;
-          entry["type"]     = row.type;
-          entry["quantity"] = row.quantity;
-          entry["location"] = type_referentiel_ ? std::string() : row.location;
-          entry["optional"] = row.optional;
-          body["requirements"].push_back(entry);
-        }
-        app.api.put("/api/lot-types/" + url_encode(editing_lot_type_) + "/requirements/", body,
-                    [this, &app](const ApiResult &result) {
-                      if (!result.ok) {
-                        app.notify(result.error, true);
-                        return;
-                      }
-                      // nouvelle version seulement si le contenu a change et qu'une verif a ete faite sur l'ancienne
-                      app.notify(std::string(result.data["new_version"].boolean() ? "Contenu enregistre (nouvelle version "
-                                                                                  : "Contenu enregistre (version ")
-                                 + result.data["version"].str() + ").");
-                      edit_lot_type(result.data);
-                      app.refresh_lot_types();
-                    });
-      }
+      if (primary_button("Enregistrer le contenu"))
+        send_requirements(app, requirements_body());
       // ordre des emplacements : celui de la verif (une pochette apres l'autre) et de la fiche du lot
       if (places.size() > 1 && !type_referentiel_) {
         ImGui::SeparatorText("Ordre des emplacements");
@@ -2409,32 +2275,8 @@ class LotAdminWindow final : public AppWindow {
       if (button("+ Ajouter un lot exigé"))
         slots_.push_back({});
       ImGui::SameLine();
-      if (primary_button("Enregistrer les lots exigés")) {
-        Json body;
-        body["slots"] = Json::array();
-        for (const SlotRow &row : slots_) {
-          if (row.accepted.empty())
-            continue;
-          Json entry;
-          entry["name"]     = row.name;
-          entry["quantity"] = row.quantity;
-          entry["mode"]     = std::string(row.mode == 1 ? "assembly" : "fixed");
-          entry["optional"] = row.optional;
-          entry["accepted"] = Json::array();
-          for (const std::string &code : row.accepted)
-            entry["accepted"].push_back(code);
-          body["slots"].push_back(entry);
-        }
-        app.api.put("/api/lot-types/" + url_encode(editing_lot_type_) + "/slots/", body,
-                    [this, &app](const ApiResult &result) {
-                      app.notify(result.ok ? "Lots exigés enregistrés." : result.error, !result.ok);
-                      if (result.ok) {
-                        edit_lot_type(result.data);
-                        app.refresh_lot_types();
-                        app.refresh_lots();
-                      }
-                    });
-      }
+      if (primary_button("Enregistrer les lots exigés"))
+        send_slots(app, slots_body());
     }
 
     // Referentiel (liste du ministere, sans emplacements) et « Rangement de » (sa repartition entre des sacs)
@@ -2631,6 +2473,419 @@ class LotAdminWindow final : public AppWindow {
                     });
     }
 
+    // ---------------------------------------------------------------------------------------------------------------
+    // Modifications non enregistrees (popup « Modifications non enregistrées » en quittant le lot ou le type)
+
+    static std::string item_type_name(const App &app, const std::string &code) {
+      for (const Json &item_type : app.catalog.item_types.items())
+        if (item_type["type"].str() == code)
+          return item_type["name"].str();
+      return code;
+    }
+
+    // Lignes par type d'item (contenu attendu d'un type, contenu propre a un lot) : ajouts, retraits, quantites,
+    // emplacements, facultatif ; puis l'ordre des emplacements
+    static void describe_rows(ChangeList &list, const App &app, const Json &before, const Json &after,
+                              const char *rows_key, const char *quantity_key, const char *quantity_word) {
+      std::map< std::string, const Json * > old_rows, new_rows;
+      for (const Json &row : before[rows_key].items())
+        old_rows.emplace(row["type"].str(), &row);
+      for (const Json &row : after[rows_key].items())
+        new_rows.emplace(row["type"].str(), &row);
+      for (const auto &[type, row] : new_rows) {
+        const std::string name  = item_type_name(app, type);
+        const auto        found = old_rows.find(type);
+        if (found == old_rows.end()) {
+          list.add("Ajout : " + name + " (" + std::to_string((*row)[quantity_key].integer()) + quantity_word + ")");
+          continue;
+        }
+        const Json &old = *found->second;
+        list.number(name + std::string(" :") + quantity_word, old[quantity_key].num(), (*row)[quantity_key].num());
+        list.text(name + ", emplacement", old["location"].str(), (*row)["location"].str());
+        if (old["optional"].boolean() != (*row)["optional"].boolean())
+          list.add(name + ((*row)["optional"].boolean() ? " : facultatif" : " : plus facultatif"));
+      }
+      for (const auto &[type, row] : old_rows)
+        if (!new_rows.count(type))
+          list.add("Retrait : " + item_type_name(app, type));
+      list.changed("Ordre des emplacements modifié", before["locations"].dump() != after["locations"].dump());
+    }
+
+    // Champs de « Modifier le lot » tels qu'envoyes ; saved : ceux du lot charge (lot_), pour comparer
+    Json lot_info_body(const App &app, bool saved) const {
+      const auto text = [&](const std::string &field, const char *key) { return saved ? lot_[key].str() : field; };
+      const auto flag = [&](bool field, const char *key) { return saved ? lot_[key].boolean() : field; };
+      const bool        storage = lot_["storage"].boolean();
+      const std::string parent  = text(edit_parent_, "parent");
+      Json              body;
+      body["name"] = text(edit_name_, "name");
+      if (!storage)
+        body["hide_type"] = flag(edit_hide_type_, "hide_type");
+      body["parent"]       = parent;
+      body["key_location"] = text(edit_key_location_, "key_location");
+      if (storage && !lot_["storage_kind"].str().empty()) {
+        body["storage_kind"]     = text(edit_storage_kind_, "storage_kind");
+        body["storage_location"] = text(edit_storage_location_, "storage_location");
+        body["storage_reserve"]  = flag(edit_storage_reserve_, "storage_reserve");
+      }
+      if (!storage) {
+        const bool optional       = flag(edit_optional_, "optional_set");
+        body["optional"]          = optional && !parent.empty();
+        body["optional_periodic"] = optional && flag(edit_periodic_, "optional_periodic") && !parent.empty();
+        body["hidden_in_verif"]   = flag(edit_hidden_, "hidden_in_verif") && !parent.empty();
+        body["depart_show"]       = text(edit_depart_show_, "depart_show");
+      }
+      if (!rangement_of(app, lot_["lot_type"].str()).empty())
+        body["spare"] = parent.empty() && flag(edit_spare_, "spare");
+      return body;
+    }
+
+    // Contenu propre au lot tel qu'envoye (emplacements dans l'ordre, lignes propres au lot)
+    Json content_body() const {
+      std::vector< std::string > row_locations;
+      for (const LotContentRow &row : content_)
+        row_locations.push_back(row.location);
+      Json body;
+      body["locations"] = Json::array();
+      for (const std::string &place : used_locations(row_locations, content_locations_))
+        body["locations"].push_back(place);
+      body["content"] = Json::array();
+      for (const LotContentRow &row : content_) {
+        if (row.type.empty() || (row.base > 0 && row.extra == 0 && name_key(row.location) == name_key(row.base_location)))
+          continue; // rien de propre a ce lot
+        Json entry;
+        entry["type"]     = row.type;
+        entry["extra"]    = row.extra;
+        entry["location"] = row.location;
+        body["content"].push_back(entry);
+      }
+      return body;
+    }
+
+    void send_content(App &app, const Json &body, SaveDone done = {}) {
+      app.api.put("/api/lots/" + url_encode(selected_lot_) + "/content/", body, [this, &app, done](const ApiResult &result) {
+        if (!result.ok) {
+          app.notify(result.error, true);
+          if (done)
+            done(false);
+          return;
+        }
+        lot_ = result.data;
+        app.notify("Contenu du lot enregistré.");
+        app.refresh_lots();
+        if (done)
+          done(true);
+      });
+    }
+
+    // Repartition d'une liste de referentiel entre les sacs du lot, telle qu'envoyee
+    static Json distribution_body(const Json &group, const std::map< std::string, DistributionCell > &cells) {
+      const std::string referentiel = group["referentiel"].str();
+      Json              body;
+      body["referentiel"] = referentiel;
+      body["rows"]        = Json::array();
+      for (const Json &line : group["lines"].items())
+        for (const Json &sac : group["sacs"].items()) {
+          const auto found = cells.find(referentiel + "|" + line["type"].str() + "|" + sac["id"].str());
+          Json       entry;
+          entry["lot"]      = sac["id"].str();
+          entry["type"]     = line["type"].str();
+          entry["quantity"] = found == cells.end() ? 0 : found->second.quantity;
+          entry["location"] = found == cells.end() ? std::string() : found->second.location;
+          body["rows"].push_back(entry);
+        }
+      return body;
+    }
+
+    void send_distribution(App &app, const Json &body, SaveDone done = {}) {
+      app.api.put("/api/lots/" + url_encode(selected_lot_) + "/distribution/", body,
+                  [this, &app, done](const ApiResult &result) {
+                    if (!result.ok) {
+                      app.notify(result.error, true);
+                      if (done)
+                        done(false);
+                      return;
+                    }
+                    lot_ = result.data;
+                    app.notify("Répartition enregistrée.");
+                    app.refresh_lots();
+                    if (done)
+                      done(true);
+                  });
+    }
+
+    // Lot affiche modifie (Modifier le lot, contenu propre, repartition) pas encore enregistre
+    UnsavedChanges unsaved_lot(App &app) {
+      UnsavedChanges unsaved;
+      if (selected_lot_.empty() || lot_.is_null())
+        return unsaved;
+      ChangeList               list;
+      std::vector< SaveStep >  steps;
+      const Json info_before = lot_info_body(app, true), info = lot_info_body(app, false);
+      if (info.dump() != info_before.dump()) {
+        list.json(info_before, info,
+                  { { "name", "Nom" }, { "hide_type", "Nom seul, sans le type dessous" }, { "parent", "Rangé dans le lot" },
+                    { "key_location", "Emplacement de l'étiquette clé" }, { "storage_kind", "Genre de rangement" },
+                    { "storage_location", "Où le trouver" }, { "storage_reserve", "Réserve" },
+                    { "optional", "Sous-lot facultatif à la vérif" }, { "optional_periodic", "À ouvrir de temps en temps" },
+                    { "hidden_in_verif", "Cacher dans la hiérarchie de la vérif" }, { "depart_show", "Au départ" },
+                    { "spare", "Sac de rechange" } });
+        steps.push_back([this, &app, info](SaveDone done) { update_lot(app, info, std::move(done)); });
+      }
+      if (content_lot_ == selected_lot_) {
+        const Json content = content_body();
+        if (content.dump() != content_saved_.dump()) {
+          ChangeList rows;
+          describe_rows(rows, app, content_saved_, content, "content", "extra", " en plus");
+          for (std::string &line : rows.lines)
+            list.add("Contenu du lot, " + line);
+          steps.push_back([this, &app, content](SaveDone done) { send_content(app, content, std::move(done)); });
+        }
+      }
+      if (distribution_source_.rfind(lot_["id"].str(), 0) == 0)
+        for (const Json &group : lot_["distribution"].items()) {
+          const Json body = distribution_body(group, distribution_);
+          if (body.dump() == distribution_body(group, distribution_saved_).dump())
+            continue;
+          std::map< std::string, std::string > sacs;
+          for (const Json &sac : group["sacs"].items())
+            sacs[sac["id"].str()] = sac["lot_type_name"].str(sac["name"].str());
+          const Json before = distribution_body(group, distribution_saved_);
+          for (std::size_t index = 0; index < body["rows"].size(); ++index) {
+            const Json       &old = before["rows"][index], &now = body["rows"][index];
+            const std::string where = "Répartition, " + item_type_name(app, now["type"].str()) + " dans "
+                                    + sacs[now["lot"].str()];
+            list.number(where, old["quantity"].num(), now["quantity"].num());
+            if (now["quantity"].integer() > 0)
+              list.text(where + ", emplacement", old["location"].str(), now["location"].str());
+          }
+          steps.push_back([this, &app, body](SaveDone done) { send_distribution(app, body, std::move(done)); });
+        }
+      unsaved.changes = std::move(list.lines);
+      if (unsaved.empty())
+        return unsaved;
+      unsaved.subject = "Le lot « " + lot_["name"].str() + " »";
+      if (edit_name_.empty())
+        unsaved.problem = "le nom du lot est vide.";
+      else if (lot_["active"].boolean(true) && !name_taken(app.catalog.lots, "id", edit_name_, selected_lot_).empty())
+        unsaved.problem = "un autre lot porte déjà ce nom.";
+      unsaved.save = [steps](SaveDone done) { save_in_order(steps, std::move(done)); };
+      unsaved.discard = [this] {
+        take_lot(lot_, false);
+        content_source_.clear(); // contenu et repartition relus du lot au prochain affichage
+        content_lot_.clear();
+        distribution_source_.clear();
+      };
+      return unsaved;
+    }
+
+    // Champs du type de lot tels qu'envoyes par « Enregistrer »
+    Json type_info_body() const {
+      Json body;
+      body["name"]           = type_name_;
+      body["description"]    = type_description_;
+      body["storage"]        = type_storage_;
+      body["unique"]         = type_unique_;
+      body["seal_required"]  = type_seal_required_ && !type_storage_;
+      body["depart_show"]    = type_depart_show_;
+      body["depart_no_scan"] = type_depart_no_scan_ && !type_storage_;
+      body["referentiel"]    = type_referentiel_ && !type_storage_;
+      body["part_of"]        = type_storage_ || type_referentiel_ ? std::string() : type_part_of_;
+      return body;
+    }
+
+    void send_type_info(App &app, const Json &body, SaveDone done = {}) {
+      app.api.patch("/api/lot-types/" + url_encode(editing_lot_type_) + "/", body, [this, &app, done](const ApiResult &result) {
+        app.notify(result.ok ? "Type de lot enregistré." : result.error, !result.ok);
+        if (result.ok)
+          edit_lot_type(result.data); // emplacements effaces d'un nouveau referentiel
+        app.refresh_lot_types();
+        app.refresh_lots(); // nom du lot d'un type unique
+        if (done)
+          done(result.ok);
+      });
+    }
+
+    // Creation du type (et de son lot pour un type unique)
+    void create_lot_type(App &app, SaveDone done = {}) {
+      Json body           = type_info_body();
+      body["type"]        = type_code_;
+      body["user"]        = app.user_ref();
+      if (type_unique_)
+        body["parent"] = type_lot_parent_;
+      if (type_storage_) {
+        body["storage_kind"]     = type_storage_kind_;
+        body["storage_location"] = type_storage_location_;
+        body["storage_reserve"]  = type_storage_reserve_;
+      }
+      const bool print = type_unique_ && print_new_;
+      app.api.post("/api/lot-types/", body, [this, &app, print, done](const ApiResult &result) {
+        if (!result.ok) {
+          app.notify(result.error, true);
+          if (done)
+            done(false);
+          return;
+        }
+        const bool with_lot = !result.data["created_lot"].is_null();
+        if (result.data["storage"].boolean())
+          app.notify("Rangement créé.");
+        else
+          app.notify(with_lot ? "Type et lot créés : ajoutez maintenant son contenu attendu."
+                              : "Type de lot créé : ajoutez maintenant son contenu attendu.");
+        if (with_lot && print)
+          preview_lot(app, result.data["created_lot"], !result.data["seal_required"].boolean());
+        edit_lot_type(result.data);
+        app.refresh_lot_types();
+        if (with_lot)
+          app.refresh_lots();
+        if (done)
+          done(true);
+      });
+    }
+
+    // Contenu attendu du type tel qu'envoye (emplacements dans l'ordre de la verif, lignes)
+    Json requirements_body() const {
+      std::vector< std::string > row_locations;
+      for (const RequirementRow &row : requirements_)
+        row_locations.push_back(row.location);
+      Json body;
+      body["locations"] = Json::array();
+      for (const std::string &place : used_locations(row_locations, locations_))
+        body["locations"].push_back(place);
+      body["requirements"] = Json::array();
+      for (const RequirementRow &row : requirements_) {
+        if (row.type.empty())
+          continue;
+        Json entry;
+        entry["type"]     = row.type;
+        entry["quantity"] = row.quantity;
+        entry["location"] = type_referentiel_ ? std::string() : row.location;
+        entry["optional"] = row.optional;
+        body["requirements"].push_back(entry);
+      }
+      return body;
+    }
+
+    void send_requirements(App &app, const Json &body, SaveDone done = {}) {
+      app.api.put("/api/lot-types/" + url_encode(editing_lot_type_) + "/requirements/", body,
+                  [this, &app, done](const ApiResult &result) {
+                    if (!result.ok) {
+                      app.notify(result.error, true);
+                      if (done)
+                        done(false);
+                      return;
+                    }
+                    // nouvelle version seulement si le contenu a change et qu'une verif a ete faite sur l'ancienne
+                    app.notify(std::string(result.data["new_version"].boolean() ? "Contenu enregistre (nouvelle version "
+                                                                                : "Contenu enregistre (version ")
+                               + result.data["version"].str() + ").");
+                    edit_lot_type(result.data);
+                    app.refresh_lot_types();
+                    if (done)
+                      done(true);
+                  });
+    }
+
+    // Lots exiges tels qu'envoyes (sans type accepte : ligne ignoree)
+    Json slots_body() const {
+      Json body;
+      body["slots"] = Json::array();
+      for (const SlotRow &row : slots_) {
+        if (row.accepted.empty())
+          continue;
+        Json entry;
+        entry["name"]     = row.name;
+        entry["quantity"] = row.quantity;
+        entry["mode"]     = std::string(row.mode == 1 ? "assembly" : "fixed");
+        entry["optional"] = row.optional;
+        entry["accepted"] = Json::array();
+        for (const std::string &code : row.accepted)
+          entry["accepted"].push_back(code);
+        body["slots"].push_back(entry);
+      }
+      return body;
+    }
+
+    void send_slots(App &app, const Json &body, SaveDone done = {}) {
+      app.api.put("/api/lot-types/" + url_encode(editing_lot_type_) + "/slots/", body,
+                  [this, &app, done](const ApiResult &result) {
+                    app.notify(result.ok ? "Lots exigés enregistrés." : result.error, !result.ok);
+                    if (result.ok) {
+                      edit_lot_type(result.data);
+                      app.refresh_lot_types();
+                      app.refresh_lots();
+                    }
+                    if (done)
+                      done(result.ok);
+                  });
+    }
+
+    // Type de lot affiche modifie (champs, lots exiges, contenu attendu) ou nouveau type commence
+    UnsavedChanges unsaved_lot_type(App &app) {
+      UnsavedChanges          unsaved;
+      ChangeList              list;
+      std::vector< SaveStep > steps;
+      const bool              creating = editing_lot_type_.empty();
+      const Json              info     = type_info_body();
+      if (creating)
+        list.text("Code", "", type_code_);
+      list.json(type_info_saved_, info,
+                { { "name", "Nom" }, { "description", "Description" }, { "storage", "Rangement du stock" },
+                  { "unique", "Lot unique" }, { "seal_required", "Scellé obligatoire" }, { "depart_show", "Au départ" },
+                  { "depart_no_scan", "Pris sans scanner au départ" }, { "referentiel", "Référentiel" },
+                  { "part_of", "Rangement du référentiel" } });
+      if (creating) {
+        unsaved.changes = std::move(list.lines);
+        if (unsaved.empty())
+          return unsaved;
+        unsaved.subject    = "Le nouveau type de lot";
+        unsaved.save_label = type_unique_ ? "Créer le type et son lot" : "Créer le type de lot";
+        if (type_code_.size() != 6 || !name_taken(app.catalog.lot_types, "type", type_code_, "").empty())
+          unsaved.problem = "le code doit faire 6 caractères.";
+        for (const Json &lot_type : app.catalog.lot_types.items())
+          if (lot_type["type"].str() == type_code_)
+            unsaved.problem = "le code " + type_code_ + " est déjà pris.";
+      } else {
+        if (info.dump() != type_info_saved_.dump())
+          steps.push_back([this, &app, info](SaveDone done) { send_type_info(app, info, std::move(done)); });
+        if (!type_storage_) {
+          const Json slots = slots_body();
+          if (slots.dump() != slots_saved_.dump()) {
+            list.add("Lots exigés : modifications");
+            steps.push_back([this, &app, slots](SaveDone done) { send_slots(app, slots, std::move(done)); });
+          }
+          const Json requirements = requirements_body();
+          if (requirements.dump() != requirements_saved_.dump()) {
+            ChangeList rows;
+            describe_rows(rows, app, requirements_saved_, requirements, "requirements", "quantity", "");
+            for (std::string &line : rows.lines)
+              list.add("Contenu attendu, " + line);
+            steps.push_back([this, &app, requirements](SaveDone done) {
+              send_requirements(app, requirements, std::move(done));
+            });
+          }
+        }
+        unsaved.changes = std::move(list.lines);
+        if (unsaved.empty())
+          return unsaved;
+        unsaved.subject = "Le type de lot « " + type_info_saved_["name"].str() + " »";
+      }
+      if (type_name_.empty())
+        unsaved.problem = "le nom est vide.";
+      else if (!name_taken(app.catalog.lot_types, "type", type_name_, editing_lot_type_).empty())
+        unsaved.problem = "un autre type de lot porte déjà ce nom.";
+      if (creating)
+        unsaved.save = [this, &app](SaveDone done) { create_lot_type(app, std::move(done)); };
+      else
+        unsaved.save = [steps](SaveDone done) { save_in_order(steps, std::move(done)); };
+      const std::string code = editing_lot_type_;
+      unsaved.discard = [this, &app, code] {
+        const Json *saved = code.empty() ? nullptr : find_lot_type(app, code);
+        edit_lot_type(saved ? *saved : Json());
+      };
+      return unsaved;
+    }
+
     void edit_lot_type(const Json &lot_type) {
       editing_lot_type_ = lot_type["type"].str();
       type_code_          = editing_lot_type_;
@@ -2672,6 +2927,9 @@ class LotAdminWindow final : public AppWindow {
           slot.accepted.push_back(code.str());
         slots_.push_back(slot);
       }
+      type_info_saved_    = type_info_body();
+      requirements_saved_ = requirements_body();
+      slots_saved_        = slots_body();
     }
 
     // Ordre des lots : lots deplies (sous-lots a ranger), envoi en cours
@@ -2762,16 +3020,19 @@ class LotAdminWindow final : public AppWindow {
     std::string                   lot_type_search_;
     std::vector< RequirementRow > requirements_;
     std::vector< std::string >    locations_; // emplacements du type de lot, dans l'ordre de la verif
+    // corps du type tel que charge (edit_lot_type) : modifications reperees par comparaison
+    Json                          type_info_saved_;
+    Json                          requirements_saved_;
+    Json                          slots_saved_;
     // Contenu propre au lot affiche
-    struct DistributionCell {
-      int         quantity = 0;
-      std::string location;
-    };
     std::map< std::string, DistributionCell > distribution_; // referentiel|type|sac -> quantite et emplacement
     std::string                               distribution_source_;
+    std::map< std::string, DistributionCell > distribution_saved_; // telle que chargee
     std::string                  content_source_; // lot et type d'ou viennent les lignes (rechargees s'ils changent)
     std::vector< LotContentRow > content_;
     std::vector< std::string >   content_locations_; // ordre des emplacements du lot
+    Json                         content_saved_; // content_body() tel que charge
+    std::string                  content_lot_;   // lot de content_saved_ (vide : rien de charge)
     // Etiquettes d'emplacement de l'onglet Etiquettes : decoches (absent = coche), exemplaires, lot affiche
     std::map< std::string, bool > location_checked_;
     int                           location_copies_ = 1;
@@ -2893,6 +3154,9 @@ class LotPanelImpl final : public LotPanel {
         if (lot_type["type"].str() == code)
           admin_.edit_lot_type(lot_type);
     }
+
+    UnsavedChanges unsaved_lot(App &app) override { return admin_.unsaved_lot(app); }
+    UnsavedChanges unsaved_lot_type(App &app) override { return admin_.unsaved_lot_type(app); }
 
     void reset() override {
       admin_.selected_lot_.clear();

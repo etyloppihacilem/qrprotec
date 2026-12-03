@@ -12,6 +12,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <memory>
 #include <set>
 
 namespace qrprotec {
@@ -99,6 +100,30 @@ void ChangeList::json(const Json &before, const Json &after, std::initializer_li
     others = others || (!known.count(key) && after[key].dump() != value.dump());
   if (others)
     lines.push_back("Autres réglages modifiés");
+}
+
+void save_in_order(std::vector< SaveStep > steps, std::function< void(bool) > done) {
+  auto remaining = std::make_shared< std::vector< SaveStep > >(std::move(steps));
+  auto next      = std::make_shared< std::function< void(std::size_t) > >();
+  // pas de cycle de shared_ptr : chaque etape recoit une copie faible de `next`
+  std::weak_ptr< std::function< void(std::size_t) > > weak = next;
+  *next = [remaining, done, weak](std::size_t index) {
+    if (index >= remaining->size()) {
+      if (done)
+        done(true);
+      return;
+    }
+    auto self = weak.lock();
+    (*remaining)[index]([remaining, done, self, index](bool ok) {
+      if (!ok) {
+        if (done)
+          done(false);
+        return;
+      }
+      (*self)(index + 1);
+    });
+  };
+  (*next)(0);
 }
 
 } // namespace qrprotec
