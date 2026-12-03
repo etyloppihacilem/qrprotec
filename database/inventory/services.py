@@ -889,10 +889,11 @@ def requirements_status(lot: Lots, today: date | None = None, items: list[Items]
         type_id = requirement.item_type_id
         if not requirement.item_type.physical:
             # item a cocher : la a moins d'avoir ete laisse non coche a la derniere vérif ; item compte : le compte de
-            # la derniere vérif (jamais compte : on fait confiance), 0 s'il n'a pas ete compte
+            # la derniere vérif, 0 s'il n'a jamais ete compte (mise en place : rien avant la premiere vérif) ou s'il
+            # ne l'a pas ete a la derniere
             is_counted = requirement.item_type.counted
             last = (lot.counts or {}).get(type_id) if is_counted else None
-            present = 0 if type_id in unchecked else last if last is not None else requirement.quantity
+            present = 0 if type_id in unchecked else last if last is not None else 0 if is_counted else requirement.quantity
             rows.append({
                 'type': type_id, 'type_name': requirement.item_type.name, 'location': requirement.location,
                 'required': requirement.required, 'expected': requirement.quantity, 'optional': requirement.optional,

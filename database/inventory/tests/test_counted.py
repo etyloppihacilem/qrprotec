@@ -36,8 +36,8 @@ class CountedItemsTests(ApiTestCase):
     def test_count_at_verif(self) -> None:
         row = self.row(self.call('GET', self.url)[1])
         self.assertTrue(row['counted'] and row['check'])
-        self.assertEqual((row['present'], row['last_count']), (15, None))  # jamais compte : confiance
-        # compte sous le minimum : le lot est incomplet
+        self.assertEqual((row['present'], row['last_count']), (0, None))  # jamais compte : 0 (mise en place)
+        # compte sous le minimum : le lot est incomplet ; premier compte : les 9 sont pris dans le stock
         report = self.verif(9)
         self.assertFalse(report['complete'])
         self.assertEqual(Lots.objects.get(id=self.lot.id).counts, {'sucres': 9})
@@ -50,8 +50,9 @@ class CountedItemsTests(ApiTestCase):
         self.assertTrue(self.verif(15)['complete'])
         self.verif(11)
         kinds = list(CountMovement.objects.filter(lot=self.lot).values_list('kind', 'delta'))
-        self.assertEqual(kinds, [(CountKind.REFILL, 6), (CountKind.USED, -4)])
-        self.assertEqual(CountMovement.objects.get(lot__isnull=True, kind=CountKind.REFILL).delta, -6)
+        self.assertEqual(kinds, [(CountKind.REFILL, 9), (CountKind.REFILL, 6), (CountKind.USED, -4)])
+        self.assertEqual(list(CountMovement.objects.filter(lot__isnull=True, kind=CountKind.REFILL)
+                              .values_list('delta', flat=True)), [-9, -6])
 
     def test_partial_verif_needs_count(self) -> None:
         data = {'items': self.fresh, 'checked': {}, 'partial': True, 'counts': {self.lot.id: {'sucres': 3}}}
@@ -66,17 +67,17 @@ class CountedItemsTests(ApiTestCase):
         self.assertEqual(code, 200, body)
         self.assertEqual(body[0]['stock_estimate'], 100)
         self.call('POST', '/api/counts/reception/', {'type': 'sucres', 'quantity': 50})
-        self.verif(10)  # premier compte du lot : rien a comparer
-        self.verif(15)  # 5 pris dans le stock
-        self.assertEqual(counted.estimate(ItemType.objects.get(type='sucres')), 145)
+        self.verif(10)  # premier compte du lot (mise en place) : 10 pris dans le stock
+        self.verif(15)  # 5 de plus
+        self.assertEqual(counted.estimate(ItemType.objects.get(type='sucres')), 135)
         row = next(row for row in services.stock_status() if row['type'] == 'sucres')
-        self.assertEqual((row['stock_fresh'], row['lots_fresh'], row['counted']), (145, 15, True))
+        self.assertEqual((row['stock_fresh'], row['lots_fresh'], row['counted']), (135, 15, True))
         # compte a jour : plus de tache ce mois-ci, prochaine dans un mois (premiers comptes)
         self.assertNotIn('Compter les Sucres', [row['title'] for row in tasks.todo()['tasks']])
         check = next(check for check in counted.count_schedule() if check.item_type.type == 'sucres')
         self.assertEqual(check.interval, 30)
         # recompte : l'ecart avec le stock estime est journalise
-        code, body = self.call('POST', '/api/counts/stock/', {'counts': {'sucres': 140}})
+        code, body = self.call('POST', '/api/counts/stock/', {'counts': {'sucres': 130}})
         self.assertEqual(CountMovement.objects.filter(kind=CountKind.COUNT).last().delta, -5)
         code, _ = self.call('POST', '/api/counts/stock/', {'counts': {'compre': 3}})
         self.assertEqual(code, 400)  # pas un item compte
@@ -116,6 +117,22 @@ class CountedItemsTests(ApiTestCase):
         self.assertIn('/count?lot=', labels[0]['url'])
         self.assertTrue(labels[0]['url'].endswith(('t=sucres,gobele', 't=gobele,sucres')))
         self.assertIn('count?t=sucres', self.call('GET', '/api/item-types/sucres/')[1]['count_url'])
+
+    def test_stock_count_label_in_storage(self) -> None:
+        storage_type = LotType.objects.create(type='armoir', name='Armoire', storage=True)
+        armoire = Lots(lot_type=storage_type, name='Armoire 2', created_by='test')
+        armoire.save()
+        code, body = self.call('PATCH', '/api/item-types/sucres/', {'count_storage': armoire.id})
+        self.assertEqual((code, body['count_storage'], body['count_storage_name']), (200, armoire.id, 'Armoire 2'),
+                         body)
+        self.assertIn('&r=', body['count_url'])
+        labels = self.call('GET', f'/api/lots/{armoire.id}/')[1]['count_labels']
+        self.assertEqual([(label['stock'], label['types'][0]['type']) for label in labels], [(True, 'sucres')])
+        self.assertEqual(labels[0]['url'], body['count_url'])
+        code, _ = self.call('PATCH', '/api/item-types/sucres/', {'count_storage': self.lot.id})
+        self.assertEqual(code, 400)  # pas un rangement du stock
+        self.assertIn('Armoire 2', ' '.join(row['detail'] for row in tasks.todo()['tasks']
+                                              if row['title'] == 'Compter les Sucres'))
 
     def test_counted_only_without_label(self) -> None:
         code, _ = self.call('PATCH', '/api/item-types/compre/', {'counted': True})

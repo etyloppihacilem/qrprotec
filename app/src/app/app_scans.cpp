@@ -1000,8 +1000,8 @@ void App::open_counter(const std::string &lot_id, const std::vector< std::string
       entry.value = static_cast< int >(row["last_count"].integer());
       entry.hint  = "Valeur proposée : le compte de la dernière vérif (" + std::to_string(entry.value) + ").";
     } else {
-      entry.value = static_cast< int >(row["expected"].integer(row["required"].integer()));
-      entry.hint  = "Jamais compté : valeur proposée, le nombre prévu.";
+      entry.value = 0; // jamais compte : rien avant la premiere vérif (mise en place)
+      entry.hint  = "Jamais compté : 0 par défaut, comptez ce qui a été mis en place.";
     }
     popup.rows.push_back(entry);
   }

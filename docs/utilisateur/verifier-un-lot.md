@@ -273,7 +273,7 @@ Les sucres, gobelets ou piles n'ont pas d'étiquette chacun : le lot a une **ét
 1. Scannez l'étiquette de comptage (ou touchez la ligne « Combien de … ? » dans la liste, ou **Compter** au
    poste) : le compteur s'ouvre.
 2. Comptez, puis réglez le nombre avec − et + ou tapez-le. La valeur proposée est le compte de la vérif
-   d'avant. Le **minimum attendu** est écrit dessous, en rouge tant qu'il n'est pas atteint.
+   d'avant (0 s'il n'a jamais été compté, par exemple à la mise en place du lot). Le **minimum attendu** est écrit dessous, en rouge tant qu'il n'est pas atteint.
 3. **Valider** : la ligne passe au vert si le minimum est atteint, à l'orange sinon (le lot sera incomplet).
    Recompter remplace le compte.
 

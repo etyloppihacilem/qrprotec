@@ -238,14 +238,17 @@ des **étiquettes de comptage** « Combien de … ? » :
 - **dans les lots**, une par emplacement : elle regroupe tous les items comptés de cet emplacement (la pochette
   sucre : sucres + gobelets ; la boîte de piles : AA + AAA). Elles s'impriment depuis la fiche du lot, onglet
   **Étiquettes**, section **Étiquettes de comptage** (modèle `comptage.qr`, usage « Comptage » des Réglages) ;
-- **au stock**, une par type, à coller où il est rangé : bouton **Étiquette de comptage du stock** du type
-  d'item.
+- **au stock**, une par type, à coller où il est rangé : choisissez son rangement dans le type d'item
+  (**Rangé au stock dans**), puis imprimez-la depuis le type d'item (**Étiquette de comptage du stock**) ou
+  depuis la fiche du rangement, onglet **Étiquettes**. Le compte reste celui de tout le stock.
 
 À la vérif, scanner l'étiquette d'un lot (ou toucher la ligne « Combien de … ? ») ouvre un **compteur** :
-boutons − et +, ou le nombre au clavier. La valeur proposée est le compte de la vérif d'avant (jamais compté : le
-nombre prévu), et le **minimum attendu** est affiché en gros, en rouge tant qu'il n'est pas atteint. Le lot est
+boutons − et +, ou le nombre au clavier. La valeur proposée est le compte de la vérif d'avant (jamais compté : 0),
+et le **minimum attendu** est affiché en gros, en rouge tant qu'il n'est pas atteint. Le lot est
 complet avec au moins le minimum. Moins qu'à la vérif d'avant, c'est de la **consommation** ; plus, c'est pris
 dans le stock (le stock estimé baisse d'autant). Non compté, l'item manque comme un item à cocher non coché.
+Un lot dont les items comptés n'ont **jamais été comptés** en a 0 : les 5 gobelets mis dans une trousse ne
+comptent qu'à sa première vérif (ils sont alors pris dans le stock estimé).
 
 Le stock d'un item compté est **compté à la main** de temps en temps (voir « Compter le stock des items comptés »
 dans [Gérer le stock](gerer-le-stock.md)). Entre deux comptes, il est **estimé** : dernier compte + réceptions −

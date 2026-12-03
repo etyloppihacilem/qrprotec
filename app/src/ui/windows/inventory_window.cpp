@@ -832,6 +832,15 @@ class InventoryWindow final : public AppWindow {
                     "est complet avec au moins le minimum. Le stock est compté à la main de temps en temps (tâche "
                     "« Compter les … » de la Gestion de la TECH, étiquette de comptage du stock), estimé entre deux "
                     "comptes.");
+        if (form_counted_) {
+          ImGui::TextUnformatted("Rangé au stock dans");
+          search_select("count_storage", storage_places(app), "id", "label", form_count_storage_,
+                        "Tapez le nom du rangement…", "Stock (sans rangement)");
+          ImGui::SameLine();
+          help_marker("Rangement du stock où il est rangé : son étiquette de comptage du stock y est collée, et "
+                      "s'imprime aussi depuis la fiche du rangement (onglet Étiquettes). Le compte reste celui de "
+                      "tout le stock.");
+        }
         if (form_counted_ && !editing_type_.empty())
           draw_counted_stock(app);
         ImGui::Unindent();
@@ -947,6 +956,7 @@ class InventoryWindow final : public AppWindow {
       body["tear_off"]          = form_tear_off_ && !form_to_check_;
       body["physical"]          = !form_to_check_;
       body["counted"]           = form_to_check_ && form_counted_;
+      body["count_storage"]     = form_to_check_ && form_counted_ ? form_count_storage_ : std::string();
       body["label_style"]       = kLabelStyles[form_label_style_];
       body["consumable"]        = !form_non_consumable_;
       body["lost_object"]       = form_lost_object_ && !form_to_check_;
@@ -1272,6 +1282,7 @@ class InventoryWindow final : public AppWindow {
       form_web_search_hidden_ = item_type["web_search_hidden"].boolean();
       form_to_check_       = !item_type["physical"].boolean(true);
       form_counted_        = item_type["counted"].boolean();
+      form_count_storage_  = item_type["count_storage"].str();
       form_tasks_.clear();
       for (const std::string &task : tasks_of(item_type))
         form_tasks_ += (form_tasks_.empty() ? "" : "\n") + task;
@@ -1308,6 +1319,7 @@ class InventoryWindow final : public AppWindow {
       form_web_search_hidden_ = false;
       form_to_check_       = false;
       form_counted_        = false;
+      form_count_storage_.clear();
       form_tasks_.clear();
       form_revision_months_ = 0;
       form_revision_usable_ = true;
@@ -2253,6 +2265,7 @@ class InventoryWindow final : public AppWindow {
     bool        form_web_search_hidden_ = false; // masque des recherches du web (ItemType.web_search_hidden)
     bool        form_to_check_       = false; // item a cocher (ItemType.physical faux)
     bool        form_counted_        = false; // item compte (ItemType.counted) : compteur a la vérif
+    std::string form_count_storage_;           // rangement du stock de l'item compte (son etiquette de comptage)
     int         reception_count_     = 0;     // reception d'un item compte dans le stock (pas d'etiquette)
     // message « objet perdu », le meme pour tous les types coches (charge a la premiere case cochee affichee)
     std::string lost_message_;

@@ -188,7 +188,8 @@ Parameters count_parameters(const Json *lot, const Json &label) {
       minimums += (minimums.empty() ? "" : "\n") + std::to_string(row["required"].integer()) + " × " + row["name"].str();
   }
   parameters["count_url"]   = label["url"].str();
-  parameters["question"]    = count_question(names, lot == nullptr);
+  // rangement du stock : etiquette de comptage du stock d'un item compte qui y est range
+  parameters["question"]    = count_question(names, lot == nullptr || label["stock"].boolean());
   parameters["items"]       = items;
   parameters["minimums"]    = minimums;
   parameters["emplacement"] = label["location"].str();
@@ -197,7 +198,7 @@ Parameters count_parameters(const Json *lot, const Json &label) {
 
 Parameters stock_count_parameters(const Json &item_type) {
   Parameters parameters;
-  parameters["lot_name"]    = "Stock";
+  parameters["lot_name"]    = item_type["count_storage_name"].str("Stock"); // rangement ou elle est collee
   parameters["count_url"]   = item_type["count_url"].str();
   parameters["question"]    = count_question({ item_type["name"].str() }, true);
   parameters["items"]       = item_type["name"].str();

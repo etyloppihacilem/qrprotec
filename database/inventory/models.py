@@ -350,6 +350,9 @@ class ItemType(models.Model):
     stock_count = models.IntegerField(null=True, blank=True)  # dernier compte du stock (None : jamais compte)
     stock_counted_at = models.DateTimeField(null=True, blank=True)
     stock_counted_by = models.CharField(max_length=64, blank=True, default='')
+    # rangement du stock ou il est range (Hippolyte, 2026-12-03) : son etiquette de comptage du stock y est collee et
+    # s'imprime depuis sa fiche (None : stock sans rangement). Le compte reste celui de tout le stock.
+    count_storage = models.ForeignKey('Lots', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
     # Attentes en quantite (ex : « 200 mL de serum phy » des recommandations) : un type a unites (unit non vide,
     # ex : « Sérum phy », mL) ne s'imprime pas et n'a pas d'items a lui. Ses sous-types (group) sont des types d'items
     # ordinaires, interchangeables, qui remplissent chacun `fills` unites de ses attentes (sachet de 5 dosettes de

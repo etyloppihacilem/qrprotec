@@ -22,7 +22,7 @@ from django.utils import timezone
 from .idendity import SOURCE_VERIFIED, identity_name
 from . import packs
 from .journal import plural
-from .models import MAINTENANCE, PIN_OPTIONAL_ROLES, PUSH_TYPES, WEB_PREFS, ItemStatus, LotType, Role, STOCK_LOT_TYPE, STORAGE_KIND_DEFAULT, Verifs, custom_order_key, item_code, lot_code, pack_code, qrprotec_setting
+from .models import MAINTENANCE, PIN_OPTIONAL_ROLES, PUSH_TYPES, WEB_PREFS, ItemStatus, ItemType, LotType, Role, STOCK_LOT_TYPE, STORAGE_KIND_DEFAULT, Verifs, custom_order_key, item_code, lot_code, pack_code, qrprotec_setting
 from .reports import item_reports, lot_reports, pack_reports, summary as report_summary
 from . import web_sessions
 from .restock_notes import note_rows, verif_on
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from datetime import date
     from django.db.models.query import QuerySet
     from inventory.models import (
-        ItemRevision, ItemType, Items, LabelStyle, Lots, NotificationSettings, Operation, SealedPacks, Secouristes,
+        ItemRevision, Items, LabelStyle, Lots, NotificationSettings, Operation, SealedPacks, Secouristes,
         ServerSettings,
     )
 
@@ -75,7 +75,9 @@ def item_type_dict(item_type: ItemType) -> dict[str, Any]:
         'stock_counted_at': item_type.stock_counted_at,
         'stock_counted_by': item_type.stock_counted_by,
         # etiquette de comptage du stock (« Combien de … en stock ? »), voir count_labels pour celles des lots
-        'count_url': public_url('count', t=item_type.type) if item_type.counted else '',
+        'count_url': stock_count_url(item_type) if item_type.counted else '',
+        'count_storage': item_type.count_storage_id or '',  # rangement ou son etiquette de comptage est collee
+        'count_storage_name': item_type.count_storage.name if item_type.count_storage_id else '',
         'tasks': list(item_type.tasks or []),
         # revision du materiel non consommable (0 mois : pas de revision)
         'revision_months': item_type.revision_months,
@@ -822,16 +824,30 @@ def lot_dict(lot: Lots, local: bool = False, with_items: bool = False, today: da
     return data
 
 
+def stock_count_url(item_type: ItemType) -> str:
+    """Etiquette de comptage du stock d'un item compte : <base>/count?t=<type>, avec le rangement ou elle est collee
+    (r, pour l'afficher) ; le compte est celui de tout le stock."""
+    if item_type.count_storage_id:
+        return public_url('count', t=item_type.type, r=lot_code(item_type.count_storage_id))
+    return public_url('count', t=item_type.type)
+
+
 def count_labels(lot: Lots) -> list[dict[str, Any]]:
     """Etiquettes de comptage d'un lot (« Combien de … ? ») : une par emplacement, avec tous les items comptes qui y
     sont attendus (pochette sucre : sucres + gobelets ; boite de piles : AA + AAA). La scanner a la vérif ouvre leurs
     compteurs (<base>/count?lot=<lot>&t=<types>)."""
+    if lot.lot_type.storage:
+        # rangement du stock : etiquettes de comptage du stock des items comptes qui y sont ranges (une par type)
+        return [{'location': '', 'stock': True,
+                 'types': [{'type': item_type.type, 'name': item_type.name, 'required': 0}],
+                 'url': stock_count_url(item_type)}
+                for item_type in ItemType.objects.filter(counted=True, archived=False, count_storage=lot).order_by('name')]
     groups: dict[str, list[Any]] = {}
     for row in lot_requirements(lot):
         if row.item_type.counted:
             groups.setdefault(row.location or '', []).append(row)
     return [{
-        'location': location,
+        'location': location, 'stock': False,
         'types': [{'type': row.item_type_id, 'name': row.item_type.name, 'required': row.required} for row in rows],
         'url': public_url('count', lot=lot_code(lot.id), t=','.join(row.item_type_id for row in rows)),
     } for location, rows in groups.items()]

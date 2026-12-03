@@ -13,7 +13,8 @@ seulement des etiquettes de comptage « Combien de … ? » qui ouvrent un compt
 
 - Dans un lot : le compte est fait a la vérif (`counts` de la vérif : {lot: {type: nombre}}) et garde dans
   Lots.counts. Moins qu'a la vérif d'avant : consommation (CountKind.USED) ; plus : pris dans le stock (REFILL, le stock
-  estime baisse d'autant). Jamais compte : on fait confiance, le compte attendu est la.
+  estime baisse d'autant). Jamais compte : 0 (Hippolyte, 2026-12-03 : 5 gobelets mis dans la trousse ne comptent
+  qu'a sa premiere vérif, pris alors dans le stock).
 - Dans le stock : compte a la main de temps en temps (record_stock_count), estime entre deux comptes (dernier compte +
   receptions - reassorts des lots). La tache « Compter les … » revient tous les mois au debut, puis d'apres ce qui
   sort du stock (count_schedule, memes bornes que les rangements : de 1 a 6 mois).
@@ -99,10 +100,10 @@ def apply_verif_counts(lot: Lots, counts: dict[str, int], counted_types: set[str
         if type_id not in counted_types:
             continue
         count = max(0, min(MAX_COUNT, int(count)))
-        before = kept.get(type_id)
+        before = kept.get(type_id) or 0  # jamais compte : 0 (mis en place a la premiere vérif, pris dans le stock)
         kept[type_id] = count
-        if before is None or count == before:
-            continue  # premier compte : rien a comparer
+        if count == before:
+            continue
         delta = count - before
         kind = CountKind.USED if delta < 0 else CountKind.REFILL
         CountMovement.objects.create(item_type_id=type_id, lot=lot, kind=kind, delta=delta, count=count, at=now,
