@@ -366,6 +366,8 @@ def _count_tasks(today: date) -> list[dict[str, Any]]:
             continue
         item_type = check.item_type
         parts = [check.why()]
+        if item_type.count_storage_id:
+            parts.append(f'étiquette de comptage dans {item_type.count_storage.name}')
         if item_type.stock_counted_at:
             parts.append(f'dernier compte le {_day(item_type.stock_counted_at)} : {item_type.stock_count}')
         if check.estimate is not None:

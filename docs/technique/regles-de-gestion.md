@@ -160,10 +160,12 @@ un type attendu non coché est gardé dans `Lots.unchecked` et manque jusqu'à l
 compte dans `Lots.counts` et journalise l'écart avec la vérif d'avant dans `CountMovement` : `used` si moins
 (consommation), `refill` si plus, avec un `refill` négatif sur le stock (`lot` nul). Le lot est complet
 avec au moins le minimum (`_complete_lots`, `planVerif`, `plan_verif`, scénarios 18 à 20) ; non compté, le
-type est dans `unchecked`. Jamais compté : `present` = le nombre prévu (on fait confiance).
+type est dans `unchecked`. Jamais compté : `present` = 0, et le premier compte est un `refill` depuis 0 (mise en
+place du lot, pris dans le stock).
 
 Étiquettes de comptage : `<base>/count?lot=<lot>&t=a,b` (une par emplacement du lot, `count_labels` du lot
-au poste) et `<base>/count?t=a` pour le stock (`count_url` du type). Stock : `POST /api/counts/stock/`
+au poste) et `<base>/count?t=a[&r=<rangement>]` pour le stock (`count_url` du type ; `ItemType.count_storage` :
+rangement où elle est collée, ses étiquettes dans les `count_labels` du rangement, `stock` vrai). Stock : `POST /api/counts/stock/`
 (`counts` : compte à la main, gestion et admin, poste ou web ; sans `counts` : lecture), `POST
 /api/counts/reception/` (poste). Tâche `Compter les …` : `counted.count_schedule`, tous les mois pour les
 `FIRST_COUNTS` (2) premiers comptes, puis `storage_checks.interval_days` sur ce qui sort du stock.

@@ -974,10 +974,10 @@ async function openCounter(lot, rows) {
       const current = countOf(lot.id, row.type);
       const last = row.last_count;
       return { name: row.type_name, min: strictRow(row).required,
-        value: current !== null ? current : last !== null && last !== undefined ? last : row.expected || row.required,
+        value: current !== null ? current : last !== null && last !== undefined ? last : 0,
         hint: current !== null ? 'Déjà compté pendant cette vérif.'
           : last !== null && last !== undefined ? `Valeur proposée : le compte de la dernière vérif (${last}).`
-            : 'Jamais compté : valeur proposée, le nombre prévu.' };
+            : 'Jamais compté : 0 par défaut, comptez ce qui a été mis en place.' };
     }),
   });
   if (!values) return;

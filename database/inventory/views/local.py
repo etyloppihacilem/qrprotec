@@ -132,6 +132,10 @@ def item_type_detail(request: Request, type_code: str) -> Response:
             item_type.counted = bool(data['counted'])
         if item_type.physical:
             item_type.counted = False  # seul un item sans etiquette se compte
+        if 'count_storage' in data:
+            item_type.count_storage = storage_target(data['count_storage'] or None)
+        if not item_type.counted:
+            item_type.count_storage = None
         had = {kind: item_type.has_maintenance(kind) for kind in MAINTENANCE}
         if 'revision_months' in data:
             item_type.revision_months = parse_int(data['revision_months'], 'revision_months', 0, MAX_REVISION_MONTHS)
@@ -181,7 +185,7 @@ ITEM_TYPE_FIELDS = {
     'name': 'nom', 'description': 'description', 'min_quantity': 'stock minimum',
     'default_pack_size': 'taille de paquet', 'perissable': 'périssable', 'tear_off': 'étiquette à déchirer',
     'label_style': "style d'étiquette",
-    'consumable': 'consommable', 'physical': 'à cocher', 'counted': 'compté', 'tasks': 'tâches', 'revision_months': 'périodicité de révision',
+    'consumable': 'consommable', 'physical': 'à cocher', 'counted': 'compté', 'count_storage': 'rangement du stock compté', 'tasks': 'tâches', 'revision_months': 'périodicité de révision',
     'revision_tasks': 'tâches de révision', 'revision_usable': 'utilisable en retard de révision',
     'disinfection_months': 'périodicité de désinfection', 'disinfection_tasks': 'tâches de désinfection',
     'disinfection_usable': 'utilisable en retard de désinfection',

@@ -1464,8 +1464,8 @@ class LotAdminWindow final : public AppWindow {
         if (small_button("les deux"))
           print_lot(app, lot_, true, true);
         draw_location_labels(app);
-      draw_count_labels(app);
       }
+      draw_count_labels(app); // lot : une par emplacement ; rangement : comptage du stock de ses items comptes
 
       ImGui::SeparatorText("Clé du lot");
       ImGui::PushTextWrapPos(0.0f);
@@ -1555,8 +1555,13 @@ class LotAdminWindow final : public AppWindow {
       if (count_labels.size() == 0)
         return;
       ImGui::SeparatorText("Étiquettes de comptage");
-      ImGui::TextWrapped("Items comptés (sans étiquette par item) : une étiquette « Combien de … ? » par emplacement, "
-                         "à coller dedans. À la vérif, la scanner ouvre le compteur de ses items.");
+      if (lot_["storage"].boolean())
+        ImGui::TextWrapped("Items comptés rangés ici (type d'item, « Rangé au stock dans ») : une étiquette « Combien "
+                           "de … en stock ? » par type, à coller dans le rangement. La scanner ouvre le compte du "
+                           "stock (gestion, admin).");
+      else
+        ImGui::TextWrapped("Items comptés (sans étiquette par item) : une étiquette « Combien de … ? » par "
+                           "emplacement, à coller dedans. À la vérif, la scanner ouvre le compteur de ses items.");
       std::vector< Parameters > labels;
       for (const Json &label : count_labels.items()) {
         const Parameters parameters = count_parameters(&lot_, label);
