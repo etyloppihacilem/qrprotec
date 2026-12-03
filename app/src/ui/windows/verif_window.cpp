@@ -378,8 +378,12 @@ class VerifWindow final : public AppWindow {
             for (const Json &item : lot["items"].items()) {
               auto &entry = by_type[item["type"].str()];
               entry.first = item["type_name"].str();
-              ++entry.second.first;
-              if (scanned.count(item["iid"].str()))
+              const bool seen = scanned.count(item["iid"].str()) > 0;
+              // perime (a remplacer) non scanne : pas attendu, il passe disparu (jete) sans rendre le rangement
+              // incomplet (services._complete_lots)
+              if (seen || !item["expired"].boolean())
+                ++entry.second.first;
+              if (seen)
                 ++entry.second.second;
             }
             for (const auto &[type, entry] : by_type)

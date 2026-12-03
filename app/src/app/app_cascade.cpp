@@ -560,8 +560,8 @@ bool App::ask_leave(const std::string &target, int entry_id) {
     if (!scope.count(lot["id"].str()) || lot["is_sealed"].boolean())
       continue;
     if (lot["storage"].boolean()) {
-      for (const Json &item : lot["items"].items())
-        missing += scanned.count(item["iid"].str()) ? 0 : 1;
+      for (const Json &item : lot["items"].items()) // un perime non scanne n'est pas attendu (verif_plan)
+        missing += scanned.count(item["iid"].str()) || item["expired"].boolean() ? 0 : 1;
       continue;
     }
     for (const Json &requirement : lot["requirements"].items()) {

@@ -1553,8 +1553,10 @@ def _complete_lots(group: list[Lots], scanned: list[Items], not_seen: list[Items
             for row, units in (row_weights(fills.get(destination, {}), required.get(destination, {}), type_id)
                                or [(type_id, 1)]):
                 fresh[destination][row] += units
-    # un item a dechirer ou non consommable (passe hors lot) non scanne ne retient pas son lot
-    holding = {item.location_id for item in not_seen if not item.pack.item_type.tear_off and not leaves_lot(item)}
+    # un item a dechirer ou non consommable (passe hors lot) non scanne ne retient pas son lot, ni un perime (a
+    # remplacer) non scanne d'un rangement du stock : on ne le scanne pas, il passe disparu (jete)
+    holding = {item.location_id for item in not_seen if not item.pack.item_type.tear_off and not leaves_lot(item)
+               and not (item.location.lot_type.storage and item.needs_replacement(today))}
     tracked = checked is not None or counts is not None
     checks = checks_by_lot(group, strict) if tracked else {}
     needs = counted_needs(group, strict) if tracked else {}
