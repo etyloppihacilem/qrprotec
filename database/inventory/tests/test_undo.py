@@ -221,3 +221,25 @@ class GuestActivationUndoTests(ApiTestCase):
         card = Secouristes.objects.get(matricule=matricule)
         self.assertIsNone(card.guest_activated)  # de nouveau a activer
         self.assertEqual((card.nom, card.prenom, card.guest_antenna), ('', '', ''))
+
+
+class OperationsByItemsTests(ApiTestCase):
+    """Journal filtre sur des items (pile de scans du poste) : operations qui les ont ecrits."""
+
+    def test_iids_filter(self) -> None:
+        items = self.create(self.compresses, self.today + timedelta(days=60), 3)
+        Items.objects.filter(iid__in=[item.iid for item in items]).update(location=self.lot)
+        code, report = self.call('POST', f'/api/lots/{self.lot.id}/verif/', {'items': [items[0].iid, items[1].iid]})
+        self.assertEqual(code, 200, report)
+        verif = Operation.objects.filter(kind='verif').latest('id')
+        self.assertIsNotNone(verif.batch)
+        # l'item absent de la vérif est passe disparu : ecrit par elle aussi
+        written = set(OperationChange.objects.filter(batch=verif.batch, table=Items._meta.db_table)
+                      .values_list('row', flat=True))
+        self.assertTrue(written)
+        iid = sorted(written)[0]
+        code, body = self.call('GET', f'/api/operations/?iids={iid}')
+        self.assertEqual(code, 200, body)
+        self.assertIn(verif.id, [row['id'] for row in body['operations']])
+        code, body = self.call('GET', '/api/operations/?iids=inconnu')
+        self.assertEqual((code, body['operations']), (200, []))

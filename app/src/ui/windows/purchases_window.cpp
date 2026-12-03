@@ -11,6 +11,7 @@
 #include "../../app/labels.hpp"
 #include "../../core/plural.hpp"
 #include "../unsaved.hpp"
+#include "../pile_link.hpp"
 #include "../widgets.hpp"
 #include "imgui_stdlib.h"
 #include "implot.h"
@@ -207,6 +208,7 @@ class PurchasesWindow final : public AppWindow {
     void reset_view(App &) override {
       selected_ = 0;
       filter_.clear();
+      pile_.reset();
       form_ = OrderForm{};
       form_open_ = false;
       price_type_.clear();
@@ -226,8 +228,18 @@ class PurchasesWindow final : public AppWindow {
         app.stock_tab_to_show_ = tab; // pour une autre fenetre
         tab.clear();
       }
-      if (tab == "purchase_new")
-        app.leave_form(unsaved_order(app), [this, &app] { start_new(app); });
+      if (tab == "purchase_new") {
+        // « Commander les types de la pile » (Stock) : nouvelle commande avec une ligne par type scanne
+        const bool with_pile = std::exchange(app.order_pile_types_, false);
+        app.leave_form(unsaved_order(app), [this, &app, with_pile] {
+          start_new(app);
+          if (with_pile) {
+            form_.lines.clear();
+            add_pile_lines(app);
+          }
+        });
+      }
+      pile_.sync(app, *this); // pile de scans : commandes des types scannes
       if (std::exchange(select_form_, false))
         tab = "purchase_new";
       if (std::exchange(select_orders_, false))
@@ -333,6 +345,11 @@ class PurchasesWindow final : public AppWindow {
       ImGui::SameLine();
       ImGui::SetNextItemWidth(std::min(320.0f, ImGui::GetContentRegionAvail().x * 0.45f));
       input_limited("##orders_filter", filter_, 64, "Rechercher (fournisseur, numéro, type d'item)…");
+      // pastille « Pile » : seulement les commandes des types des items scannes
+      int with_pile = 0;
+      for (const Json &order : orders_.items())
+        with_pile += pile_types_in(app, order) > 0 ? 1 : 0;
+      pile_.chip(app, with_pile, "les commandes des types scannés");
       if (loading_orders_) {
         ImGui::SameLine();
         ImGui::TextDisabled("chargement…");
@@ -347,7 +364,7 @@ class PurchasesWindow final : public AppWindow {
       }
       std::vector< const Json * > shown;
       for (const Json &order : orders_.items())
-        if (matches(order))
+        if (matches(order) && (!pile_.filtering() || pile_types_in(app, order) > 0))
           shown.push_back(&order);
       const float detail_height = selected_ && find_order(selected_) ? ImGui::GetContentRegionAvail().y * 0.5f : 0.0f;
       if (ImGui::BeginTable("orders", 5,
@@ -373,6 +390,7 @@ class PurchasesWindow final : public AppWindow {
           ImGui::SameLine();
           ImGui::TextColored(state_color(state), "%s", order["state_text"].str().c_str());
           ImGui::TableNextColumn();
+          pile_mark(app, pile_types_in(app, order), "Types d'items de la pile de scans dans cette commande");
           if (ImGui::Selectable(order["label"].str().c_str(), selected_ == id,
                                 ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap))
             selected_ = selected_ == id ? 0 : id;
@@ -398,6 +416,36 @@ class PurchasesWindow final : public AppWindow {
         ImGui::EndChild();
       }
     }
+
+    // Types d'items de la pile commandes dans cette commande
+    static int pile_types_in(const App &app, const Json &order) {
+      int count = 0;
+      for (const Json &line : order["lines"].items())
+        count += app.pile().type_count(line["type"].str()) > 0 ? 1 : 0;
+      return count;
+    }
+
+    bool has_line(const std::string &type) const {
+      return std::any_of(form_.lines.begin(), form_.lines.end(), [&type](const LineForm &line) { return line.type == type; });
+    }
+
+    // une ligne par type d'item de la pile pas encore dans le formulaire, quantite = nombre scanne ; ligne vide retiree
+    void add_pile_lines(const App &app) {
+      form_.lines.erase(std::remove_if(form_.lines.begin(), form_.lines.end(),
+                                       [](const LineForm &line) { return line.id == 0 && line.type.empty(); }),
+                        form_.lines.end());
+      for (const auto &[type, count] : app.pile().types)
+        if (!has_line(type)) {
+          LineForm line;
+          line.type     = type;
+          line.quantity = count;
+          form_.lines.push_back(line);
+        }
+      if (form_.lines.empty())
+        form_.lines.push_back(LineForm{});
+    }
+
+    PileLink pile_;
 
     bool matches(const Json &order) const {
       if (filter_.empty())
@@ -789,6 +837,17 @@ class PurchasesWindow final : public AppWindow {
         form_.lines.erase(form_.lines.begin() + remove);
       if (button("+ Ajouter une ligne"))
         form_.lines.push_back(LineForm{});
+      // types des items scannes pas encore commandes ici : une ligne chacun
+      int missing = 0;
+      for (const auto &[type, count] : app.pile().types)
+        missing += has_line(type) ? 0 : 1;
+      if (missing > 0 && pile_marks(app)) {
+        ImGui::SameLine();
+        if (button(("+ Types de la pile (" + std::to_string(missing) + ")").c_str()))
+          add_pile_lines(app);
+        ImGui::SetItemTooltip("Ajoute une ligne par type d'item scanné (pile de scans) pas encore dans la commande, "
+                              "avec le nombre scanné.");
+      }
       const double total = items_total + shipping.value_or(0.0);
       ImGui::Text("Articles : %s · Livraison : %s · Total : %s", euros(items_total).c_str(),
                   euros(shipping.value_or(0.0)).c_str(), euros(total).c_str());

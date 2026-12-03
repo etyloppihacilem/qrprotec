@@ -9,6 +9,7 @@
 ##################################################################################################################### */
 
 #include "../../core/plural.hpp"
+#include "../pile_link.hpp"
 #include "../widgets.hpp"
 #include "windows.hpp"
 
@@ -62,9 +63,11 @@ class ReportsWindow final : public AppWindow {
       selected_ = 0;
       all_      = false;
       note_.clear();
+      pile_.reset();
     }
 
     void draw(App &app) override {
+      pile_.sync(app, *this); // pile de scans : signalements des items, paquets et lot cible scannes
       if (ImGui::RadioButton("En cours", !all_)) {
         all_ = false;
         load(app);
@@ -77,6 +80,20 @@ class ReportsWindow final : public AppWindow {
       ImGui::SameLine();
       if (button(loading_ ? "Chargement..." : "Actualiser"))
         load(app);
+      // pastille « Pile » : seulement les signalements de ce qui est scanne
+      int in_pile = 0;
+      for (const Json &report : reports_.items())
+        in_pile += in_pile_report(app, report) ? 1 : 0;
+      pile_.chip(app, in_pile, "les signalements de ce qui est scanné");
+      // dernier scan (niveau 3) : son signalement choisi
+      if (pile_.take_jump())
+        for (const Json &report : reports_.items())
+          if ((!app.pile().last_iid.empty() && report["item"].str() == app.pile().last_iid)
+              || (!app.pile().last_pack.empty() && report["pack"].str() == app.pile().last_pack)) {
+            if (report["id"].integer() != selected_)
+              note_ = report["note"].str();
+            selected_ = static_cast< int >(report["id"].integer());
+          }
       ImGui::SameLine();
       ImGui::TextDisabled("%s, %d en cours", nb(app.report_counts["new"].integer(), "nouveau", "nouveaux").c_str(),
                           app.report_counts["progress"].integer());
@@ -106,12 +123,22 @@ class ReportsWindow final : public AppWindow {
           ImGui::TableSetupColumn("Par", ImGuiTableColumnFlags_WidthFixed, 150.0f);
         ImGui::TableSetupColumn("Commentaire", ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableHeadersRow();
-        for (const Json &report : reports_.items()) {
+        // signalements de ce qui est scanne en tete (pile de scans), sinon dans l'ordre du serveur
+        std::vector< const Json * > rows;
+        for (const Json &report : reports_.items())
+          if (!pile_.filtering() || in_pile_report(app, report))
+            rows.push_back(&report);
+        if (pile_marks(app))
+          std::stable_partition(rows.begin(), rows.end(),
+                                [&app](const Json *report) { return in_pile_report(app, *report); });
+        for (const Json *row : rows) {
+          const Json &report = *row;
           const int id = report["id"].integer();
           ImGui::TableNextRow();
           row_color(report_color(report), id == selected_ ? 0.55f : 0.25f);
           ImGui::TableNextColumn();
           ImGui::PushID(id);
+          pile_mark(app, in_pile_report(app, report) ? 1 : 0, "Signalement de ce qui est dans la pile de scans");
           if (ImGui::Selectable(report_label(report).c_str(), id == selected_,
                                 ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap)) {
             if (id != selected_)
@@ -148,6 +175,19 @@ class ReportsWindow final : public AppWindow {
     }
 
   private:
+    // signalement d'un item ou d'un paquet de la pile, ou du lot cible (etiquette cle)
+    static bool in_pile_report(const App &app, const Json &report) {
+      const PileSelection &pile = app.pile();
+      const std::string    item = report["item"].str();
+      if (!item.empty())
+        return pile.iids.count(item) > 0;
+      if (!report["pack"].str().empty())
+        return pile.packs.count(report["pack"].str()) > 0;
+      return !report["lot"].str().empty() && report["lot"].str() == pile.target_lot;
+    }
+
+    PileLink pile_;
+
     static std::string first_line(const std::string &text) {
       const std::size_t end = text.find('\n');
       return end == std::string::npos ? text : text.substr(0, end) + "…";

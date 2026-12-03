@@ -1591,7 +1591,8 @@ def operations(request: Request) -> Response:
 
     Filtres : kind (types separes par des virgules), by (identite stockee, ex M:1234), lot (avec ses sous-lots, archives
     compris, sauf sub=0), since / until (dates AAAA-MM-JJ incluses), q (texte cherche dans le resume, le nom du lot,
-    le nom ou le matricule de la personne). Pages : before (id de la derniere ligne recue), limit.
+    le nom ou le matricule de la personne), iids (items separes par des virgules, pile de scans du poste : operations
+    qui les ont modifies). Pages : before (id de la derniere ligne recue), limit.
     facets=1 ajoute les personnes presentes dans le journal et les types d'operations (listes des filtres)."""
     require_front(request, GESTION)
     params = request.query_params
@@ -1607,6 +1608,12 @@ def operations(request: Request) -> Response:
     if params.get('lot'):
         lot = get_object_or_404(Lots, id=params['lot'])
         queryset = queryset.filter(lot_id__in=[lot.id] if params.get('sub') == '0' else lot_and_sub_lot_ids(lot))
+    if params.get('iids'):
+        # items de la pile de scans du poste : operations qui les ont ecrits (lignes d'Items dans OperationChange)
+        iids = [iid for iid in params['iids'].split(',') if iid][:500]
+        batches = OperationChange.objects.filter(table=Items._meta.db_table, row__in=iids).values_list('batch',
+                                                                                                         flat=True)
+        queryset = queryset.filter(batch__in=batches)
     since = parse_date(params.get('since'), 'since')
     until = parse_date(params.get('until'), 'until')
     if since:

@@ -2013,6 +2013,11 @@ class InventoryWindow final : public AppWindow {
       if (search_select("receptions_type", app.catalog.item_types, "type", "name", receptions_type_,
                         "Filtrer par type…", "Tous les types", 240.0f))
         load_receptions(app);
+      // pastille « Pile » : seulement les receptions des types des items scannes
+      int with_pile = 0;
+      for (const Json &row : receptions_.items())
+        with_pile += app.pile().type_count(row["type"].str()) > 0 ? 1 : 0;
+      pile_.chip(app, with_pile, "les réceptions des types scannés");
       ImGui::SameLine();
       if (button("Rafraîchir"))
         load_receptions(app);
@@ -2033,11 +2038,15 @@ class InventoryWindow final : public AppWindow {
         ImGui::TableHeadersRow();
         for (const Json &row : receptions_.items()) {
           const std::string first = row["item"].str();
+          const int         in_pile = app.pile().type_count(row["type"].str());
+          if (pile_.filtering() && in_pile == 0)
+            continue;
           ImGui::TableNextRow();
           if (row["disabled"].integer() > 0)
             row_color(colors::red, row["disabled"].integer() == row["count"].integer() ? 0.35f : 0.18f);
           ImGui::TableNextColumn();
           ImGui::PushID(first.c_str());
+          pile_mark(app, in_pile, "Items de ce type dans la pile de scans");
           if (ImGui::Selectable(display_datetime(row["added"]).c_str(), selected_reception_ == first,
                                 ImGuiSelectableFlags_SpanAllColumns))
             selected_reception_ = first;
@@ -2543,6 +2552,15 @@ class InventoryWindow final : public AppWindow {
       pile_.chip(app, static_cast< int >(app.pile().types.size()), "les types");
       if (pile_.take_jump())
         scroll_type_ = app.pile().last_type;
+      // gestion : commande fournisseur avec une ligne par type scanne
+      if (pile_marks(app) && !app.pile().types.empty() && app.privileged()) {
+        ImGui::SameLine();
+        if (button("Commander les types de la pile")) {
+          app.order_pile_types_ = true;
+          app.show_stock_tab("purchase_new");
+        }
+        ImGui::SetItemTooltip("Nouvelle commande fournisseur avec une ligne par type d'item scanné (pile de scans).");
+      }
       ImGui::SameLine();
       help_marker("La barre compare les items non périmés au minimum du type. Par défaut seul le stock est compté : "
                   "items hors lots et items rangés dans un rangement du stock (armoire, tiroir : lots dont le type "
