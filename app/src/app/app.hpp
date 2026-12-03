@@ -46,6 +46,19 @@ labels::RawJob printer_media_job(const PrintSettings &print, double width_mm, do
 class App;
 class Inateck;
 
+// Formulaire a bouton « Enregistrer » qu'on quitte (fenetre fermee, autre selection, autre onglet) avec des
+// modifications : App::leave_form demande d'abord quoi en faire, avec ce descriptif. Voir ui/unsaved.hpp.
+using SaveDone = std::function< void(bool ok) >; // fin de l'enregistrement : ok, l'action en attente suit
+struct UnsavedChanges {
+    std::string                subject; // « Le type d'item Compresses » : ce qui a des modifications
+    std::vector< std::string > changes; // une ligne courte par modification ; vide : rien a enregistrer
+    std::string                save_label = "Enregistrer";
+    std::string                problem; // formulaire pas enregistrable tel quel (nom vide...) : la raison
+    std::function< void(SaveDone) > save;    // envoie, puis done(true) une fois enregistre (done(false) sinon)
+    std::function< void() >         discard; // « Ne pas enregistrer » : formulaire remis comme enregistre
+    bool empty() const { return changes.empty(); }
+};
+
 // Fenetre de l'application. Les fenetres privilegiees ne sont dessinees qu'en mode privilegie.
 class AppWindow {
   public:
@@ -58,6 +71,8 @@ class AppWindow {
     virtual void             reset_view(App &) {}    // vue par defaut : selection, filtres, cases, onglet (inactivite, deconnexion)
     virtual ImGuiWindowFlags flags() const { return 0; }
     virtual bool             can_close(const App &) const { return closable; }
+    // modifications pas encore enregistrees, demandees avant de fermer la fenetre (App::close_window)
+    virtual UnsavedChanges   unsaved_changes(App &) { return {}; }
 
     const std::string id;
     const std::string title;
@@ -725,6 +740,13 @@ class App {
     // Interface
     void        notify(const std::string &message, bool error = false);
     void        open_window(const std::string &id);
+    // Fermeture par la croix, Ctrl+W, le menu ou le raccourci : demande d'abord quoi faire des modifications non
+    // enregistrees de la fenetre (AppWindow::unsaved_changes)
+    void        close_window(AppWindow &target);
+    // Quitter un formulaire : `proceed` tout de suite s'il n'a rien de modifie, sinon apres la popup
+    // « Modifications non enregistrées » (Enregistrer reussi, ou Ne pas enregistrer ; rien sur Annuler)
+    void        leave_form(UnsavedChanges changes, std::function< void() > proceed);
+    bool        leaving_form() const { return leave_.active; } // popup ouverte
     AppWindow  *window(const std::string &id);
     void        apply_settings();
     void        select_default_templates(); // modeles fournis choisis pour les usages sans modele
@@ -875,6 +897,15 @@ class App {
     void draw_mode_switch(bool dark_bar);   // bascule Normal / Gestion (roles gestion et admin)
     void draw_update_menu(bool dark_bar); // barre de menu : mise a jour prete a installer
     void window_menu_item(AppWindow &window);
+    void draw_leave_modal(); // « Modifications non enregistrées » (leave_form)
+    struct LeaveForm {
+        bool                    active  = false;
+        bool                    opening = false; // OpenPopup a la prochaine image
+        bool                    saving  = false;
+        int                     serial  = 0; // reponse d'un enregistrement pour une popup deja fermee : ignoree
+        UnsavedChanges          form;
+        std::function< void() > proceed;
+    } leave_;
     void handle_shortcuts();
     void assign_shortcuts();
     void draw_windows();

@@ -9,6 +9,7 @@
 ##################################################################################################################### */
 
 #include "../../app/labels.hpp"
+#include "../unsaved.hpp"
 #include "../widgets.hpp"
 #include "imgui_stdlib.h"
 #include "windows.hpp"
@@ -162,6 +163,8 @@ class UsersWindow final : public AppWindow {
     }
 
     void reset_view(App &) override { select(Json()); }
+
+    UnsavedChanges unsaved_changes(App &app) override { return unsaved_user(app); }
 
     void draw(App &app) override {
       if (ImGui::BeginTabBar("users_tabs")) {
@@ -517,15 +520,19 @@ class UsersWindow final : public AppWindow {
       if (seen_users_version_ != app.catalog.users_version) {
         seen_users_version_ = app.catalog.users_version;
         for (const Json &user : app.catalog.users.items())
-          if (!selected_.empty() && user["matricule"].str() == selected_)
-            select(user); // fiche mise a jour avec la liste
+          if (!selected_.empty() && user["matricule"].str() == selected_) {
+            if (unsaved_user(app).empty())
+              select(user); // fiche mise a jour avec la liste
+            else
+              user_ = user; // saisie en cours gardee, le reste de la fiche (PIN, reglages) a jour
+          }
       }
       ImGui::BeginChild("users_list", ImVec2(ImGui::GetContentRegionAvail().x * 0.55f, 0), ImGuiChildFlags_Borders);
       if (button("Rafraîchir"))
         app.refresh_users();
       ImGui::SameLine();
       if (button("Nouvel utilisateur"))
-        select(Json());
+        app.leave_form(unsaved_user(app), [this] { select(Json()); });
       const Date today = app.today();
       if (ImGui::BeginTable("users", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_ScrollY)) {
         ImGui::TableSetupScrollFreeze(0, 1);
@@ -546,8 +553,9 @@ class UsersWindow final : public AppWindow {
           else if (*expires < today.plus_days(30))
             row_color(colors::orange, 0.3f);
           ImGui::TableNextColumn();
-          if (ImGui::Selectable(matricule.c_str(), selected_ == matricule, ImGuiSelectableFlags_SpanAllColumns))
-            select(user);
+          if (ImGui::Selectable(matricule.c_str(), selected_ == matricule, ImGuiSelectableFlags_SpanAllColumns)
+              && selected_ != matricule)
+            app.leave_form(unsaved_user(app), [this, user] { select(user); });
           ImGui::TableNextColumn();
           ImGui::Text("%s %s", user["prenom"].str().c_str(), user["nom"].str().c_str());
           ImGui::TableNextColumn();
@@ -585,6 +593,84 @@ class UsersWindow final : public AppWindow {
       active_     = user["active"].boolean(true);
       contact_    = user["pin_contact"].str();
       default_contact_ = user["default_contact"].boolean();
+      saved_form_      = form_body();
+    }
+
+    // Champs de la fiche tels qu'envoyes (sans le PIN) : compares a ceux de l'utilisateur choisi
+    Json form_body() const {
+      Json body;
+      if (selected_.empty())
+        body["matricule"] = matricule_;
+      body["nom"]             = nom_;
+      body["prenom"]          = prenom_;
+      body["fonction"]        = fonction_;
+      body["role"]            = kRoles[role_];
+      body["pin_contact"]     = contact_;
+      body["default_contact"] = default_contact_ && kRoles[role_] == std::string("admin");
+      if (!selected_.empty())
+        body["active"] = active_;
+      return body;
+    }
+
+    // Fiche modifiee (ou nouvel utilisateur commence) pas encore enregistree
+    UnsavedChanges unsaved_user(App &app) {
+      UnsavedChanges unsaved;
+      ChangeList     list;
+      const Json     body = form_body();
+      list.json(saved_form_, body,
+                { { "matricule", "Matricule" }, { "nom", "Nom" }, { "prenom", "Prénom" }, { "fonction", "Rôle" },
+                  { "role", "Droits" }, { "pin_contact", "Admin à contacter" },
+                  { "default_contact", "Admin à contacter par défaut" }, { "active", "Compte actif" } });
+      if (!pin_.empty() && selected_.empty()) // utilisateur existant : PIN a part (« Définir le PIN »)
+        list.add("Code PIN saisi");
+      unsaved.changes = std::move(list.lines);
+      if (unsaved.empty())
+        return unsaved;
+      const bool creating = selected_.empty();
+      unsaved.subject     = creating ? std::string("Le nouvel utilisateur")
+                                     : "L'utilisateur " + user_["prenom"].str() + " " + user_["nom"].str();
+      unsaved.save_label  = creating ? "Créer l'utilisateur" : "Enregistrer";
+      if (creating && !pin_.empty() && !new_pin_valid(pin_))
+        unsaved.problem = "le PIN doit comporter au moins 6 chiffres.";
+      else if (creating && (matricule_.empty() || nom_.empty() || prenom_.empty()))
+        unsaved.problem = "matricule, prénom et nom obligatoires.";
+      unsaved.save    = [this, &app](SaveDone done) { save_user(app, std::move(done)); };
+      unsaved.discard = [this] { select(user_); };
+      return unsaved;
+    }
+
+    // Creation (badge affiche ensuite) ou enregistrement de la fiche ; done(ok) a la reponse
+    void save_user(App &app, SaveDone done = {}) {
+      Json body = form_body();
+      if (selected_.empty()) {
+        if (!pin_.empty())
+          body["pin"] = pin_;
+        pin_.clear();
+        app.api.post("/api/users/", body, [this, &app, done](const ApiResult &result) {
+          if (!result.ok) {
+            app.notify(result.error, true);
+            if (done)
+              done(false);
+            return;
+          }
+          app.notify("Utilisateur créé.");
+          app.preview_labels(TemplateCategory::User, { user_parameters(result.data) },
+                             "Badge de " + result.data["prenom"].str() + " " + result.data["nom"].str());
+          select(result.data);
+          app.refresh_users();
+          if (done)
+            done(true);
+        });
+        return;
+      }
+      app.api.patch("/api/users/" + url_encode(selected_) + "/", body, [this, &app, done](const ApiResult &result) {
+        app.notify(result.ok ? "Utilisateur enregistré." : result.error, !result.ok);
+        if (result.ok)
+          select(result.data);
+        app.refresh_users();
+        if (done)
+          done(result.ok);
+      });
     }
 
     // Admin a prevenir si le PIN de cet utilisateur se bloque (affiche sur le telephone avec le lien de deblocage)
@@ -791,44 +877,15 @@ class UsersWindow final : public AppWindow {
         ImGui::TextColored(colors::orange, "Le PIN doit comporter au moins 6 chiffres.");
       draw_contact(app);
 
-      Json body;
-      body["nom"]         = nom_;
-      body["prenom"]      = prenom_;
-      body["fonction"]    = fonction_;
-      body["role"]        = kRoles[role_];
-      body["pin_contact"] = contact_;
-      body["default_contact"] = default_contact_ && kRoles[role_] == std::string("admin");
       if (creating) {
         ImGui::BeginDisabled(matricule_.empty() || nom_.empty() || prenom_.empty() || !pin_valid);
-        if (primary_button("Créer et voir le badge")) {
-          body["matricule"] = matricule_;
-          if (!pin_.empty())
-            body["pin"] = pin_;
-          pin_.clear();
-          app.api.post("/api/users/", body, [this, &app](const ApiResult &result) {
-            if (!result.ok) {
-              app.notify(result.error, true);
-              return;
-            }
-            app.notify("Utilisateur créé.");
-            app.preview_labels(TemplateCategory::User, { user_parameters(result.data) },
-                               "Badge de " + result.data["prenom"].str() + " " + result.data["nom"].str());
-            select(result.data);
-            app.refresh_users();
-          });
-        }
+        if (primary_button("Créer et voir le badge"))
+          save_user(app);
         ImGui::EndDisabled();
         return;
       }
-      body["active"] = active_;
-      if (primary_button("Enregistrer")) {
-        app.api.patch("/api/users/" + url_encode(selected_) + "/", body, [this, &app](const ApiResult &result) {
-          app.notify(result.ok ? "Utilisateur enregistre." : result.error, !result.ok);
-          if (result.ok)
-            select(result.data);
-          app.refresh_users();
-        });
-      }
+      if (primary_button("Enregistrer"))
+        save_user(app);
       ImGui::SeparatorText("Code PIN");
       const std::string pin_mode = user_["pin_mode"].str();
       const bool        admin    = user_["role"].str() == "admin";
@@ -1074,6 +1131,7 @@ class UsersWindow final : public AppWindow {
     std::string selected_;
     int         seen_users_version_ = -1;
     Json        user_;
+    Json        saved_form_; // form_body() de l'utilisateur choisi, pour reperer les modifications
     std::string matricule_;
     std::string nom_;
     std::string prenom_;

@@ -248,6 +248,10 @@ void App::logout(const std::string &reason) {
     refresh_lots(); // la liste ne garde pas les cles des lots apres la deconnexion
   pending_action_ = nullptr;
   depart_scan     = {};
+  // question « Modifications non enregistrées » en cours : abandonnee avec la session (la popup se ferme)
+  leave_.active  = false;
+  leave_.proceed = {};
+  ++leave_.serial;
   apply_default_scanner_volume();
   if (was_logged && !reason.empty())
     notify(reason);
