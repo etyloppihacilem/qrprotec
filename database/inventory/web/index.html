@@ -114,7 +114,6 @@
     <nav id="tabs" role="tablist">
       <button type="button" role="tab" data-tab="todo" class="active">À scanner <b id="count-todo">0</b></button>
       <button type="button" role="tab" data-tab="done">Scannés <b id="count-done">0</b></button>
-      <button type="button" role="tab" data-tab="lot">Lot</button>
     </nav>
     <div id="views">
       <div class="view active" data-view="todo"><ul id="todo-list" class="list"></ul></div>
@@ -125,7 +124,6 @@
         </div>
         <ul id="done-list" class="list"></ul>
       </div>
-      <div class="view" data-view="lot"><div id="lot-view"></div></div>
     </div>
     <footer id="actions">
       <button id="restock" class="warning" type="button" hidden>Ajouter au lot (réassort)</button>
@@ -133,7 +131,7 @@
         <button id="validate" class="primary" type="button">Valider la vérif</button>
         <small id="validate-hint" hidden>Valider ma partie de la vérif</small>
       </div>
-      <button id="undo-last" class="secondary" type="button" aria-label="Annuler le dernier scan" title="Annuler le dernier scan" hidden>↶</button>
+      <button id="undo-last" class="secondary" type="button" aria-label="Annuler le dernier scan (Ctrl+Z)" title="Annuler le dernier scan (Ctrl+Z)" hidden><span class="undo-arrow">↶</span><small>Ctrl+Z</small></button>
       <button id="more" class="secondary" type="button" aria-label="Plus d'actions">⋯</button>
     </footer>
   </section>
@@ -182,7 +180,6 @@
 
   <!-- Menu des actions secondaires -->
   <dialog id="menu">
-    <button type="button" data-action="add">Ajouter les items scannés au lot</button>
     <button type="button" data-action="manual">Saisir un code à la main</button>
     <button type="button" data-action="quit-verif" id="menu-quit">Quitter cette vérif</button>
     <button type="button" data-action="close" class="secondary">Fermer</button>

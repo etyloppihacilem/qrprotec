@@ -360,9 +360,15 @@ function showItemInfo(entry) {
   if (entry.error) { showInfo('bad', entry.error, idText(entry.iid)); return; }
   if (!info) return;
   const inLot = info.location && sessionLots().some((lot) => lot.id === info.location);
+  // item d'un autre lot (pris dans un autre sac) : il est compte ici et deplace, l'autre lot en aura un de moins. On le
+  // dit, en orange (pas en vert « Rangé dans ») : le secouriste vient peut-etre de vider un autre sac sans le savoir
+  const elsewhere = !inLot && !info.in_stock && !!info.location && !['out', 'loose', 'missing', 'deleted', 'replaced'].includes(info.status);
+  // « sans rangement », nom du rangement : jargon du stock, pour la gestion et les admins
+  const stock = detailed() ? 'En stock · ' + (info.location ? info.location_name : 'sans rangement') : 'Pris dans le stock';
   const where = inLot ? 'Dans ' + (isMulti() ? 'le lot ' + info.location_name : 'ce lot')
-    : info.status === 'out' || info.status === 'loose' ? 'Hors du stock' : info.in_stock ? 'En stock · ' + (info.location ? info.location_name : 'sans rangement')
-      : info.location ? 'Rangé dans : ' + info.location_name : 'En stock · sans rangement';
+    : info.status === 'out' || info.status === 'loose' ? 'Hors du stock' : info.in_stock ? stock
+      : elsewhere ? `Pris dans ${info.location_name} : il est compté ici, ${info.location_name} en aura un de moins.`
+        : info.location ? 'Rangé dans : ' + info.location_name : stock;
   const status = info.status === 'out' ? (info.out_until
     ? `Sorti du stock, compté utilisé le ${fmtDate(info.out_until)} s'il ne revient pas` : 'Sorti du stock (non consommable)')
     : { missing: 'Signalé disparu', deleted: 'Marqué supprimé', replaced: 'Déjà remplacé',
@@ -370,7 +376,7 @@ function showItemInfo(entry) {
   const late = [info.revision_late ? `révision (prévue le ${fmtDate(info.revision_due)})` : '',
     info.disinfection_late ? `désinfection (prévue le ${fmtDate(info.disinfection_due)})` : ''].filter(Boolean);
   const revision = late.length ? `⚠ ${cap(late.join(' et '))} en retard` + (entry.expired ? '' : ', toujours utilisable') : '';
-  showInfo(entry.expired ? 'bad' : status || revision ? 'warn' : 'ok',
+  showInfo(entry.expired ? 'bad' : status || revision || elsewhere ? 'warn' : 'ok',
     (entry.expired ? badLabel(info) + ' – ' : '') + info.type_name,
     info.peremption ? 'Péremption : ' + fmtDate(info.peremption) : 'Non périssable',
     where + (status ? ' · ' + status : ''), revision, discardAdvice(entry));
