@@ -40,6 +40,18 @@ async function handleCode(raw) {
     if (scan.kind === 'item' && scan.id === replacePopup.iid) { closeReplace(true); return; }
     closeReplace(false);
   }
+  // « Vérifier un sac » (accueil) : l'etiquette d'un lot lance sa vérif tout de suite. Un lot scelle intact ne se
+  // verifie jamais (Hippolyte, 2026-12-04) : sa fiche s'ouvre, qui le dit.
+  if (state.verifEntry && scan.kind === 'lot' && !inHome() && !ficheOpen() && !taskPopup && !checkRunning() && !allScanned().length) {
+    state.verifEntry = false;
+    if (await lotSealedIntact(scan.id)) {
+      feedback.info();
+      openFiche('lot', scan.id, { key: scan.key || '', label: true });
+      scannedFiche = scan;
+      return;
+    }
+    return scanLot(scan);
+  }
   // scanner sans vérif en cours et pile vide : l'etiquette d'un item ou d'un lot ouvre sa fiche en grand, comme
   // le lien ouvert avec l'appareil photo du telephone (« Lancer une vérif » y ramene au scanner)
   if (!inHome() && !ficheOpen() && !taskPopup && ((scan.kind === 'item' && !scan.task) || scan.kind === 'lot')
@@ -815,6 +827,15 @@ function closeOpening() {
 // entre dans le sous-lot (state.path). seal : etiquette du scelle, le lot lui-meme est affiche.
 // fresh : juste apres une ecriture (etape validee, items ajoutes...), le serveur d'abord, le cache seulement hors
 // connexion ; sinon le cache de vérif d'abord, sans attendre le serveur
+// Le lot est scelle, scelle intact (cache de vérif, sinon le serveur) : on ne le verifie pas
+async function lotSealedIntact(id) {
+  const root = vcache.rootOf(id);
+  const cached = root ? vcache.lot(root) : null;
+  const row = cached ? (cached.id === id ? cached : (cached.descendants || []).find((lot) => lot.id === id)) : null;
+  if (row) return !!row.is_sealed;
+  try { return !!(await api(`lots/${encodeURIComponent(id)}/`)).is_sealed; } catch { return false; }
+}
+
 async function loadLot(id, seal, fresh = false) {
   try {
     // L'etiquette du scelle, elle, est toujours controlee par le serveur
