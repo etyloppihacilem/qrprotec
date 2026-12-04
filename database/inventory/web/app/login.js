@@ -126,6 +126,7 @@ $('#go-home').addEventListener('click', (event) => { event.stopPropagation(); sh
 document.querySelectorAll('.tile').forEach((tile) => tile.addEventListener('click', () => {
   const page = tile.dataset.go;
   if (page === 'scan') { enterScanner(); return; }
+  if (page === 'verif') { enterScanner(true, true, true); return; }
   if (page === 'live' && !state.user) { openReader('live'); toast('Scannez votre badge pour suivre les vérifs.'); return; }
   if (page === 'stock' && !state.user) { openReader('stock'); toast('Scannez votre badge pour voir les stocks.'); return; }
   if (page === 'reports' && !state.user) { openReader('reports'); toast('Scannez votre badge pour suivre les signalements.'); return; }
@@ -264,15 +265,20 @@ function renderHomePage() {
   const posteQr = $('#home-poste-qr');
   posteQr.hidden = typeof posteQrAllowed !== 'function' || !posteQrAllowed();
   if (!posteQr.hidden && !posteQr.firstChild) posteQr.append(icon('qr'));
-  // tuile de la Gestion de la TECH masquee sans le role (sans connexion tout reste, chacun peut se connecter)
+  // tuile de la Gestion de la TECH et Scanner (toute etiquette, pour voir ou agir) : rôles gestion et admin seulement,
+  // masquees aussi sans connexion (Hippolyte, 2026-12-04). Sans Scanner, « Vérifier un sac » prend toute la ligne.
   const stockTile = $('#tile-stock');
-  stockTile.hidden = !!state.user && !canSeeStock();
+  stockTile.hidden = !canSeeStock();
+  $('#tile-scan').hidden = !canSeeStock();
+  $('#tile-verif').classList.toggle('alone', !canSeeStock());
+  // phrase du telephone-douchette du poste : pour ceux qui gerent le poste
+  $('#home-hint').hidden = !canSeeStock();
   $('#tile-stock-sub').textContent = !state.user ? 'Connexion requise' : state.tasks ? (state.tasks.count ? `${nb(state.tasks.count, 'tâche')} à faire` : 'Rien à faire')
     : 'Tâches, stock et prévisions';
   const counts = state.reports && state.reports.counts;
   $('#tile-reports-sub').textContent = !state.user ? 'Connexion requise'
     : counts && isAdmin() && counts.new ? `${nb(counts.new, 'nouveau', 'nouveaux')} à traiter`
-      : counts && counts.new + counts.progress ? `${counts.new + counts.progress} en cours` : 'En cours et résolus';
+      : counts && counts.new + counts.progress ? `${counts.new + counts.progress} non ${pl(counts.new + counts.progress, 'résolu', 'résolus')}` : 'Aucun en attente';
   $('#tile-reports').classList.toggle('alert', !!(counts && isAdmin() && counts.new));
   // boite aux lettres : fermee sans connexion, ouverte et vide sans signalement, drapeau leve pour de nouveaux
   // signalements a traiter (admin), lettre dedans pour des signalements en cours

@@ -9,7 +9,7 @@ const badge = credentials;
 const HOME_PAGES = { menu: '', lots: 'lots', live: 'suivi', stock: 'stock', reports: 'signalements',
   depart: 'depart', debug: 'debug', stats: 'stats', dashboard: 'tableau-de-bord', settings: 'reglages' };
 const HOME_TITLES = { menu: 'QRProtec', lots: 'État des lots', live: 'Suivi des vérifs', stock: 'Gestion de la TECH',
-  reports: 'Signalements', depart: 'Départ', debug: 'Debug des codes',
+  reports: 'Signalements', depart: 'Départ en poste', debug: 'Debug des codes',
   stats: 'Stats de l\'année', dashboard: 'Tableau de bord', settings: 'Réglages' };
 // reglages des notifications : seulement pour les utilisateurs qui peuvent en recevoir (gestion et admin)
 const hasNotifications = () => !!state.user && (state.user.notifications !== undefined ? !!state.user.notifications : canSeeStock());
@@ -35,6 +35,7 @@ function showHome(page = 'menu', push = true) {
       : new URL(HOME_PAGES[page] ? './#' + HOME_PAGES[page] : './', document.baseURI).href);
   }
   if (ficheOpen()) closeFiche();
+  state.verifEntry = false;
   if (page !== 'depart') { stopDepartScan(); depart.verifBack = null; }
   state.homePage = page;
   if (!readerOpen()) { cameraWanted = false; syncCamera(); }
@@ -95,7 +96,10 @@ vcache.onChange((keys) => {
 setInterval(() => { if (!inHome() || checkRunning()) vcache.refresh(55000); }, 60000);
 window.addEventListener('online', () => { if (!inHome() || checkRunning()) vcache.refresh(0); });
 
-function enterScanner(start = true, push = true) {
+// verif : ouvert par « Vérifier un sac » : l'etiquette d'un lot lance tout de suite sa vérif (pas sa fiche), sauf un
+// lot scelle intact, qu'on ne verifie jamais
+function enterScanner(start = true, push = true, verif = false) {
+  state.verifEntry = verif;
   if (push) history.pushState(null, '', new URL('./#scan', document.baseURI).href);
   vcache.refresh(55000); // tout pour la vérif, charge en arriere-plan (vérif possible hors connexion)
   watchStop();

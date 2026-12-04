@@ -723,7 +723,7 @@ function render() {
   renderTeam();
   setTimeout(maybeVerifHelp, 0); // apres le rendu (et la fermeture eventuelle des popups de connexion)
   $('#scan-hint').textContent = readerOpen() ? 'Scannez votre badge' : out ? "Scannez l'étiquette d'un lot pour une vérif, ou sortez ces items du stock"
-    : !state.lot ? "Visez l'étiquette d'un lot ou un item"
+    : !state.lot ? (state.verifEntry ? "Scannez l'étiquette du sac à vérifier" : "Visez l'étiquette d'un lot ou un item")
     : !hasIdentity() ? (state.declaredAllowed ? 'Scannez votre badge (ou touchez « Non connecté ») pour pouvoir valider'
       : 'Scannez votre badge pour pouvoir valider')
       : sealTarget && sealWaiting(sealTarget) ? "Scannez l'étiquette du scellé" : 'Scannez les items du lot';

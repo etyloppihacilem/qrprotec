@@ -39,14 +39,17 @@
         <!-- vérifs faites hors connexion pas encore envoyees : aller la ou il y a du reseau (web/app/offline.js) -->
         <div id="outbox-banner" class="banner warn outbox-banner" role="status" hidden></div>
         <div class="tiles">
-          <button class="tile" type="button" data-go="scan"><span class="tile-icon">📷</span><b>Scanner</b><small>Une étiquette, pour voir ou agir</small></button>
-          <button class="tile" type="button" data-go="live"><span class="tile-icon">📡</span><b>Suivi des vérifs</b><small>En direct et récentes</small></button>
-          <button class="tile tile-depart" type="button" data-go="depart"><span class="tile-icon">🎒</span><b>Départ</b><small>Pour un poste de secours : prendre le matériel, partir, rentrer</small></button>
+          <!-- Vérifier un sac : pour tout le monde. Scanner (toute étiquette, pour voir ou agir) : gestion et admin
+               seulement, sinon « Vérifier un sac » prend toute la ligne (renderHomePage) -->
+          <button class="tile tile-main" type="button" data-go="verif" id="tile-verif"><span class="tile-icon">📋</span><b>Vérifier un sac</b><small>Scannez son étiquette, puis tout ce qu'il contient</small></button>
+          <button class="tile" type="button" data-go="scan" id="tile-scan"><span class="tile-icon">📷</span><b>Scanner</b><small>Une étiquette, pour voir ou agir</small></button>
+          <button class="tile tile-depart" type="button" data-go="depart"><span class="tile-icon">🎒</span><b>Départ en poste</b><small>Pour un poste de secours : prendre le matériel, partir, rentrer</small></button>
           <button class="tile wide" type="button" data-go="lots"><span class="tile-icon">🚑</span><span><b>État des lots</b><small>Tous les lots et leur état</small></span></button>
+          <button class="tile wide" type="button" data-go="live"><span class="tile-icon">📡</span><span><b>Suivi des vérifs</b><small>En direct et récentes</small></span></button>
           <button class="tile wide" type="button" data-go="reports" id="tile-reports"><span class="tile-icon" id="tile-reports-icon">📪</span><span><b>Signalements</b><small id="tile-reports-sub">Connexion requise</small></span></button>
           <button class="tile wide" type="button" data-go="stock" id="tile-stock"><span class="tile-icon">🧰</span><span><b>Gestion de la TECH</b><small id="tile-stock-sub">Connexion requise</small></span></button>
         </div>
-        <p class="hint home-hint">Ce téléphone peut aussi servir de douchette au poste : sur le poste, menu Douchette &gt; Téléphone comme douchette, puis scannez le QR code affiché avec « Scanner ».</p>
+        <p class="hint home-hint" id="home-hint" hidden>Ce téléphone peut aussi servir de douchette au poste : sur le poste, menu Douchette &gt; Téléphone comme douchette, puis scannez le QR code affiché avec « Scanner ».</p>
       </div>
       <div class="home-page page" data-page="lots" id="home-lots"></div>
       <div class="home-page page" data-page="live" id="home-live"></div>

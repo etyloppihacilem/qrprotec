@@ -411,9 +411,12 @@ body.home-mode #toast { bottom: calc(24px + env(safe-area-inset-bottom)); }
   border-radius: 50%; background: var(--navy-bg); font-size: 1.9rem; line-height: 1; }
 .tiles .tile.wide .tile-icon { flex: none; width: 46px; height: 46px; font-size: 1.5rem; }
 /* action principale en marine : le vert ne sert qu'a dire « c'est bon » */
-.tile[data-go="scan"] { background: var(--navy); color: #fff; }
-.tile[data-go="scan"] .tile-icon { background: rgba(255, 255, 255, .14); }
-.tile[data-go="scan"] small { color: rgba(255, 255, 255, .9); }
+.tile.tile-main { background: var(--navy); color: #fff; }
+.tile.tile-main .tile-icon { background: rgba(255, 255, 255, .14); }
+.tile.tile-main small { color: rgba(255, 255, 255, .9); }
+/* sans la tuile Scanner (secouristes, chefs, deconnecte) : « Vérifier un sac » sur toute la premiere ligne */
+.tiles .tile.tile-main.alone { grid-column: span 2; min-height: 24dvh; }
+.tiles .tile.tile-main.alone b { font-size: 1.35rem; }
 /* Départ : en grand sur toute la deuxieme ligne */
 .tiles .tile.tile-depart { grid-column: span 2; min-height: 20dvh; border: 2px solid var(--navy); }
 .tiles .tile.tile-depart b { font-size: 1.35rem; color: var(--navy); }
