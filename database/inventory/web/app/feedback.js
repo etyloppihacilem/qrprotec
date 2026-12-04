@@ -4,17 +4,40 @@
 // Retours : son, vibration, flash
 
 let audio = null;
+let master = null;
+
+// Bips plus forts (Hippolyte, 2026-12-04 : inaudibles sur iPhone des qu'il y a du bruit autour) : chaque note passe
+// par un compresseur qui remonte le niveau sans saturer, volumes multiplies par LOUDNESS, et une harmonique a
+// l'octave ajoutee aux notes aigues (les haut-parleurs de telephone rendent mieux 2 a 4 kHz)
+const LOUDNESS = 3;
 
 function unlockAudio() {
   if (!audio) {
     const Context = window.AudioContext || window.webkitAudioContext;
-    if (Context) audio = new Context();
+    if (Context) {
+      audio = new Context();
+      const compressor = audio.createDynamicsCompressor();
+      compressor.threshold.value = -20;
+      compressor.knee.value = 6;
+      compressor.ratio.value = 8;
+      compressor.attack.value = 0.002;
+      compressor.release.value = 0.12;
+      master = audio.createGain();
+      master.gain.value = 1.6;  // gain de rattrapage apres compression
+      compressor.connect(master).connect(audio.destination);
+      master.input = compressor;
+    }
   }
   if (audio && audio.state === 'suspended') audio.resume();
 }
 
 function tone(frequency, start, duration, type = 'square', volume = 0.25) {
   if (!audio) return;
+  voice(frequency, start, duration, type, Math.min(0.95, volume * LOUDNESS));
+  if (frequency >= 800) voice(frequency * 2, start, duration, 'sine', Math.min(0.5, volume * LOUDNESS * 0.4));
+}
+
+function voice(frequency, start, duration, type, volume) {
   const osc = audio.createOscillator();
   const gain = audio.createGain();
   osc.type = type;
@@ -24,7 +47,7 @@ function tone(frequency, start, duration, type = 'square', volume = 0.25) {
   gain.gain.exponentialRampToValueAtTime(volume, t + 0.01);
   gain.gain.setValueAtTime(volume, t + duration - 0.02);
   gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-  osc.connect(gain).connect(audio.destination);
+  osc.connect(gain).connect(master ? master.input : audio.destination);
   osc.start(t);
   osc.stop(t + duration + 0.02);
 }

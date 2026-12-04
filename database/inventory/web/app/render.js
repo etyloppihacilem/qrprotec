@@ -231,7 +231,7 @@ function lotGroupRows(lot, groups, others, lastScan) {
       // item compte : la ligne ouvre le compteur ; dernier compte de la vérif d'avant rappele tant qu'on n'a pas compte
       const entry = checkEntry(lot.id, group.row.type);
       const last = group.row.last_count;
-      const cls = group.count === null ? (group.optional ? 'optional' : 'bad') : group.ticked ? 'ok' : 'partial';
+      const cls = group.count === null ? (group.optional ? 'optional' : 'todo') : group.ticked ? 'ok' : 'partial';
       return [el('li', { class: 'group check counted ' + cls, onclick: () => toggleCheck(lot, group.row), role: 'button' },
         el('span', { class: 'checkbox' }, '#'),
         el('div', { class: 'main' },
@@ -245,7 +245,7 @@ function lotGroupRows(lot, groups, others, lastScan) {
     if (group.check) {
       const entry = checkEntry(lot.id, group.row.type);
       const tasks = group.row.tasks || [];
-      return [el('li', { class: 'group check ' + (group.ticked ? 'ok' : group.optional ? 'optional' : 'bad'),
+      return [el('li', { class: 'group check ' + (group.ticked ? 'ok' : group.optional ? 'optional' : 'todo'),
         onclick: () => toggleCheck(lot, group.row), role: 'checkbox', 'aria-checked': String(group.ticked) },
       el('span', { class: 'checkbox' }, group.ticked ? '☑' : '☐'),
       el('div', { class: 'main' },
@@ -260,7 +260,7 @@ function lotGroupRows(lot, groups, others, lastScan) {
       // type a unites : « 150/200 mL », ce qui manque en mL et le sous-type a prendre (sans unite : « 3/4 »)
       const unitText = group.unit ? ' ' + group.unit : '';
       const units = group.units;
-      const cls = units.missing ? (units.scanned ? 'partial' : 'bad') : 'ok';
+      const cls = units.missing ? (units.scanned ? 'partial' : 'todo') : 'ok';
       const suggest = suggestFor(group.row, units.fromStock);
       return groupHead(`${lot.id}:${group.row.type}`, cls, group.items,
         el('div', { class: 'main' },
@@ -272,7 +272,8 @@ function lotGroupRows(lot, groups, others, lastScan) {
             suggest ? `stock : ${suggest.count} × ${suggest.type_name}` : ''].filter(Boolean).join(' · '))),
         el('span', { class: 'count' }, ...countText(units.scanned, units.required, units.extra), unitText));
     }
-    const cls = { 2: 'ok', 1.5: 'optional', 1: 'bad', 0: 'partial' }[rank(group)];
+    // rien de scanne : gris « à scanner », pas rouge (on n'a pas encore commence, ce n'est pas un probleme)
+    const cls = { 2: 'ok', 1.5: 'optional', 1: 'todo', 0: 'partial' }[rank(group)];
     return groupHead(`${lot.id}:${group.row.type}`, cls, group.items,
       el('div', { class: 'main' },
         el('div', { class: 'name' }, reqName(group.row), group.optional ? el('span', { class: 'tag optional',
@@ -323,7 +324,7 @@ function lotGroupRows(lot, groups, others, lastScan) {
     const onlyOptional = list.every((group) => group.optional);
     const open = fold && fold.complete === !missing && fold.last === last ? fold.open
       : missing > 0 || (pending > 0 && (!onlyOptional || scanned > 0));
-    rows.push(el('li', { class: 'place-head ' + { 0: 'partial', 1: 'bad', 1.5: 'optional', 2: 'ok' }[placeRank],
+    rows.push(el('li', { class: 'place-head ' + { 0: 'partial', 1: 'todo', 1.5: 'optional', 2: 'ok' }[placeRank],
       'aria-expanded': String(open),
       onclick: () => { placeFolds.set(key, { open: !open, complete: !missing, last }); renderTodo(); } },
     el('span', { class: 'chevron' }, open ? '▾' : '▸'),
@@ -556,91 +557,6 @@ function renderDone() {
   return all.length;
 }
 
-function renderLot() {
-  const view = $('#lot-view');
-  const lot = state.lot;
-  if (!lot) {
-    view.replaceChildren(el('p', {}, "Aucun lot sélectionné. Scannez l'étiquette d'un lot" + (showIds() ? ', ou saisissez son identifiant (menu ⋯).' : '.')));
-    return;
-  }
-  const plan = planSession();
-  const fresh = (plan.lots.find((row) => row.lot.id === lot.id) || { fresh: {} }).fresh;
-  const status = lotHeadStatus(lot);
-  view.replaceChildren(
-    el('h2', { class: lot.unique && !showIds() ? 'single' : '' }, lot.name),
-    (lot.unique || !lotKindShown(lot)) && !showIds() ? '' : el('div', { class: 'sub' }, withId(lotKindShown(lot) || lotKind(lot), lot.id)),
-    (lot.path || []).length ? el('div', { class: 'sub' }, 'Dans : ',
-      ...lot.path.filter((parent) => !parent.hidden) // lot cache dans la hierarchie (B+ du VPS) : saute
-        .flatMap((parent, index) => [index ? ' › ' : '', lotLink(parent)])) : '',
-    stateCard(lot, status),
-    // lot d'un referentiel (B+) : lignes de la liste dans aucun de ses sacs, a repartir au poste
-    (lot.unplaced || []).length ? el('p', { class: 'hint' }, `Dans aucun sac : ${lot.unplaced.map((row) => row.type_name).join(', ')}`
-      + (canSeeStock() ? ' (à répartir au poste : fiche du lot, onglet Répartition).' : '.')) : '',
-    el('p', {}, ficheLink('lot', lot.id, 'Fiche du lot : contenu et emplacement des items')),
-    reportButton({ lot: lot.id, lotName: lot.name, label: lot.name }),
-    lot.is_sealed ? el('p', {}, `🔒 Scellé${lot.seal_number ? ' n°' + lot.seal_number : ''} : pas de vérif nécessaire tant que le scellé est intact.`) : '',
-    el('p', {}, labelLine(lot)),
-    lotDatesLines(lot),
-    // fiche PDF : gestion et admin seulement
-    canSeeStock() ? el('p', {}, sheetLink(lot.id, (lot.descendants || []).length ? 'Fiche du lot en PDF (une page par sous-lot)' : 'Fiche du lot en PDF')) : '',
-    ...renderGlobal(lot),
-    // types incomplets en haut
-    el('h3', {}, 'Scannés / attendus'),
-    ...incompleteFirst((lot.requirements || []).map(strictRow), (row) => scannedOf(lot, row, fresh)).map((row) => requirementLine(
-      reqName(row) + (row.location ? ` (${row.location})` : ''), scannedOf(lot, row, fresh), row)),
-    el('h3', {}, 'État enregistré du lot'),
-    ...incompleteFirst(lot.requirements, (row) => row.present).map((row) => requirementLine(reqName(row), row.present, row)),
-  );
-}
-
-// Types attendus d'un lot, les incomplets d'abord (ordre de la definition a egalite)
-// incomplets, puis 0/0 (orange, rien a faire), puis complets
-// incomplets, puis 0/0, puis facultatifs pas tous vus, puis complets
-const requirementRank = (present, row) => present < row.required ? 0 : row.optional ? (present < row.expected ? 1.5 : 2)
-  : present <= 0 && row.required <= 0 ? 1 : 2;
-const incompleteFirst = (requirements, present) => [...(requirements || [])]
-  .sort((a, b) => requirementRank(present(a), a) - requirementRank(present(b), b));
-
-// Fiche d'inventaire papier (PDF A4) : liste de controle par emplacement, une page par sous-lot
-function sheetLink(id, label) {
-  return el('a', { class: 'button-link', href: new URL(`lots/${encodeURIComponent(id)}/sheet.pdf`, API).href,
-    target: '_blank', rel: 'noopener' }, '📄 ' + label);
-}
-
-// Lot global (depuis n'importe lequel de ses sous-lots) : etat de l'ensemble et de chaque lot. Vu depuis le lot global
-// lui-meme, son etat est deja dans le cadre du haut : seulement l'arborescence. La vérif la plus ancienne dit de quel
-// sous-lot il s'agit.
-function renderGlobal(lot) {
-  const global = lot.global;
-  if (!global) return [];
-  const self = global.id === lot.id;
-  // sous-lot facultatif : son etat compte, pas sa date (il n'est pas verifie a chaque fois)
-  const counted = withoutHidden(global.lots).filter((row) => row.counted && row.effective.code !== 'covered' && !row.optional);
-  const never = counted.find((row) => !row.last_verif && !row.is_sealed);
-  const oldest = never || counted.reduce((best, row) => {
-    const at = row.last_verif || row.sealed;
-    return at && (!best || at < (best.last_verif || best.sealed)) ? row : best;
-  }, null);
-  return [
-    el('h3', {}, self ? 'Lots de ' + global.name : `Lot global : ${global.name}`),
-    self ? '' : el('div', { class: 'banner state-card ' + global.kind }, el('div', { class: 'state-main' }, ...stateLine(global.kind, global.label))),
-    !self && canSeeStock() ? el('p', {}, sheetLink(global.id, 'Fiche du lot global en PDF (une page par sous-lot)')) : '',
-    oldest ? el('p', { class: 'hint' }, 'Vérif la plus ancienne : ' + (never ? `${oldest.name}, jamais vérifié`
-      : `${oldest.name}, ${fmtDateTime(oldest.last_verif || oldest.sealed)}` + (oldest.last_verif_by ? ` par ${oldest.last_verif_by}` : ''))) : '',
-    el('ul', { class: 'list tree' }, withoutHidden(global.lots).map((row) => el('li', {
-      class: (row.counted ? row.effective.kind : 'group-lot') + (row.id === lot.id ? ' current' : ''),
-      style: `padding-left:${12 + row.depth * 16}px;cursor:pointer`,
-      onclick: () => openFiche('lot', row.id), // fiche du lot
-    },
-    el('div', { class: 'main' },
-      el('div', { class: 'name' }, (row.depth ? '└ ' : '') + row.name + (row.id === lot.id ? ' (ce lot)' : '')),
-      el('div', { class: 'sub' }, row.counted
-        ? [lotKindShown(row), `vérif : ${row.last_verif ? fmtDateTime(row.last_verif) : 'jamais'}`].filter(Boolean).join(' · ')
-        : [lotKindShown(row), 'regroupement'].filter(Boolean).join(' · '))),
-    row.counted ? stateBadge(row.effective.kind, stateText(row.effective.label)) : null))),
-  ];
-}
-
 // Items scannes sans etiquette de lot : le bouton de vérif devient « Sortir du stock »
 function takingOut() {
   return !state.lot && scannedIids().size > 0;
@@ -650,7 +566,6 @@ function render() {
   const remaining = renderTodo();
   $('#count-todo').textContent = remaining;
   $('#count-done').textContent = renderDone();
-  renderLot();
   // onglet « Scannés » (et ses outils) : gestion et admin seulement, les secouristes suivent « À scanner »
   const doneTab = document.querySelector('#tabs [data-tab="done"]');
   doneTab.hidden = !canSeeStock();
@@ -718,6 +633,9 @@ function render() {
   }
   // « Faire le réassort » (restock-notes.js) : bandeau de ce qui est note, bouton du reassort
   if (!out) renderRestockMode(); else $('#restock-mode').hidden = true;
+  // couleur du bouton : vert seulement quand plus rien n'est a scanner ; avant, gris (on peut valider quand meme, la
+  // vérif sera incomplete)
+  validateButton.classList.toggle('not-ready', !out && remaining > 0 && !validateButton.disabled && !restockScanning());
   live.publish(liveSnapshot(remaining));
   renderTeam();
   setTimeout(maybeVerifHelp, 0); // apres le rendu (et la fermeture eventuelle des popups de connexion)

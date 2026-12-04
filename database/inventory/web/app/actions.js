@@ -670,27 +670,16 @@ $('#restock').addEventListener('click', async () => {
   if (isMulti()) validate(true); else addToLot();
 });
 // Menu ⋯ de la vérif : une icone par action
-for (const [action, name] of [['add', 'restock'], ['manual', 'keypad'], ['quit-verif', 'logout'], ['close', 'close']]) {
+for (const [action, name] of [['manual', 'keypad'], ['quit-verif', 'logout'], ['close', 'close']]) {
   const button = document.querySelector(`#menu [data-action="${action}"]`);
   if (button) button.prepend(icon(name));
 }
-$('#more').addEventListener('click', () => { menuAddLabel(); $('#menu').showModal(); });
-// « Ajouter les items scannés au lot » ne parlait a personne : c'est un reassort, les items scannes vont dans le lot
-// sans faire toute la vérif
-function menuAddLabel() {
-  const button = document.querySelector('#menu [data-action="add"]');
-  button.hidden = !state.lot;
-  if (!state.lot) return;
-  const name = state.lot.name;
-  button.replaceChildren(icon('restock'), el('span', { class: 'menu-text' },
-    el('span', {}, `Réassort : ajouter mes scans à ${name}`),
-    el('small', {}, 'Sans faire toute la vérif. ' + (state.lot.restock_credit ? 'Le lot reste vérifié.' : 'Une vérif complète sera recommandée.'))));
-}
+// « Réassort : ajouter mes scans » retire du menu (jamais utile, Hippolyte 2026-12-04) : « Noter le réassort » reste
+$('#more').addEventListener('click', () => { $('#menu').showModal(); });
 $('#menu').addEventListener('click', async (event) => {
   const action = event.target.dataset && event.target.dataset.action;
   if (!action) return;
   $('#menu').close();
-  if (action === 'add') addToLot();
   if (action === 'manual') {
     const code = await promptDialog({ title: 'Saisir un code à la main',
       text: showIds() ? "Code de l'item, id du lot ou URL d'une étiquette." : "Code imprimé sur l'étiquette.", ok: 'Envoyer' });
@@ -756,6 +745,14 @@ function undoLastScan() {
 }
 $('#undo').addEventListener('click', undoLastScan);
 $('#undo-last').addEventListener('click', undoLastScan);
+// Ctrl+Z (Cmd+Z) sur l'ecran de scan : annule le dernier scan, comme le bouton ↶ (pas dans un champ de saisie)
+document.addEventListener('keydown', (event) => {
+  if (event.key.toLowerCase() !== 'z' || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return;
+  if (inHome() || ficheOpen() || document.querySelector('dialog[open]') || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
+  if ($('#undo-last').hidden) return;
+  event.preventDefault();
+  undoLastScan();
+});
 
 $('#clear').addEventListener('click', async () => {
   if (!state.scanned.length || !await confirmDialog('Vider la liste des items scannés ?', '', 'Vider', 'danger')) return;
@@ -765,6 +762,7 @@ $('#clear').addEventListener('click', async () => {
 });
 
 function switchTab(tab) {
+  if (tab === 'lot') tab = 'todo'; // onglet Lot retire (Hippolyte, 2026-12-04) : la liste reste
   state.tab = tab;
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.dataset.view === tab));
