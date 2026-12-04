@@ -94,7 +94,7 @@
     </div>
     <div id="scan-hint">Visez un QR code</div>
     <button id="reader-close" type="button" aria-label="Fermer le lecteur">✕</button>
-    <button id="reader-name" type="button" title="Sans badge : nom, prénom et code PIN">Nom + PIN</button>
+    <button id="reader-name" type="button" title="Sans carte : nom, prénom et code PIN">Nom + PIN</button>
     <div id="start" class="overlay">
       <p>Scanner d'inventaire QRProtec</p>
       <button id="start-button" class="primary big" type="button">Démarrer la caméra</button>
@@ -104,7 +104,7 @@
 
   <!-- Reste de l'ecran : informations et listes -->
   <section id="panel">
-    <div id="info" class="info empty">Scannez l'étiquette d'un lot, un item ou votre badge.</div>
+    <div id="info" class="info empty">Scannez l'étiquette d'un lot, un item ou votre carte de connexion.</div>
     <!-- Reassort d'une vérif incomplete, scan du reassort : ce qu'il reste a ranger, lot par lot (web/app/restock.js) -->
     <div id="restock-banner" class="restock-banner" hidden></div>
     <!-- « Faire le réassort » : ce qui a ete note en poste, a scanner en le remettant (web/app/restock-notes.js) -->
@@ -285,10 +285,10 @@
   <!-- Grande fenetre de connexion (« Bulle de connexion » decochee dans les reglages, le defaut) : la camera du
        lecteur vient se placer sur #login-gate-cam -->
   <div id="login-gate" hidden role="dialog" aria-modal="true" aria-labelledby="login-gate-title">
-    <h2 id="login-gate-title">Scannez votre carte</h2>
+    <h2 id="login-gate-title">Scannez votre carte de connexion</h2>
     <p id="login-gate-text"></p>
     <div id="login-gate-cam"></div>
-    <p class="login-gate-help">Montrez le QR code de votre carte de secouriste à la caméra, comme une étiquette.</p>
+    <p class="login-gate-help">Montrez le QR code de votre carte de connexion à la caméra, comme une étiquette.</p>
     <button type="button" id="login-gate-passkey" class="secondary" hidden>🔑 Se connecter avec une passkey</button>
     <button type="button" id="login-gate-name" class="secondary">Pas de carte ? Connexion avec nom et prénom</button>
     <button type="button" id="login-gate-later" class="secondary">Annuler</button>
@@ -298,8 +298,8 @@
     <h2>Connexion requise</h2>
     <p id="login-needed-text"></p>
     <div class="dialog-stack">
-      <button type="button" id="login-needed-badge" class="primary">Scanner mon badge</button>
-      <button type="button" id="login-needed-name" class="secondary">Sans badge : nom et code PIN</button>
+      <button type="button" id="login-needed-badge" class="primary">Scanner ma carte de connexion</button>
+      <button type="button" id="login-needed-name" class="secondary">Sans carte : nom et code PIN</button>
       <button type="button" id="login-needed-cancel" class="secondary">Annuler</button>
     </div>
   </dialog>
@@ -399,7 +399,7 @@
       <p id="pin-text" class="hint"></p>
       <input id="pin-input" class="pin" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="64" autocomplete="off" placeholder="Code PIN">
       <input id="pin-confirm" class="pin" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="64" autocomplete="off" placeholder="Confirmez le PIN" hidden>
-      <label id="pin-at-login-box" class="settings-check" hidden><input id="pin-at-login" type="checkbox"><span>Demander à chaque connexion<br><small class="hint">Décochée : le code ne sert qu'à se connecter sans badge (nom, prénom et code).</small></span></label>
+      <label id="pin-at-login-box" class="settings-check" hidden><input id="pin-at-login" type="checkbox"><span>Demander à chaque connexion<br><small class="hint">Décochée : le code ne sert qu'à se connecter sans carte (nom, prénom et code).</small></span></label>
       <p id="pin-error" class="pin-error"></p>
       <button type="button" id="pin-forgot" class="text-link">Code oublié ?</button>
       <div class="dialog-buttons">
@@ -417,7 +417,7 @@
   <!-- Connexion sans badge : nom, prenom et code PIN (secouristes qui ont un PIN) -->
   <dialog id="name-login">
     <form id="name-login-form">
-      <h2>Connexion sans badge</h2>
+      <h2>Connexion sans carte</h2>
       <button type="button" id="name-login-passkey" class="primary passkey-login" hidden>🔑 Se connecter avec une passkey</button>
       <p class="hint">Si vous avez un code PIN : votre nom, votre prénom et votre code.</p>
       <input id="name-login-prenom" type="text" enterkeyhint="next" autocomplete="given-name" maxlength="32" placeholder="Prénom">

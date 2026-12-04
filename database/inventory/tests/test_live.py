@@ -569,6 +569,36 @@ class LiveHubTests(ApiTestCase):
         for socket in (first, second, third):
             socket.push(None)
 
+    def test_abandoned_check_is_not_joined(self) -> None:
+        """Étiquette scannée puis téléphone fermé, sans aucun scan : la vérif suivante du même lot ne la rejoint pas
+        (plus de « Vérif commune avec Invité » fantôme), et un participant parti sans rien laisser disparaît."""
+        import time
+
+        def start(hello: dict[str, Any]) -> FakeSocket:
+            socket = FakeSocket(hello)
+            self.run_socket(self.hub.run_scanner, socket)
+            self.wait(lambda: socket.sent)
+            socket.push({'type': 'state', 'lot': {'id': self.lot.id, 'name': 'Sac A'}, 'root': self.lot.id,
+                         'keys': [{'id': self.lot.id, 'key': ''}]})
+            return socket
+
+        ghost = start({'type': 'hello'})
+        self.wait(lambda: any(s.state for s in list(self.hub.sessions.values())))
+        ghost.push(None)
+        self.wait(lambda: not any(s.connected for s in list(self.hub.sessions.values())))
+        first = start({'type': 'hello', 'user': self.badge})
+        self.wait(lambda: len([s for s in list(self.hub.sessions.values()) if s.state]) == 2)
+        self.assertFalse(any(m.get('merged') for m in first.sent))
+        mine = next(s for s in self.hub.sessions.values() if s.connected)
+        self.assertEqual(len(mine.participants), 1)
+        # un participant deconnecte sans scan ni validation est retire de la vérif commune par le ramasseur
+        idle = self.live.Participant('M:M002', 'Paul', True)
+        idle.lost = time.monotonic() - self.live.GRACE - 1
+        mine.participants[idle.id] = idle
+        self.hub.reap()
+        self.assertEqual([p.who for p in mine.participants.values()], ['Jeanne'])
+        first.push(None)
+
     def start_guest_team(self, verified: bool = True
                         ) -> tuple[tuple[FakeSocket, FakeSocket], dict[str, Any], list[Items]]:
         """Jeanne (badge, sinon un premier invite) commence la vérif du lot ; un invite sans compte la rejoint en
@@ -733,11 +763,13 @@ class LiveHubTests(ApiTestCase):
         sub_a = Lots(lot_type=self.lot_type, name='Armoire 1', created_by='test', parent=self.lot)
         sub_a.save()
         mine = self.create(self.compresses, self.today + timedelta(days=200), 2)
+        # Paul a scanne un item puis ferme sa page : sa vérif (pas vide, donc pas abandonnee) est rejointe
+        his = self.create(self.compresses, self.today + timedelta(days=200), 1)[0]
         stale = FakeSocket({'type': 'hello', 'name': 'Paul Martin'})
         self.run_socket(self.hub.run_scanner, stale)
         self.wait(lambda: stale.sent)
         stale.push({'type': 'state', 'lot': {'id': self.lot.id, 'name': 'Sac A'}, 'root': self.lot.id, 'cascade': True,
-                    'entries': []})
+                    'entries': [{'code': his.iid, 'kind': 'item', 'iid': his.iid}]})
         self.wait(lambda: self.hub.visible())
         stale.push(None)
         self.wait(lambda: not self.hub.visible()[0]['connected'])

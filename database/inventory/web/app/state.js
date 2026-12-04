@@ -75,7 +75,7 @@ const PIN_LOGIN_RE = /^\d{4,64}$/;
 const NEW_PIN_RE = /^\d{6,64}$/;
 const NEW_PIN_ERROR = 'Le PIN doit comporter au moins 6 chiffres.';
 const STORAGE_PIN_RESET = 'qrprotec.pin-reset';  // lien de deblocage en attente du badge de l'admin
-const STORAGE_NAME = 'qrprotec.declared-name';   // nom declare (sans badge), si le serveur l'autorise
+const STORAGE_NAME = 'qrprotec.declared-name';   // nom declare (sans carte), si le serveur l'autorise
 const STORAGE_FICHE_KEY = 'qrprotec.fiche-key';
 // « Bulle de scan » du dernier connecte sur ce telephone (reglage web scan_bubble) : vaut aussi avant la connexion,
 // pour montrer ou non le bouton ↘ qui reduit la camera de l'ecran de scan dans un coin
@@ -123,11 +123,10 @@ const state = {
   pushEndpoint: '', // abonnement de ce navigateur (pour le reperer dans la liste)
   pushDevices: null, // gestionnaire des notifications : {types, devices} de l'utilisateur connecte
   pushError: '',
-  declaredAllowed: false, // reglage du serveur : verif et ajout possibles sans badge, sous un nom declare
+  declaredAllowed: false, // reglage du serveur : verif et ajout possibles sans carte, sous un nom declare
   serverVersion: null, // version de release du serveur (/api/health/) : null inconnue, '' hors paquet
   restockRecommends: true, // reglage du serveur : un reassort passe le lot en verif recommandee (coche par defaut)
   declaredName: '',       // nom declare sur ce navigateur (non verifie)
-  guest: null,            // vérif à plusieurs sans compte : prenom de l'invite ('' : « Invité »), null sinon
   expiredSession: false,  // vérif precedente oubliee au demarrage (SESSION_TIMEOUT_MS)
   waitingTeam: false,     // vérif à plusieurs : partie validee, en attente des autres participants
   launched: '',           // lot dont la vérif a ete lancee depuis sa fiche (etiquette publique)
@@ -184,15 +183,14 @@ const lotKindShown = (lot) => (lot.hide_type && !lot.storage ? '' : lotKind(lot)
 const ROLE_LABELS = { normal: 'Secouriste', chef: 'Chef', gestion: 'Gestion', admin: 'Administrateur' };
 // identite des operations sur un lot : le badge, sinon le nom declare (si le serveur l'autorise)
 const declared = () => !state.user && state.declaredAllowed && !!state.declaredName;
-// invite d'une vérif à plusieurs (secouriste d'une autre antenne, sans compte), supervise par un secouriste connecte
-const guestInTeam = () => !state.user && state.guest !== null && live.inTeam();
-const hasIdentity = () => !!state.user || declared() || guestInTeam();
+// plus d'invite qui se declare lui-meme dans une vérif à plusieurs (Hippolyte, 2026-12-04) : la carte, ou le nom
+// declare si le serveur l'autorise
+const hasIdentity = () => !!state.user || declared();
 // identifiants de l'utilisateur connecte : la cle du badge, ou seulement le jeton de session apres une connexion
 // par nom et PIN (le serveur accepte l'un ou l'autre)
 // (connexion liee a l'appareil : le jeton court du moment, jamais la cle de la carte, voir web/app/device.js)
 const credentials = () => ({ matricule: state.user.matricule, key: state.user.key, session: state.user.session });
-const identity = () => (state.user ? { user: credentials() }
-  : guestInTeam() ? { guest: true, name: state.guest } : { name: state.declaredName });
+const identity = () => (state.user ? { user: credentials() } : { name: state.declaredName });
 
 function sharedWeb() {
   try { return localStorage.getItem(STORAGE_SHARED_WEB) === '1'; } catch (e) { return false; }

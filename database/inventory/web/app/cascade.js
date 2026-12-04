@@ -545,8 +545,8 @@ function askPin(matricule, key, setup, errorMessage) {
   const dialog = $('#pin');
   $('#pin-title').textContent = setup ? 'Choisissez votre code PIN' : 'Code PIN';
   $('#pin-text').textContent = setup
-    ? 'Choisissez votre code d\'au moins 6 chiffres. Il permet aussi de vous connecter sans badge (nom, prénom et code).'
-    : `Badge ${matricule} : saisissez votre code PIN.`;
+    ? 'Choisissez votre code d\'au moins 6 chiffres. Il permet aussi de vous connecter sans carte (nom, prénom et code).'
+    : `Carte ${matricule} : saisissez votre code PIN.`;
   $('#pin-input').value = '';
   $('#pin-input').placeholder = setup ? '6 chiffres ou plus' : 'Code PIN';
   $('#pin-confirm').value = '';
@@ -620,7 +620,7 @@ async function login(matricule, key, extra = {}) {
       askDialog({ title: "Carte d'invité déjà utilisée", text: e.message, choices: [{ label: 'OK', value: true, cls: 'primary' }], cancel: '' });
       return;
     }
-    showInfo('bad', 'Badge refusé', e.message);
+    showInfo('bad', 'Carte refusée', e.message);
   }
 }
 
@@ -738,7 +738,6 @@ function loggedIn(user) {
   activityAt = 0;
   noteActivity(); // web partage : l'heure d'inactivite part de la connexion
   state.user = user;
-  state.guest = null; // connecte : plus invite
   rememberLoginMethod(user); // passkey ? essayee d'abord a la prochaine connexion (web/app/passkey.js)
   rememberScanBubble();
   state.lots = null;

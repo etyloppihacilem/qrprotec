@@ -644,7 +644,7 @@ function renderDebugPage() {
   if (debug.built === built && view.childElementCount) return;
   debug.built = built;
   if (!isAdmin()) {
-    view.replaceChildren(el('p', {}, 'Réservé aux administrateurs : scannez votre badge.'));
+    view.replaceChildren(el('p', {}, 'Réservé aux administrateurs : scannez votre carte de connexion.'));
     return;
   }
   const cards = debug.tab === 'cards';

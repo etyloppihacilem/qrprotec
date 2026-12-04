@@ -29,7 +29,7 @@ function requireLogin(reason, action) {
   $('#login-needed-badge').onclick = () => {
     dialog.close();
     if (inHome() || ficheOpen()) openReader('', action);
-    else { pendingAfterLogin = ''; setLoginAction(action); startCamera(); toast(`Scannez votre badge pour ${reason}.`); }
+    else { pendingAfterLogin = ''; setLoginAction(action); startCamera(); toast(`Scannez votre carte de connexion pour ${reason}.`); }
   };
   $('#login-needed-name').onclick = () => {
     dialog.close();

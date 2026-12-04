@@ -592,7 +592,7 @@ function eventGroup(parts, group, first) {
 
 // Gestion de la TECH : page de l'accueil (roles gestion et admin) : à faire, état des stocks, prévisions
 function stockParts(view) {
-  if (!canSeeStock()) return [el('p', {}, 'Réservé aux rôles gestion et admin : scannez votre badge.')];
+  if (!canSeeStock()) return [el('p', {}, 'Réservé aux rôles gestion et admin : scannez votre carte de connexion.')];
   const forecastMode = view === 'forecast';
   const choose = (next) => () => { state.homeView = next; renderStock(); };
   const toggle = el('div', { class: 'segmented', role: 'group', 'aria-label': 'Vue' },

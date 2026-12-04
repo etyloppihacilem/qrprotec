@@ -20,20 +20,19 @@ function openGate(after = '', action = null) {
 }
 
 function showGate(after) {
-  // vérif : la connexion est conseillee, pas imposee (secouriste d'une autre antenne sans compte, supervise par un
-  // secouriste connecte) ; il peut continuer en invite
+  // vérif : la connexion sera exigee pour valider (plus d'invite qui se declare lui-meme, Hippolyte 2026-12-04)
   const verif = after === 'verif' || (!inHome() && !ficheOpen());
   $('#login-gate-text').textContent = verif ? 'Connectez-vous pour que votre vérif soit à votre nom.' : 'Connectez-vous pour continuer.';
-  $('#login-gate-later').textContent = verif ? 'Continuer sans compte (invité)' : 'Annuler';
+  $('#login-gate-later').textContent = 'Annuler';
   document.body.classList.add('login-gate');
   $('#login-gate').hidden = false;
   placeGateCamera();
-  $('#scan-hint').textContent = 'Scannez votre carte';
+  $('#scan-hint').textContent = 'Scannez votre carte de connexion';
   startCamera();
   if (inHome()) renderHomePage();
 }
 
-// done : connexion reussie (sinon fermee par « Continuer sans compte (invité) » ou « Annuler »)
+// done : connexion reussie (sinon fermee par « Annuler »)
 function closeGate(done = false) {
   if (!gateOpen()) return;
   document.body.classList.remove('login-gate');
@@ -127,11 +126,11 @@ document.querySelectorAll('.tile').forEach((tile) => tile.addEventListener('clic
   const page = tile.dataset.go;
   if (page === 'scan') { enterScanner(); return; }
   if (page === 'verif') { enterScanner(true, true, true); return; }
-  if (page === 'live' && !state.user) { openReader('live'); toast('Scannez votre badge pour suivre les vérifs.'); return; }
-  if (page === 'stock' && !state.user) { openReader('stock'); toast('Scannez votre badge pour voir les stocks.'); return; }
-  if (page === 'reports' && !state.user) { openReader('reports'); toast('Scannez votre badge pour suivre les signalements.'); return; }
+  if (page === 'live' && !state.user) { openReader('live'); toast('Scannez votre carte de connexion pour suivre les vérifs.'); return; }
+  if (page === 'stock' && !state.user) { openReader('stock'); toast('Scannez votre carte de connexion pour voir les stocks.'); return; }
+  if (page === 'reports' && !state.user) { openReader('reports'); toast('Scannez votre carte de connexion pour suivre les signalements.'); return; }
   if (page === 'depart') { depart.id = ''; depart.data = null; depart.form = null; }
-  if (page === 'depart' && !state.user) { openReader('depart'); toast('Scannez votre badge pour voir les départs.'); return; }
+  if (page === 'depart' && !state.user) { openReader('depart'); toast('Scannez votre carte de connexion pour voir les départs.'); return; }
   if (page === 'stock' && !canSeeStock()) { toast("La gestion de la TECH est réservée aux rôles gestion et admin.", true); return; }
   showHome(page);
 }));

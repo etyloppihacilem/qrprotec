@@ -71,10 +71,8 @@ function closeWelcome() {
 
 // Fin de l'ecran (connecte) : passkey notee comme proposee, quelle que soit la reponse
 function finishWelcome() {
-  const skipped = welcome.skipped;
   closeWelcome();
   if (state.user) setWebPrefs({ passkey_offered: true }).catch(() => {});
-  if (skipped) toast('Vous pourrez créer une passkey plus tard dans ⚙ Réglages.');
 }
 
 function nextWelcomeStep() {
@@ -124,8 +122,7 @@ function welcomePasskeyStep() {
     el('h2', { id: 'welcome-title' }, 'Connectez-vous plus vite, sans carte'),
     el('p', {}, 'Créez une passkey sur ce téléphone : la prochaine fois, votre empreinte, votre visage ou le code de '
       + 'votre téléphone suffiront.'),
-    el('p', { class: 'hint' }, 'Sur le web, la connexion par nom et code PIN ne marchera plus pour vous (au poste, si). '
-      + 'Votre carte reste valable. Le TECH peut supprimer la passkey si vous changez de téléphone.'),
+    el('p', { class: 'hint' }, 'Votre carte reste valable. Si vous changez de téléphone, le TECH peut supprimer la passkey.'),
     el('div', { class: 'welcome-buttons' },
       el('button', { type: 'button', class: 'primary', id: 'welcome-create', disabled: welcome.busy || null,
         onclick: welcomeCreatePasskey }, icon('key'), welcome.busy ? 'Création…' : 'Créer une passkey'),

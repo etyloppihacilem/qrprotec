@@ -165,7 +165,7 @@ function renderDashboard() {
   const view = $('#home-dashboard');
   if (!view) return;
   if (!canSeeStock()) {
-    view.replaceChildren(el('p', {}, 'Réservé aux rôles gestion et admin : scannez votre badge.'));
+    view.replaceChildren(el('p', {}, 'Réservé aux rôles gestion et admin : scannez votre carte de connexion.'));
     return;
   }
   const data = dash.data;

@@ -169,10 +169,10 @@ function renderPasskeySettings() {
   } else if (rows == null) {
     parts.push(el('p', { class: 'hint' }, 'Chargement…'));
   } else if (!rows.length) {
-    parts.push(el('p', { class: 'hint' }, 'Connectez-vous avec l\'empreinte, le visage ou le code de votre téléphone. '
-      + 'Avec une passkey, la connexion par nom et code PIN ne marche plus pour vous sur le web (au poste, si) ; votre carte, si.'));
+    parts.push(el('p', { class: 'hint' }, 'Connectez-vous avec l\'empreinte, le visage ou le code de votre téléphone, '
+      + 'sans sortir votre carte.'));
   } else {
-    parts.push(el('p', { class: 'hint' }, 'Sur le web, connexion par nom et code PIN désactivée : passkey ou carte. Au poste, le nom et le code marchent toujours.'));
+    parts.push(el('p', { class: 'hint' }, 'Vous vous connectez avec votre téléphone (empreinte, visage ou code) ou avec votre carte.'));
     rows.forEach((row) => parts.push(el('div', { class: 'passkey-row' },
       el('div', {}, el('b', {}, row.device || 'Passkey'),
         el('div', { class: 'hint' }, `Créée ${fmtDateTime(row.created, { on: true })}`

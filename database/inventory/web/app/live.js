@@ -41,7 +41,7 @@ const live = (() => {
   }
 
   const who = () => (state.user ? { user: credentials() }
-    : declared() ? { name: state.declaredName } : state.guest !== null ? { guest: true, name: state.guest } : {});
+    : declared() ? { name: state.declaredName } : {});
 
   function send(message) {
     if (socket && socket.readyState === WebSocket.OPEN) socket.send(typeof message === 'string' ? message : JSON.stringify(message));
@@ -304,7 +304,7 @@ function teamReport(report) {
 
 // Rejoindre une vérif en cours (page de suivi) : ses scans et ses lots arrivent par la connexion
 async function joinLiveVerif(row) {
-  if (!state.user) { openReader('live'); toast('Scannez votre badge pour rejoindre une vérif.'); return; }
+  if (!state.user) { openReader('live'); toast('Scannez votre carte de connexion pour rejoindre une vérif.'); return; }
   const lotId = row.lot && row.lot.id;
   if (state.scanned.length && state.lotId !== lotId
     && !await confirmDialog('Rejoindre cette vérif ?', 'Les items que vous avez déjà scannés sur un autre lot sont oubliés.', 'Rejoindre')) return;
@@ -336,7 +336,7 @@ function renderTeam() {
     parts.push(el('span', {}, `👥 Vérif à ${team.participants.length} :`),
       ...team.participants.map((row) => el('span', { class: (row.me ? 'who' : '') + (row.connected ? '' : ' off'),
         title: row.connected ? (row.validated ? 'A validé sa partie' : 'Connecté') : 'Déconnecté' },
-      (row.me ? 'vous' : row.who || 'Invité') + (row.validated ? ' ✔' : ''))),
+      (row.me ? 'vous' : row.who || 'Non connecté') + (row.validated ? ' ✔' : ''))),
       el('button', { type: 'button', class: 'text-link', onclick: async () => {
         if (!await confirmDialog('Quitter la vérif commune ?', 'Vous continuez seul, avec vos propres scans.', 'Quitter')) return;
         state.waitingTeam = false;
@@ -349,7 +349,7 @@ function renderTeam() {
     const other = team.nearby[0];
     parts.push(el('span', {}, `👥 ${other.who || 'Quelqu\'un'} vérifie aussi ${other.lot ? other.lot.name : 'ce lot'}.`),
       el('button', { type: 'button', onclick: async () => {
-        if (!state.user) { toast('Scannez votre badge pour rejoindre sa vérif.', true); return; }
+        if (!state.user) { toast('Scannez votre carte de connexion pour rejoindre sa vérif.', true); return; }
         if (!await confirmDialog(`Rejoindre la vérif de ${other.who || 'cette personne'} ?`, "Vos scans s'ajoutent à la sienne.", 'Rejoindre')) return;
         state.waitingTeam = false;
         state.askPlace = !state.scanned.length;
@@ -582,7 +582,7 @@ function liveCard(row) {
     // → son nom, pas « Stock »
     el('div', { class: 'name' }, '📦 ', done && (done.names || []).length ? done.names.join(', ')
       : [verifs.length ? lot.name : lotLink(lot), row.lots.length ? ' + ' + row.lots.join(', ') : '']),
-    el('div', { class: 'sub' }, (people.length > 1 ? '👥 ' : '') + people.map((person) => (person.who || 'Invité')
+    el('div', { class: 'sub' }, (people.length > 1 ? '👥 ' : '') + people.map((person) => (person.who || 'Non connecté')
       + (person.who && !person.verified && !/invité/i.test(person.who) ? ' (nom déclaré)' : '') + (people.length > 1 && !done && person.validated ? ' ✔' : '')
       + (people.length > 1 && !done && !person.connected ? ' (déconnecté)' : '')
       + (!done && person.level && person.level.id !== lot.id ? ` 📍 ${person.level.name}` : '')).join(', ')
@@ -620,7 +620,7 @@ function renderLive() {
   if (!view || state.homePage !== 'live') return;
   if (!state.user) {
     view.replaceChildren(
-      el('p', {}, 'Scannez votre badge pour suivre les vérifs en direct et voir les dernières vérifs.'),
+      el('p', {}, 'Scannez votre carte de connexion pour suivre les vérifs en direct et voir les dernières vérifs.'),
       el('button', { type: 'button', class: 'primary', onclick: () => openReader('live') }, 'Se connecter'));
     return;
   }

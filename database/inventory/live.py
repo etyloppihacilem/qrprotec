@@ -370,7 +370,7 @@ class LiveSession:
 
     @property
     def who(self) -> str:
-        return ', '.join(row['who'] or 'Invité' for row in self.people())
+        return ', '.join(row['who'] or 'Non connecté' for row in self.people())
 
     def public(self) -> dict[str, Any]:
         state = self.state or {}
@@ -551,6 +551,7 @@ class LiveHub:
         submits = []
         unattended = []
         closed = []
+        pruned: list[LiveSession] = []
         with self.lock:
             for session in self.sessions.values():
                 if not session.connected:
@@ -566,13 +567,15 @@ class LiveHub:
                     else:
                         expired.append(session.id)
                     continue
+                if self._prune(session, now):
+                    pruned.append(session)
                 participant = self._submitter(session, now)
                 if participant is not None:
                     session.submitting = participant.id
                     submits.append((participant.socket, {'type': 'submit', 'partial': participant.partial}))
         for session_id in expired:
             self.remove(session_id)
-        for session in closed:
+        for session in pruned + closed:
             self._changed(session)
         for session in unattended:
             if not self.save_unattended(session):
@@ -734,6 +737,28 @@ class LiveHub:
         return next((session for session in self.sessions.values()
                      if session.participants.get(participant.id) is participant), None)
 
+    @staticmethod
+    def _idle(participant: Participant, now: float) -> bool:
+        """Participant parti sans rien laisser : deconnecte depuis GRACE, aucun scan, rien valide."""
+        return (participant.socket is None and not participant.entries and not participant.validated
+                and now - participant.lost >= GRACE)
+
+    @staticmethod
+    def _abandoned(session: LiveSession) -> bool:
+        """Verif dont tous les telephones sont partis sans scanner ni valider quoi que ce soit."""
+        return (not session.connected and not session.steps
+                and not any(p.entries or p.validated for p in session.participants.values()))
+
+    def _prune(self, session: LiveSession, now: float) -> bool:
+        """Retire d'une verif commune les participants partis sans rien laisser (appele sous self.lock). Le dernier
+        participant reste toujours. True si quelqu'un a ete retire."""
+        idle = [pid for pid, p in session.participants.items() if self._idle(p, now)]
+        if len(idle) >= len(session.participants):
+            idle = idle[:-1]
+        for pid in idle:
+            session.participants.pop(pid, None)
+        return bool(idle)
+
     def _merge(self, session: LiveSession) -> LiveSession | None:
         """Une verif est deja en cours sur le meme lot global (meme lot, ou un autre sous-lot du meme lot) : les
         verifs sont fusionnees dans la plus ancienne, une verif commune de tous leurs lots. Les participants des autres
@@ -742,9 +767,12 @@ class LiveHub:
             root = (session.state or {}).get('root')
             if not root or session.done or session.solo or session.saving or self.sessions.get(session.id) is not session:
                 return None
+            now = time.monotonic()
+            # verif abandonnee sans rien dedans (etiquette scannee puis telephone ferme) : on ne la rejoint pas, ses
+            # telephones deconnectes s'afficheraient comme des participants fantomes (« Vérif commune avec Invité »)
             group = [session] + [other for other in self.sessions.values()
                                  if other is not session and not other.done and not other.solo and not other.saving
-                                 and other.state and other.state['root'] == root]
+                                 and other.state and other.state['root'] == root and not self._abandoned(other)]
             if len(group) < 2:
                 return None
             group.sort(key=lambda other: other.started)
@@ -766,10 +794,11 @@ class LiveHub:
                 self.sessions.pop(other.id, None)
             if not moving:
                 return None
+            self._prune(target, now)
             removed = [other.id for other in group[1:] if other.id not in self.sessions]
             target.updated = timezone.now()
             hellos = [(p.socket, {'type': 'hello', 'id': target.id, 'pid': p.id, 'token': p.token, 'merged': True,
-                                  'who': ', '.join(o.who or 'Invité' for o in target.participants.values()
+                                  'who': ', '.join(o.who or 'Non connecté' for o in target.participants.values()
                                                    if o not in moving)})
                       for p in moving if p.socket is not None]
         for websocket, message in hellos:
