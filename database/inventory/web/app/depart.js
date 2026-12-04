@@ -711,9 +711,9 @@ function renderDepartPage(force = false) {
   if (!state.user) {
     parts = [
       el('p', { class: 'hint' }, 'Connectez-vous pour voir les départs en cours ou en créer un.'),
-      el('button', { type: 'button', class: 'primary', onclick: () => openReader('depart') }, 'Scanner mon badge'),
+      el('button', { type: 'button', class: 'primary', onclick: () => openReader('depart') }, 'Scanner ma carte de connexion'),
       el('button', { type: 'button', class: 'secondary list-gap', onclick: () => { pendingAfterLogin = 'depart'; loginAction = null; openNameLogin(); } },
-        'Sans badge : nom et code PIN'),
+        'Sans carte : nom et code PIN'),
     ];
   } else if (depart.form) parts = departForm();
   else if (depart.id) parts = departDetail();

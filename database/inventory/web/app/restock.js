@@ -122,7 +122,7 @@ function sendRestock(message) {
 
 function toggleShopping(type) {
   if (state.restockChecked[type]) delete state.restockChecked[type];
-  else state.restockChecked[type] = state.user ? state.user.prenom : state.declaredName || state.guest || 'moi';
+  else state.restockChecked[type] = state.user ? state.user.prenom : state.declaredName || 'moi';
   sendRestock({ check: type, on: !!state.restockChecked[type] });
   save();
   render();

@@ -71,7 +71,7 @@ async function openPinReset() {
   if (!request) return;
   if (!isAdmin()) {
     feedback.info();
-    showInfo('warn', "Déblocage d'un code PIN", 'Scannez votre badge administrateur pour continuer.');
+    showInfo('warn', "Déblocage d'un code PIN", 'Scannez votre carte de connexion administrateur pour continuer.');
     return;
   }
   const body = { user: badge(), matricule: request.matricule, token: request.token };
@@ -84,7 +84,7 @@ async function openPinReset() {
       state.user = null;
       save();
       render();
-      showInfo('warn', "Déblocage d'un code PIN", 'Session expirée : scannez à nouveau votre badge administrateur.');
+      showInfo('warn', "Déblocage d'un code PIN", 'Session expirée : scannez à nouveau votre carte de connexion administrateur.');
       return;
     }
     endPinReset();
@@ -106,8 +106,8 @@ async function openPinReset() {
       info.contact ? fact('Admin à contacter', info.contact) : [],
       info.active ? [] : fact('Compte', 'désactivé')),
     el('p', { class: 'hint' }, "Vérifiez que la demande vient bien de cette personne. Après réinitialisation, elle "
-      + 'choisira un nouveau PIN à sa prochaine connexion avec son badge. Si le badge a pu être perdu ou volé, '
-      + 'renouvelez plutôt le badge depuis le poste.'));
+      + 'choisira un nouveau PIN à sa prochaine connexion avec sa carte. Si la carte a pu être perdu ou volé, '
+      + 'renouvelez plutôt la carte depuis le poste.'));
   $('#pin-reset-error').textContent = '';
   const confirmButton = $('#pin-reset-confirm');
   confirmButton.disabled = false;

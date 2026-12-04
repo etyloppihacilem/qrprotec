@@ -14,7 +14,7 @@ function blockers(needItems = true) {
     const lot = labelMissing();
     missing.push(`scannez l'étiquette ${labelTarget(lot)}`);
   }
-  if (!hasIdentity()) missing.push(state.declaredAllowed ? 'scannez votre badge ou indiquez votre nom' : 'scannez votre badge');
+  if (!hasIdentity()) missing.push(state.declaredAllowed ? 'scannez votre carte de connexion ou indiquez votre nom' : 'scannez votre carte de connexion');
   if (needItems && !scannedIids().size) missing.push('scannez au moins un item');
   return missing;
 }
@@ -84,7 +84,7 @@ $('#verif-help-sound').addEventListener('click', () => {
 // scannes sont ajoutes a leur lot comme un reassort)
 // Sans badge, si le serveur l'autorise : le nom est demande une fois et garde sur ce navigateur
 async function askDeclaredName() {
-  const name = ((await promptDialog({ title: 'Sans badge', text: 'Indiquez votre nom (prénom et nom).',
+  const name = ((await promptDialog({ title: 'Sans carte', text: 'Indiquez votre nom (prénom et nom).',
     value: state.declaredName, placeholder: 'Prénom Nom', maxlength: 30 })) || '').trim();
   if (!name) return false;
   state.declaredName = name.slice(0, 30);
@@ -92,23 +92,10 @@ async function askDeclaredName() {
   return true;
 }
 
-// Valider une vérif : à plusieurs, sans compte, on est invite (prenom facultatif, « Invité » sinon), a condition
-// qu'un secouriste connecte participe (exige par le serveur, views.team_identity)
+// Valider une vérif : plus d'invite qui se declare lui-meme (Hippolyte, 2026-12-04). Sans compte, la connexion
+// (ou le nom declare si le serveur l'autorise) est demandee comme pour une vérif seule.
 async function ensureVerifIdentity() {
-  if (state.user || !live.inTeam()) return ensureIdentity();
-  if (!live.others().some((row) => row.verified)) {
-    feedback.warn();
-    toast('Il faut au moins un secouriste connecté pour valider une vérif à plusieurs : scannez votre badge.', true);
-    return false;
-  }
-  if (declared() || state.guest !== null) return true;
-  const name = await promptDialog({ title: "Vous n'êtes pas connecté",
-    text: 'Votre prénom (facultatif) : il sera noté sur la vérif comme invité.', placeholder: 'Prénom', maxlength: 20 });
-  if (name === null) return false;
-  state.guest = name.trim().slice(0, 20);
-  live.identity();
-  render();
-  return true;
+  return ensureIdentity();
 }
 
 async function ensureIdentity() {
@@ -526,7 +513,7 @@ async function takeOut() {
   if (!await ensureIdentity()) return;
   const iids = [...scannedIids()];
   const missing = [];
-  if (!hasIdentity()) missing.push(state.declaredAllowed ? 'scannez votre badge ou indiquez votre nom' : 'scannez votre badge');
+  if (!hasIdentity()) missing.push(state.declaredAllowed ? 'scannez votre carte de connexion ou indiquez votre nom' : 'scannez votre carte de connexion');
   if (!iids.length) missing.push('scannez au moins un item');
   if (missing.length) { feedback.warn(); toast('Pour sortir : ' + missing.join(', ') + '.', true); return; }
   if (!await confirmDialog(`Sortir ${nb(iids.length, 'item')} du stock ?`, 'Sans lot. '
@@ -740,7 +727,7 @@ $('#user-chip').addEventListener('click', async () => {
   if (state.user) {
     if (await confirmDialog(`Déconnecter ${state.user.prenom} ?`, '', 'Se déconnecter')) logout();
   } else if (declared()) {
-    if (await confirmDialog(`Oublier le nom « ${state.declaredName} » ?`, 'Scannez votre badge pour vous identifier.', 'Oublier')) {
+    if (await confirmDialog(`Oublier le nom « ${state.declaredName} » ?`, 'Scannez votre carte de connexion pour vous identifier.', 'Oublier')) {
       state.declaredName = '';
       save(); render();
     }

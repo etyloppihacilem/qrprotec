@@ -129,7 +129,7 @@ function funCard(award) {
 function renderFunStats() {
   const view = $('#home-stats');
   if (!canSeeStock()) {
-    view.replaceChildren(el('p', {}, 'Réservé aux rôles gestion et admin : scannez votre badge.'));
+    view.replaceChildren(el('p', {}, 'Réservé aux rôles gestion et admin : scannez votre carte de connexion.'));
     return;
   }
   const data = fun.data;

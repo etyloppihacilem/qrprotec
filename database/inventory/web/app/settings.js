@@ -202,10 +202,10 @@ function renderPinSettings() {
   const parts = [el('h3', {}, 'Code PIN')];
   const atLogin = !!user.pin_at_login;
   parts.push(el('p', { class: 'hint' }, !hasPin
-    ? 'Pas de code PIN : le badge suffit pour vous connecter. Un code vous permet de vous connecter sans badge '
-      + '(Nom + PIN), et peut être demandé après le badge.'
-    : atLogin ? 'Votre code PIN est demandé après le badge, et permet de vous connecter sans badge (Nom + PIN).'
-      : 'Votre code PIN sert seulement à vous connecter sans badge (Nom + PIN) : le badge suffit.'));
+    ? 'Pas de code PIN : la carte suffit pour vous connecter. Un code vous permet de vous connecter sans carte '
+      + '(Nom + PIN), et peut être demandé après la carte.'
+    : atLogin ? 'Votre code PIN est demandé après la carte, et permet de vous connecter sans carte (Nom + PIN).'
+      : 'Votre code PIN sert seulement à vous connecter sans carte (Nom + PIN) : la carte suffit.'));
   // « Demander a chaque connexion » : changee tout de suite avec un PIN, envoyee avec le PIN choisi sinon (cochee
   // par defaut quand le code est obligatoire), imposee pour un admin
   const askInput = el('input', { type: 'checkbox', id: 'settings-pin-at-login' });
@@ -215,7 +215,7 @@ function renderPinSettings() {
   parts.push(el('label', { class: 'settings-check' }, askInput, el('span', {}, 'Demander à chaque connexion', el('br'),
     el('small', { class: 'hint' }, user.pin_at_login_locked ? (user.role === 'admin'
       ? 'Toujours demandé pour les administrateurs.' : 'Toujours demandé : le TECH l\'a rendu obligatoire.')
-      : 'Décochée : le code ne sert qu\'à vous connecter sans badge.'))));
+      : 'Décochée : le code ne sert qu\'à vous connecter sans carte.'))));
   if (hasPin) parts.push(pinInput('settings-pin-current', 'PIN actuel'));
   parts.push(pinInput('settings-pin-new', hasPin ? 'Nouveau PIN (6 chiffres ou plus)' : 'PIN (6 chiffres ou plus)'));
   parts.push(pinInput('settings-pin-confirm', 'Confirmez le PIN'));
@@ -307,7 +307,7 @@ async function savePinAtLogin(input) {
   try {
     keepPinFields(await api('me/pin/', { user: badge(), pin_at_login: value }));
     save();
-    toast(value ? 'Code PIN demandé à chaque connexion.' : 'Code PIN demandé seulement pour la connexion sans badge.');
+    toast(value ? 'Code PIN demandé à chaque connexion.' : 'Code PIN demandé seulement pour la connexion sans carte.');
     renderPinSettings();
   } catch (e) {
     feedback.bad();
@@ -327,8 +327,8 @@ async function savePin(disable) {
   if (user.has_pin && !current) { error('Saisissez votre PIN actuel.'); return; }
   if (disable) {
     const card = user.device ? ['card', 'card_pin'].includes(user.device.method) : !!user.key;
-    const warning = card ? '' : ' Sans PIN, vous ne pourrez plus vous connecter sans badge.';
-    if (!await confirmDialog('Supprimer votre code PIN ?', 'Le badge suffira pour vous connecter.' + warning, 'Supprimer', 'danger')) return;
+    const warning = card ? '' : ' Sans PIN, vous ne pourrez plus vous connecter sans carte.';
+    if (!await confirmDialog('Supprimer votre code PIN ?', 'La carte suffira pour vous connecter.' + warning, 'Supprimer', 'danger')) return;
   } else {
     if (!NEW_PIN_RE.test(pin)) { error(NEW_PIN_ERROR); return; }
     if (pin !== value('#settings-pin-confirm')) { error('Les deux PIN sont différents.'); return; }
