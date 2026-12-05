@@ -145,8 +145,9 @@ L'adresse du site (ou le scan de votre carte avec l'appareil photo) ouvre la **p
   fenêtre s'ouvre quand vous validez une vérif sans être connecté : il faut une carte de connexion (ou
   son nom et son code), on ne participe plus sans compte.
 - **Vérifier un sac**, pour tout le monde : la caméra s'ouvre, « Scannez l'étiquette du sac à vérifier »,
-  et la vérif de ce sac commence. Un lot scellé intact ouvre sa fiche : on ne le vérifie jamais tant que
-  son scellé n'a pas été ouvert.
+  et la fiche du sac s'ouvre : son état dit s'il faut le vérifier (« Une vérif est nécessaire »). **Faire
+  la vérif** la lance, avec la connexion et l'explication. Un lot scellé intact n'a pas de bouton de
+  vérif : on ne le vérifie jamais tant que son scellé n'a pas été ouvert.
 - **Scanner** (gestion et admin seulement) : l'écran de scan universel, caméra prête (fiche d'un item ou
   d'un lot, vérif, réassort…). Le bouton 🏠 y ramène à l'accueil.
 - **Suivi des vérifs** : les vérifs **en cours, en direct** (lot, qui vérifie, items scannés,
