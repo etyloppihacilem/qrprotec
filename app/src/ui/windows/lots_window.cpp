@@ -707,7 +707,8 @@ class LotsWindow final : public AppWindow {
       // vérif en cours ailleurs (web) : plus de reassort, la vérif s'en charge
       const std::string who = app.verif_elsewhere(details_);
       if (!who.empty())
-        ImGui::TextColored(colors::blue, "▶ Vérif en cours (%s) : le réassort se fera pendant la vérif.", who.c_str());
+        ImGui::TextColored(colors::blue, "▶ Vérif en cours (%s)%s", who.c_str(),
+                           restock_total() > 0 ? " : le matériel noté sera remis pendant cette vérif." : ".");
       draw_restock_notes(app, who.empty());
       const std::size_t sub_lots = details_["descendants"].size();
       const std::string with     = sub_lots == 1 ? " avec son sous-lot"
@@ -716,8 +717,9 @@ class LotsWindow final : public AppWindow {
         ImGui::TextColored(colors::orange, "Lot archivé : il n'apparaît plus dans les listes et ne se vérifie plus "
                                            "(onglet Modifier le lot pour le désarchiver).");
       } else if (details_["is_sealed"].boolean()) {
-        if (button(("Lancer une vérif" + with + " (brise le scellé)").c_str(), ImVec2(-1, 0)))
-          app.start_verif(details_["id"].str(), "", app.lot_label_scanned(details_["id"].str()));
+        // scelle intact : on ne le verifie jamais (Hippolyte, 2026-12-04)
+        ImGui::TextWrapped("Scellé : on ne le vérifie pas tant que le scellé est intact. Pour l'utiliser, ouvrez-le et "
+                           "scannez l'étiquette d'ouverture rangée à l'intérieur.");
       } else if (restock_total() > 0 && who.empty() && !details_["storage"].boolean()) {
         // reassort note en poste : « Lancer une vérif » coupe en deux, « Faire le réassort » a cote
         const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;

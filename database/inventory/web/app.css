@@ -69,6 +69,7 @@ dl.facts dd { margin: 0; }
 .error { color: #ffb4b4; }
 .danger-text { color: var(--red); background: transparent; }
 .danger { background: var(--red); color: #fff; font-weight: 600; }
+.reported-item .report-todo { margin-top: 4px; font-weight: 600; }
 #reported .reported-item, .fiche-reports .reported-item { border: 1px solid var(--orange-line); border-radius: 6px; background: var(--orange-bg);
   padding: 6px 10px; margin: 8px 0; }
 #reported .reported-item.bad, .fiche-reports .reported-item.bad { border-color: var(--red-line); }

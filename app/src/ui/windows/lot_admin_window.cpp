@@ -1073,7 +1073,11 @@ class LotAdminWindow final : public AppWindow {
 
       // actions de tous les jours, toujours au meme endroit
       if (active) {
-        if (primary_button(lot_["is_sealed"].boolean() ? "Lancer une vérif (brise le scellé)" : "Lancer une vérif"))
+        // scelle intact : on ne le verifie jamais (Hippolyte, 2026-12-04)
+        if (lot_["is_sealed"].boolean())
+          ImGui::TextWrapped("Scellé : on ne le vérifie pas tant que le scellé est intact (étiquette d'ouverture "
+                             "pour l'ouvrir).");
+        else if (primary_button("Lancer une vérif"))
           app.start_verif(selected_lot_, "", app.lot_label_scanned(selected_lot_)); // l'etiquette du lot reste a scanner
       } else {
         ImGui::TextColored(colors::orange, "Lot archivé : il n'apparaît plus dans les listes et ne se vérifie plus.");

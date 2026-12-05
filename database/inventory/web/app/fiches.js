@@ -308,7 +308,8 @@ function renderLotFiche(body, lot) {
   // etiquette du scelle scannee : le lot reste ferme, pas de vérif a lancer tant qu'il est scelle (etiquette d'un
   // ancien scelle comprise : un scelle plus recent a ete pose depuis)
   const sealIntact = !!fiche.seal && lot.seal_check === 'valid';
-  const noVerif = !!fiche.seal && lot.is_sealed;
+  // lot scelle (scelle intact) : on ne le verifie jamais (Hippolyte, 2026-12-04), quelle que soit l'etiquette scannee
+  const noVerif = !!lot.is_sealed;
   if (noVerif && !current) launch.hidden = true;
   // depart et lot utilise sous le bouton de la vérif, en bas de l'ecran : il remonte et se voit mieux
   const more = $('#fiche-more');
@@ -345,8 +346,9 @@ function renderLotFiche(body, lot) {
     reportButton({ lot: lot.id, lotName: lot.name, label: lot.name }),
     current ? el('p', {}, `▶ Vérif en cours sur ce téléphone : ${nb(state.scanned.length, 'scan')}.`) : '',
     ...ficheRestockParts(lot, current),
-    lot.is_sealed && !sealIntact && full ? el('p', {}, `🔒 Scellé${lot.seal_number ? ' n°' + lot.seal_number : ''}`
-      + ' : pas de vérif nécessaire tant que le scellé est intact.') : '',
+    lot.is_sealed && !sealIntact ? el('p', { class: 'seal-no-verif' }, `🔒 Scellé${full && lot.seal_number ? ' n°' + lot.seal_number : ''}`
+      + " : on ne le vérifie pas tant que le scellé est intact. Pour l'utiliser, ouvrez-le et scannez l'étiquette"
+      + " d'ouverture rangée à l'intérieur.") : '',
     // credit de confiance du reassort (reglage du serveur decoche) : reassorts sans vérif encore possibles
     !full || !lot.restock_credit || lot.verif_recommended ? '' : el('p', { class: 'hint' },
       `Réassort sans vérif complète : encore ${nb(lot.restock_credit.outings_left, 'sortie')} et `
@@ -1144,9 +1146,13 @@ function reportsBlock(entries) {
   if (!entries.length) return '';
   const sorted = [...entries].sort((a, b) => Number(a.report.usable) - Number(b.report.usable));
   return el('div', { class: 'fiche-reports' }, el('h3', {}, entries.length > 1 ? 'Signalements en cours' : 'Signalement en cours'),
-    ...sorted.map(({ report, where }) => el('div', { class: 'reported-item' + (report.usable ? '' : ' bad') },
-      el('b', {}, report.usable ? '⚠ Problème signalé, toujours utilisable' : '✘ Non utilisable : signalé'),
+    ...sorted.map(({ report, where, name, item }) => el('div', { class: 'reported-item' + (report.usable ? '' : ' bad') },
+      // ce qui est inutilisable, dit dans le titre (la compresse, pas le sac), et quoi faire
+      el('b', {}, report.usable ? (name ? `⚠ ${name} : problème signalé, toujours utilisable` : '⚠ Problème signalé, toujours utilisable')
+        : name ? `✘ ${name} inutilisable : à remplacer` : '✘ Non utilisable : signalé'),
       where ? el('div', {}, where) : '',
+      !report.usable && item ? el('div', { class: 'report-todo' },
+        'Remplacez-le par un neuf : faites la vérif en scannant le neuf, et sortez celui-ci du lot.') : '',
       el('div', { class: 'sub' }, `${report.status_label} · signalé par ${report.by} ${fmtOn(report.created, { long: true })}`),
       report.comment ? el('p', { class: 'comment' }, '« ' + report.comment + ' »') : el('p', { class: 'sub' }, 'Sans commentaire.'),
       ...repliesBlock(report))));
@@ -1171,14 +1177,15 @@ function lotReportsBlock(lot) {
       if (seen.has(report.id)) continue;
       seen.add(report.id);
       const what = report.type_name ? `${report.type_name} (${sub.name})` : sub.id === lot.id ? '' : sub.name;
-      entries.push({ report, where: what ? el('span', {}, 'Concerne : ', sub.id === lot.id ? what : ficheLink('lot', sub.id, what)) : '' });
+      entries.push({ report, name: report.type_name || (sub.id === lot.id ? '' : sub.name),
+        where: what ? el('span', {}, 'Concerne : ', sub.id === lot.id ? what : ficheLink('lot', sub.id, what)) : '' });
     }
     for (const item of sub.items || []) {
       for (const report of item.reports || []) {
         if (seen.has(report.id)) continue;
         seen.add(report.id);
         const what = withId(item.type_name, item.iid);
-        entries.push({ report, where: el('span', {}, 'Concerne : ', ficheLink('item', item.iid, what),
+        entries.push({ report, name: item.type_name, item: true, where: el('span', {}, 'Concerne : ', ficheLink('item', item.iid, what),
           sub.id === lot.id ? '' : ` (${sub.name})`) });
       }
     }
