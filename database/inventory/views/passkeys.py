@@ -93,7 +93,7 @@ def passkey_user(request: Request, credential: Any) -> Secouristes:
         reserve_login_attempt(login_address_key(request))
         refuse(request, 'connexion', exc, user.matricule)
         raise ApiError(PASSKEY_LOGIN_ERROR, status.HTTP_403_FORBIDDEN)
-    if user.guest or not user.badge_valid():
+    if user.guest or not user.access_valid():
         raise ApiError("Compte désactivé ou badge expiré : voyez le TECH", status.HTTP_403_FORBIDDEN)
     if user.pin_blocked is not None:
         raise pin_blocked_error(user)
@@ -244,7 +244,7 @@ def poste_browser_start(request: Request) -> Response:
     matricule = str(request.data.get('matricule') or '')[:16]
     if matricule and cache.add(f'{POSTE_BROWSER_CACHE}notified.{matricule}', 1, POSTE_BROWSER_NOTIFY_EVERY):
         user = Secouristes.objects.filter(matricule=matricule, guest=False).first()
-        if user is not None and user.badge_valid() and user.passkeys.exists():
+        if user is not None and user.access_valid() and user.passkeys.exists():
             notified = webpush.notify_login_request(user, request_id, code, poste)
     return Response({'request': request_id, 'poll': poll, 'code': code, 'seconds': POSTE_BROWSER_MAX_AGE,
                      'url': ser.public_url('poste', r=request_id), 'notified': notified})
@@ -300,7 +300,7 @@ def poste_browser_poll(request: Request) -> Response:
         raise ApiError("Demande de connexion déjà utilisée", status.HTTP_404_NOT_FOUND)
     cache.delete(key)
     user = Secouristes.objects.filter(matricule=data['matricule']).first()
-    if user is None or user.guest or not user.badge_valid():
+    if user is None or user.guest or not user.access_valid():
         raise ApiError("Compte désactivé ou badge expiré : voyez le TECH", status.HTTP_403_FORBIDDEN)
     if user.pin_blocked is not None:
         raise pin_blocked_error(user)

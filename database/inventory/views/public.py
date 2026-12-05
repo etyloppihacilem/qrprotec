@@ -197,6 +197,9 @@ def auth(request: Request) -> Response:
                 raise ApiError(guest_used_message(user), status.HTTP_403_FORBIDDEN, guest=True, guest_used=True,
                                prenom=user.prenom, antenna=user.guest_antenna)
             raise ApiError(guest_refusal(user), status.HTTP_403_FORBIDDEN, guest=True)
+        if (user is not None and not user.badge_valid() and user.access_valid()
+                and keys_match(user.key_hash, hash_key(str(request.data.get('key') or '')))):
+            raise ApiError(EXPIRED_CARD_PASSKEY_ERROR, status.HTTP_403_FORBIDDEN, card_expired=True)
         raise ApiError("Badge invalide ou expire", status.HTTP_403_FORBIDDEN)
     request.qrprotec_auth = 'card_pin' if user.pin_required else 'card'
     if user.guest:
@@ -208,6 +211,12 @@ def auth(request: Request) -> Response:
         user.name_login_locked_until = None
         user.save(update_fields=['name_login_failures', 'name_login_locked_until'])
     return Response(login_response(request, user, method=request.qrprotec_auth))
+
+
+# carte expiree d'un secouriste qui a une passkey : elle n'est plus renouvelee, la passkey la remplace
+EXPIRED_CARD_PASSKEY_ERROR = ("Votre carte a expiré : votre passkey la remplace. Connectez-vous avec elle, ou, sur un "
+                              "poste ou un web partagé, montrez la carte temporaire de votre téléphone (bouton QR code "
+                              "à côté de votre prénom, connecté avec la passkey).")
 
 
 def guest_used_message(card: Secouristes) -> str:
@@ -368,9 +377,13 @@ def name_login_candidates(nom: str, prenom: str, passkey: bool = False) -> list[
 def name_login_candidates_queryset(passkey: bool = False) -> list[Secouristes]:
     """Secouristes qui peuvent se connecter sans badge (nom ou matricule seul, puis PIN) : PIN defini et utilisable,
     badge valide, connexion sans badge pas en pause, pas de passkey (elle remplace le nom et le PIN ; la carte reste).
-    passkey=True : les memes, mais qui ont une passkey."""
-    queryset = Secouristes.objects.filter(active=True, guest=False, key_expires__gte=timezone.localdate()).exclude(pin_hash='')
-    queryset = queryset.filter(passkeys__isnull=False).distinct() if passkey else queryset.filter(passkeys__isnull=True)
+    passkey=True : les memes, mais qui ont une passkey, badge expire compris (la passkey remplace la carte :
+    Secouristes.access_valid ; ils gardent nom et PIN au poste)."""
+    queryset = Secouristes.objects.filter(active=True, guest=False).exclude(pin_hash='')
+    if passkey:
+        queryset = queryset.filter(passkeys__isnull=False).distinct()
+    else:
+        queryset = queryset.filter(key_expires__gte=timezone.localdate(), passkeys__isnull=True)
     return [user for user in queryset if name_login_allowed(user)]
 
 
@@ -423,7 +436,9 @@ def auth_temp(request: Request) -> Response:
       sa carte. Le QR code vaut 1h ; la session ouverte (sans cle de badge ni PIN, l'admin s'en porte garant) vaut 24h.
     - {"matricule", "token", "code"} : QR code du telephone d'un secouriste (admins compris) connecte au web avec sa
       passkey, badge?m=...&o=ID&c=CODE (sessions.poste_otp) : code OTP de 30 s calcule par le telephone, meme hors
-      connexion, une seule fois. Seulement a la douchette d'un poste, qui ouvre une session normale."""
+      connexion, une seule fois : la « carte temporaire » de celui qui a une passkey, a la place de sa carte. A la
+      douchette d'un poste (session normale) ou sur un web partage (tablette de l'antenne : session liee a l'appareil
+      de 12 h au plus, finie apres 1 h sans activite)."""
     check_login_address(request)
     token = request.data.get('token')
     if request.data.get('code') is not None:
@@ -441,11 +456,14 @@ def auth_temp(request: Request) -> Response:
 
 
 def otp_login(request: Request, key_id: str, code: str) -> Response:
-    """QR code du telephone (cle OTP d'une connexion passkey) scanne a un poste. Un code ne sert qu'une fois, et apres
-    une connexion, plus aucun code de la meme periode ou d'avant."""
+    """QR code du telephone (cle OTP d'une connexion passkey) scanne a un poste ou sur un web partage. Un code ne sert
+    qu'une fois, et apres une connexion, plus aucun code de la meme periode ou d'avant."""
     checked = poste_otp_check(request.data.get('matricule'), key_id, code)
-    if checked is not None and not is_front(request):
-        raise ApiError("Ce QR code se scanne avec la douchette d'un poste", status.HTTP_403_FORBIDDEN)
+    shared_web = bool(request.data.get('shared')) and bool(request.data.get('device_key'))
+    if checked is not None and not is_front(request) and not shared_web:
+        raise ApiError("Cette carte temporaire se scanne avec la douchette d'un poste ou sur un web partagé "
+                       "(tablette de l'antenne). Sur votre propre appareil, connectez-vous avec votre passkey",
+                       status.HTTP_403_FORBIDDEN)
     if checked is not None:
         user, nonce, step = checked
         used_key = f'qrprotec.poste-otp-used.{nonce}'
@@ -1644,8 +1662,8 @@ def debug_temp_login(request: Request) -> Response:
     admin (son PIN est obligatoire). Chaque QR code cree est note au journal."""
     admin = connected_user(request, ADMIN, sensitive=True)
     user = Secouristes.objects.filter(matricule=str(request.data.get('matricule', ''))[:16]).first()
-    if user is None or user.role == Role.ADMIN or not user.badge_valid():
-        raise ApiError("Pas de connexion de dépannage pour ce compte (administrateur, désactivé ou badge expiré)")
+    if user is None or user.role == Role.ADMIN or not user.access_valid():
+        raise ApiError("Pas de connexion de dépannage pour ce compte (administrateur, désactivé, ou badge expiré sans passkey)")
     if user.pin_blocked is not None:
         raise ApiError("Le code PIN de ce secouriste est bloqué : réinitialisez-le d'abord")
     journal.record(OperationKind.USER, f'{SOURCE_VERIFIED}:{admin.matricule}',

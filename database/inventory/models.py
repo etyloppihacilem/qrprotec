@@ -1458,6 +1458,14 @@ class Secouristes(models.Model):
             return False
         return not self.guest or self.guest_state() in ('unused', 'active')
 
+    def access_valid(self) -> bool:
+        """Compte utilisable sans la carte (passkey, sessions, QR codes de connexion) : badge valide, ou, pour un
+        secouriste qui a une passkey, compte actif meme si sa carte a expire. La passkey remplace la carte : plus de
+        renouvellement annuel pour lui (Hippolyte, 2026-12-05) ; la carte expiree reste refusee (check_key)."""
+        if self.badge_valid():
+            return True
+        return self.active and not self.guest and self.passkeys.exists()
+
     def check_key(self, key: str | None) -> bool:
         return (
             self.badge_valid()
@@ -1945,7 +1953,8 @@ class PushKeys(models.Model):
 class Passkey(models.Model):
     """Passkey (WebAuthn) d'un secouriste pour se connecter au front web sans badge (voir passkeys.py). Seule la cle
     publique est gardee. Tant qu'il en a une, la connexion par nom (ou matricule) et PIN lui est refusee ; la carte
-    reste valable. Un admin la supprime (poste, fenetre Utilisateurs, ou outil de debug du web)."""
+    reste valable jusqu'a son expiration, sans rappel de renouvellement (Secouristes.access_valid). Un admin la
+    supprime (poste, fenetre Utilisateurs, ou outil de debug du web)."""
     user = models.ForeignKey(Secouristes, on_delete=models.CASCADE, related_name='passkeys')
     credential_id = models.CharField(max_length=1400, unique=True)  # identifiant de l'authentificateur (base64url)
     public_key = models.BinaryField()                               # cle publique COSE

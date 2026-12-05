@@ -40,7 +40,7 @@ Fichiers concernés :
   `qrprotec.last-login`, jamais sur un web partagé), toute demande de connexion essaie la passkey
   avant d'ouvrir la fenêtre des autres moyens (carte, nom + PIN). Annulée ou refusée, la fenêtre
   s'ouvre comme d'habitude ; une passkey inconnue du serveur (supprimée) n'est plus essayée d'abord.
-- **QR code de connexion au poste** : le petit bouton ▦ à côté du nom, sur l'accueil, n'apparaît que
+- **Carte temporaire (QR code de connexion au poste)** : le petit bouton ▦ à côté du nom, sur l'accueil, n'apparaît que
   pour une session **ouverte avec une passkey** (jeton de session marqué `pk`), admins compris. À cette
   connexion, le serveur remet au téléphone une **clé OTP** (`poste_otp` de la réponse,
   `sessions.poste_otp`), valable 12 h ; avec une session web liée à l'appareil, jusqu'à la fin de la
@@ -51,8 +51,11 @@ Fichiers concernés :
   tiré par la clé secrète du serveur, rien n'est gardé dans la base. Le serveur accepte la période en
   cours, la précédente pendant 10 s (scan juste avant le changement) et la suivante 10 s avant son début
   (horloge du téléphone en avance ; l'écart mesuré à la connexion est corrigé). Un code ne sert qu'une
-  fois, et après une connexion plus aucun code de la même période ou d'avant. Accepté seulement par un
-  poste (douchette), qui ouvre une session normale. Renouveler le badge ou supprimer les passkeys
+  fois, et après une connexion plus aucun code de la même période ou d'avant. Accepté par un poste
+  (douchette), qui ouvre une session normale, et par un **web partagé** (`shared` + `device_key` à la
+  connexion, Hippolyte 2026-12-05) : session liée à l'appareil `passkey_qr`, 12 h au plus, finie après
+  1 h sans activité, sans vérification (le PIN ou la passkey sont redemandés pour l'outil de debug).
+  Refusé sur un appareil personnel, où la passkey elle-même sert. Renouveler le badge ou supprimer les passkeys
   invalide la clé.
 - **Poste non kiosk : passkey par le navigateur de l'ordinateur** (Hippolyte, 2026-11-27). Une appli
   native n'a pas accès aux passkeys de l'ordinateur : Bitwarden et les clés USB ne s'offrent qu'aux

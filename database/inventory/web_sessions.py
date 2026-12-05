@@ -61,6 +61,7 @@ VERIFIED_HOURS = 12                 # PIN ou passkey redemandes pour l'outil de 
 PROOF_WINDOW_MS = 5 * 60 * 1000     # ecart accepte entre l'heure signee et celle du serveur
 SHARED_IDLE_SECONDS = 3600          # « Web partagé » : 1 h sans utilisation
 TEMP_HOURS = 24                     # QR code de depannage du TECH
+PASSKEY_QR_HOURS = 12               # carte temporaire du telephone (QR code passkey), web partage seulement
 MAX_SESSIONS_PER_USER = 20          # au-dela, les plus anciennes sont fermees
 PROOF_PREFIX = 'qrprotec-session:'
 
@@ -68,7 +69,7 @@ PROOF_PREFIX = 'qrprotec-session:'
 STRONG_METHODS = ('card_pin', 'passkey')
 PIN_METHODS = ('name_pin', 'matricule_pin')
 VERIFIED_METHODS = STRONG_METHODS + PIN_METHODS
-WEB_METHODS = ('card', 'temp_qr') + VERIFIED_METHODS
+WEB_METHODS = ('card', 'temp_qr', 'passkey_qr') + VERIFIED_METHODS
 
 
 class SessionEnded(Exception):
@@ -98,6 +99,8 @@ def lifetime(method: str, settings_row: ServerSettings) -> tuple[timedelta | Non
         return None, None
     if method == 'temp_qr':
         return None, timedelta(hours=TEMP_HOURS)
+    if method == 'passkey_qr':
+        return None, timedelta(hours=PASSKEY_QR_HOURS)
     if method in STRONG_METHODS:
         return (timedelta(days=settings_row.web_session_strong_idle_days),
                 timedelta(days=settings_row.web_session_strong_max_days))
@@ -150,7 +153,7 @@ def end_reason(session: WebSession, now: datetime | None = None) -> str | None:
     """Pourquoi la session ne vaut plus (message pour la personne), None si elle vaut encore."""
     now = now or timezone.now()
     user = session.user
-    if not user.badge_valid():
+    if not user.access_valid():
         return 'Compte désactivé ou badge expiré : voyez le TECH.'
     if session.key_suffix != user.key_hash[-8:]:
         return 'Votre carte a été renouvelée : reconnectez-vous.'

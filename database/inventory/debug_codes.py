@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from django.db.models import Q
 from django.utils import timezone
 
 from . import serializers as ser
@@ -101,8 +102,10 @@ def lot_tree() -> list[tuple[Lots, int]]:
 
 
 def rescuers() -> list[dict[str, Any]]:
-    """Secouristes qui peuvent recevoir un QR code de connexion temporaire : actifs, badge valide, pas admin."""
-    users = list(Secouristes.objects.filter(active=True, guest=False, key_expires__gte=timezone.localdate())
+    """Secouristes qui peuvent recevoir un QR code de connexion temporaire : actifs, badge valide (ou passkey, qui
+    remplace la carte : Secouristes.access_valid), pas admin."""
+    users = list(Secouristes.objects.filter(active=True, guest=False)
+                 .filter(Q(key_expires__gte=timezone.localdate()) | Q(passkeys__isnull=False)).distinct()
                  .exclude(role=Role.ADMIN))
     names = short_names((user.matricule, user.prenom, user.nom) for user in Secouristes.objects.all())
     rows = [{'matricule': user.matricule, 'name': names.get(user.matricule, user.prenom), 'fonction': user.fonction,

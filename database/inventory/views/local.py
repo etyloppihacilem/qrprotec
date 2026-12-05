@@ -1695,7 +1695,9 @@ def lot_and_sub_lot_ids(lot: Lots) -> list[str]:
 
 
 def admin_count() -> int:
-    return Secouristes.objects.filter(role=Role.ADMIN, active=True, key_expires__gte=timezone.localdate()).count()
+    # badge valide, ou passkey (elle remplace la carte : Secouristes.access_valid)
+    return (Secouristes.objects.filter(role=Role.ADMIN, active=True, guest=False)
+            .filter(Q(key_expires__gte=timezone.localdate()) | Q(passkeys__isnull=False)).distinct().count())
 
 
 def admin_exists() -> bool:

@@ -545,12 +545,14 @@ class UsersWindow final : public AppWindow {
         for (const Json &user : app.catalog.users.items()) {
           const std::string matricule = user["matricule"].str();
           const auto        expires   = Date::parse(user["key_expires"].str());
+          // passkey : elle remplace la carte, plus de renouvellement annuel (ni rouge ni orange a l'expiration)
+          const bool passkey = user["passkeys"].integer() > 0;
           ImGui::TableNextRow();
           if (!user["active"].boolean(true))
             row_color(colors::grey, 0.35f);
-          else if (!expires || *expires < today)
+          else if (!passkey && (!expires || *expires < today))
             row_color(colors::red, 0.35f);
-          else if (*expires < today.plus_days(30))
+          else if (!passkey && *expires < today.plus_days(30))
             row_color(colors::orange, 0.3f);
           ImGui::TableNextColumn();
           if (ImGui::Selectable(matricule.c_str(), selected_ == matricule, ImGuiSelectableFlags_SpanAllColumns)
@@ -563,7 +565,10 @@ class UsersWindow final : public AppWindow {
           ImGui::TableNextColumn();
           ImGui::TextUnformatted(role_label(user["role"].str(user["privileged"].boolean() ? "admin" : "normal")));
           ImGui::TableNextColumn();
-          ImGui::TextUnformatted(expires ? expires->display().c_str() : "-");
+          if (passkey)
+            ImGui::TextUnformatted("passkey");
+          else
+            ImGui::TextUnformatted(expires ? expires->display().c_str() : "-");
         }
         ImGui::EndTable();
       }
@@ -996,6 +1001,8 @@ class UsersWindow final : public AppWindow {
 
       ImGui::SeparatorText("Badge");
       ImGui::Text("Valable jusqu'au : %s", display_date(user_["key_expires"]).c_str());
+      if (user_["passkeys"].integer() > 0)
+        ImGui::TextDisabled("A une passkey : elle remplace le badge, pas besoin de le renouveler.");
       // la cle du badge n'est connue qu'a sa creation ou son renouvellement (le serveur n'en garde que l'empreinte)
       if (!user_["badge_url"].str().empty()) {
         if (button("Aperçu et impression du badge"))

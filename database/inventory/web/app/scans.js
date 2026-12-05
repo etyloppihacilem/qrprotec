@@ -70,7 +70,9 @@ async function handleCode(raw) {
   switch (scan.kind) {
     case 'item': return scanItem(scan);
     case 'lot': return scanLot(scan);
-    case 'user': return scan.temp ? tempLogin(scan.id, scan.temp) : login(scan.id, scan.key);
+    case 'user':
+      if (scan.otp && scan.otpCode) return otpLogin(scan.id, scan.otp, scan.otpCode);
+      return scan.temp ? tempLogin(scan.id, scan.temp) : login(scan.id, scan.key);
     case 'pack': return scanPack(scan);
     case 'seal': return scanSeal(scan);
     case 'sealopen': return openSeal(scan);

@@ -707,6 +707,27 @@ async function tempLogin(matricule, token) {
   }
 }
 
+// Carte temporaire : QR code du telephone d'un secouriste connecte avec sa passkey (web/app/passkey.js), qui remplace
+// sa carte (Hippolyte, 2026-12-05). Seulement sur un web partage (tablette de l'antenne) : session de 12 h au plus,
+// finie apres 1 h sans activite. Sur un appareil personnel, la passkey elle-meme.
+async function otpLogin(matricule, token, code) {
+  if (!sharedWeb()) {
+    feedback.bad();
+    const message = 'Cette carte temporaire sert sur un web partagé ou à la douchette d\'un poste. Sur votre appareil, connectez-vous avec votre passkey.';
+    showInfo('bad', 'Carte temporaire', message);
+    toast(message, true);
+    return;
+  }
+  try {
+    const user = await api('auth/temp/', { matricule, token, code });
+    loggedIn(await adoptDeviceSession({ ...user, loginAt: Date.now() }, user));
+  } catch (e) {
+    feedback.bad();
+    showInfo('bad', 'Carte temporaire refusée', e.message);
+    toast(e.message, true);
+  }
+}
+
 // Connexion sans badge (nom, prenom et code PIN) : discrete, depuis le petit lecteur de l'accueil ou la puce
 // « Non connecté » du scanner. Le serveur ne dit pas si le nom existe.
 function openNameLogin() {

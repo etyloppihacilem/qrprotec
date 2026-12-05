@@ -624,7 +624,8 @@ void App::complete_login(const Json &data) {
   if (data["guest"].boolean()) {
     if (!data["guest_expires"].str().empty())
       notify("Carte d'invité valable jusqu'au " + display_datetime(data["guest_expires"].str()) + ".");
-  } else if (const auto expires = Date::parse(session.key_expires); expires && *expires < today().plus_days(30))
+  } else if (const auto expires = Date::parse(session.key_expires);
+             expires && *expires < today().plus_days(30) && !data["has_passkey"].boolean()) // passkey : remplace le badge
     notify("Votre badge expire le " + expires->display() + ", demandez son renouvellement.", true);
   login_prompt_ = false;
   passkey_      = PasskeyBrowser{};

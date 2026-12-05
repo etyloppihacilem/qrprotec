@@ -202,10 +202,11 @@ async function deletePasskey(row) {
   renderPasskeySettings();
 }
 
-// QR code de connexion au poste : seulement pour une session ouverte avec une passkey, admins compris (Hippolyte,
-// 2026-11-20 et 2026-11-27). A la connexion, le serveur remet une cle OTP (state.user.poste_otp, valable autant que la
+// Carte temporaire (ex QR code de connexion au poste) : seulement pour une session ouverte avec une passkey, admins
+// compris (Hippolyte, 2026-11-20 et 2026-11-27). La passkey remplace la carte (2026-12-05) : ce QR code sert aussi a se
+// connecter sur un web partage (tablette de l'antenne), ou la passkey du telephone ne marche pas. A la connexion, le serveur remet une cle OTP (state.user.poste_otp, valable autant que la
 // session web) : le telephone en tire un code toutes les 30 s, meme hors connexion (TOTP, RFC 6238), et affiche
-// badge?m=...&o=ID&c=CODE. Le poste l'envoie au serveur, qui accepte un code une seule fois.
+// badge?m=...&o=ID&c=CODE. Le poste (ou le web partage) l'envoie au serveur, qui accepte un code une seule fois.
 const posteQrAllowed = () => !!(state.user && state.user.passkey_session && state.user.poste_otp);
 let posteQrTimer = null;
 
@@ -232,7 +233,7 @@ function showPosteQr() {
   clearInterval(posteQrTimer);
   if (!dialog.open) dialog.showModal();
   if (!otp || !window.crypto || !crypto.subtle) {
-    body.replaceChildren(el('h2', {}, 'Connexion au poste'), el('p', { class: 'pin-error' }, 'QR code indisponible sur ce navigateur.'));
+    body.replaceChildren(el('h2', {}, 'Carte temporaire'), el('p', { class: 'pin-error' }, 'QR code indisponible sur ce navigateur.'));
     return;
   }
   // ecart d'horloge du telephone, mesure a la connexion : le serveur compte en temps serveur
@@ -247,9 +248,9 @@ function showPosteQr() {
       const again = state.user && state.user.device
         ? el('button', { type: 'button', class: 'primary', onclick: async () => { if (await askDeviceVerification()) showPosteQr(); } },
           'Confirmer avec ma passkey') : '';
-      body.replaceChildren(el('h2', {}, 'Connexion au poste'),
-        el('p', {}, again ? 'Passkey confirmée il y a plus de 12 h : confirmez-la pour un nouveau QR code.'
-          : 'Session passkey expirée : reconnectez-vous avec votre passkey pour un nouveau QR code.'), again);
+      body.replaceChildren(el('h2', {}, 'Carte temporaire'),
+        el('p', {}, again ? 'Passkey confirmée il y a plus de 12 h : confirmez-la pour une nouvelle carte temporaire.'
+          : 'Session passkey expirée : reconnectez-vous avec votre passkey pour une nouvelle carte temporaire.'), again);
       return;
     }
     const step = Math.floor(now / 1000 / otp.step);
@@ -258,10 +259,10 @@ function showPosteQr() {
     shown = step;
     const code = await totpCode(otp.secret, step, otp.digits || 6);
     if (!dialog.open || shown !== step) return;
-    body.replaceChildren(el('h2', {}, 'Connexion au poste'), debugQr(posteQrUrl(otp, code)),
-      el('p', {}, el('b', {}, 'Scannez ce QR code avec la douchette du poste.')), left);
+    body.replaceChildren(el('h2', {}, 'Carte temporaire'), debugQr(posteQrUrl(otp, code)),
+      el('p', {}, el('b', {}, 'Montrez ce QR code à la caméra d\'un web partagé ou à la douchette du poste, comme votre carte.')), left);
   };
-  body.replaceChildren(el('h2', {}, 'Connexion au poste'), left);
+  body.replaceChildren(el('h2', {}, 'Carte temporaire'), left);
   tick();
   posteQrTimer = setInterval(tick, 1000);
 }

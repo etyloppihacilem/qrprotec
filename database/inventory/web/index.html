@@ -31,7 +31,7 @@
         <button id="home-help" class="bar-button" type="button" aria-label="Aide" title="Comment ça marche">?</button>
         <button id="home-settings" class="bar-button" type="button" aria-label="Réglages" title="Réglages (installer l'appli, code PIN, notifications)">⚙</button>
         <!-- QR code de connexion au poste : seulement pour une session ouverte avec une passkey (web/app/passkey.js) -->
-        <button id="home-poste-qr" class="bar-button" type="button" aria-label="QR code pour se connecter au poste" title="QR code pour se connecter au poste" hidden></button>
+        <button id="home-poste-qr" class="bar-button" type="button" aria-label="Carte temporaire : QR code pour se connecter à un poste ou un web partagé" title="Carte temporaire : QR code pour se connecter à un poste ou un web partagé" hidden></button>
         <button id="home-user" class="login-button" type="button">Se connecter</button>
       </div>
     </header>
@@ -308,7 +308,7 @@
     <h2 id="login-gate-title">Scannez votre carte de connexion</h2>
     <p id="login-gate-text"></p>
     <div id="login-gate-cam"></div>
-    <p class="login-gate-help">Montrez le QR code de votre carte de connexion à la caméra, comme une étiquette.</p>
+    <p class="login-gate-help">Montrez le QR code de votre carte de connexion à la caméra, comme une étiquette. Vous avez une passkey ? Montrez la carte temporaire de votre téléphone (bouton QR code à côté de votre prénom).</p>
     <button type="button" id="login-gate-passkey" class="secondary" hidden>🔑 Se connecter avec une passkey</button>
     <button type="button" id="login-gate-name" class="secondary">Pas de carte ? Connexion avec nom et prénom</button>
     <button type="button" id="login-gate-later" class="secondary">Annuler</button>
