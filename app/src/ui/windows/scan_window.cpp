@@ -13,6 +13,7 @@
 #include "../widgets.hpp"
 #include "imgui_stdlib.h"
 #include "windows.hpp"
+#include <algorithm>
 #include <tuple>
 
 namespace qrprotec {
@@ -29,6 +30,7 @@ class ScanWindow final : public AppWindow {
     void draw(App &app) override {
       draw_user(app);
       ImGui::Separator();
+      draw_link_setting(app);
       draw_context(app);
       draw_manual_input(app);
       draw_entries(app);
@@ -53,6 +55,53 @@ class ScanWindow final : public AppWindow {
         if (button("Se connecter avec nom, prénom et PIN", ImVec2(-1, ImGui::GetFrameHeight() * 1.3f)))
           app.open_login();
       }
+    }
+
+    // Lien de la pile avec les fenetres, reglable ici a la volee (meme reglage que Reglages › Pile de scans, enregistre
+    // tout de suite) : par exemple « Repères et filtre » pour scanner une serie de paquets fermes sans que la fiche
+    // de chacun s'ouvre.
+    void draw_link_setting(App &app) {
+      AppSettings &settings = app.settings;
+      const char *const levels[] = { "Rien d'autre (la pile seule)", "Repères ● dans les fenêtres",
+                                     "Repères et filtre « Pile »", "Repères, filtre et dernier scan ouvert" };
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextDisabled("Après un scan :");
+      ImGui::SameLine();
+      const float options = ImGui::CalcTextSize("Options").x + ImGui::GetStyle().FramePadding.x * 2.0f;
+      ImGui::SetNextItemWidth(std::max(120.0f, ImGui::GetContentRegionAvail().x - options - ImGui::GetStyle().ItemSpacing.x));
+      int        level   = std::clamp(settings.scan_stack_level, 0, 3);
+      bool       changed = ImGui::Combo("##pile_level", &level, levels, IM_ARRAYSIZE(levels));
+      if (changed)
+        settings.scan_stack_level = level;
+      ImGui::SetItemTooltip("Ce que fait un scan en plus de remplir la pile :\n"
+                            "- repères : ce qui est dans la pile est marqué ● dans les fenêtres ;\n"
+                            "- filtre : pastille « Pile » des listes, cochée au premier scan dans la fenêtre de travail ;\n"
+                            "- dernier scan ouvert : sa ligne est choisie dans la fenêtre de travail et la fiche d'un\n"
+                            "  paquet fermé s'ouvre (gestion), sauf pendant une vérif.\n"
+                            "Pour scanner plusieurs paquets fermés à la suite, choisir « Repères et filtre ».");
+      ImGui::SameLine();
+      if (button("Options"))
+        ImGui::OpenPopup("pile_options");
+      ImGui::SetItemTooltip("Filtre automatique et affichage de la pile");
+      if (ImGui::BeginPopup("pile_options")) {
+        ImGui::BeginDisabled(settings.scan_stack_level < 2);
+        changed |= ImGui::Checkbox("Filtre « Pile » automatique au premier scan", &settings.scan_stack_auto_filter);
+        ImGui::EndDisabled();
+        const std::string automatic = std::string("Selon la machine (")
+                                    + (settings.shared_machine ? "toujours affichée" : "dès qu'elle contient un scan") + ")";
+        const char *const displays[] = { automatic.c_str(), "Toujours affichée", "Affichée dès qu'elle contient un scan",
+                                         "Masquée (F1 ou la pastille de la barre l'ouvre)" };
+        int display = settings.scan_stack_display + 1;
+        ImGui::SetNextItemWidth(340.0f);
+        if (ImGui::Combo("Affichage de la pile", &display, displays, IM_ARRAYSIZE(displays))) {
+          settings.scan_stack_display = display - 1;
+          changed                     = true;
+        }
+        ImGui::TextDisabled("Enregistré pour ce poste (aussi dans Réglages › Pile de scans).");
+        ImGui::EndPopup();
+      }
+      if (changed)
+        app.save_settings();
     }
 
     void draw_context(App &app) {
@@ -95,7 +144,8 @@ class ScanWindow final : public AppWindow {
     }
 
     void draw_entries(App &app) {
-      const float footer = ImGui::GetFrameHeightWithSpacing() * (app.privileged() ? 6.6f : 3.5f);
+      const float footer = ImGui::GetFrameHeightWithSpacing()
+                         * (app.privileged() ? (closed_packs(app).empty() ? 6.6f : 7.6f) : 3.5f);
       const auto &entries = app.stack.entries();
       ImGui::Text("%s, %s", nb(entries.size(), "scan").c_str(), nb(app.stack.iids().size(), "item").c_str());
       if (ImGui::GetTime() - app.last_duplicate_time_ < 3.0) {
@@ -178,11 +228,18 @@ class ScanWindow final : public AppWindow {
             ImGui::TextColored(colors::orange, "Tâches");
           else
             ImGui::TextColored(colors::green, "OK");
-          // gestion et admins : fiche de l'item (Stock > Items : remettre en stock, decouper, desactiver...)
+          // gestion et admins : fiche de l'item (Stock > Items : remettre en stock, decouper, desactiver...) ou du
+          // paquet (ouverture), qui ne s'ouvre plus seule au scan selon le reglage « Après un scan »
           if (entry->scan.kind == ScanKind::Item && entry->state == EntryState::Ok && app.privileged()) {
             ImGui::PushID(entry->id);
             if (small_button("Fiche de l'item"))
               app.show_item(entry->scan.id);
+            ImGui::PopID();
+          } else if (entry->scan.kind == ScanKind::SealedPack && entry->state == EntryState::Ok && app.privileged()) {
+            ImGui::PushID(entry->id);
+            if (small_button(entry->data["opened"].is_null() ? "Ouvrir..." : "Fiche"))
+              app.show_pack(entry->scan.id, entry->scan.key);
+            ImGui::SetItemTooltip("Fiche du paquet : ouverture et impression des étiquettes de ses items");
             ImGui::PopID();
           }
           ImGui::TableNextColumn();
@@ -285,7 +342,34 @@ class ScanWindow final : public AppWindow {
           reprint(app);
         ImGui::SetItemTooltip("Réimprime l'étiquette de chaque item scanné (étiquette abîmée).");
         ImGui::EndDisabled();
+        // paquets fermes scannes : la meme action pour tous, au lieu de « Ouvrir... » sur chaque ligne
+        const std::vector< std::string > packs = closed_packs(app);
+        if (!packs.empty()) {
+          int items = 0;
+          for (const ScanEntry &entry : app.stack.entries())
+            if (entry.scan.kind == ScanKind::SealedPack && std::find(packs.begin(), packs.end(), entry.scan.id) != packs.end())
+              items += static_cast< int >(entry.pack_items.size());
+          const std::string label = packs.size() == 1 ? std::string("Ouvrir le paquet fermé scanné")
+                                                      : "Ouvrir les " + std::to_string(packs.size()) + " paquets fermés scannés";
+          const std::string question = "Ouvrir " + nb(packs.size(), "paquet") + " ? Les étiquettes de leurs "
+                                     + nb(items, "item") + " s'affichent en aperçu avant l'impression.";
+          ImGui::BeginDisabled(app.opening_packs());
+          if (confirm_button(label.c_str(), question.c_str(), "open_packs", ImVec2(-1, 0)))
+            app.open_packs(packs);
+          ImGui::EndDisabled();
+        }
       }
+    }
+
+    // paquets fermes de la pile (etiquette du paquet, pas celle de paquet ouvert), dans l'ordre des scans
+    static std::vector< std::string > closed_packs(const App &app) {
+      std::vector< std::string > packs;
+      for (const ScanEntry &entry : app.stack.entries())
+        if (entry.scan.kind == ScanKind::SealedPack && entry.state == EntryState::Ok && !entry.duplicate
+            && entry.scan.key.empty() && entry.data.is_object() && entry.data["opened"].is_null()
+            && std::find(packs.begin(), packs.end(), entry.scan.id) == packs.end())
+          packs.push_back(entry.scan.id);
+      return packs;
     }
 
     void reprint(App &app) {

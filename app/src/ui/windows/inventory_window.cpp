@@ -2391,7 +2391,8 @@ class InventoryWindow final : public AppWindow {
 
     void draw_packs(App &app) {
       ImGui::TextWrapped("Paquets fermés reçus en stock. À l'ouverture, les étiquettes individuelles des items "
-                         "sont imprimées. Scanner l'étiquette d'un paquet ouvre directement sa fiche.");
+                         "sont imprimées. Scanner l'étiquette d'un paquet ouvre sa fiche si la pile est réglée sur « dernier "
+                         "scan ouvert » ; sinon il reste dans la pile, avec « Ouvrir... » sur sa ligne.");
       if (button("Rafraîchir"))
         load_packs(app);
       ImGui::SameLine();
@@ -2399,6 +2400,26 @@ class InventoryWindow final : public AppWindow {
         load_packs(app);
       // pastille « Pile » : seulement les paquets scannes ; dernier paquet scanne amene au milieu
       pile_.chip(app, static_cast< int >(app.pile().packs.size()), "les paquets");
+      // liste filtree : la meme action pour tous les paquets fermes affiches, au lieu de « Ouvrir... » ligne par ligne
+      if (pile_.filtering()) {
+        std::vector< std::string > closed;
+        int                        items = 0;
+        for (const Json &pack : packs_.items())
+          if (pack["opened"].is_null() && app.pile().packs.count(pack["id"].str()) > 0) {
+            closed.push_back(pack["id"].str());
+            items += pack["count"].integer();
+          }
+        if (closed.size() > 1) {
+          ImGui::SameLine();
+          const std::string label    = "Ouvrir les " + std::to_string(closed.size()) + " paquets fermés affichés";
+          const std::string question = "Ouvrir " + nb(closed.size(), "paquet") + " ? Les étiquettes de leurs "
+                                     + nb(items, "item") + " s'affichent en aperçu avant l'impression.";
+          ImGui::BeginDisabled(app.opening_packs());
+          if (confirm_button(label.c_str(), question.c_str(), "open_packs"))
+            app.open_packs(closed);
+          ImGui::EndDisabled();
+        }
+      }
       const std::string jump_pack = pile_.take_jump() ? app.pile().last_pack : std::string();
       if (!ImGui::BeginTable("packs", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_ScrollY
                                              | ImGuiTableFlags_Resizable))

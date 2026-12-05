@@ -34,7 +34,8 @@ côté ferme. Les fenêtres communes (Lots, pile de scans…) gardent leur place
 
 La **pile de scans** (`F1`) garde ce que vous venez de scanner, et les fenêtres ouvertes s'en servent : scanner
 quelques items puis ouvrir les Items, les Types d'items, le Stock ou les Lots montre tout de suite ce qui les
-concerne. Trois niveaux, au choix dans les Réglages (**Lien avec les fenêtres**) :
+concerne. Trois niveaux, au choix en haut de la pile (**Après un scan**, changé à la volée et gardé pour ce poste)
+ou dans les Réglages (**Lien avec les fenêtres**) :
 
 - **Repères** : un point bleu ● marque dans chaque liste les lignes qui touchent la pile (l'item, son type, son lot
   et les lots au-dessus, ses signalements, ses commandes…), avec le nombre d'items de la pile quand il y en a
@@ -44,8 +45,12 @@ concerne. Trois niveaux, au choix dans les Réglages (**Lien avec les fenêtres*
   décoche, et il ne se recoche plus pour cette fenêtre tant que la pile n'est pas vidée. La pile rappelle en haut
   les fenêtres filtrées (**Voir** les ramène devant, **✕** retire le filtre). Le filtre automatique se coupe dans les
   Réglages (**Filtre « Pile » automatique**).
-- **Saut** (par défaut) : en plus, la fenêtre de travail va à la ligne du dernier scan et la choisit (l'item dans
-  Items, son type dans Types d'items, son lot dans Lots, son signalement…).
+- **Saut** (par défaut, « dernier scan ouvert ») : en plus, la fenêtre de travail va à la ligne du dernier scan et
+  la choisit (l'item dans Items, son type dans Types d'items, son lot dans Lots, son signalement…), et un paquet fermé
+  scanné ouvre sa fiche (gestion), sauf pendant une vérif. Pour scanner une série de paquets à la suite sans que la
+  fiche de chacun s'ouvre, passez sur **Repères et filtre**.
+
+Le bouton **Options** à côté règle le filtre automatique et l'affichage de la pile.
 
 Quelques actions partent de la pile : **Réviser les N items de la pile** (ou Désinfecter) dans Entretien les enchaîne
 un par un (« Révision 2/5 »), **Commander les types de la pile** dans l'État du stock prépare une nouvelle commande,
@@ -161,9 +166,13 @@ La section **Dernière réception** permet de réimprimer une étiquette ratée 
 
 Une boîte fermée reçoit **une seule étiquette** de paquet ; ses items existent déjà dans le stock.
 
-- **Ouvrir une boîte** : scannez son étiquette (en mode gestion, la fiche du paquet s'ouvre), bouton
+- **Ouvrir une boîte** : scannez son étiquette (en mode gestion, la fiche du paquet s'ouvre si la pile est sur
+  « dernier scan ouvert », sinon **Ouvrir...** sur sa ligne de la pile), bouton
   **Ouvrir le paquet et imprimer les N étiquettes**, aperçu, impression. Collez les étiquettes sur
   les objets.
+- **Ouvrir plusieurs boîtes d'un coup** : scannez-les toutes, puis **Ouvrir les N paquets fermés scannés** en bas de
+  la pile (ou, dans Items › Paquets filtré sur la pile, **Ouvrir les N paquets fermés affichés**). Un seul aperçu
+  montre les étiquettes de tous leurs items.
 - Une boîte **ouverte par erreur** : **Refermer le paquet** dans sa fiche. Les étiquettes déjà
   imprimées restent valables.
 - Rouvrir une boîte déjà ouverte réimprime ses étiquettes sans changer sa date d'ouverture.

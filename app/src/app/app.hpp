@@ -516,6 +516,10 @@ class App {
     void show_journal(const std::string &lot_id); // journal des operations filtre sur un lot (mode privilegie)
     std::string take_journal_lot();               // lu par la fenetre Journal
     void pack_opened(const std::string &pack_id); // paquet ouvert ou referme : met a jour la pile et les listes
+    // ouvre d'un coup plusieurs paquets fermes (bouton « Ouvrir les N paquets » de la pile ou d'une liste filtree) :
+    // un seul apercu avec les etiquettes de tous leurs items, chaque paquet note imprime a l'impression
+    void open_packs(const std::vector< std::string > &pack_ids);
+    bool opening_packs() const { return opening_packs_; }
     void cancel_verif();
     // partial : verif partielle, seuls les lots que les scans rendent complets sont verifies, les autres items
     // scannes sont ajoutes a leur lot (reassort)
@@ -1043,6 +1047,7 @@ class App {
     std::string             public_label_scanned_; // etiquette publique du dernier scan (fiche ouverte), sinon vide
     std::string             pack_to_show_;
     std::string             pack_key_to_show_;
+    bool                    opening_packs_ = false; // open_packs en cours
     std::string             journal_lot_;
     // Premiere configuration : aucun responsable avec un badge valide
     bool                    setup_known_     = false;
