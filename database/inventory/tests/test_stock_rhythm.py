@@ -75,6 +75,36 @@ class StorageRhythmTests(ApiTestCase):
         self.assertEqual(row['level'], 'warn')  # plus d'un mois de retard
         self.assertIn('jamais vérifié', row['detail'])
 
+    def test_stock_itself_never_verified_with_storages(self) -> None:
+        """Le Stock n'a pas d'etiquette : avec des rangements, plus de « Vérifier le stock » ; ce qui y est pose hors
+        rangement est a ranger, et un Stock vide dont il est sorti des items est l'etat normal (Hippolyte, 2026-12-05)."""
+        loose = self.create(self.garrot, None, 6)
+        for item in loose[:4]:
+            ItemMovement.objects.create(item=item, item_type=self.garrot, kind=MovementKind.MOVE, from_lot=None,
+                                        to_lot=self.lot, at=timezone.now() - timedelta(days=40))
+        self.assertNotIn(None, [row.lot for row in storage_checks.schedule()])
+        todo = tasks.todo()['tasks']
+        self.assertNotIn('Vérifier le stock', [row['title'] for row in todo])
+        unsorted = [row for row in todo if row['category'] == 'unsorted']
+        self.assertEqual(len(unsorted), 1)
+        self.assertEqual(unsorted[0]['title'], 'Ranger 6 items posés dans le stock hors rangement')
+        self.assertIn('scannez l’étiquette du rangement', unsorted[0]['detail'])
+        self.assertNotIn('Stock sans rangement', [row['title'] for row in tasks.events(days=400)['events']])
+        # tout range : Stock vide, ni verif ni tache
+        Items.objects.filter(iid__in=[item.iid for item in loose]).update(location=self.shelf)
+        todo = tasks.todo()['tasks']
+        self.assertNotIn('Vérifier le stock', [row['title'] for row in todo])
+        self.assertNotIn('unsorted', [row['category'] for row in todo])
+
+    def test_loose_stock_without_storages_still_verified(self) -> None:
+        """Sans aucun rangement (stock en vrac), le stock qui contient des items reste a verifier."""
+        self.shelf.delete()
+        self.create(self.garrot, None, 3)
+        Items.objects.filter(location__isnull=True).update(added=timezone.now() - timedelta(days=400))
+        place = next(row for row in storage_checks.schedule() if row.lot is None)
+        self.assertEqual(place.content, 3)
+        self.assertIn('Vérifier le stock', [row['title'] for row in tasks.todo()['tasks']])
+
 
 class MinAdviceTests(ApiTestCase):
     def setUp(self) -> None:

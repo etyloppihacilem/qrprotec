@@ -8,9 +8,11 @@
 #
 # ######################################################################################################################
 
-"""Rythme des verifs du stock : chaque rangement (et le stock sans rangement) est a verifier au bout d'un delai qui
+"""Rythme des verifs du stock : chaque rangement est a verifier au bout d'un delai qui
 depend de ce qui en sort (Hippolyte, 2026-12-03) : plus il en sort, plus il peut y avoir de manques et d'erreurs, plus
 on le verifie souvent.
+Le stock sans rangement n'est verifie que s'il n'y a aucun rangement (stock en vrac) : le Stock n'a pas d'etiquette, ce
+qui y est pose hors rangement est a ranger (tache « Ranger »), et un Stock vide avec des rangements est l'etat normal.
 
 Delai : le temps qu'il faut pour que sorte environ un quart de son contenu (SHARE), au rythme des sorties mesure sur
 l'historique des previsions, borne entre MIN_DAYS (1 mois : jamais plus souvent) et MAX_DAYS (6 mois : meme un
@@ -82,8 +84,8 @@ def interval_days(content: int, per_day: float) -> int:
 
 
 def schedule(today: date | None = None) -> list[PlaceCheck]:
-    """Rythme de verif du stock sans rangement et de chaque rangement actif. Lieux vides dont rien ne sort laisses de
-    cote. Jamais verifie : delai compte depuis la creation du rangement (ou le premier item du stock)."""
+    """Rythme de verif de chaque rangement actif, et du stock sans rangement seulement quand il n'y a aucun rangement
+    et qu'il contient des items. Lieux vides dont rien ne sort laisses de cote. Jamais verifie : delai compte depuis la creation du rangement (ou le premier item du stock)."""
     today = today or timezone.localdate()
     now = timezone.now()
     history_days = qrprotec_setting('FORECAST_HISTORY_MONTHS') * DAYS_PER_MONTH
@@ -106,8 +108,15 @@ def schedule(today: date | None = None) -> list[PlaceCheck]:
     last_stock = Verifs.objects.filter(lot__isnull=True).aggregate(last=Max('datetime'))['last']
     first_item = Items.objects.filter(location__isnull=True).aggregate(first=Min('added'))['first']
 
+    # Le Stock n'a pas d'etiquette et n'est pas un lieu : avec des rangements, ce qui est pose en stock hors rangement
+    # est a ranger (tache « Ranger », tasks._unsorted_tasks), pas a verifier, et un Stock sans item mais avec des
+    # rangements est l'etat normal (Hippolyte, 2026-12-05). Sans aucun rangement (stock en vrac), le stock reste a
+    # verifier tant qu'il contient des items (« Vérif du stock » du poste).
+    places: list[str | None] = sorted(storages, key=lambda key: storages[key].name.lower())
+    if content[None] and not any(not lot.is_stock for lot in storages.values()):
+        places.insert(0, None)
     checks = []
-    for place in [None, *sorted(storages, key=lambda key: storages[key].name.lower())]:
+    for place in places:
         if not content[place] and not outs[place]:
             continue
         lot = storages.get(place) if place else None
