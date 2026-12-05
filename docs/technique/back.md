@@ -225,7 +225,7 @@ son code est en commentaire en tête de `notifications.py`, ses routes (`notific
 `notifications/test/`) dans `urls.py` et `views/notif_settings.py`. `NotificationSettings` (hors
 `key_expiry_warning_days`) et `SmsRecipient` restent en base, inutilisés. `GET/PATCH /api/notifications/`
 ne porte plus que `key_expiry_warning_days`. Les évènements qui n'existaient qu'en SMS sont devenus des types
-web : `expired_daily` (résumé des lots contenant des périmés, `check_alerts`, actif par défaut) et
+web : `expired_daily` (résumé quotidien unique, `check_alerts` : lots contenant des périmés puis révisions et désinfections, actif par défaut ; `revision_daily`, `stock_low`, `lot_key_renewed` et `lot_key_expiring` sont retirés de `PUSH_TYPES` depuis le ménage du 2026-12-05, leurs champs restent en base sans effet) et
 `verif_problem` (lot resté rouge après une vérif, `services.notify_verif_problem`, activé par défaut, ouvre la fiche du lot).
 
 **Ouverture d'un scellé** (`seal_broken`, web, gestion et admin) : `services.notify_seals_broken`, une

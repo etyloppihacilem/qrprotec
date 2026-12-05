@@ -560,5 +560,5 @@ class RevisionTests(ApiTestCase):
         Items.objects.filter(iid=late.iid).update(location=self.lot, revision_due=self.today - timedelta(days=2))
         Items.objects.filter(iid=soon.iid).update(revision_due=self.today + timedelta(days=3))
         call_command('check_alerts', stdout=StringIO())
-        self.assertIn(('revision_daily', 'révisions à faire, en retard : Aspirateur (Sac A) ; cette semaine : '
+        self.assertIn(('expired_daily', 'révisions à faire, en retard : Aspirateur (Sac A) ; cette semaine : '
                                          'Aspirateur (stock)'), self.sent)

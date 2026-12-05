@@ -363,9 +363,11 @@ Sur le téléphone d'un utilisateur gestion ou admin : scanner son badge, menu *
 test**. Le même écran liste tous ses appareils abonnés : on y change les alertes de chacun, ou on le
 retire (un téléphone perdu, par exemple).
 
-- Gestion : stock bas, stock vide, commande à passer, ouverture d'un lot scellé (le clic ouvre la fiche du lot),
-  résumé quotidien des lots contenant des périmés (7h45), lot resté rouge après une vérif (« Sac de soin
-  reste rouge après la vérif de Camille : manque … », activée par défaut, le clic ouvre la fiche du lot), renouvellement et expiration des étiquettes clés de lot.
+- Gestion : stock vide, commande à passer, ouverture d'un lot scellé (le clic ouvre la fiche du lot),
+  un seul résumé quotidien du matériel à traiter (7h45 : lots contenant des périmés, révisions et
+  désinfections à faire), départ en poste pas clos 24 h après, lot resté rouge après une vérif (« Sac de soin
+  reste rouge après la vérif de Camille : manque … », activée par défaut, le clic ouvre la fiche du lot). Plus de « stock bas » (la commande à passer
+  le couvre) ni d'alerte d'étiquette clé (pas en place).
 - Admin : en plus, PIN bloqué, signalements, renouvellement et expiration des badges, et
   **Problème de serveur** (désactivée par défaut, à cocher) : une sauvegarde ou son envoi sur la
   machine distante a échoué, ou le serveur a rencontré une erreur. La notification dit quel journal

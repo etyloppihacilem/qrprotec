@@ -30,7 +30,7 @@ from inventory.models import ItemStatus, Lots
 
 
 class Command(BaseCommand):
-    help = ('Envoie les notifications web de stock bas, le résumé des lots contenant des périmés et les alertes '
+    help = ('Envoie les notifications web de stock vide, le résumé quotidien du matériel à traiter et les alertes '
             "d'expiration des étiquettes clés de lot et des badges, et les commandes à passer.")
 
     def handle(self, *args: Any, **options: Any) -> None:
@@ -44,9 +44,6 @@ class Command(BaseCommand):
             .order_by('name')
         )
         summary = [f'{lot.name} ({lot.expired})' for lot in lots]
-        if summary:
-            notifications.notify_admins('expired_daily', 'lots avec périmés',
-                                        'lots contenant des périmés : ' + ', '.join(summary), tag='expired-daily')
         self.stdout.write(f'Stock bas : {", ".join(low) or "aucun"}')
         self.stdout.write(f'Lots avec périmés : {", ".join(summary) or "aucun"}')
         # materiel a reviser ou a desinfecter : en retard, ou dans la semaine
@@ -69,11 +66,10 @@ class Command(BaseCommand):
                      if row_kind == kind]
             if names:
                 sentences.append(f'{noun} : ' + ', '.join(names))
-        if sentences:
-            kinds = {row_kind for row_kind, _, _ in due} | {row_kind for row_kind, _, _ in lots_due}
-            title = ('révisions et désinfections de matériel' if len(kinds) > 1 else
-                     'révisions de matériel' if 'revision' in kinds else 'désinfections de matériel')
-            notifications.notify_admins('revision_daily', title, ' · '.join(sentences), tag='revision-daily')
+        # un seul resume quotidien : lots avec perimes, puis revisions et desinfections
+        daily = (['lots contenant des périmés : ' + ', '.join(summary)] if summary else []) + sentences
+        if daily:
+            notifications.notify_admins('expired_daily', 'matériel à traiter', ' · '.join(daily), tag='expired-daily')
         self.stdout.write(f'Révisions et désinfections à faire : {" · ".join(sentences) or "aucune"}')
         expirations = notifications.check_key_expirations(today)
         self.stdout.write(f'Étiquettes de lot à renouveler : {", ".join(expirations["lot_key_expiring"]) or "aucune"}')
