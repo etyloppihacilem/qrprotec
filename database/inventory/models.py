@@ -1140,7 +1140,8 @@ PUSH_TYPES = {
                        _GESTION_ROLES, True),
     # depart en poste parti depuis plus de 24 h et pas clos (une seule notification par depart, departs.py)
     'depart_late': ('Départ en poste pas clos 24 h après le départ', _GESTION_ROLES, True),
-    'verif_problem': ('Vérif de lot incomplète (manquants, périmés, disparus)', _GESTION_ROLES, False),
+    # active par defaut (Hippolyte, 2026-12-05) : un sac reste rouge apres la vérif d'un secouriste, le TECH doit le savoir
+    'verif_problem': ('Lot resté rouge après une vérif (manquants, périmés, disparus)', _GESTION_ROLES, True),
     # sauvegarde ou envoi sur la machine distante en echec, erreur 500... : le detail est dans les journaux
     'server_problem': ('Problème de serveur (sauvegarde, envoi des sauvegardes, erreur à lire dans les journaux)',
                        _ADMIN_ROLES, False),

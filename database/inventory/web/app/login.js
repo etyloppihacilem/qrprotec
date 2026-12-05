@@ -257,6 +257,7 @@ function renderHomePage() {
   $('#home-title').textContent = HOME_TITLES[page] || 'QRProtec';
   $('#home-back').hidden = page === 'menu';
   $('#home-settings').hidden = page === 'settings';
+  $('#home-help').hidden = page === 'help';
   const userButton = $('#home-user');
   userButton.textContent = state.user ? `👤 ${state.user.prenom}` : readerOpen() ? 'Annuler' : 'Se connecter';
   userButton.classList.toggle('ok', !!state.user);

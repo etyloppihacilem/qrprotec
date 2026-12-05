@@ -1200,7 +1200,7 @@ class SettingsWindow final : public AppWindow {
       ImGui::BeginDisabled(!enabled);
       static const std::pair< const char *, const char * > events[] = {
         { "stock_low", "Stock sous le minimum d'un type d'item" },
-        { "verif_problem", "Vérif de lot incomplète (manquants, périmés, disparus)" },
+        { "verif_problem", "Lot resté rouge après une vérif (manquants, périmés, disparus)" },
         { "seal_broken", "Scellé d'un lot ouvert (étiquette d'ouverture, vérif, ajout ou retrait)" },
         { "expired_daily", "Résumé quotidien des lots contenant des périmés (commande check_alerts)" },
         { "pin_blocked", "PIN d'un utilisateur bloqué (trop d'essais faux ou code oublié), une fois par blocage" },

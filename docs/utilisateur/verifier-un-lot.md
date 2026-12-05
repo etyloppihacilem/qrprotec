@@ -160,9 +160,11 @@ L'adresse du site (ou le scan de votre carte avec l'appareil photo) ouvre la **p
   direct, et **Créer un départ**. Un départ suit six étapes (matériel, vérifs, réassort, départ, réassort
   noté en poste, retour) et se fait à plusieurs : voir [Départs en poste](gerer-le-stock.md#départs-en-poste).
 - En larges boutons de même taille **État des lots** (tous les lots et leur état ; toucher un lot l'ouvre) et **Signalements**, puis tout en bas **Gestion de la TECH** (tâches, état des stocks, prévisions) : rôles gestion et admin seulement, cachée pour les autres (et sans connexion). Les mots « lot global », « sous-lot », « sans rangement » ne s'affichent qu'à la gestion et aux admins.
+- **?** (en haut, à côté de ⚙) : la page **Aide**, l'aide du secouriste en une page : vérifier
+  un sac, les couleurs, départ en poste, signaler un problème, se connecter, le son.
 - ⚙ : vos réglages, une fois connecté : **code PIN** (le choisir, le changer avec l'ancien, ou le
   supprimer s'il n'est pas obligatoire : jamais pour un admin, ni quand le TECH l'a imposé ; case
-  **Demander à chaque connexion** : décochée, le code ne sert qu'à se connecter sans badge), puis
+  **Demander aussi le code après la carte** : décochée, la carte suffit et le code sert seulement à se connecter sans carte, avec son nom), puis
   les notifications pour ceux qui peuvent en recevoir.
 
 Une vérif commencée au téléphone apparaît dans le **Suivi des vérifs** dès le premier scan, et y

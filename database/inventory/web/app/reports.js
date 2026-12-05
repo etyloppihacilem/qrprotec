@@ -198,10 +198,10 @@ const reportLabel = (row) => (row.status === 'new' ? 'Nouveau'
   : row.status === 'resolved' ? 'Résolu' + (row.resolution_label ? ' · ' + row.resolution_label.toLowerCase() : '')
   : `En cours · ${row.usable ? 'utilisable' : 'inutilisable'}`);
 
-// Pour le secouriste (pas le TECH) : mêmes couleurs que les lots. Rouge = inutilisable, orange = problème signalé mais
-// toujours utilisable, vert = résolu. Les couleurs du TECH (rouge = nouveau, à traiter) restent sur ses boutons.
-const reportUserColor = (row) => (row.status === 'resolved' ? 'green' : row.usable ? 'orange' : 'red');
-const reportUserLabel = (row) => (row.status === 'resolved' ? 'Résolu' : row.usable ? 'Utilisable' : 'Inutilisable');
+// Pour le secouriste (pas le TECH) : mêmes couleurs que les lots. Rouge = inutilisable, vert = problème connu mais
+// utilisable (« on sait, c'est ok ») ou résolu. Les couleurs du TECH (rouge = nouveau, à traiter) restent sur ses boutons.
+const reportUserColor = (row) => (row.status === 'resolved' || row.usable ? 'green' : 'red');
+const reportUserLabel = (row) => (row.status === 'resolved' ? 'Résolu' : row.usable ? 'Problème connu, utilisable' : 'Inutilisable');
 
 // Ce qu'il faut retenir de l'objet : en cours, utilisable ou non ; resolu, ce que la resolution en a fait (un
 // signalement resolu ne dit plus « inutilisable » : l'objet est de nouveau utilisable, ou desactive / retire)

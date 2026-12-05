@@ -574,7 +574,7 @@ function iidRow(item, missingTag) {
     el('span', { class: 'iid' }, ficheLink('item', item.iid, item.iid)),
     el('span', { class: 'date' }, item.peremption ? fmtDate(item.peremption) : 'non périssable'),
     item.expired ? el('span', { class: 'tag red' }, badLabel(item)) : null,
-    item.reported && !item.unusable ? el('span', { class: 'tag orange' }, 'signalé') : null,
+    item.reported && !item.unusable ? el('span', { class: 'tag green' }, 'problème connu') : null,
     item.revision_late && !item.expired ? el('span', { class: 'tag orange' }, 'révision en retard') : null,
     item.disinfection_late && !item.expired ? el('span', { class: 'tag orange' }, 'désinfection en retard') : null,
     missingTag ? el('span', { class: 'tag orange' }, missingTag) : null);
@@ -773,7 +773,7 @@ function renderItemFiche(body, item) {
     el('h2', {}, item.type_name),
     showIds() ? el('div', { class: 'sub' }, item.iid) : '',
     el('div', { class: 'banner ' + banner.kind }, banner.label),
-    item.reported && !item.unusable ? el('p', { class: 'warn-text' }, '⚠ Problème signalé : toujours utilisable, suivi par le TECH.') : '',
+    item.reported && !item.unusable ? el('p', { class: 'hint' }, '✔ Problème connu du TECH : vous pouvez l\'utiliser.') : '',
     reportsBlock((item.reports || []).map((report) => ({ report }))),
     maintenanceButtons(item),
     reportButton({ item: item.iid, label: withId(item.type_name, item.iid), lot: item.location, lotName: item.location_name }),
@@ -1146,9 +1146,9 @@ function reportsBlock(entries) {
   if (!entries.length) return '';
   const sorted = [...entries].sort((a, b) => Number(a.report.usable) - Number(b.report.usable));
   return el('div', { class: 'fiche-reports' }, el('h3', {}, entries.length > 1 ? 'Signalements en cours' : 'Signalement en cours'),
-    ...sorted.map(({ report, where, name, item }) => el('div', { class: 'reported-item' + (report.usable ? '' : ' bad') },
+    ...sorted.map(({ report, where, name, item }) => el('div', { class: 'reported-item' + (report.usable ? ' ok' : ' bad') },
       // ce qui est inutilisable, dit dans le titre (la compresse, pas le sac), et quoi faire
-      el('b', {}, report.usable ? (name ? `⚠ ${name} : problème signalé, toujours utilisable` : '⚠ Problème signalé, toujours utilisable')
+      el('b', {}, report.usable ? (name ? `✔ ${name} : problème connu, utilisable` : '✔ Problème connu, utilisable')
         : name ? `✘ ${name} inutilisable : à remplacer` : '✘ Non utilisable : signalé'),
       where ? el('div', {}, where) : '',
       !report.usable && item ? el('div', { class: 'report-todo' },
@@ -1203,7 +1203,7 @@ function alertReports(key, title, reports) {
   feedback.warn();
   $('#reported-title').textContent = title;
   $('#reported-body').replaceChildren(...reports.map((report) => el('div', { class: 'reported-item' + (report.usable ? '' : ' bad') },
-    el('b', {}, report.usable ? '⚠ Toujours utilisable' : '✘ Inutilisable : à remplacer'),
+    el('b', {}, report.usable ? '✔ Problème connu : vous pouvez l\'utiliser' : '✘ Inutilisable : à remplacer'),
     el('div', { class: 'sub' }, `${report.status_label} · signalé par ${report.by} ${fmtOn(report.created)}`),
     report.comment ? el('p', { class: 'comment' }, '« ' + report.comment + ' »') : el('p', { class: 'sub' }, 'Sans commentaire.'),
     ...repliesBlock(report))));

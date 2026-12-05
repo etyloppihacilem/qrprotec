@@ -83,6 +83,7 @@ dl.facts dd { margin: 0; }
 .lost-message p { margin: 0; white-space: pre-wrap; font-size: 1.05em; line-height: 1.45; }
 .fiche-reports h3 { margin: 0 0 4px; }
 .fiche-reports .reported-item.bad { background: var(--red-bg); }
+.fiche-reports .reported-item.ok { background: var(--green-bg); border-color: var(--green-line); }
 
 /* ---- Tiers haut : camera ---- */
 #camera { position: relative; height: calc(var(--app-h) * .33); background: #000; overflow: hidden; }
@@ -407,7 +408,11 @@ body.home-mode #toast { bottom: calc(24px + env(safe-area-inset-bottom)); }
 .home-page.active { display: block; }
 .home-page.page { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 /* Reglages en plein ecran : colonne lisible sur ordinateur */
-#home-settings-page { max-width: 640px; margin: 0 auto; }
+#home-settings-page, #home-help-page { max-width: 640px; margin: 0 auto; }
+.help-box p { margin: 6px 0; line-height: 1.4; }
+.help-ok { color: var(--green); }
+.help-warn { color: var(--orange); }
+.help-bad { color: var(--red); }
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 16px 14px 8px; max-width: 560px; margin: 0 auto; }
 .tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 30dvh;
   max-height: 220px; padding: 14px 8px; border-radius: 16px; background: var(--panel); box-shadow: 0 1px 4px rgba(0, 0, 0, .12);

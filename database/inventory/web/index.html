@@ -28,6 +28,7 @@
       <button id="home-back" class="bar-button" type="button" aria-label="Retour à l'accueil" hidden>‹</button>
       <h1 id="home-title">QRProtec</h1>
       <div class="bar-buttons">
+        <button id="home-help" class="bar-button" type="button" aria-label="Aide" title="Comment ça marche">?</button>
         <button id="home-settings" class="bar-button" type="button" aria-label="Réglages" title="Réglages (installer l'appli, code PIN, notifications)">⚙</button>
         <!-- QR code de connexion au poste : seulement pour une session ouverte avec une passkey (web/app/passkey.js) -->
         <button id="home-poste-qr" class="bar-button" type="button" aria-label="QR code pour se connecter au poste" title="QR code pour se connecter au poste" hidden></button>
@@ -59,6 +60,28 @@
       <div class="home-page page" data-page="debug" id="home-debug"></div>
       <div class="home-page page" data-page="stats" id="home-stats"></div>
       <div class="home-page page" data-page="dashboard" id="home-dashboard"></div>
+      <!-- Aide « Comment ça marche » (bouton ? de la barre) : page fixe, pour les secouristes -->
+      <div class="home-page page" data-page="help" id="home-help-page">
+        <div class="push-box help-box"><h3>📋 Vérifier un sac</h3>
+          <p>Touchez <b>Vérifier un sac</b> sur l'accueil et scannez l'étiquette du sac. Puis scannez <b>tout ce qu'il contient</b>, objet par objet, en suivant la liste : ce qui reste à scanner est en gris.</p>
+          <p>Quand tout est scanné, <b>Valider</b> passe au vert : touchez-le. Il manque quelque chose ? Le petit bouton rouge <b>Valider la vérif incomplète</b> enregistre quand même : le sac restera rouge et le TECH verra ce qui manque.</p>
+          <p>Un scan de trop ? Le bouton <b>↶</b> annule le dernier. À plusieurs sur le même sac, chacun scanne avec son téléphone : tout s'additionne.</p></div>
+        <div class="push-box help-box"><h3>🚦 Les couleurs</h3>
+          <p><b class="help-ok">Vert</b> : prêt, vous pouvez le prendre.</p>
+          <p><b class="help-warn">Orange</b> : utilisable, mais faites une vérif avant de partir (quelqu'un s'en est servi, ou la dernière vérif est ancienne).</p>
+          <p><b class="help-bad">Rouge</b> : ne le prenez pas tel quel. Il manque du matériel, un objet est périmé ou inutilisable, ou le scellé est ouvert. La fiche du sac dit quoi faire.</p>
+          <p>Un sac <b>scellé</b> et intact ne se vérifie pas : on l'ouvre seulement en cas de besoin, avec son étiquette d'ouverture.</p></div>
+        <div class="push-box help-box"><h3>🎒 Départ en poste</h3>
+          <p>Pour un poste de secours : <b>Départ en poste</b>, puis <b>Créer un départ</b>. Scannez ce que vous emportez, faites les vérifs demandées, partez. Au retour, le départ vous guide pour remettre le matériel en place.</p>
+          <p>Le départ dont vous faites partie est en haut de la liste.</p></div>
+        <div class="push-box help-box"><h3>⚠ Un problème sur le matériel</h3>
+          <p>Cassé, sale, abîmé ? Scannez l'objet ou le sac, puis <b>⚠ Signaler un problème</b> sur sa fiche. Le TECH est prévenu tout de suite. Vous suivez la réponse dans <b>Signalements</b>.</p></div>
+        <div class="push-box help-box"><h3>🪪 Se connecter</h3>
+          <p>Scannez votre <b>carte de connexion</b> avec la caméra. Sans carte : votre nom et votre code PIN. Sur votre téléphone, une <b>passkey</b> (empreinte, visage ou code du téléphone) évite de sortir la carte : ⚙ Réglages.</p></div>
+        <div class="push-box help-box"><h3>🔊 Le son</h3>
+          <p>Chaque scan bipe : un bip aigu, c'est bon ; un son grave et l'écran rouge, regardez ce qui est affiché. Montez le volume du téléphone et sortez du mode silencieux (iPhone : le bouton sur le côté).</p></div>
+        <p class="hint">Une question ? Demandez au TECH de votre antenne.</p>
+      </div>
       <!-- Reglages (plein ecran, plus une popup) : installer l'appli, code PIN, passkey, ecran de scan, vérif,
            notifications web (gestion et admin), web partage (web/app/settings.js) -->
       <div class="home-page page" data-page="settings" id="home-settings-page">
@@ -396,7 +419,7 @@
       <p id="pin-text" class="hint"></p>
       <input id="pin-input" class="pin" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="64" autocomplete="off" placeholder="Code PIN">
       <input id="pin-confirm" class="pin" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="64" autocomplete="off" placeholder="Confirmez le PIN" hidden>
-      <label id="pin-at-login-box" class="settings-check" hidden><input id="pin-at-login" type="checkbox"><span>Demander à chaque connexion<br><small class="hint">Décochée : le code ne sert qu'à se connecter sans carte (nom, prénom et code).</small></span></label>
+      <label id="pin-at-login-box" class="settings-check" hidden><input id="pin-at-login" type="checkbox"><span>Demander aussi le code après la carte<br><small class="hint">Cochée : carte puis code, plus sûr si quelqu'un trouve votre carte. Décochée : la carte suffit, le code sert seulement à vous connecter sans carte, avec votre nom.</small></span></label>
       <p id="pin-error" class="pin-error"></p>
       <button type="button" id="pin-forgot" class="text-link">Code oublié ?</button>
       <div class="dialog-buttons">
