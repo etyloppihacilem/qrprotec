@@ -465,6 +465,24 @@ class RecentVerifsTests(ApiTestCase):
         code, _ = self.call('POST', '/api/verifs/999999/report/', {'user': badge}, local=False)
         self.assertEqual(code, 404)
 
+    def test_verif_report_keeps_unscanned_expired_apart(self) -> None:
+        """Compte rendu : un périmé non scanné (jeté ou remplacé) est compté à part des non scannés à chercher, pour ne
+        pas l'afficher en orange."""
+        fresh = self.create(self.compresses, self.today + timedelta(days=200), 2)
+        old = self.create(self.compresses, self.today - timedelta(days=3), 1)
+        for item in fresh + old:
+            item.location = self.lot
+            item.save(update_fields=['location'])
+        self.call('POST', '/api/verifs/', {'lots': [{'id': self.lot.id}], 'items': [fresh[0].iid]})
+        verif = Verifs.objects.get(lot=self.lot)
+        badge = {'matricule': self.user.matricule, 'key': self.user.new_key}
+        code, report = self.call('POST', f'/api/verifs/{verif.id}/report/', {'user': badge}, local=False)
+        self.assertEqual(code, 200)
+        lot = report['lots'][0]
+        self.assertEqual((lot['missing_count'], lot['missing_expired_count']), (2, 1))
+        self.assertEqual([row['count'] for row in lot['missing']], [1])
+        self.assertEqual([row['peremption'] for row in lot['missing_expired']], [ser._date(old[0].pack.peremption)])
+
     def test_live_names_are_anonymized(self) -> None:
         from ..live import public_name
         Secouristes.objects.create(matricule='M002', nom='Durand', prenom='Jeanne')

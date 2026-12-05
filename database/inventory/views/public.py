@@ -1283,6 +1283,9 @@ def verif_report(request: Request, verif_id: int) -> Response:
     for entry in VerifItem.objects.filter(verif__in=verifs).select_related('item__pack__item_type'):
         pack = entry.item.pack
         section = 'expired' if entry.result == VerifResult.PRESENT and entry.expired else entry.result
+        if entry.result == VerifResult.MISSING and entry.expired:
+            # perime (ou a remplacer) non scanne : jete ou remplace, pas un manque a chercher (pas en orange au front)
+            section = 'missing_expired'
         entries[entry.verif_id][section][(pack.item_type.name, pack.peremption)] += 1
 
     def depth(lot: Lots) -> int:
@@ -1317,13 +1320,15 @@ def verif_report(request: Request, verif_id: int) -> Response:
             'partial': bool(info.get('partial')), 'present_count': verif.present_count,
             'missing_count': verif.missing_count, 'expired_count': verif.expired_count,
             'replaced_count': verif.replaced_count, 'lacking': info.get('lacking', []),
+            # non scannes perimes ou a remplacer (compris dans missing_count) : listes 'missing' / 'missing_expired'
+            'missing_expired_count': sum(entries[verif.id]['missing_expired'].values()),
             **{section: [{'type_name': name, 'peremption': ser._date(peremption), 'count': count}
                          for (name, peremption), count in sorted(entries[verif.id][section].items(),
                                                                  key=lambda row: (row[0][0], str(row[0][1])))]
-               for section in ('present', 'expired', 'replaced', 'missing')},
+               for section in ('present', 'expired', 'replaced', 'missing', 'missing_expired')},
         })
     starts = [verif.started for verif in verifs if verif.started is not None]
-    started = min(starts) if starts and len(starts) == len(verifs) else None
+    started = min(starts) if starts else None
     if started is not None and started > first.datetime:
         started = None
     return Response({
