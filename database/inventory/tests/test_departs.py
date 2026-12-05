@@ -215,6 +215,43 @@ class DepartTests(ApiTestCase):
         code, body = self.act(other, 'add-lot', self.other, lot=vps.id)
         self.assertEqual(code, 200, body)  # annule : le VPS est libre
 
+    def test_planned_no_scan_taken_and_missing_stays_step_1(self) -> None:
+        """Test d'Hippolyte (2026-12-05) : VPS prevu (pris sans scanner) pris d'office au commencement, sans
+        « Prendre » ; la trousse prevue pas scannee garde l'etape 1, et « Partir » demande confirmation."""
+        from ..models import LotTypeSlot
+        vps_type = LotType.objects.create(type='vpsxxx', name='VPS', unique=True, depart_no_scan=True)
+        LotTypeSlot.objects.create(lot_type=vps_type, name='Sac', accepted=['sacpse'])
+        vps = Lots.objects.create(lot_type=vps_type, name='VPS A', created_by='test')
+        Lots.objects.filter(id=self.lot.id).update(parent=vps)
+        kit_type = LotType.objects.create(type='trousse', name='Trousse de secours')
+        Lots.objects.create(lot_type=kit_type, name='Trousse 1', created_by='test')
+        depart = self.new_depart(self.chief, planned=True, date=self.today.isoformat(), members=['M002'],
+                                 plans=[{'lot_type': 'vpsxxx', 'quantity': 1}, {'lot_type': 'trousse', 'quantity': 1}])
+        listed = self.as_(self.other, '/api/departs/list/')[1]['departs'][0]
+        self.assertTrue(listed['top'] and listed['today'])  # prevu aujourd'hui, le sien : en haut
+        code, body = self.act(depart, 'start', self.other)
+        self.assertEqual(code, 200, body)
+        plans = {row['lot_type']: row for row in body['plans']}
+        self.assertEqual(plans['vpsxxx']['taken'], 1)  # pris d'office
+        self.assertEqual(plans['vpsxxx']['lots'][0]['name'], 'VPS A')
+        self.assertTrue(plans['vpsxxx']['lots'][0]['manual'])
+        self.assertEqual(plans['trousse']['taken'], 0)
+        self.assertEqual(body['step'], 1)  # trousse pas prise : toujours « Matériel à prendre »
+        self.assertEqual([row['name'] for row in body['missing']], ['Trousse de secours'])
+        code, body = self.act(depart, 'leave', self.other)
+        self.assertEqual(code, 409, body)
+        self.assertEqual(body['missing'][0]['name'], 'Trousse de secours')
+        code, body = self.act(depart, 'leave', self.other, force=True)
+        self.assertEqual((code, body['stage']), (200, 'out'))
+
+    def test_list_order_in_progress_on_top(self) -> None:
+        """Liste des departs : en cours en haut (au-dessus des boutons), prevus des autres jours en dessous."""
+        later = self.new_depart(self.chief, planned=True, date=(self.today + timedelta(days=2)).isoformat(),
+                                members=['M001'])
+        running = self.new_depart(self.other)
+        rows = self.as_(self.user, '/api/departs/list/')[1]['departs']
+        self.assertEqual([(row['id'], row['top']) for row in rows], [(running['id'], True), (later['id'], False)])
+
     def test_options_featured_hidden(self) -> None:
         from .. import departs
         LotType.objects.filter(type='sacpse').update(depart_show='featured')

@@ -95,12 +95,14 @@ STEP_LABELS = {
 
 
 class NeedsConfirmation(ValueError):
-    """Depart demande alors que des lots ne sont pas verifies : le front montre la liste et ne repart qu'avec
-    « Partir quand même » (force)."""
+    """Depart demande alors que des lots ne sont pas verifies ou que du materiel prevu n'est pas pris : le front
+    montre les listes et ne repart qu'avec « Partir quand même » (force)."""
 
-    def __init__(self, message: str, lots: list[dict[str, Any]]) -> None:
+    def __init__(self, message: str, lots: list[dict[str, Any]], missing: list[dict[str, Any]] | None = None
+                 ) -> None:
         super().__init__(message)
         self.lots = lots
+        self.missing = missing or []
 
 
 # -- droits et identites -----------------------------------------------------------------------------------------------
@@ -421,6 +423,8 @@ def update(depart: Depart, user: Secouristes, data: dict[str, Any]) -> Depart:
         if 'plans' in data:
             _require_plan(user, 'prévoient le matériel d\'un départ')
             _set_plans(depart, data['plans'])
+            if depart.stage == DepartStage.PREP:
+                take_planned(depart, user)
         if 'members' in data or 'add' in data or 'remove' in data:
             _require_plan(user, 'associent des secouristes à un départ')
             _set_members(depart, data.get('add') or [], data.get('remove') or [])
@@ -445,6 +449,7 @@ def start(depart: Depart, user: Secouristes) -> Depart:
         depart.members.add(user)
         journal.record(OperationKind.DEPART, identity_of(user), f'départ « {depart.name} » commencé', at=now,
                        depart=depart.id)
+        take_planned(depart, user)
         broadcast([depart.id])
     return depart
 
@@ -520,6 +525,45 @@ def add_lot(depart: Depart, user: Secouristes, lot: Lots, manual: bool = False, 
         _touch(depart)
     state = _lot_core(lot, timezone.localdate())['state']
     return f'{lot.name} pris' + ('' if state['kind'] == 'ok' else f" ({state['label'].lstrip('✔✘⚠ ')})")
+
+
+def take_planned(depart: Depart, user: Secouristes) -> list[str]:
+    """Lots pris sans scanner (VPS) prevus dans le depart : pris d'office quand le depart commence (ou que le
+    materiel prevu change en preparation), sans passer par « Prendre » (Hippolyte, 2026-12-05). Pour chaque type
+    prevu, autant de lots disponibles qu'il en manque : vert avant orange avant rouge, puis le plus pris des derniers
+    mois. Un lot tenu par un autre depart ou masque au depart n'est pas pris ; s'il n'y en a pas assez, la ligne du
+    materiel prevu reste a prendre a la main. Renvoie les noms des lots pris."""
+    if depart.stage != DepartStage.PREP:
+        return []
+    today = timezone.localdate()
+    rank = {'ok': 0, 'warn': 1, 'bad': 2}
+    lot_freq: Counter[str] | None = None
+    taken = _taken_ids()
+    names: list[str] = []
+    for plan in depart.plans.select_related('lot_type').filter(lot_type__isnull=False):
+        if not plan.lot_type.depart_no_scan:
+            continue
+        have = sum(1 for row in depart.lots.select_related('lot') if row.lot.lot_type_id == plan.lot_type_id)
+        if have >= plan.quantity:
+            continue
+        if lot_freq is None:
+            lot_freq = _frequencies()[0]
+        freq = lot_freq
+        candidates = [lot for lot in Lots.objects.select_related('lot_type', 'parent__lot_type').filter(
+            lot_type=plan.lot_type, active=True)
+            if lot_show(lot) != DepartShow.HIDDEN and taken_by(lot, taken=taken) is None]
+        candidates.sort(key=lambda lot: (rank[_lot_core(lot, today)['state']['kind']], -freq[lot.id],
+                                         lot.name.lower()))
+        for lot in candidates[:plan.quantity - have]:
+            try:
+                add_lot(depart, user, lot, manual=True)
+            except ValueError:
+                continue
+            if not depart.lots.filter(lot=lot).exists():  # deja parti avec un lot au-dessus de lui
+                continue
+            taken[lot.id] = depart
+            names.append(lot.name)
+    return names
 
 
 def remove_lot(depart: Depart, user: Secouristes, lot_id: str) -> str:
@@ -750,9 +794,14 @@ def plan_rows(depart: Depart, lots: list[dict[str, Any]], items: list[dict[str, 
     rows = []
     for plan in depart.plans.all():
         if plan.lot_type_id:
+            mine = [row for row in lots if row['lot_type'] == plan.lot_type_id]
+            # les lots pris pour cette ligne, et s'il leur faut une vérif avant de partir (dit clairement sur la
+            # ligne, Hippolyte 2026-12-05)
             rows.append({'kind': 'lot', 'lot_type': plan.lot_type_id, 'name': plan.lot_type.name,
                          'quantity': plan.quantity, 'taken': min(taken[plan.lot_type_id], plan.quantity),
-                         'no_scan': plan.lot_type.depart_no_scan})
+                         'no_scan': plan.lot_type.depart_no_scan,
+                         'lots': [{'id': row['id'], 'name': row['name'], 'manual': row['manual'],
+                                   'verifs': [verif['name'] for verif in row['verifs']]} for row in mine]})
         else:
             rows.append({'kind': 'item', 'type': plan.item_type_id, 'name': plan.item_type.name,
                          'quantity': plan.quantity, 'taken': min(counts[plan.item_type_id], plan.quantity),
@@ -760,13 +809,21 @@ def plan_rows(depart: Depart, lots: list[dict[str, Any]], items: list[dict[str, 
     return rows
 
 
-def step_of(depart: Depart, lots: list[dict[str, Any]], items: list[dict[str, Any]]) -> int:
-    """Etape affichee (1 a 7) : 0 prevu ; en preparation, 1 tant que rien n'est pris, 2 s'il reste des vérifs,
-    3 s'il reste une liste de courses (urgent), 4 pret a partir ; 5 en poste, 6 retour, 7 clos."""
+def missing_plans(plans: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Lignes du materiel prevu pas encore toutes prises."""
+    return [{'name': plan['name'], 'taken': plan['taken'], 'quantity': plan['quantity'], 'kind': plan['kind']}
+            for plan in plans if plan['taken'] < plan['quantity']]
+
+
+def step_of(depart: Depart, lots: list[dict[str, Any]], items: list[dict[str, Any]],
+            plans: list[dict[str, Any]] | None = None) -> int:
+    """Etape affichee (1 a 7) : 0 prevu ; en preparation, 1 tant que rien n'est pris ou que du materiel prevu manque
+    (une trousse prevue pas scannee, Hippolyte 2026-12-05), 2 s'il reste des vérifs, 3 s'il reste une liste de
+    courses (urgent), 4 pret a partir ; 5 en poste, 6 retour, 7 clos."""
     if depart.stage == DepartStage.PLANNED:
         return 0
     if depart.stage == DepartStage.PREP:
-        if not lots and not items:
+        if (not lots and not items) or (plans and missing_plans(plans)):
             return 1
         if any(row['verifs'] for row in lots):
             return 2
@@ -784,7 +841,8 @@ def _late(depart: Depart, now: datetime | None = None) -> bool:
 def depart_dict(depart: Depart, user: Secouristes | None = None, full: bool = True) -> dict[str, Any]:
     lots = lot_rows(depart)
     items = item_rows(depart)
-    step = step_of(depart, lots, items)
+    plans = plan_rows(depart, lots, items)
+    step = step_of(depart, lots, items, plans)
     members = list(depart.members.all())
     data: dict[str, Any] = {
         'id': depart.id, 'name': depart.name, 'note': depart.note, 'stage': depart.stage,
@@ -800,7 +858,7 @@ def depart_dict(depart: Depart, user: Secouristes | None = None, full: bool = Tr
         'members': [{'matricule': member.matricule,
                      'name': identity_name(format_identity_verified(member.matricule))} for member in members],
         'member': user is not None and any(member.matricule == user.matricule for member in members),
-        'lots': lots, 'items': items, 'plans': plan_rows(depart, lots, items),
+        'lots': lots, 'items': items, 'plans': plans, 'missing': missing_plans(plans),
         'verif_count': sum(len(row['verifs']) for row in lots),
         'unverified_count': sum(1 for row in lots if row['unverified']),
         'restock_todo': sum(row['restock_todo'] for row in lots),
@@ -822,9 +880,16 @@ def visible(user: Secouristes) -> dict[str, Any]:
         'members', 'plans__lot_type', 'plans__item_type', 'lots__lot__lot_type', 'items__item_type'))
     closed = list(Depart.objects.filter(stage=DepartStage.CLOSED, closed__gte=since).order_by('-closed')[:20])
     order = {DepartStage.BACK: 0, DepartStage.OUT: 1, DepartStage.PREP: 2, DepartStage.PLANNED: 3}
+    today = timezone.localdate().isoformat()
     rows = [depart_dict(depart, user) for depart in active]
-    # le depart du secouriste connecte tout en haut, mis en avant
-    rows.sort(key=lambda row: (not row['member'], order[row['stage']], row['date'] or '', row['created']))
+    for row in rows:
+        # en haut de l'ecran, au-dessus des boutons (Hippolyte, 2026-12-05) : le depart prevu aujourd'hui du
+        # secouriste connecte, puis les departs en cours (les siens d'abord) ; les departs prevus des autres jours
+        # restent sous les boutons
+        row['today'] = row['stage'] == DepartStage.PLANNED and row['date'] == today
+        row['top'] = row['stage'] != DepartStage.PLANNED or (row['today'] and row['member'])
+    rows.sort(key=lambda row: (not row['top'], not (row['today'] and row['member']), not row['member'],
+                               order[row['stage']], row['date'] or '', row['created']))
     return {'departs': rows,
             'closed': [{'id': depart.id, 'name': depart.name, 'closed': _date(depart.closed),
                         'urgent': depart.urgent} for depart in closed],
@@ -845,11 +910,13 @@ def leave(depart: Depart, user: Secouristes, force: bool = False) -> dict[str, A
         if not lots and not depart.items.exists():
             raise ValueError('Rien de pris : scannez ce que vous emportez avant de partir')
         pending = [row for row in lots if row['verifs']]
-        if pending and not force:
+        missing = missing_plans(plan_rows(depart, lots, item_rows(depart)))
+        if (pending or missing) and not force:
             raise NeedsConfirmation(
-                'Des lots ne sont pas vérifiés : faites leur vérif avant de partir',
+                'Des lots ne sont pas vérifiés : faites leur vérif avant de partir' if pending
+                else 'Du matériel prévu n\'est pas pris',
                 [{'id': row['id'], 'name': row['name'], 'state': row['state'],
-                  'verifs': [verif['name'] for verif in row['verifs']]} for row in pending])
+                  'verifs': [verif['name'] for verif in row['verifs']]} for row in pending], missing)
         now = timezone.now()
         for row in pending:
             DepartLot.objects.filter(depart=depart, lot_id=row['id']).update(

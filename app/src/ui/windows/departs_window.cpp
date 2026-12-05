@@ -706,6 +706,28 @@ class DepartsWindow final : public AppWindow {
             ImGui::TextDisabled(plan["kind"].str() == "lot" && plan["no_scan"].boolean()
                                   ? "(pris sans scanner : « Prendre » ci-dessous)" : "(scannez-le)");
           }
+        } else if (!taking && !done && plan["kind"].str() == "lot" && plan["no_scan"].boolean()) {
+          ImGui::SameLine();
+          ImGui::TextDisabled("(pris d'office au début du départ)");
+        }
+        // lots pris pour cette ligne, et s'il leur faut une vérif avant de partir, dit en clair
+        if (plan["lots"].size() > 0) {
+          std::string names;
+          std::string verifs;
+          for (const Json &lot : plan["lots"].items()) {
+            names += (names.empty() ? "" : ", ") + lot["name"].str() + (lot["manual"].boolean() ? " pris sans scanner" : " pris");
+            for (const Json &verif : lot["verifs"].items())
+              verifs += (verifs.empty() ? "" : ", ") + verif.str();
+          }
+          ImGui::Indent();
+          ImGui::TextDisabled("%s", names.c_str());
+          if (taking) {
+            if (verifs.empty())
+              ImGui::TextColored(colors::green, "Pas de vérif à faire");
+            else
+              ImGui::TextColored(colors::orange, "Vérif à faire avant de partir : %s", verifs.c_str());
+          }
+          ImGui::Unindent();
         }
         ImGui::PopID();
       }
@@ -750,6 +772,9 @@ class DepartsWindow final : public AppWindow {
         ImGui::TextUnformatted(state_text(row["state"]["label"].str()).c_str());
         ImGui::TableNextColumn();
         if (stage == "prep") {
+          if (row["verifs"].size() == 0 && row["shopping"].size() == 0)
+            ImGui::TextColored(colors::green, row["is_sealed"].boolean() ? "Scellé : pas de vérif à faire"
+                                                                        : "Pas de vérif à faire");
           for (const Json &verif : row["verifs"].items()) {
             ImGui::PushID(verif["id"].str().c_str());
             if (warning_button(("Faire la vérif de " + verif["name"].str()).c_str()))
@@ -933,19 +958,35 @@ class DepartsWindow final : public AppWindow {
     void draw_leave(App &app, const Json &depart) {
       const int  pending = static_cast< int >(depart["verif_count"].integer());
       const bool empty   = depart["lots"].size() == 0 && depart["items"].size() == 0;
+      // materiel prevu pas encore pris (une trousse prevue pas scannee) : signale avant de partir
+      int         missing = 0;
+      std::string missing_names;
+      for (const Json &plan : depart["missing"].items()) {
+        missing += static_cast< int >(plan["quantity"].integer() - plan["taken"].integer());
+        missing_names += (missing_names.empty() ? "" : ", ") + plan["name"].str() + " "
+                       + std::to_string(plan["taken"].integer()) + "/" + std::to_string(plan["quantity"].integer());
+      }
+      std::string left;
+      if (missing)
+        left = nb(missing, "prévu pas pris", "prévus pas pris");
+      if (pending)
+        left += (left.empty() ? "" : ", ") + nb(pending, "vérif à faire", "vérifs à faire");
       ImGui::BeginDisabled(empty || busy_);
-      if (pending ? warning_button(("Partir (" + nb(pending, "vérif à faire", "vérifs à faire") + ")").c_str())
-                  : primary_button("Partir"))
+      if (!left.empty() ? warning_button(("Partir (" + left + ")").c_str()) : primary_button("Partir"))
         ImGui::OpenPopup("leave");
       ImGui::EndDisabled();
       if (!ImGui::BeginPopup("leave"))
         return;
       ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 460.0f);
+      if (missing) {
+        ImGui::TextColored(colors::orange, "Du matériel prévu n'est pas pris");
+        ImGui::TextWrapped("%s. Prenez-le, ou partez sans s'il ne vient pas.", missing_names.c_str());
+      }
       if (pending) {
         ImGui::TextColored(colors::orange, "Des lots ne sont pas vérifiés");
         ImGui::TextUnformatted("Partir avec un lot pas vérifié, c'est risquer de manquer de matériel en intervention. "
                                "Faites leur vérif avant de partir.");
-      } else {
+      } else if (!missing) {
         ImGui::TextUnformatted("Partir ? Les lots passent « En poste » et le matériel scanné sort du stock.");
       }
       ImGui::PopTextWrapPos();
@@ -961,9 +1002,11 @@ class DepartsWindow final : public AppWindow {
           ImGui::PopID();
         }
       if (!closed) {
-        if (pending ? danger_button("Partir quand même (sera noté)") : (primary_button("Partir") || enter_pressed())) {
+        if (pending   ? danger_button("Partir quand même (sera noté)")
+            : missing ? danger_button("Partir sans")
+                      : (primary_button("Partir") || enter_pressed())) {
           ImGui::CloseCurrentPopup();
-          leave(app, pending > 0);
+          leave(app, pending > 0 || missing > 0);
         }
         ImGui::SameLine();
         if (button("Annuler"))

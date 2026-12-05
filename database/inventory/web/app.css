@@ -1124,11 +1124,31 @@ dialog#verif-help.slides[open] { display: flex; }
 /* page « Départ » : liste des departs en direct, creation, parcours en 6 etapes (web/app/depart.js) */
 #home-depart .list-gap { display: block; margin-top: 8px; }
 #home-depart .depart-new { width: 100%; margin: 6px 0; padding: 14px; font-size: 1.05rem; }
-#home-depart .depart-banner { cursor: pointer; margin: 6px 0; }
 #home-depart .depart-mine { color: var(--navy); font-weight: 600; }
-#home-depart li.depart-card.mine { border-color: var(--navy); box-shadow: 0 0 0 2px var(--navy) inset; background: #eef3fa; }
 #home-depart .depart-late { color: var(--red); font-weight: 600; white-space: normal; }
-#home-depart li.depart-card.late { box-shadow: inset 4px 0 0 var(--red); }
+/* cartes des departs : fond blanc, coins ronds, ombre legere, contour fin de la couleur de l'etape ; le sien sur
+   marine pale (plus de cadre noir, Hippolyte 2026-12-05) */
+#home-depart ul.depart-cards { list-style: none; margin: 6px 0 10px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+#home-depart li.depart-card { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 14px; cursor: pointer;
+  background: var(--panel); border: 1px solid var(--line); box-shadow: 0 1px 3px rgba(20, 40, 75, .08); }
+#home-depart li.depart-card:active { transform: scale(.99); }
+#home-depart li.depart-card.orange { border-color: var(--orange-line); }
+#home-depart li.depart-card.red { border-color: var(--red-line); }
+#home-depart li.depart-card.blue { border-color: var(--blue-line); }
+#home-depart li.depart-card.mine { background: var(--navy-bg); border-color: var(--navy-line); }
+#home-depart li.depart-card.late { background: var(--red-bg); }
+#home-depart .depart-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#home-depart .depart-card-head .name { font-weight: 700; font-size: 1.05rem; color: var(--navy); min-width: 0; overflow-wrap: anywhere; }
+#home-depart .depart-card-head .tag { flex: none; }
+#home-depart li.depart-card .sub { color: var(--muted); font-size: .85rem; }
+#home-depart li.depart-card .depart-mine { font-size: .88rem; }
+#home-depart .depart-card-steps { display: flex; gap: 4px; margin: 4px 0 2px; }
+#home-depart .depart-card-steps i { flex: 1; height: 5px; border-radius: 3px; background: #dfe4ec; }
+#home-depart .depart-card-steps i.done { background: var(--green); }
+#home-depart .depart-card-steps i.now { background: var(--navy); }
+#home-depart .depart-plan-verif { white-space: normal; font-weight: 600; }
+#home-depart .depart-plan-verif.ok { color: var(--green); }
+#home-depart .depart-plan-verif.warn { color: #9a5300; }
 #home-depart .depart-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 #home-depart .depart-title .tag { font-size: .8rem; }
 #home-depart .depart-steps { display: flex; gap: 2px; margin: 8px 0 12px; padding: 0; list-style: none; counter-reset: none; }
@@ -1145,10 +1165,11 @@ dialog#verif-help.slides[open] { display: flex; }
 #home-depart .depart-scanbar .banner { margin: 0; }
 #home-depart .depart-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 10px; }
 #home-depart .depart-chip { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 8px 12px;
-  border-radius: 10px; background: #fff; border: 1.5px solid var(--navy); color: var(--navy); text-align: left; }
+  border-radius: 12px; background: #fff; border: 1px solid var(--navy-line); color: var(--navy); text-align: left;
+  box-shadow: 0 1px 3px rgba(20, 40, 75, .08); }
 #home-depart .depart-chip small { font-size: .75rem; color: var(--muted); }
-#home-depart .depart-chip.warn { border-color: var(--orange); }
-#home-depart .depart-chip.bad { border-color: var(--red); }
+#home-depart .depart-chip.warn { border-color: var(--orange-line); }
+#home-depart .depart-chip.bad { border-color: var(--red-line); }
 #home-depart .depart-chip.type { border-style: dashed; }
 #home-depart li.depart-lot { align-items: flex-start; }
 #home-depart li.depart-lot .main { min-width: 0; }
