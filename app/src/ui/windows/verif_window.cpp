@@ -48,6 +48,7 @@ class VerifWindow final : public AppWindow {
       }
       if (app.verif.active) {
         draw_leave_prompt(app);
+        draw_broken_prompt(app);
         draw_active(app);
       }
       else if (!app.last_report.is_null())
@@ -94,6 +95,41 @@ class VerifWindow final : public AppWindow {
       if (choice >= 0) {
         ImGui::CloseCurrentPopup();
         app.answer_leave(choice);
+      }
+      ImGui::EndPopup();
+    }
+
+    // vérif en cascade : le lot a valider compte des items pris dans un autre lot de la verif, qui n'aura plus son
+    // compte (compresse du sac O2 deja valide rescannee dans le sac de soin). Meme fenetre que confirmBroken du web.
+    void draw_broken_prompt(App &app) {
+      const BrokenPrompt &prompt = app.verif.broken_prompt;
+      const char         *title  = "Lot plus complet###broken-lot";
+      if (prompt.open && !ImGui::IsPopupOpen(title))
+        ImGui::OpenPopup(title);
+      if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar))
+        return;
+      if (!prompt.open || !app.verif_lot(prompt.top)) {
+        ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        return;
+      }
+      const std::string top = (*app.verif_lot(prompt.top))["name"].str();
+      ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.4f);
+      ImGui::TextColored(ImVec4(0.85f, 0.45f, 0.0f, 1), "%s", prompt.title.c_str());
+      ImGui::PopFont();
+      ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
+      ImGui::TextUnformatted(prompt.text.c_str());
+      ImGui::PopTextWrapPos();
+      ImGui::Spacing();
+      const ImVec2 size(ImGui::GetFontSize() * 30.0f, 0.0f);
+      int          choice = -1;
+      if (button("Annuler (corriger avant de valider)", size) || escape_pressed())
+        choice = 0;
+      if (danger_button(("Valider " + top + " quand même").c_str(), size))
+        choice = 1;
+      if (choice >= 0) {
+        ImGui::CloseCurrentPopup();
+        app.answer_broken(choice == 1);
       }
       ImGui::EndPopup();
     }
@@ -824,6 +860,7 @@ class VerifWindow final : public AppWindow {
           color = ok ? colors::green : colors::red;
           rank  = ok ? 4 : 0;
           text += done->second.sealed ? "  –  scellé intact constaté à " + done->second.at
+                                      : !done->second.taken.empty() ? "  –  validé à " + done->second.at + ", plus complet : " + done->second.taken
                                       : "  –  validé à " + done->second.at + (done->second.complete ? "" : ", incomplet");
         } else if (intact.count(id)) {
           color = colors::green;

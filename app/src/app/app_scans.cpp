@@ -66,6 +66,9 @@ void App::handle_scan(const std::string &code, ScanSource source) {
   // popup « Passer a … ? » ignoree : le scan suivant vaut « Passer » (on passe au lot scanne, scans gardes)
   if (verif.leave_prompt.open)
     answer_leave(1);
+  // fenetre « … ne sera plus complet » ignoree : le scan suivant l'annule (rien n'est valide)
+  if (verif.broken_prompt.open)
+    answer_broken(false);
   const ParsedScan scan = parse_scan(code);
   // etiquette publique scannee deux fois de suite hors verif : la 1re ouvre la fiche du lot, la 2e lance sa verif
   const bool label_again = scan.kind == ScanKind::Lot && scan.key.empty() && !scan.id.empty()
@@ -285,13 +288,33 @@ void App::item_resolved(int entry_id, const Json &resolved, ScanSource source) {
   // verif en cascade : un item est compte dans le lot ou l'on est (on l'y a trouve), meme range ailleurs dans la verif ;
   // on ne change de lot qu'en scannant son etiquette. Seul un item d'un sous-lot du lot en cours fait entrer dans ce
   // sous-lot (on n'est encore dans aucun d'eux), sauf s'il a deja ete valide.
-  if (verif_cascade() && !item["location"].str().empty() && verif_lot(item["location"].str())) {
-    const std::string where = item["location"].str();
+  // lot qui le contient d'apres le contenu des lots de la verif (recharge apres chaque etape : un item range dans un
+  // sous-lot deja valide y est, meme si le cache le croit encore au stock), sinon d'apres le serveur
+  const std::string holder = verif_cascade() ? verif_holder(item["iid"].str(), item) : std::string();
+  if (!holder.empty()) {
+    const std::string where = holder;
     const std::string level = verif_level();
     const std::string name  = (*verif_lot(where))["name"].str();
-    if (!verif_under(where, level)) {
+    if (!verif_under(where, level) && (*verif_lot(where))["storage"].boolean()) {
       notify(item["type_name"].str() + " : rangé dans " + name + ", compté dans " + (*verif_lot(level))["name"].str()
              + " où vous l'avez trouvé (il y sera déplacé).");
+    } else if (!verif_under(where, level)) {
+      // pris dans un autre lot (deja valide ou non) : on le dit clairement, avec ce qui y manquera (Hippolyte,
+      // 2026-12-05 : compresse mise dans le sac O2 puis rescannee dans le sac de soin, sac O2 vide sans rien dire)
+      std::map< std::string, std::string > moved;
+      std::string                          missing;
+      for (const BrokenLot &broken : verif_broken(verif_scope(level), &moved))
+        if ((*broken.lot)["id"].str() == where)
+          for (const BrokenRow &row : broken.rows)
+            missing += (missing.empty() ? "" : ", ") + lacking_text(*row.row, row.missing);
+      const auto done = verif.done.find(where);
+      if (!entry->expired)
+        feedback.notice(source, settings);
+      notify("Pris dans " + name + " : " + item["type_name"].str() + " était rangé dans " + name
+               + (done != verif.done.end() ? " (validé à " + done->second.at + ")" : "") + ". Il est compté dans "
+               + (*verif_lot(level))["name"].str() + " et sera retiré de " + name + "."
+               + (missing.empty() ? "" : " " + name + " ne sera plus complet : il y manquera " + missing + "."),
+             true);
     } else if (verif.done.count(where)) {
       stack.remove(entry_id);
       feedback.notice(source, settings);

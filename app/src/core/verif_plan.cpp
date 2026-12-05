@@ -222,4 +222,48 @@ DiscardCheck discard_check(const std::vector< VerifPlanLot > &plan, const std::s
   return check;
 }
 
+std::vector< BrokenLot > broken_by_moves(const std::vector< const Json * >        &lots,
+                                         const std::map< std::string, std::string > &moved, bool full) {
+  std::vector< BrokenLot > result;
+  for (const Json *lot : lots) {
+    const std::string id = (*lot)["id"].str();
+    if ((*lot)["storage"].boolean())
+      continue;
+    std::set< std::string > taken;
+    for (const auto &[iid, from] : moved)
+      if (from == id)
+        taken.insert(iid);
+    if (taken.empty())
+      continue;
+    BrokenLot broken{ lot, {} };
+    for (const Json &row : (*lot)["requirements"].items()) {
+      if (row["check"].boolean())
+        continue;
+      const int need = static_cast< int >(row["optional"].boolean() ? (full ? row["expected"].integer() : 0)
+                                                                    : row["required"].integer());
+      if (need <= 0)
+        continue;
+      const std::string type   = row["type"].str();
+      int               before = 0, after = 0;
+      for (const Json &item : (*lot)["items"].items()) {
+        if (item["expired"].boolean() || (item["optional"].boolean() && !full))
+          continue;
+        const std::string iid       = item["iid"].str();
+        const std::string item_type = item["type"].str().empty() ? iid.substr(0, 6) : item["type"].str();
+        const int         units     = item_type == type             ? 1
+                                    : row["fills"].contains(item_type) ? std::max(1, static_cast< int >(row["fills"][item_type].integer(1)))
+                                                                     : 0;
+        before += units;
+        if (!taken.count(iid))
+          after += units;
+      }
+      if (after < need && after < before)
+        broken.rows.push_back({ &row, need - after });
+    }
+    if (!broken.rows.empty())
+      result.push_back(std::move(broken));
+  }
+  return result;
+}
+
 } // namespace qrprotec

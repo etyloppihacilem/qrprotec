@@ -286,6 +286,83 @@ void App::finish_cascade(const std::string &message) {
   refresh_lots();
 }
 
+std::string App::verif_holder(const std::string &iid, const Json &item) const {
+  for (const Json *lot : verif_lots())
+    for (const Json &known : (*lot)["items"].items())
+      if (known["iid"].str() == iid)
+        return (*lot)["id"].str();
+  const std::string location = item["location"].str();
+  return !location.empty() && verif_lot(location) ? location : std::string();
+}
+
+std::vector< BrokenLot > App::verif_broken(const std::set< std::string > &scope, std::map< std::string, std::string > *moved) const {
+  std::map< std::string, std::string > taken;
+  for (const ScanEntry &entry : stack.entries()) {
+    if (entry.state == EntryState::Error || entry.tasks_pending || entry.scan.kind != ScanKind::Item)
+      continue;
+    const std::string place = entry.place.empty() ? verif.lot_id : entry.place;
+    if (!scope.count(place))
+      continue;
+    const std::string from = verif_holder(entry.scan.id, entry.data);
+    const Json       *lot  = from.empty() ? nullptr : verif_lot(from);
+    // rangement du stock : y prendre est l'usage normal ; lot valide en meme temps ou sous le lieu du scan : l'item y reste
+    if (!lot || (*lot)["storage"].boolean() || scope.count(from) || verif_under(from, place))
+      continue;
+    taken[entry.scan.id] = from;
+  }
+  if (moved)
+    *moved = taken;
+  return broken_by_moves(verif_lots(), taken);
+}
+
+// « 2 × Compresse » : items de la pile pris dans le lot `from`
+static std::string taken_text(const ScanStack &stack, const std::map< std::string, std::string > &moved,
+                              const std::string &from, int *count = nullptr) {
+  std::vector< std::pair< std::string, int > > counts;
+  int                                          total = 0;
+  for (const ScanEntry &entry : stack.entries()) {
+    const auto found = moved.find(entry.scan.id);
+    if (entry.scan.kind != ScanKind::Item || found == moved.end() || found->second != from)
+      continue;
+    const std::string name = entry.data["type_name"].str(entry.title);
+    auto it = std::find_if(counts.begin(), counts.end(), [&](const auto &row) { return row.first == name; });
+    if (it == counts.end())
+      counts.emplace_back(name, 1);
+    else
+      ++it->second;
+    ++total;
+  }
+  if (count)
+    *count = total;
+  std::string text;
+  for (const auto &[name, n] : counts)
+    text += (text.empty() ? "" : ", ") + std::to_string(n) + " × " + name;
+  return text;
+}
+
+static std::string broken_rows_text(const BrokenLot &broken) {
+  std::string text;
+  for (const BrokenRow &row : broken.rows)
+    text += (text.empty() ? "" : ", ") + lacking_text(*row.row, row.missing);
+  return text;
+}
+
+void App::answer_broken(bool validate) {
+  const BrokenPrompt prompt = verif.broken_prompt;
+  verif.broken_prompt       = {};
+  if (!prompt.open || !verif.active)
+    return;
+  if (!validate || verif_level() != prompt.top) {
+    verif.after_step.clear();
+    verif.after_entry = -1;
+    verif.auto_done.clear();
+    return;
+  }
+  verif.broken_confirmed = true;
+  submit_step(prompt.partial);
+  verif.broken_confirmed = false;
+}
+
 void App::submit_step(bool partial) {
   require_login(partial ? "valider la vérif partielle" : "valider le lot", [this, partial]() {
     if (!verif_cascade() || verif.submitting)
@@ -334,6 +411,44 @@ void App::submit_step(bool partial) {
     }
     if (!verif_label_ok()) {
       notify("Scannez l'étiquette " + verif_label_missing() + " pour valider.", true);
+      return;
+    }
+    // items pris dans un autre lot de la verif (deja valide ou non) qui n'aura plus son compte : on le dit avant
+    // (Hippolyte, 2026-12-05 : compresse mise dans le sac O2 puis rescannee dans le sac de soin, sac O2 vide sans rien
+    // dire). Meme fenetre que confirmBroken du web.
+    std::map< std::string, std::string > moved;
+    const std::vector< BrokenLot >       broken = verif_broken(scope, &moved);
+    const std::string                    name_top = (*lot)["name"].str(top);
+    std::map< std::string, std::string > broken_taken; // lot valide de la cascade -> ce qui en est parti
+    std::string                          lines, names;
+    int                                  total = 0, already = 0;
+    for (const BrokenLot &row : broken) {
+      const std::string id   = (*row.lot)["id"].str();
+      const std::string from = (*row.lot)["name"].str(id);
+      int               count = 0;
+      const std::string what  = taken_text(stack, moved, id, &count);
+      total += count;
+      const auto done = verif.done.find(id);
+      already += done != verif.done.end() ? 1 : 0;
+      lines += (lines.empty() ? "" : "\n") + from + (done != verif.done.end() ? " (validé à " + done->second.at + ")" : "")
+             + " : " + what + " pris ici, il y manquera " + broken_rows_text(row) + ".";
+      names += (names.empty() ? "" : ", ") + from;
+      if (done != verif.done.end())
+        broken_taken[id] = what + " pris pour " + name_top + " : il y manque " + broken_rows_text(row);
+    }
+    if (!broken.empty() && !verif.broken_confirmed) {
+      verif.broken_prompt = { true, partial, top,
+                              broken.size() > 1 ? names + " ne seront plus complets" : names + " ne sera plus complet",
+                              lines + "\n\n"
+                                + (total > 1 ? "Remettez les items à leur place et annulez leurs scans"
+                                             : "Remettez l'item à sa place et annulez son scan")
+                                + ", ou validez " + name_top + " et complétez " + names + " ensuite"
+                                + (already ? (already > 1 ? " (leurs vérifs ne comptent plus comme complètes)"
+                                                          : " (sa vérif ne compte plus comme complète)")
+                                           : "")
+                                + "." };
+      feedback.notice(ScanSource::Manual, settings);
+      open_window("verif");
       return;
     }
     Json body;
@@ -386,7 +501,7 @@ void App::submit_step(bool partial) {
     for (const std::string &id : verif_intact())
       verified.erase(id);
     post_verif(body, name, offline_report(verified, partial, sent_seals),
-               [this, root, top, name, at_root, partial, sent, sent_seals](const ApiResult &result) {
+               [this, root, top, name, at_root, partial, sent, sent_seals, broken_taken](const ApiResult &result) {
       if (!verif.active || verif.lot_id != root)
         return;
       verif.submitting = false;
@@ -413,6 +528,12 @@ void App::submit_step(bool partial) {
           finished = finished || row["id"].str() == top;
         }
       }
+      // lots valides de la cascade vides par les items pris ici (validation confirmee) : incomplets, avec ce qui y manque
+      for (const auto &[id, taken] : broken_taken)
+        if (verif.done.count(id)) {
+          verif.done[id].complete = false;
+          verif.done[id].taken    = taken;
+        }
       for (int id : sent)
         stack.remove(id);
       verif.sealed.erase(std::remove_if(verif.sealed.begin(), verif.sealed.end(),
@@ -527,6 +648,8 @@ bool App::leave_complete_level(const std::string &id, bool enter) {
   verif.after_step  = id;
   verif.after_enter = enter;
   submit_step(false);
+  if (verif.broken_prompt.open) // fenetre « ne sera plus complet » : la suite attend sa reponse (answer_broken)
+    return true;
   if (!verif.submitting) { // pas envoyee (lot de regroupement sans rien a enregistrer : deja remonte)
     verif.after_step.clear();
     return false;
@@ -595,7 +718,7 @@ void App::answer_leave(int choice) {
     verif.after_enter = true;
     verif.after_entry = prompt.entry_id;
     submit_step(false);
-    if (!verif.submitting) { // connexion demandee puis abandonnee, ou rien a envoyer
+    if (!verif.submitting && !verif.broken_prompt.open) { // connexion demandee puis abandonnee, ou rien a envoyer
       verif.after_step.clear();
       verif.after_entry = -1;
     }
