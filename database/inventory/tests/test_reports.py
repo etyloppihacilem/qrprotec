@@ -402,7 +402,7 @@ class RevisionTests(ApiTestCase):
         self.assertEqual((lot['expired_count'], lot['disinfection_late_count'], lot['revision_late_count']), (1, 1, 0))
         code, body = self.call('GET', '/api/tasks/')
         titles = [row['title'] for row in body['tasks'] if row['category'] == 'revisions']
-        self.assertIn(f'Désinfection : Aspirateur {item.iid}', titles)
+        self.assertIn(f'Désinfecter Aspirateur {item.iid}', titles)
         # pas de desinfection sur un type qui n'en a pas
         garrot = self.create(self.garrot, None, 1)[0]
         code, _ = self.call('POST', f'/api/items/{garrot.iid}/revision/', {'kind': 'disinfection', 'tasks': []})
@@ -481,7 +481,7 @@ class RevisionTests(ApiTestCase):
         row = next(row for row in body['events'] if row['kind'] == 'disinfection' and row['lot'] == self.lot.id)
         self.assertEqual((row['late'], row['lot_maintenance']['lot']), (True, self.lot.id))
         code, body = self.call('GET', '/api/tasks/')
-        self.assertIn('Désinfection du lot : Sac A', [row['title'] for row in body['tasks']])
+        self.assertIn('Désinfecter le lot Sac A', [row['title'] for row in body['tasks']])
         code, _ = self.call('POST', url, {'user': {'matricule': self.user.matricule, 'key': self.user.new_key},
                                           'done': True}, local=False)
         self.assertEqual(code, 403)
@@ -514,7 +514,7 @@ class RevisionTests(ApiTestCase):
         row = next(row for row in body['events'] if row['kind'] == 'revision' and row['lot'] == self.lot.id)
         self.assertEqual(row['lot_maintenance']['kind'], 'revision')
         code, body = self.call('GET', '/api/tasks/')
-        self.assertIn('Révision du lot : Sac A', [row['title'] for row in body['tasks']])
+        self.assertIn('Réviser le lot Sac A', [row['title'] for row in body['tasks']])
         code, body = self.call('GET', '/api/maintenance/')
         self.assertEqual([(lot['id'], lot['revision']['late']) for lot in body['lots']], [(self.lot.id, True)])
         code, body = self.call('POST', url, {'kind': 'revision', 'months': 0})

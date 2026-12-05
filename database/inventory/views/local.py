@@ -104,7 +104,11 @@ def item_type_detail(request: Request, type_code: str) -> Response:
         if 'description' in data:
             item_type.description = str(data['description'])
         if 'min_quantity' in data:
-            item_type.min_quantity = parse_int(data['min_quantity'], 'min_quantity')
+            min_quantity = parse_int(data['min_quantity'], 'min_quantity')
+            if min_quantity != item_type.min_quantity:  # minimum change : plus de recommandation ignoree
+                item_type.min_ignored_kind = ''
+                item_type.min_ignored_value = None
+            item_type.min_quantity = min_quantity
         if 'default_pack_size' in data:
             item_type.default_pack_size = parse_int(data['default_pack_size'], 'default_pack_size', 1)
         if 'perissable' in data:

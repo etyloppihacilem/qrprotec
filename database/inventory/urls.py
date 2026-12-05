@@ -52,6 +52,9 @@ public_patterns = [
     path('counts/stock/', views.counts_stock),  # items comptes : stock compte a la main (gestion, admin)
     path('counts/reception/', views.counts_reception),  # items comptes : reception (poste)
     path('orders/<int:order_id>/cancel/', views.orders_cancel),
+    path('min-advice/', views.min_advice_action),  # minimum en stock : appliquer, ignorer (gestion, admin)
+    path('todos/', views.todos_create),  # rappels du TECH (gestion, admin)
+    path('todos/<int:todo_id>/<str:action>/', views.todos_action),
     path('debug/codes/', views.debug_codes_list),  # admins seulement
     path('debug/temp-login/', views.debug_temp_login),  # admins seulement
     path('debug/passkeys/', views.debug_passkeys),  # passkeys d'un secouriste, admins seulement

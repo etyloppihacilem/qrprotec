@@ -1071,13 +1071,13 @@ class UnitGroupTests(ApiTestCase):
         code, body = self.call('GET', '/api/tasks/')
         self.assertEqual(code, 200)
         detail = next(row for row in body['tasks'] if row['category'] == 'invalid')['detail']
-        self.assertIn('à remplacer : 1 désactivé (Flacon sérum 50 mL)', detail)
+        self.assertIn('À remplacer : 1 désactivé (Flacon sérum 50 mL)', detail)
         self.assertNotIn('manque', detail)
         # un 2e flacon retire du lot : il manque vraiment 50 mL (1 flacon a proposer : le sachet par defaut, 2)
         Items.objects.filter(iid=items[-2].iid).update(location=None)
         code, body = self.call('GET', '/api/tasks/')
         detail = next(row for row in body['tasks'] if row['category'] == 'invalid')['detail']
-        self.assertIn('manque 50 mL de Sérum phy (2 × Sachet 5 dosettes sérum) · à remplacer : 1 désactivé', detail)
+        self.assertIn('Manque 50 mL de Sérum phy (2 × Sachet 5 dosettes sérum). À remplacer : 1 désactivé', detail)
 
     def test_split_sachet_into_dosettes(self) -> None:
         """Un sachet de 5 dosettes (25 mL) se decoupe en 5 dosettes (5 mL) etiquetees une par une : meme peremption,

@@ -138,10 +138,10 @@ class PublicApiTests(ApiTestCase):
         Lots.objects.filter(pk=self.lot.pk).update(verif_key_expires=self.today - timedelta(days=1))
         titles = lambda: [task['title'] for task in tasks._periodic_tasks(self.today)]
         self.assertEqual(notifications.check_key_expirations(self.today).get('lot_key_expiring', []), [])
-        self.assertNotIn(f'Étiquette clé : {self.lot.name}', titles())
+        self.assertNotIn(f"Renouveler l'étiquette clé de {self.lot.name}", titles())
         models.ServerSettings.objects.update_or_create(pk=1, defaults={'declared_identity': True})
         self.assertEqual(len(notifications.check_key_expirations(self.today)['lot_key_expiring']), 1)
-        self.assertIn(f'Étiquette clé : {self.lot.name}', titles())
+        self.assertIn(f"Renouveler l'étiquette clé de {self.lot.name}", titles())
 
     def test_missing_key_message_explains_label(self) -> None:
         # l'etiquette cle n'est plus exigee que sans badge, sous un nom declare (option du serveur)

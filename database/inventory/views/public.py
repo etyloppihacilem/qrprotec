@@ -16,7 +16,8 @@ from typing import TYPE_CHECKING, Any
 
 from .common import *  # noqa: F401,F403
 from .common import _permission_call
-from ..models import MAINTENANCE, code_prefix
+from .. import tech_todos
+from ..models import MAINTENANCE, TechTodo, code_prefix
 from ..version import release_version
 
 if TYPE_CHECKING:
@@ -1627,6 +1628,98 @@ def orders_cancel(request: Request, order_id: int) -> Response:
                        f'Commande décochée : {order.quantity} × {order.item_type.name}', type=order.item_type_id,
                        quantity=order.quantity, order=order.id, cancelled=True)
     return Response(tasks.todo())
+
+
+@api_view(['POST'])
+@handle_errors
+def min_advice_action(request: Request) -> Response:
+    """Minimum en stock recommande, depuis le web ou le poste (Hippolyte, 2026-12-05 : toutes les taches du TECH se
+    font aussi sur le web) : {"user", "type", "action": "apply" (prendre la valeur recommandee), "set" (+ "value") ou
+    "ignore" (« Ignorer la valeur recommandée ») ou "unignore"}. Renvoie les recommandations a jour."""
+    connected_user(request, GESTION)
+    identity = operation_identity(request)
+    item_type = get_object_or_404(ItemType, type=str(request.data.get('type', '')))
+    action = str(request.data.get('action', ''))
+    row = next((row for row in min_advice.advise()['types'] if row['type'] == item_type.type), None)
+    if action in ('apply', 'set'):
+        if action == 'apply':
+            if row is None:
+                raise ApiError("Pas de minimum recommandé pour ce type")
+            value = int(row['recommended'])
+        else:
+            value = parse_int(request.data.get('value'), 'value', 0, 1000000)
+        old = item_type.min_quantity
+        item_type.min_quantity = value
+        item_type.min_ignored_kind = ''
+        item_type.min_ignored_value = None
+        item_type.save(update_fields=['min_quantity', 'min_ignored_kind', 'min_ignored_value'])
+        why = f" (recommandé : {row['summary']})" if action == 'apply' and row else ''
+        journal.record(OperationKind.CATALOG, identity,
+                       f"Minimum en stock de {item_type.name} : {old} → {value}{why}", type=item_type.type,
+                       fields=['min_quantity'], old=old, value=value)
+    elif action == 'ignore':
+        if row is None or not row['direction']:
+            raise ApiError("Rien à ignorer : le minimum actuel est adapté")
+        item_type.min_ignored_kind = row['direction']
+        item_type.min_ignored_value = int(row['recommended'])
+        item_type.save(update_fields=['min_ignored_kind', 'min_ignored_value'])
+        journal.record(OperationKind.CATALOG, identity,
+                       f"Minimum recommandé ignoré pour {item_type.name} : {row['recommended']} (garde "
+                       f"{item_type.min_quantity})", type=item_type.type, fields=['min_ignored'])
+    elif action == 'unignore':
+        item_type.min_ignored_kind = ''
+        item_type.min_ignored_value = None
+        item_type.save(update_fields=['min_ignored_kind', 'min_ignored_value'])
+    else:
+        raise ApiError("Action inconnue")
+    return Response(min_advice.advise())
+
+
+def _todo_response() -> Response:
+    return Response({'tasks': tasks.todo(), 'todos': [tech_todos.todo_dict(todo) for todo in tech_todos.open_todos()]})
+
+
+@api_view(['POST'])
+@handle_errors
+def todos_create(request: Request) -> Response:
+    """Rappel du TECH ajoute a la main (web ou poste) : {"user", "title", "detail", "due", "every_months"}."""
+    connected_user(request, GESTION)
+    identity = operation_identity(request)
+    try:
+        fields = tech_todos.parse(request.data)
+    except ValueError as error:
+        raise ApiError(str(error)) from None
+    todo = TechTodo.objects.create(created_by=identity, **fields)
+    journal.record(OperationKind.TODO, identity, f'Rappel ajouté : {todo.title}', todo=todo.id)
+    return _todo_response()
+
+
+@api_view(['POST'])
+@handle_errors
+def todos_action(request: Request, todo_id: int, action: str) -> Response:
+    """« Fait » (done), modification (edit, memes champs que la creation) ou suppression (delete) d'un rappel."""
+    connected_user(request, GESTION)
+    identity = operation_identity(request)
+    todo = get_object_or_404(TechTodo, pk=todo_id, done__isnull=True)
+    if action == 'done':
+        tech_todos.mark_done(todo, identity)
+        journal.record(OperationKind.TODO, identity, f'Rappel fait : {todo.title}', todo=todo.id)
+    elif action == 'edit':
+        try:
+            fields = tech_todos.parse(request.data)
+        except ValueError as error:
+            raise ApiError(str(error)) from None
+        for key, value in fields.items():
+            setattr(todo, key, value)
+        todo.save()
+        journal.record(OperationKind.TODO, identity, f'Rappel modifié : {todo.title}', todo=todo.id)
+    elif action == 'delete':
+        todo.done = timezone.now()
+        todo.save(update_fields=['done'])
+        journal.record(OperationKind.TODO, identity, f'Rappel supprimé : {todo.title}', todo=todo.id)
+    else:
+        raise ApiError("Action inconnue")
+    return _todo_response()
 
 
 @api_view(['POST'])

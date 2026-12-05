@@ -147,7 +147,8 @@ def history_weeks(today: date) -> int:
 def advise(today: date | None = None) -> dict[str, Any]:
     """Minimum recommande de chaque type d'item physique non archive (sauf les sous-types d'un type a unites, comptes
     dans leur parent), avec ses raisons. status : 'low' (minimum actuel trop bas : risque de rupture), 'high' (trop
-    haut : du stock immobilise, qui peut perimer), 'ok', ou 'none' (rien a recommander, pas de minimum)."""
+    haut : du stock immobilise, qui peut perimer), 'ok', 'ignored' (hausse ou baisse ignoree par le TECH, `direction`
+    dit laquelle), ou 'none' (rien a recommander, pas de minimum)."""
     today = today or timezone.localdate()
     lead_days = qrprotec_setting('ORDER_LEAD_DAYS')
     item_types = list(ItemType.objects.filter(Q(physical=True) | Q(counted=True), archived=False).order_by('name'))
@@ -166,8 +167,11 @@ def advise(today: date | None = None) -> dict[str, Any]:
     delays, default_delay = delivery_days(today)
     rows = []
     for item_type in shown:
-        rows.append(_advice(item_type, uses.get(item_type.type, []), weeks, biggest.get(item_type.type),
-                            delays.get(item_type.type, default_delay), lead_days))
+        row = _advice(item_type, uses.get(item_type.type, []), weeks, biggest.get(item_type.type),
+                      delays.get(item_type.type, default_delay), lead_days)
+        if row['ignored']:
+            row['status'] = 'ignored'  # recommandation ignoree : repliee avec les minimums adaptes, plus une tache
+        rows.append(row)
     return {'weeks': weeks, 'lead_days': lead_days, 'z': Z, 'surge_months': SURGE_MONTHS, 'types': rows,
             'low': sum(1 for row in rows if row['status'] == 'low'),
             'high': sum(1 for row in rows if row['status'] == 'high')}
@@ -233,6 +237,12 @@ def _advice(item_type: ItemType, weekly: list[int], weeks: int, biggest: tuple[i
         status = 'high'
     else:
         status = 'ok'
+    # « Ignorer la valeur recommandée » (Hippolyte, 2026-12-05) : une hausse ignoree revient des que la
+    # recommandation depasse la valeur ignoree ; une baisse ignoree ne revient que changee en hausse
+    ignored = ((status == 'low' and item_type.min_ignored_kind == 'low' and item_type.min_ignored_value is not None
+                and recommended <= item_type.min_ignored_value)
+               or (status == 'high' and item_type.min_ignored_kind == 'high'))
+    direction = status if status in ('low', 'high') else ''
 
     if mean > 0 and decided == 'sum':
         summary = (f"{recommended}{unit} : retard de livraison, aléas et marge de secours"
@@ -256,4 +266,8 @@ def _advice(item_type: ItemType, weekly: list[int], weeks: int, biggest: tuple[i
         'advice': advice + (f" Historique court ({plural(weeks, 'semaine')}) : à revoir dans quelques mois."
                             if weeks < MIN_WEEKS and mean > 0 else ''),
         'reasons': reasons,
+        # sens de la recommandation ('low' : relever, 'high' : baisser) meme ignoree, et phrase d'action
+        'direction': direction, 'ignored': ignored,
+        'action': (f"Relever le minimum de {current} à {recommended}{unit}" if direction == 'low' else
+                   f"Baisser le minimum de {current} à {recommended}{unit}" if direction == 'high' else ''),
     }
