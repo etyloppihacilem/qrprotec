@@ -508,8 +508,11 @@ void App::pack_resolved(int entry_id, const Json &resolved, ScanSource source) {
 
 // QR code d'un scelle : le lot est valide sans verif tant que le scelle est intact.
 namespace {
-// Lot global d'un lot (detail de l'API) : son identifiant
+// Lot d'ou part la vérif d'un lot (detail de l'API) : verif_root du serveur (le VPS pour ses armoires, le sac lui-meme
+// pour un sac du B+), sinon son lot global
 std::string root_of(const Json &lot) {
+  if (!lot["verif_root"].str().empty())
+    return lot["verif_root"].str();
   if (!lot["global"].is_null())
     return lot["global"]["id"].str();
   if (lot["path"].size() > 0)

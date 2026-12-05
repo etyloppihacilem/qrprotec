@@ -618,7 +618,8 @@ async function joinVerif(scan) {
   return true;
 }
 
-const rootOf = (lot) => (lot.global ? lot.global.id : lot.path && lot.path.length ? lot.path[0].id : lot.id);
+// lot d'ou part la vérif (verif_root du serveur : le VPS pour ses armoires, le sac lui-meme pour un sac du B+)
+const rootOf = (lot) => lot.verif_root || (lot.global ? lot.global.id : lot.path && lot.path.length ? lot.path[0].id : lot.id);
 
 // QR code du scelle d'un lot : lot valide sans verif tant que le scelle est intact. Pendant une vérif du meme lot
 // global, le lot scelle (et ses sous-lots) compte comme verifie sans etre ouvert (intactLots).
@@ -834,7 +835,8 @@ async function loadLot(id, seal, fresh = false) {
     if (!cachedRoot || fresh) {
       try {
         lot = await api(`lots/${encodeURIComponent(id)}/` + (seal ? `?seal=${encodeURIComponent(seal)}` : ''));
-        root = !seal && lot.global && lot.global.id !== id ? lot.global.id : '';
+        const verifRoot = lot.verif_root || (lot.global && lot.global.id) || id;
+        root = !seal && verifRoot !== id ? verifRoot : '';
         if (root) lot = await api(`lots/${encodeURIComponent(root)}/`);
         if (fresh) vcache.refresh(0);
       } catch (e) {

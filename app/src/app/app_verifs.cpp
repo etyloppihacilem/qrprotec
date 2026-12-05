@@ -135,8 +135,11 @@ void App::start_verif(const std::string &lot_id, const std::string &key, bool la
         cancel_verif();
         return;
       }
-      // sous-lot d'un lot global : vérif en cascade du lot global, en entrant dans ce sous-lot
-      const std::string root = result.data["global"].is_null() ? std::string() : result.data["global"]["id"].str();
+      // sous-lot d'un lot qui « se vérifie en entier » (VPS) : vérif en cascade de ce lot, en entrant dans ce sous-lot.
+      // verif_root du serveur : un sac du B+ se verifie seul
+      const std::string root = !result.data["verif_root"].str().empty() ? result.data["verif_root"].str()
+                               : result.data["global"].is_null()        ? std::string()
+                                                                         : result.data["global"]["id"].str();
       if (!root.empty() && root != lot_id) {
         verif.lot_id     = root;
         verif.started_in = lot_id;

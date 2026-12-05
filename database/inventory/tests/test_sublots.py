@@ -879,7 +879,7 @@ class SubLotTests(SubLotCase):
                                                            'parent': armoire['id']})
         tiroir = body['created_lot']
         self.assertEqual(tiroir['storage_kind'], 'rangement')
-        self.assertEqual([p['name'] for p in tiroir['path']], [Lots.stock().name, 'La TECH', 'Armoire 1'])
+        self.assertEqual([p['name'] for p in tiroir['path']], ['La TECH', 'Armoire 1'])  # le lot Stock n'est jamais dans le chemin
         code, body = self.call('PATCH', f"/api/lots/{tiroir['id']}/update/", {'storage_kind': 'tiroir'})
         self.assertEqual(body['storage_kind'], 'tiroir')
         code, body = self.call('PATCH', f"/api/lots/{tiroir['id']}/update/", {'storage_kind': ''})
@@ -1205,6 +1205,17 @@ class VerifCacheTests(SubLotCase):
     def records(body: dict[str, Any]) -> dict[str, Any]:
         return {key: value for bucket in body['buckets'].values() for key, value in bucket['records'].items()}
 
+    def test_verif_root_whole_or_not(self) -> None:
+        """« Se vérifie en entier » : coché (VPS), un sous-lot se verifie depuis le lot global ; décoché (B+), le sac
+        se verifie seul, et n'est plus dans l'arbre du cache sous le B+ seulement."""
+        soin = Lots.objects.get(id=self.soin['id'])
+        self.assertEqual(soin.verif_root().id, soin.id)
+        LotType.objects.filter(type=soin.parent.lot_type_id).update(verif_whole=True)
+        soin = Lots.objects.get(id=self.soin['id'])
+        self.assertEqual(soin.verif_root().id, self.bplus['id'])
+        records = self.records(self.load())
+        self.assertNotIn(f"l:{self.soin['id']}", records)  # dans l'arbre du B+ seulement
+
     def test_full_then_only_changes(self) -> None:
         soin = Lots.objects.get(id=self.soin['id'])
         iids = self.fresh(2)
@@ -1218,7 +1229,8 @@ class VerifCacheTests(SubLotCase):
         self.assertIn(f'i:{stock}', records)
         self.assertEqual(records[f'i:{iids[0]}']['location'], soin.id)
         root = records[f"l:{self.bplus['id']}"]
-        self.assertNotIn(f"l:{self.soin['id']}", records)  # un sous-lot est dans l'arbre de son lot global
+        # le B+ ne « se vérifie pas en entier » : son sac est aussi un lot du cache a part (il se verifie seul)
+        self.assertEqual(records[f"l:{self.soin['id']}"]['verif_root'], self.soin['id'])
         bag = next(row for row in root['descendants'] if row['id'] == soin.id)
         self.assertEqual(sorted(bag['items']), sorted(iids))  # items par iid seulement
         # jamais de cle ni de code de scelle

@@ -2130,11 +2130,16 @@ class LotAdminWindow final : public AppWindow {
       ImGui::SetNextItemWidth(200.0f);
       depart_show_combo("Au départ", type_depart_show_);
       ImGui::SameLine();
-      ImGui::Checkbox("Pris sans scanner au départ", &type_depart_no_scan_);
+      if (ImGui::Checkbox("Pris sans scanner au départ", &type_depart_no_scan_) && type_depart_no_scan_)
+        type_verif_whole_ = true; // le VPS : pris en bloc, verifie en bloc
       ImGui::EndDisabled();
       help_marker("Écran d'un départ en poste : « Mis en avant » en bouton (ex : B+, Sac PSE), « Normal » dans la "
                   "recherche, « Masqué » jamais proposé (un scan le prend quand même). « Pris sans scanner » : lot qu'on "
                   "ne scanne pas pour partir (ex : le VPS, resté dehors) ; il s'ajoute au départ d'un clic.");
+      ImGui::Checkbox("Se vérifie en entier", &type_verif_whole_);
+      help_marker("Coché (ex : le VPS) : scanner un de ses sous-lots (armoire, sac) lance la vérif de tout le lot, "
+                  "sous-lot par sous-lot. Décoché (ex : le B+, simple raccourci pour deux sacs) : scanner un sac = la "
+                  "vérif de ce sac seul, sans parler du lot qui le contient.");
       ImGui::BeginDisabled(type_storage_);
       ImGui::Checkbox("Lot unique (le lot est créé avec le type)", &type_unique_);
       ImGui::EndDisabled();
@@ -2759,6 +2764,7 @@ class LotAdminWindow final : public AppWindow {
       body["seal_required"]  = type_seal_required_ && !type_storage_;
       body["depart_show"]    = type_depart_show_;
       body["depart_no_scan"] = type_depart_no_scan_ && !type_storage_;
+      body["verif_whole"]    = type_verif_whole_;
       body["referentiel"]    = type_referentiel_ && !type_storage_;
       body["part_of"]        = type_storage_ || type_referentiel_ ? std::string() : type_part_of_;
       return body;
@@ -2902,7 +2908,8 @@ class LotAdminWindow final : public AppWindow {
       list.json(type_info_saved_, info,
                 { { "name", "Nom" }, { "description", "Description" }, { "storage", "Rangement du stock" },
                   { "unique", "Lot unique" }, { "seal_required", "Scellé obligatoire" }, { "depart_show", "Au départ" },
-                  { "depart_no_scan", "Pris sans scanner au départ" }, { "referentiel", "Référentiel" },
+                  { "depart_no_scan", "Pris sans scanner au départ" }, { "verif_whole", "Se vérifie en entier" },
+                  { "referentiel", "Référentiel" },
                   { "part_of", "Rangement du référentiel" } });
       if (creating) {
         unsaved.changes = std::move(list.lines);
@@ -2966,6 +2973,7 @@ class LotAdminWindow final : public AppWindow {
       type_seal_required_ = lot_type["seal_required"].boolean();
       type_depart_show_    = lot_type["depart_show"].str("normal");
       type_depart_no_scan_ = lot_type["depart_no_scan"].boolean();
+      type_verif_whole_    = lot_type["verif_whole"].boolean();
       type_archived_      = lot_type["archived"].boolean();
       type_lot_           = lot_type["lot"].str();
       type_referentiel_   = lot_type["referentiel"].boolean();
@@ -3071,6 +3079,7 @@ class LotAdminWindow final : public AppWindow {
     bool                          type_seal_required_ = false;
     std::string                   type_depart_show_    = "normal"; // « Au départ » (LotType.depart_show)
     bool                          type_depart_no_scan_ = false;    // pris sans scanner au départ (VPS)
+    bool                          type_verif_whole_    = false;    // se vérifie en entier (VPS), Lots.verif_root
     bool                          type_archived_ = false;
     bool                          type_referentiel_ = false;
     std::string                   type_part_of_;           // referentiel dont ce type est un rangement

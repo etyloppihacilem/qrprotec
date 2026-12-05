@@ -194,7 +194,7 @@ function whereLines(need) {
   if (!restockLoupes.has(need.type)) return [short];
   return [short, el('ul', { class: 'restock-places' }, ...places.map((place) => el('li', {},
     el('div', { class: 'name' }, placeName(place), place.kind ? el('span', { class: 'kind' }, ` · ${place.kind}`) : ''),
-    place.path.length ? el('div', { class: 'sub' }, `Dans : ${['Stock', ...place.path].join(' › ')}`) : '',
+    place.path.length ? el('div', { class: 'sub' }, `Dans : ${place.path.join(' › ')}`) : '',
     ...(place.hints || []).map((hint) => el('div', { class: 'where-hint' }, `📍 ${hint.name} : ${hint.location}`)),
     el('div', { class: 'sub' }, `${place.count} dispo` + (place.next_expiry ? ` · le plus tôt périmé : ${fmtDate(place.next_expiry)}` : '')))))];
 }

@@ -199,7 +199,8 @@ ITEM_TYPE_FIELDS = {
 }
 LOT_TYPE_FIELDS = {'name': 'nom', 'description': 'description', 'storage': 'rangement', 'unique': 'lot unique',
                    'seal_required': 'scellé obligatoire', 'archived': 'archivage', 'referentiel': 'référentiel',
-                   'part_of': 'rangement de', 'depart_show': 'au départ', 'depart_no_scan': 'pris sans scanner au départ'}
+                   'part_of': 'rangement de', 'depart_show': 'au départ', 'depart_no_scan': 'pris sans scanner au départ',
+                   'verif_whole': 'se vérifie en entier'}
 
 
 def apply_referentiel(lot_type: LotType, data: dict[str, Any]) -> None:
@@ -720,6 +721,7 @@ def lot_types(request: Request) -> Response:
             storage=storage, unique=unique, seal_required=bool(data.get('seal_required', False)),
             depart_show=parse_depart_show(data.get('depart_show')),
             depart_no_scan=bool(data.get('depart_no_scan', False)),
+            verif_whole=bool(data.get('verif_whole', data.get('depart_no_scan', False))),
         )
         apply_referentiel(lot_type, data)
         lot_type.type = code
@@ -778,6 +780,8 @@ def lot_type_detail(request: Request, type_code: str) -> Response:
             lot_type.depart_show = parse_depart_show(data['depart_show'])
         if 'depart_no_scan' in data:
             lot_type.depart_no_scan = bool(data['depart_no_scan'])
+        if 'verif_whole' in data:
+            lot_type.verif_whole = bool(data['verif_whole'])
         if 'referentiel' in data or 'part_of' in data:
             apply_referentiel(lot_type, data)
         storage = bool(data.get('storage', lot_type.storage))

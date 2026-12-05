@@ -53,12 +53,17 @@ std::vector< std::string > VerifCache::apply(const Json &response) {
   }
   if (lots || !loaded_) {
     roots_.clear();
+    // un sac du B+ est un lot du cache a part (il se verifie seul, Lots.verif_root) : il garde son propre id, meme
+    // s'il est aussi dans l'arbre du B+
+    for (const auto &[key, lot] : records_)
+      if (key.rfind("l:", 0) == 0)
+        roots_[lot["id"].str()] = lot["id"].str();
     for (const auto &[key, lot] : records_) {
       if (key.rfind("l:", 0) != 0)
         continue;
-      roots_[lot["id"].str()] = lot["id"].str();
       for (const Json &row : lot["descendants"].items())
-        roots_[row["id"].str()] = lot["id"].str();
+        if (records_.count("l:" + row["id"].str()) == 0)
+          roots_[row["id"].str()] = lot["id"].str();
     }
   }
   loaded_ = true;
