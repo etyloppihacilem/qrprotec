@@ -86,6 +86,16 @@ class WebFrontTests(ApiTestCase):
         js = (web / 'scanner.js').read_text(encoding='utf-8')
         self.assertIn("$('#go-home').addEventListener('click', leave)", js)
 
+    def test_audio_released_between_beeps(self) -> None:
+        """Un AudioContext qui tourne garde la sortie audio du systeme (casque Bluetooth bascule sur le telephone) :
+        les bips le reprennent et il est suspendu apres la derniere note, sur l'appli et sur la douchette."""
+        from pathlib import Path
+        web = Path(__file__).resolve().parents[1] / 'web'
+        for script in ('app/feedback.js', 'scanner.js'):
+            js = (web / script).read_text(encoding='utf-8')
+            self.assertIn('audio.suspend()', js, script)
+            self.assertIn('releaseAudio(start + duration', js, script)
+
     def test_douchette_easter_egg(self) -> None:
         """Le script est servi aux deux pages et ses phrases sont celles de l'app (codes.cpp)."""
         import re

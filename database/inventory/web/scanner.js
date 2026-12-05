@@ -25,10 +25,29 @@
       const Context = window.AudioContext || window.webkitAudioContext;
       if (Context) audio = new Context();
     }
-    if (audio && audio.state === 'suspended') audio.resume();
+    // premier deverrouillage pendant un geste (exige par iOS), puis rendu tout de suite (releaseAudio)
+    if (audio && !audioUnlocked) {
+      audioUnlocked = true;
+      if (audio.state !== 'running') audio.resume();
+      releaseAudio(0);
+    }
+  }
+  // Sortie audio rendue entre deux bips (comme web/app/feedback.js) : un AudioContext qui tourne garde la sortie
+  // audio du systeme ouverte (casque Bluetooth bascule sur le telephone) ; suspendu une seconde apres la derniere note
+  let audioUnlocked = false;
+  let audioIdle = 0;
+  let audioBusyUntil = 0;
+  function releaseAudio(after) {
+    audioBusyUntil = Math.max(audioBusyUntil, performance.now() + after * 1000);
+    clearTimeout(audioIdle);
+    audioIdle = setTimeout(() => {
+      if (audio && audio.state === 'running') audio.suspend();
+    }, audioBusyUntil - performance.now() + 1000);
   }
   function tone(frequency, start, duration, type = 'square', volume = 0.25) {
     if (!audio) return;
+    if (audio.state !== 'running') audio.resume();
+    releaseAudio(start + duration + 0.05);
     const osc = audio.createOscillator();
     const gain = audio.createGain();
     osc.type = type;

@@ -5,6 +5,7 @@
 
 let audio = null;
 let master = null;
+let audioUnlocked = false;
 
 // Bips plus forts (Hippolyte, 2026-12-04 : inaudibles sur iPhone des qu'il y a du bruit autour) : chaque note passe
 // par un compresseur qui remonte le niveau sans saturer, volumes multiplies par LOUDNESS, et une harmonique a
@@ -28,11 +29,32 @@ function unlockAudio() {
       master.input = compressor;
     }
   }
-  if (audio && audio.state === 'suspended') audio.resume();
+  // premier deverrouillage pendant un geste (exige par iOS), puis rendu tout de suite (releaseAudio)
+  if (audio && !audioUnlocked) {
+    audioUnlocked = true;
+    if (audio.state !== 'running') audio.resume();
+    releaseAudio(0);
+  }
+}
+
+// Sortie audio rendue entre deux bips (Hippolyte, 2026-12-05 : l'appli installee prenait le son, le casque
+// Bluetooth basculait de l'ordi au telephone sans aucun bip) : un AudioContext qui tourne joue du silence en
+// continu et garde la sortie audio du systeme ouverte. Il est donc suspendu une seconde apres la derniere note, et
+// repris au bip suivant (permis sans geste une fois deverrouille).
+let audioIdle = 0;      // minuteur de suspension
+let audioBusyUntil = 0; // fin de la derniere note programmee (performance.now(), ms)
+function releaseAudio(after) {
+  audioBusyUntil = Math.max(audioBusyUntil, performance.now() + after * 1000);
+  clearTimeout(audioIdle);
+  audioIdle = setTimeout(() => {
+    if (audio && audio.state === 'running') audio.suspend();
+  }, audioBusyUntil - performance.now() + 1000);
 }
 
 function tone(frequency, start, duration, type = 'square', volume = 0.25) {
   if (!audio) return;
+  if (audio.state !== 'running') audio.resume();
+  releaseAudio(start + duration + 0.05);
   voice(frequency, start, duration, type, Math.min(0.95, volume * LOUDNESS));
   if (frequency >= 800) voice(frequency * 2, start, duration, 'sine', Math.min(0.5, volume * LOUDNESS * 0.4));
 }
