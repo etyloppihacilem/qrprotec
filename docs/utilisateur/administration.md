@@ -364,8 +364,8 @@ test**. Le même écran liste tous ses appareils abonnés : on y change les aler
 retire (un téléphone perdu, par exemple).
 
 - Gestion : stock bas, stock vide, commande à passer, ouverture d'un lot scellé (le clic ouvre la fiche du lot),
-  résumé quotidien des lots contenant des périmés (7h45), vérif incomplète (désactivée par défaut,
-  le clic ouvre la fiche du lot), renouvellement et expiration des étiquettes clés de lot.
+  résumé quotidien des lots contenant des périmés (7h45), lot resté rouge après une vérif (« Sac de soin
+  reste rouge après la vérif de Camille : manque … », activée par défaut, le clic ouvre la fiche du lot), renouvellement et expiration des étiquettes clés de lot.
 - Admin : en plus, PIN bloqué, signalements, renouvellement et expiration des badges, et
   **Problème de serveur** (désactivée par défaut, à cocher) : une sauvegarde ou son envoi sur la
   machine distante a échoué, ou le serveur a rencontré une erreur. La notification dit quel journal

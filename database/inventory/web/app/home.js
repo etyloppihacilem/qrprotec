@@ -7,10 +7,10 @@
 
 const badge = credentials;
 const HOME_PAGES = { menu: '', lots: 'lots', live: 'suivi', stock: 'stock', reports: 'signalements',
-  depart: 'depart', debug: 'debug', stats: 'stats', dashboard: 'tableau-de-bord', settings: 'reglages' };
+  depart: 'depart', debug: 'debug', stats: 'stats', dashboard: 'tableau-de-bord', settings: 'reglages', help: 'aide' };
 const HOME_TITLES = { menu: 'QRProtec', lots: 'État des lots', live: 'Suivi des vérifs', stock: 'Gestion de la TECH',
   reports: 'Signalements', depart: 'Départ en poste', debug: 'Debug des codes',
-  stats: 'Stats de l\'année', dashboard: 'Tableau de bord', settings: 'Réglages' };
+  stats: 'Stats de l\'année', dashboard: 'Tableau de bord', settings: 'Réglages', help: 'Aide' };
 // reglages des notifications : seulement pour les utilisateurs qui peuvent en recevoir (gestion et admin)
 const hasNotifications = () => !!state.user && (state.user.notifications !== undefined ? !!state.user.notifications : canSeeStock());
 

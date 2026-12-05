@@ -139,7 +139,7 @@ class AlertTests(ApiTestCase):
         self.call('POST', f'/api/lots/{self.lot.id}/verif/', {'items': [], 'user': 'M001'})
         messages = [text for event, text in self.sent if event == 'verif_problem']
         self.assertEqual(len(messages), 1)
-        self.assertIn('vérif du lot Sac A incomplète', messages[0])
+        self.assertIn('Sac A reste rouge après la vérif de', messages[0])
         self.assertIn('manque 2 Compresses', messages[0])
 
     def test_expired_daily_summary(self) -> None:

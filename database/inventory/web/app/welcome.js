@@ -189,9 +189,9 @@ function welcomePinStep() {
   pin.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); confirm.focus(); } });
   const form = el('form', { class: 'welcome-pin-form', onsubmit: (event) => { event.preventDefault(); welcomeSavePin(pin, confirm, atLogin); } },
     pin, confirm,
-    el('label', { class: 'settings-check' }, atLogin, el('span', {}, 'Demander à chaque connexion', el('br'),
+    el('label', { class: 'settings-check' }, atLogin, el('span', {}, 'Demander aussi le code après la carte', el('br'),
       el('small', { class: 'hint' }, welcome.pinAtLoginLocked ? 'Imposé par le TECH.'
-        : 'Décochée : le code ne sert qu\'à se connecter sans carte (nom, prénom et code).'))),
+        : 'Cochée : carte puis code, plus sûr si quelqu\'un trouve votre carte. Décochée : la carte suffit, le code sert seulement à vous connecter sans carte, avec votre nom.'))),
     el('p', { class: 'pin-error', id: 'welcome-pin-error' }, welcome.error || ''),
     el('div', { class: 'welcome-buttons' },
       el('button', { type: 'submit', class: 'primary', disabled: welcome.busy || null }, welcome.busy ? 'Enregistrement…' : 'Valider'),

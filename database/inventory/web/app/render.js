@@ -174,7 +174,7 @@ function todoItem(item) {
   return el('li', { class: 'iid' + (item.expired ? ' expired' : '') },
     el('span', { class: 'main' }, item.iid),
     item.expired ? el('span', { class: 'tag red' }, badLabel(item)) : null,
-    item.reported && !item.unusable ? el('span', { class: 'tag orange', title: 'Problème signalé, toujours utilisable' }, 'signalé') : null,
+    item.reported && !item.unusable ? el('span', { class: 'tag green', title: 'Problème connu du TECH, utilisable' }, 'problème connu') : null,
     item.tear_off ? el('span', { class: 'tag orange', title: 'Étiquette à déchirer : si elle manque, compté comme utilisé' }, 'à déchirer') : null,
     item.consumable === false ? el('span', { class: 'tag blue', title: 'Non consommable : s\'il manque, il passe hors lot (pas perdu)' }, 'non consommable') : null,
     (item.tasks || []).length ? el('span', { class: 'tag blue', title: 'Tâches à cocher au scan de cet item' }, 'tâches') : null,

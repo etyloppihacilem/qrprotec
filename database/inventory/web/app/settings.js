@@ -212,10 +212,10 @@ function renderPinSettings() {
   askInput.checked = hasPin ? atLogin || !!user.pin_at_login_locked : !!user.pin_mandatory;
   askInput.disabled = !!user.pin_at_login_locked;
   if (hasPin) askInput.addEventListener('change', () => savePinAtLogin(askInput));
-  parts.push(el('label', { class: 'settings-check' }, askInput, el('span', {}, 'Demander à chaque connexion', el('br'),
+  parts.push(el('label', { class: 'settings-check' }, askInput, el('span', {}, 'Demander aussi le code après la carte', el('br'),
     el('small', { class: 'hint' }, user.pin_at_login_locked ? (user.role === 'admin'
       ? 'Toujours demandé pour les administrateurs.' : 'Toujours demandé : le TECH l\'a rendu obligatoire.')
-      : 'Décochée : le code ne sert qu\'à vous connecter sans carte.'))));
+      : 'Cochée : carte puis code, plus sûr si quelqu\'un trouve votre carte. Décochée : la carte suffit, le code sert seulement à vous connecter sans carte, avec votre nom.'))));
   if (hasPin) parts.push(pinInput('settings-pin-current', 'PIN actuel'));
   parts.push(pinInput('settings-pin-new', hasPin ? 'Nouveau PIN (6 chiffres ou plus)' : 'PIN (6 chiffres ou plus)'));
   parts.push(pinInput('settings-pin-confirm', 'Confirmez le PIN'));
@@ -446,3 +446,4 @@ function renderNotifications() {
 }
 
 $('#home-settings').addEventListener('click', openNotifications);
+$('#home-help').addEventListener('click', () => showHome('help'));

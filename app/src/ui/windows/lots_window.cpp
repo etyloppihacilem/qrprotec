@@ -1110,8 +1110,8 @@ class LotsWindow final : public AppWindow {
       for (const Entry &entry : entries) {
         const Json &report = *entry.report;
         const bool  usable = report["usable"].boolean();
-        ImGui::TextColored(usable ? colors::orange : colors::red, "%s",
-                           usable ? "⚠ Problème signalé, toujours utilisable" : "✘ Non utilisable : signalé");
+        ImGui::TextColored(usable ? colors::green : colors::red, "%s",
+                           usable ? "✔ Problème connu, utilisable" : "✘ Non utilisable : signalé");
         if (!entry.where.empty())
           ImGui::TextWrapped("Concerne : %s", entry.where.c_str());
         ImGui::TextDisabled("%s - signalé par %s %s", report["status_label"].str().c_str(), report["by"].str().c_str(),

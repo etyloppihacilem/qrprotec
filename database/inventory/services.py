@@ -1588,8 +1588,8 @@ def notify_verif_problem(lot: Lots, identity: str, requirements: list[dict[str, 
     if newly_missing:
         parts.append(journal.plural(len(newly_missing), 'item signalé disparu', 'items signalés disparus'))
     return notifications.notify_admins(
-        'verif_problem', 'vérif incomplète',
-        f'vérif du lot {lot.name} incomplète ({short_identity_name(identity)}) : ' + ' ; '.join(parts),
+        'verif_problem', 'lot resté rouge',
+        f'{lot.name} reste rouge après la vérif de {short_identity_name(identity)} : ' + ' ; '.join(parts),
         url=f'../verif?lot={lot.id}', tag=f'verif-{lot.id}', tab='lot')
 
 
