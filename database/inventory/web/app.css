@@ -676,6 +676,7 @@ button.task-row.soon { border-color: var(--yellow-line); background: var(--yello
 .event-day { font-size: 1.5rem; font-weight: 700; line-height: 1.1; color: var(--navy); }
 .event-card.bad .event-day { color: var(--red); }
 .event-month { font-size: .75rem; color: var(--muted); text-transform: uppercase; }
+.event-date-label { font-size: .65rem; line-height: 1; color: var(--muted); white-space: nowrap; }
 .event-content { flex: 1; min-width: 0; }
 .event-main { display: block; width: 100%; text-align: left; background: transparent; color: inherit; padding: 0; border-radius: 0; }
 .event-top { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }

@@ -596,6 +596,8 @@ EVENT_KINDS = {
     'count': 'Compte du stock',
 }
 EVENT_LEVEL_ORDER = {'bad': 0, 'warn': 1, 'soon': 2, 'info': 3}
+# precise en petit au-dessus de la date de la carte : une echeance (« avant le ») ou un jour fixe (« le »)
+EVENT_DATE_LABELS = {'depart': 'le'}
 
 
 def _when(days: int) -> str:
@@ -611,7 +613,7 @@ def event(kind: str, date: date, today: date, title: str, detail: str = '', leve
         level = ('bad' if days < 0 else 'warn' if days <= UPCOMING_ORANGE_DAYS else
                  'soon' if days <= UPCOMING_YELLOW_DAYS else 'info')
     return {'kind': kind, 'kind_label': EVENT_KINDS[kind], 'date': _iso(date), 'days': days, 'when': _when(days),
-            'late': days < 0, 'level': level, 'title': title, 'detail': detail, 'link': link, 'lot': lot,
+            'date_label': EVENT_DATE_LABELS.get(kind, 'avant le'), 'late': days < 0, 'level': level, 'title': title, 'detail': detail, 'link': link, 'lot': lot,
             'item': item, **extra}
 
 

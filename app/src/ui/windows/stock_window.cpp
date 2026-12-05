@@ -509,6 +509,12 @@ class StockWindow final : public AppWindow {
       ImGui::BeginChild("card", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
       // date en grand a gauche
       ImGui::BeginGroup();
+      // echeance (« avant le ») ou jour fixe (« le ») en petit au-dessus du chiffre
+      if (!row["late"].boolean() && !row["date_label"].str().empty()) {
+        ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 0.8f);
+        ImGui::TextDisabled("%s", row["date_label"].str().c_str());
+        ImGui::PopFont();
+      }
       ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.5f);
       const std::string day = row["late"].boolean() ? "!" : date ? std::to_string(date->day) : "?";
       ImGui::TextColored(row["late"].boolean() ? colors::red : ImGui::GetStyleColorVec4(ImGuiCol_Text), "%s", day.c_str());
