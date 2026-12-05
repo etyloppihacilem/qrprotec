@@ -418,33 +418,42 @@ function departStepper(data) {
   }));
 }
 
+// Carte d'un depart dans la liste : une carte claire (fond blanc, coins ronds, filet de la couleur de son etape), plus
+// de cadre noir (Hippolyte, 2026-12-05) ; le depart du secouriste connecte sur fond marine pale
 function departCard(row) {
-  // départ non prévu (sans date) en préparation : « maintenant » ; le départ du secouriste connecté est mis en avant
-  const when = row.stage === 'planned' ? (row.date ? fmtListDate(row.date) : '') : row.stage === 'prep' && !row.date ? 'maintenant' : '';
-  return el('li', { class: 'depart-card' + (row.late ? ' late' : '') + (row.member ? ' mine' : ''), onclick: () => openDepart(row.id) },
-    el('div', { class: 'main' },
+  // départ non prévu (sans date) en préparation : « maintenant »
+  const when = row.stage === 'planned' ? (row.today ? 'aujourd\'hui' : row.date ? fmtListDate(row.date).replace('📅 ', '') : '')
+    : row.stage === 'prep' && !row.date ? 'maintenant' : '';
+  const kind = row.late ? 'red' : DEPART_TAGS[row.stage] || 'blue';
+  const current = row.step >= 7 ? 7 : row.step;
+  return el('li', { class: `depart-card ${kind}` + (row.late ? ' late' : '') + (row.member ? ' mine' : ''), onclick: () => openDepart(row.id) },
+    el('div', { class: 'depart-card-head' },
       el('div', { class: 'name' }, row.urgent ? '🚨 ' : '', row.name),
-      el('div', { class: 'sub' }, [when, row.step_label, row.lots.length ? nb(row.lots.length, 'lot') : ''].filter(Boolean).join(' · ')),
-      row.members.length ? el('div', { class: 'sub depart-members' }, '👥 ' + row.members.map((m) => m.name).join(', ')) : '',
-      row.member ? el('div', { class: 'sub depart-mine' }, '👤 Vous faites partie de ce départ') : '',
-      row.late ? el('div', { class: 'sub depart-late' }, '⏰ Parti depuis plus de 24 h : à clore au retour') : ''),
-    el('span', { class: 'tag ' + (DEPART_TAGS[row.stage] || 'blue') }, row.stage_label));
+      el('span', { class: 'tag ' + kind }, row.stage_label)),
+    el('div', { class: 'sub' }, [when, row.stage === 'planned' ? '' : row.step_label, row.lots.length ? nb(row.lots.length, 'lot') : ''].filter(Boolean).join(' · ')),
+    row.stage !== 'planned' ? el('div', { class: 'depart-card-steps', 'aria-hidden': 'true' },
+      ...DEPART_STEPS.map((label, i) => el('i', { class: current > i + 1 ? 'done' : current === i + 1 ? 'now' : '' }))) : '',
+    row.members.length ? el('div', { class: 'sub depart-members' }, '👥 ' + row.members.map((m) => m.name).join(', ')) : '',
+    row.member ? el('div', { class: 'depart-mine' }, '👤 Vous faites partie de ce départ') : '',
+    row.late ? el('div', { class: 'sub depart-late' }, '⏰ Parti depuis plus de 24 h : à clore au retour') : '');
 }
 
+// Liste des departs : en haut, au-dessus des boutons, le depart prevu aujourd'hui du secouriste connecte puis les
+// departs en cours (les siens d'abord) ; sous les boutons, les departs prevus des autres jours (Hippolyte, 2026-12-05)
 function departIndex() {
   const index = depart.index;
   if (!index) return [el('p', { class: 'hint' }, depart.error || 'Chargement des départs…')];
   const parts = [];
-  const mine = index.departs.filter((row) => row.member && row.stage === 'planned');
-  mine.forEach((row) => parts.push(el('div', { class: 'banner info depart-banner', onclick: () => openDepart(row.id) },
-    `👤 Vous faites partie du départ « ${row.name} »` + (row.date ? ` (${fmtListDate(row.date).replace('📅 ', '')})` : ''))));
+  const top = index.departs.filter((row) => row.top);
+  const later = index.departs.filter((row) => !row.top);
+  if (top.length) parts.push(el('ul', { class: 'depart-cards' }, ...top.map(departCard)));
   parts.push(el('button', { type: 'button', class: 'primary depart-new', disabled: depart.busy || null, onclick: () => quickDepart(false) }, '🎒 Créer un départ'));
   if (index.can_plan) {
     parts.push(el('button', { type: 'button', class: 'secondary depart-new', onclick: () => newDepartForm(true) }, '📅 Prévoir un départ'));
     parts.push(el('button', { type: 'button', class: 'secondary depart-new', disabled: depart.busy || null, onclick: () => quickDepart(true) }, '🚨 Départ urgent (seulement en déclenchement urgent)'));
   }
-  if (index.departs.length) parts.push(el('h3', {}, 'En cours'), el('ul', { class: 'list' }, ...index.departs.map(departCard)));
-  else parts.push(el('p', { class: 'hint' }, 'Aucun départ en cours. « Créer un départ », puis scannez ce que vous prenez.'));
+  if (later.length) parts.push(el('h3', {}, 'Prévus'), el('ul', { class: 'depart-cards' }, ...later.map(departCard)));
+  if (!index.departs.length) parts.push(el('p', { class: 'hint' }, 'Aucun départ en cours. « Créer un départ », puis scannez ce que vous prenez.'));
   if (index.closed.length) {
     parts.push(el('button', { type: 'button', class: 'text-link depart-closed-toggle', onclick: () => { depart.closedOpen = !depart.closedOpen; renderDepartPage(true); } },
       `${depart.closedOpen ? '[−]' : '[+]'} Départs clos (${index.closed.length})`));
@@ -494,6 +503,9 @@ function departLotRow(data, row) {
   const sub = [row.lot_type_name && !row.hide_type ? row.lot_type_name : '', row.sub_lots.length ? row.sub_lots.join(', ') : '',
     row.manual ? 'pris sans scanner' : '', row.added_by ? `par ${row.added_by}` : ''].filter(Boolean).join(' · ');
   const children = [];
+  if (prep && !row.verifs.length && !(row.shopping && row.shopping.length)) {
+    children.push(el('div', { class: 'sub depart-plan-verif ok' }, row.is_sealed ? '✓ Scellé : pas de vérif à faire' : '✓ Pas de vérif à faire avant de partir'));
+  }
   if (prep) {
     row.verifs.forEach((verif) => children.push(el('button', { type: 'button', class: 'warning depart-verif',
       onclick: (event) => { event.stopPropagation(); verifFromDepart(verif.id); } },
@@ -566,10 +578,34 @@ function departPlans(data) {
     const click = data.stage !== 'prep' || done ? null : plan.kind === 'lot' ? () => pickLotType(plan)
       : () => pickType(options.types.find((t) => t.type === plan.type) || { type: plan.type, name: plan.name, consumable: plan.consumable }, plan.quantity);
     return el('li', { class: (click ? '' : 'static ') + (done ? 'ok' : ''), onclick: click },
-      el('div', { class: 'main' }, el('div', { class: 'name' }, plan.name),
-        el('div', { class: 'sub' }, plan.kind === 'lot' ? (plan.no_scan ? 'lot pris sans scanner' : 'scannez son étiquette') : plan.consumable ? 'à scanner' : 'sans scan')),
+      el('div', { class: 'main' }, el('div', { class: 'name' }, plan.name), ...departPlanSub(data, plan, done)),
       el('b', { class: 'list-count' + (done ? ' done' : '') }, `${plan.taken}/${plan.quantity}`));
   }))];
+}
+
+// Sous-titre d'une ligne du materiel prevu : ce qu'il reste a faire (scanner, toucher pour prendre), et pour les lots
+// deja pris, lesquels et s'il leur faut une vérif avant de partir, dit en clair (Hippolyte, 2026-12-05)
+function departPlanSub(data, plan, done) {
+  const lines = [];
+  if (plan.kind === 'lot') {
+    const taken = plan.lots || [];
+    if (taken.length) {
+      lines.push(el('div', { class: 'sub' }, taken.map((lot) => lot.name + (lot.manual ? ' pris sans scanner' : ' pris')).join(', ')));
+      if (data.stage === 'prep') {
+        const verifs = taken.flatMap((lot) => lot.verifs);
+        lines.push(verifs.length ? el('div', { class: 'sub depart-plan-verif warn' }, `Vérif à faire avant de partir : ${verifs.join(', ')}`)
+          : el('div', { class: 'sub depart-plan-verif ok' }, '✓ Pas de vérif à faire'));
+      }
+    }
+    if (!done && data.stage === 'prep') {
+      lines.push(el('div', { class: 'sub' }, plan.no_scan ? 'Touchez ici pour le prendre (sans scanner)' : 'Scannez son étiquette'));
+    } else if (!done) {
+      lines.push(el('div', { class: 'sub' }, plan.no_scan ? 'pris d\'office au début du départ, sans scanner' : 'à scanner au départ'));
+    }
+  } else if (!done) {
+    lines.push(el('div', { class: 'sub' }, plan.consumable ? 'à scanner' : 'sans scan : touchez pour compter'));
+  }
+  return lines;
 }
 
 // Ce qu'on peut prendre : mis en avant en boutons, le reste par la recherche (un scan prend aussi ce qui est masque)
@@ -615,15 +651,27 @@ async function departLeave(force = false) {
     if (e.status === 409 && e.data && e.data.confirm) {
       feedback.warn();
       const lots = e.data.lots || [];
+      const missing = e.data.missing || [];
+      const body = [];
+      if (missing.length) {
+        body.push(el('b', {}, 'Matériel prévu pas pris :'), el('ul', { class: 'depart-unverified' },
+          ...missing.map((plan) => el('li', {}, el('b', {}, plan.name), ` : ${plan.taken}/${plan.quantity}`))));
+      }
+      if (lots.length) {
+        body.push(missing.length ? el('b', {}, 'Lots pas vérifiés :') : '', el('ul', { class: 'depart-unverified' },
+          ...lots.map((lot) => el('li', {}, el('b', {}, lot.name), ' : ' + departStateText(lot.state)))));
+      }
+      const choices = lots.length ? [{ label: 'Faire les vérifs', value: 'verif', cls: 'primary' }] : [{ label: 'Prendre le matériel prévu', value: 'take', cls: 'primary' }];
+      choices.push({ label: lots.length ? 'Partir quand même (sera noté)' : 'Partir sans', value: 'force', cls: 'danger small-danger' });
       const choice = await askDialog({
-        title: '⚠ Des lots ne sont pas vérifiés',
-        text: 'Partir avec un lot pas vérifié, c\'est risquer de manquer de matériel en intervention. Faites leur vérif avant de partir.',
-        body: el('ul', { class: 'depart-unverified' }, ...lots.map((lot) => el('li', {}, el('b', {}, lot.name), ' : ' + departStateText(lot.state)))),
-        choices: [{ label: 'Faire les vérifs', value: 'verif', cls: 'primary' },
-          { label: 'Partir quand même (sera noté)', value: 'force', cls: 'danger small-danger' }],
+        title: lots.length ? '⚠ Des lots ne sont pas vérifiés' : '⚠ Du matériel prévu n\'est pas pris',
+        text: lots.length ? 'Partir avec un lot pas vérifié, c\'est risquer de manquer de matériel en intervention. Faites leur vérif avant de partir.'
+          : 'Ce matériel est prévu pour ce départ. Prenez-le, ou partez sans s\'il ne vient pas.',
+        body: el('div', {}, ...body),
+        choices,
       });
       if (choice === 'verif' && lots.length) verifFromDepart(lots[0].id);
-      else if (choice === 'force' && await confirmDialog('Partir sans vérif ?', 'Le départ garde la trace des lots partis sans vérif, et le TECH le verra.', 'Partir quand même', 'danger')) departLeave(true);
+      else if (choice === 'force' && (!lots.length || await confirmDialog('Partir sans vérif ?', 'Le départ garde la trace des lots partis sans vérif, et le TECH le verra.', 'Partir quand même', 'danger'))) departLeave(true);
     } else {
       feedback.bad();
       toast(e.message, true);
@@ -698,9 +746,11 @@ function departDetail() {
     if (data.items.length) parts.push(el('h3', {}, 'Matériel en plus'), el('ul', { class: 'list' }, ...departItemRows(data)));
     parts.push(...departAdd());
     const pending = data.verif_count;
+    const missing = (data.missing || []).reduce((sum, plan) => sum + plan.quantity - plan.taken, 0);
+    const left = [missing ? nb(missing, 'prévu pas pris', 'prévus pas pris') : '', pending ? nb(pending, 'vérif à faire', 'vérifs à faire') : ''].filter(Boolean).join(', ');
     parts.push(el('div', { class: 'depart-go' },
-      el('button', { type: 'button', class: pending ? 'warning' : 'primary', disabled: depart.busy || (!data.lots.length && !data.items.length) || null,
-        onclick: () => departLeave(false) }, pending ? `Partir (${nb(pending, 'vérif à faire', 'vérifs à faire')})` : '🚑 Partir')));
+      el('button', { type: 'button', class: left ? 'warning' : 'primary', disabled: depart.busy || (!data.lots.length && !data.items.length) || null,
+        onclick: () => departLeave(false) }, left ? `Partir (${left})` : '🚑 Partir')));
     if (data.can_plan) buttons.push(el('button', { type: 'button', onclick: editDepartForm }, 'Modifier'));
   } else if (data.stage === 'out') {
     parts.push(el('div', { class: 'banner info' }, `🚑 En poste depuis ${fmtDateTime(data.left)} : notez sur chaque lot le matériel utilisé.`));

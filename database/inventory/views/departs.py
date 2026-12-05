@@ -79,7 +79,8 @@ def departs_create(request: Request) -> Response:
 
 def _confirm_error(exc: Exception) -> ApiError:
     lots: list[dict[str, Any]] = getattr(exc, 'lots', [])
-    return ApiError(str(exc), status.HTTP_409_CONFLICT, confirm=True, lots=lots)
+    missing: list[dict[str, Any]] = getattr(exc, 'missing', [])
+    return ApiError(str(exc), status.HTTP_409_CONFLICT, confirm=True, lots=lots, missing=missing)
 
 
 @api_view(['POST'])
