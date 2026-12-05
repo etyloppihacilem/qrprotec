@@ -708,9 +708,13 @@ async function openVerifReport(ids, quiet = false) {
   // durée : du début de la 1re étape à la fin de la dernière, seulement si chaque étape a son début (vérifs d'avant
   // le chronométrage : pas de durée). Tri sur l'instant, pas sur le texte : heures locales avec leur décalage, au
   // changement d'heure « 02:10+01:00 » vient après « 02:50+02:00 »
-  const started = reports.every((one) => one.started)
-    ? reports.map((one) => one.started).sort((a, b) => new Date(a) - new Date(b))[0] : null;
-  reportView.report = { ...last, started, complete: reports.every((one) => one.complete),
+  // Une étape sans début (scellé seul, étape validée sans scan à soi...) compte pour son heure : la cascade garde sa
+  // durée (avant : pas de durée dès qu'une étape n'avait pas de début)
+  const byTime = (a, b) => new Date(a) - new Date(b);
+  const started = reports.some((one) => one.started)
+    ? reports.map((one) => one.started || one.at).sort(byTime)[0] : null;
+  const at = reports.map((one) => one.at).sort(byTime).pop();
+  reportView.report = { ...last, at, started, complete: reports.every((one) => one.complete),
     participants: [...new Set(reports.flatMap((one) => [one.by, ...(one.participants || [])]))].filter((who) => who !== last.by),
     lots, sealed: reports.flatMap((one) => one.sealed),
     operations: reports.flatMap((one) => one.operations) };
@@ -750,9 +754,12 @@ function renderVerifReport() {
     : report.lots.length === 1 ? 'Lot incomplet'
     : full ? `${nb(bad.length, 'lot à compléter', 'lots à compléter')} sur ${report.lots.length}` : 'À compléter';
   const people = [report.by || '?', ...(report.participants || [])];
-  const total = (key) => report.lots.reduce((count, lot) => count + lot[key + '_count'], 0);
+  const total = (key) => report.lots.reduce((count, lot) => count + (lot[key + '_count'] || 0), 0);
+  // non scannés : en orange seulement ce qui n'est pas périmé (un périmé non scanné a été jeté ou remplacé)
+  const unscanned = (lot) => lot.missing_count - (lot.missing_expired_count || 0);
   const stats = full ? [[report.lots.length, 'lot', 'lots', ''], [total('present'), 'présent', 'présents', ''],
-    [total('missing'), 'non scanné', 'non scannés', 'warn'], [total('expired'), 'périmé', 'périmés', 'bad'],
+    [total('missing') - total('missing_expired'), 'non scanné', 'non scannés', 'warn'],
+    [total('missing_expired'), 'périmé non scanné', 'périmés non scannés', 'gray'], [total('expired'), 'périmé', 'périmés', 'bad'],
     [total('replaced'), 'à jeter', 'à jeter', 'gray']].filter(([count], index) => count || index < 2) : [];
   const typeText = (row) => `${row.count} × ${row.type_name}` + (row.peremption ? ` · ${fmtDate(row.peremption)}` : '');
   // ce qui reste à faire sur le lot, toujours visible
@@ -765,15 +772,19 @@ function renderVerifReport() {
   ];
   const lotRow = ({ lot, depth }) => {
     const open = reportView.open.has(lot.id);
-    const more = full && (lot.present.length || lot.missing.length);
+    const expiredLeft = lot.missing_expired || [];
+    const more = full && (lot.present.length || lot.missing.length || expiredLeft.length);
     const words = { ok: 'complet', partial: 'partielle', bad: 'incomplet' };
     return el('li', { class: 'vr-lot ' + state(lot) + (depth ? ' sub' : ''), style: depth ? `--depth:${depth}` : null },
       el('div', { class: 'vr-row' },
         el('span', { class: 'vr-ico', 'aria-hidden': 'true' }, lot.complete ? '✓' : lot.partial ? '↷' : '!'),
         el('span', { class: 'vr-name' }, lotLink(lot)),
         full ? el('span', { class: 'vr-count', title: nb(lot.present_count, 'présent')
-          + (lot.missing_count ? `, ${nb(lot.missing_count, 'non scanné')}` : '') }, String(lot.present_count),
-          lot.missing_count ? el('span', { class: 'warn' }, ` −${lot.missing_count}`) : null) : null,
+          + (unscanned(lot) ? `, ${nb(unscanned(lot), 'non scanné')}` : '')
+          + (lot.missing_expired_count ? `, ${nb(lot.missing_expired_count, 'périmé non scanné', 'périmés non scannés')}` : '') },
+          String(lot.present_count),
+          unscanned(lot) ? el('span', { class: 'warn' }, ` −${unscanned(lot)}`) : null,
+          lot.missing_expired_count ? el('span', { class: 'gray' }, ` −${lot.missing_expired_count}`) : null) : null,
         lot.complete ? null : el('span', { class: 'vr-word' }, words[state(lot)]),
         more ? el('button', { type: 'button', class: 'lot-fold' + (open ? ' open' : ''), 'aria-expanded': String(open),
           'aria-label': open ? 'Replier le détail' : 'Voir le détail', onclick: () => {
@@ -784,6 +795,8 @@ function renderVerifReport() {
       open ? el('div', { class: 'vr-more' },
         lot.missing.length ? el('div', { class: 'vr-more-head warn' }, `Non scannés (${sum(lot.missing)})`) : null,
         ...lot.missing.map((row) => el('div', {}, typeText(row))),
+        expiredLeft.length ? el('div', { class: 'vr-more-head gray' }, `Périmés non scannés (${sum(expiredLeft)})`) : null,
+        ...expiredLeft.map((row) => el('div', {}, typeText(row))),
         lot.present.length ? el('div', { class: 'vr-more-head' }, `Présents (${sum(lot.present)})`) : null,
         ...lot.present.map((row) => el('div', {}, typeText(row)))) : null);
   };
