@@ -136,7 +136,7 @@ class PurchaseTests(ApiTestCase):
         self.assertEqual({row['number'] for row in body}, {'OLD', 'PART'})
         # ligne d'une commande en retard : tache « Commande pas livrée »
         code, body = self.call('GET', '/api/tasks/')
-        self.assertTrue([row for row in body['tasks'] if 'pas livrée' in row['title'] and 'OLD' in row['detail']])
+        self.assertTrue([row for row in body['tasks'] if 'Relancer la commande' in row['title'] and 'OLD' in row['detail']])
 
     def test_update_order(self) -> None:
         code, order = self.order()

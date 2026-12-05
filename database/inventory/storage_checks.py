@@ -76,6 +76,26 @@ class PlaceCheck:
         return f'{every} : {reason}, un quart du contenu sort en {plural(self.interval, "jour")}'
 
 
+    def every(self) -> str:
+        months = self.interval / DAYS_PER_MONTH
+        return ('tous les mois' if self.interval <= MIN_DAYS else
+                f'tous les {round(months)} mois' if abs(months - round(months)) < 0.15 else
+                f'toutes les {round(self.interval / 7)} semaines')
+
+    def rhythm(self) -> str:
+        """Pourquoi ce rythme, en une phrase (tache du TECH, Hippolyte 2026-12-05 : « ce n'est pas une phrase »)."""
+        rate = round(self.per_month, 1) if self.per_month < 10 else round(self.per_month)
+        rate_text = str(rate).replace('.', ',')
+        if self.per_month <= 0:
+            return 'Rien n’en sort : une vérif de contrôle deux fois par an suffit.'
+        if self.interval <= MIN_DAYS:
+            return (f'Il en sort environ {rate_text} items par mois : on le vérifie tous les mois, pas plus souvent.')
+        if self.interval >= MAX_DAYS:
+            return f'Il en sort peu (environ {rate_text} par mois) : une vérif tous les 6 mois suffit.'
+        return (f'Il en sort environ {rate_text} items par mois pour {plural(self.content, "item")} dedans : on le '
+                f'vérifie {self.every()}, le temps qu\'un quart de son contenu sorte.')
+
+
 def interval_days(content: int, per_day: float) -> int:
     """Jours entre deux verifs d'un lieu de `content` items dont il sort `per_day` items par jour."""
     if per_day <= 0:

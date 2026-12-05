@@ -22,10 +22,12 @@ items une fois perimes, pendant la verif du lot rouge. Seuls comptent ce qu'elle
 a venir (`events`, onglet « À venir » de la Gestion de la TECH, separe des taches, 2026-11-17) avec les revisions, les
 desinfections, les departs prevus et les etiquettes cles et badges qui expirent, dans l'ordre des dates.
 
-Chaque tache : {category, level ('bad' rouge, 'warn' orange, 'info'), title, detail, date, lot, item, report, link}.
+Chaque tache : {category, level ('bad' rouge, 'warn' orange, 'info'), title, detail, how, date, lot, item, report,
+link}. `title` est l'action a faire, `detail` dit pourquoi en phrases, `how` comment (Hippolyte, 2026-12-05).
 `link` dit ou la traiter : 'lot' (fiche du lot), 'item' (fiche de l'item), 'count' (compteur du stock d'un item
-compte, `type`), 'reports', 'forecast', 'depart' (ecran des departs), 'users',
-'inventory', 'lot_admin', 'label_prints' (fenetres du poste ou pages du web), 'consumables' (poste seulement).
+compte, `type`), 'reports', 'orders' (commandes), 'transfers' (echanges des previsions), 'minimums', 'todo' (rappel du
+TECH, `todo`), 'places' (rangements concernes, `places`), 'depart' (ecran des departs), 'stock', 'users', 'inventory',
+'lot_admin', 'label_prints' (fenetres du poste ou pages du web), 'consumables' (poste seulement).
 """
 
 from __future__ import annotations
@@ -47,6 +49,7 @@ from . import order_explain
 from . import serializers as ser
 from . import services
 from . import storage_checks
+from . import tech_todos
 from .idendity import format_identity_verified, identity_name
 from .journal import plural
 from .models import (
@@ -67,6 +70,8 @@ CATEGORIES = [
                                           'vérif complète les remet au vert. Réassorts notés en poste à faire.'),
     ('revisions', 'Révisions et désinfections', 'Matériel à réviser ou à désinfecter, en retard ou dans les 30 '
                                                 'jours.'),
+    ('manual', 'Rappels', 'Rappels ajoutés à la main par le TECH (contrôle des extincteurs…) : « Fait » une fois '
+                          'fait. Un rappel daté arrive ici 30 jours avant son échéance.'),
     ('stock_verif', 'Vérifs du stock', 'Rangements dont le délai de vérif est passé : de 1 à 6 mois, plus court quand '
                                        'il en sort beaucoup. Une vérif contrôle que chaque item est bien à sa place. Le '
                                        'stock lui-même ne se vérifie pas : ce qui y est posé hors rangement est à ranger.'),
@@ -108,23 +113,42 @@ def _day(value: datetime | date) -> str:
 
 def task(category: str, level: str, title: str, detail: str = '', date: str | datetime | date | None = None,
          link: str = '', lot: str | None = None, item: str | None = None, report: int | None = None,
-         sort: int | tuple[int, int] | tuple[int, float] = 0) -> dict[str, Any]:
+         sort: int | tuple[int, int] | tuple[int, float] = 0, how: str = '') -> dict[str, Any]:
+    """Une tache : `title` est l'action a faire (un verbe, Hippolyte 2026-12-05 : « une action à réaliser clairement
+    indiquée »), `detail` dit pourquoi en phrases, `how` comment la faire (vue agrandie du web)."""
     return {'category': category, 'level': level, 'title': title, 'detail': detail, 'date': _iso(date), 'link': link,
-            'lot': lot, 'item': item, 'report': report, '_sort': sort}
+            'lot': lot, 'item': item, 'report': report, 'how': how, '_sort': sort}
+
+
+def sentences(parts: list[str]) -> str:
+    """Morceaux de texte en phrases : majuscule au debut, point a la fin (« manque 2 × Compresses. »)."""
+    result = []
+    for part in parts:
+        part = part.strip()
+        if not part:
+            continue
+        part = part[0].upper() + part[1:]
+        result.append(part if part[-1] in '.!?' else part + '.')
+    return ' '.join(result)
 
 
 def _report_tasks() -> list[dict[str, Any]]:
     tasks = []
     for report in ProblemReport.objects.select_related('item_type').exclude(status=ReportStatus.RESOLVED):
         fresh = report.status == ReportStatus.NEW
-        what = 'à prendre en charge' if fresh else 'en cours de résolution'
-        usable = 'toujours utilisable' if report.usable else 'inutilisable'
-        detail = f'{what} · {usable} · signalé par {identity_name(report.by)}'
-        if report.comment:
-            detail += f' : « {report.comment[:120]} »'
+        what = 'Nouveau signalement, personne ne s\'en occupe encore.' if fresh else 'Signalement en cours de résolution.'
+        usable = 'Le matériel reste utilisable.' if report.usable else 'Le matériel est inutilisable.'
+        detail = f'{what} {usable} Signalé par {identity_name(report.by)} le {_day(report.created)}'
+        detail += f' : « {report.comment[:120]} »' if report.comment else '.'
         level = 'bad' if fresh or not report.usable else 'warn'
-        tasks.append(task('reports', level, target_name(report), detail, report.created, 'reports', lot=report.lot_id,
-                          item=report.item_id, report=report.id, sort=(0 if fresh else 1, report.created.timestamp())))
+        title = (f'Prendre en charge le signalement : {target_name(report)}' if fresh
+                 else f'Résoudre le signalement : {target_name(report)}')
+        how = ('Ouvrez le signalement et répondez « en cours » pour dire que vous vous en occupez, puis résolvez-le '
+               'une fois le matériel réparé, remplacé ou retiré.' if fresh else
+               'Une fois le matériel réparé, remplacé ou retiré, ouvrez le signalement et résolvez-le.')
+        tasks.append(task('reports', level, title, detail, report.created, 'reports', lot=report.lot_id,
+                          item=report.item_id, report=report.id, sort=(0 if fresh else 1, report.created.timestamp()),
+                          how=how))
     return tasks
 
 
@@ -205,37 +229,54 @@ def _lot_tasks(rows: list[dict[str, Any]], today: date) -> list[dict[str, Any]]:
         where = ' › '.join([part['name'] for part in row.get('path', [])] + [row['name']])
         common = {'link': 'lot', 'lot': row['id']}
         if code in SEAL_ORDER:
-            detail = ('scellé ouvert : vérif complète, puis le resceller' if code == 'seal_opened'
-                      else 'vérifié complet : poser un scellé')
-            tasks.append(task('seal', 'bad', where, detail, row['unsealed'] or row['last_verif'], **common,
-                              sort=SEAL_ORDER[code]))
+            opened = code == 'seal_opened'
+            detail = ('Son scellé a été ouvert : il doit être revérifié en entier et rescellé.' if opened
+                      else 'Il est vérifié complet mais pas encore scellé, alors que son type exige un scellé.')
+            how = ('Faites une vérif complète du lot, puis posez un nouveau scellé (bouton « Sceller » en fin de vérif).'
+                   if opened else 'Posez un scellé sur le lot et scannez son étiquette de scellé.')
+            tasks.append(task('seal', 'bad', f'Vérifier puis resceller {where}' if opened else f'Sceller {where}',
+                              detail, row['unsealed'] or row['last_verif'], **common, sort=SEAL_ORDER[code], how=how))
         elif state['kind'] == 'bad':
             parts = []
+            title = f'Compléter {where}'
+            how = ('Apportez ce qui manque, puis faites une vérif complète du lot : il repasse au vert. Les périmés '
+                   'scannés pendant la vérif sont à jeter.')
             if code == 'unusable':
-                parts.append('signalé non utilisable : voir les signalements')
+                title = f'Remettre en état {where}'
+                parts.append('il est signalé non utilisable')
+                how = 'Ouvrez son signalement, réglez le problème, puis résolvez le signalement et vérifiez le lot.'
             elif code == 'never':
-                parts.append('jamais vérifié')
+                title = f'Faire la première vérif de {where}'
+                parts.append('il n\'a jamais été vérifié')
+                how = 'Scannez l\'étiquette du lot et faites une vérif complète.'
             elif code == 'required':
-                parts.append('vérif nécessaire' + (f" (demandée par {row['verif_required_by']})"
-                                                   if row.get('verif_required_by') else ''))
+                title = f'Vérifier {where}'
+                parts.append('une vérif est demandée' + (f" par {row['verif_required_by']}"
+                                                         if row.get('verif_required_by') else ''))
+                how = 'Scannez l\'étiquette du lot et faites une vérif complète.'
             elif code == 'sealed_expired':
-                parts.append('scellé : à ouvrir')
+                title = f'Ouvrir le scellé de {where}'
+                parts.append('son scellé contient du matériel périmé')
+                how = 'Ouvrez le scellé, remplacez les périmés, faites une vérif complète puis rescellez le lot.'
             missing = _missing_text(row)
             if missing:
                 parts.append(missing)
             if row['expired_count']:
                 parts.append(_replace_text(row))
-            tasks.append(task('invalid', 'bad', where, ' · '.join(parts) or state['label'], row['last_verif'],
-                              **common, sort=INVALID_ORDER.get(code, 3)))
+            tasks.append(task('invalid', 'bad', title, sentences(parts) or state['label'], row['last_verif'],
+                              **common, sort=INVALID_ORDER.get(code, 3), how=how))
         elif state['kind'] == 'warn':
             reason, when = _recommended_reason(row)
-            tasks.append(task('recommended', 'warn', where, reason, when, **common, sort=-(row['item_count'])))
+            tasks.append(task('recommended', 'warn', f'Faire la vérif de {where}', sentences([reason]), when, **common,
+                              sort=-(row['item_count']),
+                              how='Scannez l\'étiquette du lot et faites une vérif complète : il repasse au vert.'))
         elif code == 'verified' and routine_days and row['last_verif']:
             last = datetime.fromisoformat(row['last_verif']).date()
             if (today - last).days >= routine_days:
-                tasks.append(task('periodic', 'info', f'Vérif de routine : {where}',
-                                  f'dernière vérif il y a {(today - last).days} jours', row['last_verif'], **common,
-                                  sort=(3, last.toordinal())))
+                tasks.append(task('periodic', 'info', f'Faire une vérif de routine de {where}',
+                                  f'Il est valide, mais sa dernière vérif date de {(today - last).days} jours.',
+                                  row['last_verif'], **common, sort=(3, last.toordinal()),
+                                  how='Scannez l\'étiquette du lot et faites une vérif complète.'))
     return tasks
 
 
@@ -252,22 +293,24 @@ def _revision_tasks(today: date) -> list[dict[str, Any]]:
         usable = getattr(item.pack.item_type, fields['usable'])
         late = due < today
         if late:
-            detail = f'en retard depuis le {_day(due)}'
+            detail = f'En retard depuis le {_day(due)}.'
             if not usable:
-                detail += f" : inutilisable tant que pas {'révisé' if kind == 'revision' else 'désinfecté'}"
+                detail += f" Inutilisable tant qu'il n'est pas {'révisé' if kind == 'revision' else 'désinfecté'}."
         else:
-            detail = f'à faire avant le {_day(due)}'
-        title = f'{item.pack.item_type.name} {item.iid}' if kind == 'revision' \
-            else f"{fields['label']} : {item.pack.item_type.name} {item.iid}"
+            detail = f'À faire avant le {_day(due)}.'
+        detail += f' Il est dans : {_place(item)}.'
+        title = f"{fields['verb']} {item.pack.item_type.name} {item.iid}"
         tasks.append(task('revisions', 'bad' if late and not usable else 'warn' if late else 'info', title,
-                          f'{detail} · {_place(item)}', due, 'item', lot=item.location_id, item=item.iid,
-                          sort=due.toordinal()))
+                          detail, due, 'item', lot=item.location_id, item=item.iid, sort=due.toordinal(),
+                          how=f"Ouvrez la fiche de l'item et touchez « {fields['verb']} » une fois fait (ou « Saisir "
+                              'la date » si c\'était fait avant).'))
     # revision et desinfection des lots eux-memes (cellule du VPS) : jamais bloquantes
     for kind, lot, due in services.lots_maintenance_due(today, REVISION_WINDOW_DAYS):
         late = due < today
-        tasks.append(task('revisions', 'warn' if late else 'info', f"{MAINTENANCE[kind]['label']} du lot : {lot.name}",
-                          f'en retard depuis le {_day(due)}' if late else f'à faire avant le {_day(due)}', due, 'lot',
-                          lot=lot.id, sort=due.toordinal()))
+        tasks.append(task('revisions', 'warn' if late else 'info', f"{MAINTENANCE[kind]['verb']} le lot {lot.name}",
+                          f'En retard depuis le {_day(due)}.' if late else f'À faire avant le {_day(due)}.', due, 'lot',
+                          lot=lot.id, sort=due.toordinal(),
+                          how=f"Ouvrez la fiche du lot et touchez « {MAINTENANCE[kind]['verb']} » une fois fait."))
     return tasks
 
 
@@ -288,17 +331,24 @@ def _stock_verif_tasks(today: date) -> list[dict[str, Any]]:
             outs = outs.filter(at__gt=check.last)
         counts = Counter(move.item_type.name for move in outs if move.kind != MovementKind.MOVE or move.to_lot_id
                          != move.from_lot_id)
-        when = f'dernière vérif le {_day(check.last)}' if check.last else 'jamais vérifié'
-        parts = [f'vérif {check.why()}', when]
+        # phrases (Hippolyte, 2026-12-05) : quand date la derniere verif, ce qui est sorti depuis, pourquoi ce rythme
+        parts = [f'Dernière vérif le {_day(check.last)}.' if check.last else 'Jamais vérifié.']
         if counts:
             summary = ', '.join(f'{count} × {name}' for name, count in counts.most_common(4))
             if len(counts) > 4:
                 summary += f" et {plural(len(counts) - 4, 'autre type', 'autres types')}"
-            parts.append(f"{plural(sum(counts.values()), 'item sorti', 'items sortis')} depuis : {summary}")
+            parts.append(f"Depuis, {plural(sum(counts.values()), 'item en est sorti', 'items en sont sortis')} "
+                         f'({summary}) : des manques ou des erreurs de rangement sont possibles.')
+        parts.append(check.rhythm())
         late = (today - check.due).days
+        how = ('Scannez l\'étiquette du rangement et faites sa vérif : scannez chaque item qui s\'y trouve. Les '
+               'manques et ce qui n\'est pas à sa place apparaissent en fin de vérif.' if lot else
+               'Le stock sans rangement n\'a pas d\'étiquette : scannez ses items depuis le scanner du poste, ou '
+               'rangez-les dans un rangement du stock.')
         tasks.append(task('stock_verif', 'warn' if late > 30 else 'info',
-                          f'Vérifier {lot.name}' if lot else 'Vérifier le stock', ' · '.join(parts), check.due,
-                          'lot' if lot else 'stock', lot=lot.id if lot else None, sort=(-late, 0)))
+                          f'Vérifier le rangement {lot.name}' if lot else 'Vérifier le stock sans rangement',
+                          ' '.join(parts), check.due, 'lot' if lot else 'stock', lot=lot.id if lot else None,
+                          sort=(-late, 0), how=how))
     return tasks
 
 
@@ -364,33 +414,50 @@ def _count_tasks(today: date) -> list[dict[str, Any]]:
         if check.due > today:
             continue
         item_type = check.item_type
-        parts = [check.why()]
+        parts = [f'Leur stock se compte à la main ({check.why()})']
         if item_type.count_storage_id:
             parts.append(f'étiquette de comptage dans {item_type.count_storage.name}')
         if item_type.stock_counted_at:
             parts.append(f'dernier compte le {_day(item_type.stock_counted_at)} : {item_type.stock_count}')
         if check.estimate is not None:
-            parts.append(f'stock estimé : {check.estimate}')
-        row = task('stock_verif', 'info', f'Compter les {item_type.name}', ' · '.join(parts), check.due, 'count',
-                   sort=(-(today - check.due).days, 1))
+            parts.append(f'stock estimé aujourd\'hui : {check.estimate}')
+        how = 'Comptez-les, puis entrez le nombre (« Compter le stock », ou scannez leur étiquette de comptage).'
+        row = task('stock_verif', 'info', f'Compter les {item_type.name}', sentences(parts), check.due, 'count',
+                   sort=(-(today - check.due).days, 1), how=how)
         row.update(type=item_type.type, name=item_type.name)
         tasks.append(row)
     return tasks
 
 
+MIN_HOW = ('Ouvrez Minimums : chaque ligne dit pourquoi cette valeur (« Pourquoi ? »). Touchez « Mettre à … » pour '
+           'l\'appliquer, ou « Ignorer la valeur recommandée » si vous gardez la vôtre.')
+
+
 def _min_tasks(today: date) -> list[dict[str, Any]]:
-    """Minimums en stock trop bas d'apres la consommation (min_advice) : une seule tache pour tous les types, a revoir
-    dans les Prévisions (« Minimums recommandés », avec les raisons de chaque minimum)."""
-    rows = [row for row in min_advice.advise(today)['types'] if row['status'] == 'low']
-    if not rows:
-        return []
-    names = [f"{row['name']} {row['current']} → {row['recommended']}" + (f" {row['unit']}" if row['unit'] else '')
-             for row in rows]
-    detail = ', '.join(names[:4]) + (f" et {plural(len(names) - 4, 'autre')}" if len(names) > 4 else '')
-    title = (f"Relever le minimum en stock de {rows[0]['name']}" if len(rows) == 1 else
-             f"Relever les minimums en stock ({len(rows)} types)")
-    return [task('orders', 'info', title, f'{detail} · trop bas pour la consommation : risque de tomber en rade '
-                 '(Prévisions > Minimums recommandés)', None, 'forecast', sort=today.toordinal() + 10000)]
+    """Minimums en stock a revoir d'apres la consommation (min_advice) : une tache pour ceux a relever (risque de
+    rupture, avec les commandes) et une pour ceux a baisser (de temps en temps), a traiter dans la page Minimums du web
+    ou l'onglet Minimums du poste. Les recommandations ignorees n'en font plus partie."""
+    advice = min_advice.advise(today)['types']
+    tasks = []
+    for status, category, verb, why in (
+            ('low', 'orders', 'Relever', 'trop bas pour la consommation : risque de tomber en rade avant la livraison'),
+            ('high', 'periodic', 'Baisser', 'plus haut que nécessaire : du stock qui dort et qui peut périmer')):
+        # baisser : seulement avec assez d'historique (sinon tout minimum paraitrait trop haut sur une base neuve)
+        rows = [row for row in advice if row['status'] == status and (status == 'low' or not row['short_history'])]
+        if not rows:
+            continue
+        names = [f"{row['name']} {row['current']} → {row['recommended']}" + (f" {row['unit']}" if row['unit'] else '')
+                 for row in rows]
+        listed = ', '.join(names[:4]) + (f" et {plural(len(names) - 4, 'autre')}" if len(names) > 4 else '')
+        if len(rows) == 1:
+            title = f"{verb} le minimum en stock de {rows[0]['name']}"
+            detail = f"Minimum actuel {why} ({listed})."
+        else:
+            title = f"{verb} les minimums en stock ({len(rows)} types)"
+            detail = f"Minimums actuels {why} : {listed}."
+        tasks.append(task(category, 'info', title, detail, None, 'minimums',
+                          sort=today.toordinal() + 10000 if status == 'low' else (2, 0), how=MIN_HOW))
+    return tasks
 
 
 def _forecast_tasks(today: date, orders: dict[str, list[StockOrder]]) -> list[dict[str, Any]]:
@@ -409,15 +476,18 @@ def _forecast_tasks(today: date, orders: dict[str, list[StockOrder]]) -> list[di
         ordered_type, ordered_name = order.get('subtype') or row['type'], order.get('subtype_name') or row['name']
         if order['before'] > limit or ordered_type in orders:
             continue
-        detail = ('dès que possible' if order['urgent'] else f"avant le {_day(order['before'])}")
+        detail = ('À commander dès que possible.' if order['urgent'] else
+                  f"À commander avant le {_day(order['before'])}.")
         if order['below_min']:
-            detail += f" · sous le minimum le {_day(order['below_min'])}"
+            detail += f" Sans commande, le stock passe sous le minimum le {_day(order['below_min'])}."
         unit = f" {row['unit']}" if row.get('unit') else ''
-        detail += f" · {row['name']} : stock {row['stock_now']}{unit}, minimum {row['min_quantity']}{unit}" \
+        detail += f" {row['name']} : stock {row['stock_now']}{unit}, minimum {row['min_quantity']}{unit}." \
             if row.get('is_group') \
-            else f" · stock {row['stock_now']}, minimum {row['min_quantity']}"
+            else f" Stock {row['stock_now']}, minimum {row['min_quantity']}."
         row_task = task('orders', 'warn' if order['urgent'] else 'info', f"Commander {order['quantity']} × {ordered_name}",
-                        detail, order['before'], 'forecast', sort=order['before'].toordinal())
+                        detail, order['before'], 'orders', sort=order['before'].toordinal(),
+                        how='Passez la commande chez le fournisseur, puis cochez « Commandé » : elle attend sa '
+                            'livraison et se clôt toute seule à la réception.')
         row_task.update(type=ordered_type, name=ordered_name, quantity=order['quantity'],  # case « Commandé »
                         explain=explained.get(row['type']))  # « Pourquoi cette commande ? »
         tasks.append(row_task)
@@ -430,12 +500,13 @@ def _forecast_tasks(today: date, orders: dict[str, list[StockOrder]]) -> list[di
             if not info['late']:
                 continue
             got = f" (reçu {order.received}/{order.quantity})" if order.received else ''
-            detail = (f"commande {info['supplier']}{got} : livraison prévue dépassée, relancer le fournisseur, ou "
-                      'clore la commande (Réception > Commandes) si le reste ne viendra pas') if info['supplier'] else \
-                (f"commandée le {_day(order.placed)} par {info['placed_by'] or '?'}{got} : relancer le "
-                 'fournisseur, ou la décocher si elle ne viendra pas')
-            row_task = task('orders', 'warn', f'Commande pas livrée : {order.quantity} × {order.item_type.name}',
-                            detail, order.placed, 'forecast', sort=order.placed.toordinal() - 10 ** 6)
+            detail = (f"Commande {info['supplier']}{got} : la livraison prévue est dépassée. Relancez le fournisseur, "
+                      'ou close la commande au poste (Réception > Commandes fournisseurs) si le reste ne viendra '
+                      'pas.') if info['supplier'] else \
+                (f"Commandée le {_day(order.placed)} par {info['placed_by'] or '?'}{got}, toujours pas livrée. "
+                 'Relancez le fournisseur, ou décochez-la si elle ne viendra pas.')
+            row_task = task('orders', 'warn', f'Relancer la commande de {order.quantity} × {order.item_type.name}',
+                            detail, order.placed, 'orders', sort=order.placed.toordinal() - 10 ** 6)
             row_task.update(type=order.item_type_id, order=order.id)
             tasks.append(row_task)
     for group in data['transfers']:
@@ -446,9 +517,12 @@ def _forecast_tasks(today: date, orders: dict[str, list[StockOrder]]) -> list[di
                  for move in group['moves']]
         source = group['source']
         when = ('scellé, à ouvrir avant le ' if source['sealed'] else 'avant le ') + _day(group['before'])
-        tasks.append(task('transfers', 'warn' if source['sealed'] else 'info', f"Échanges dans {source['path']}",
-                          f"{when} · " + ', '.join(moves[:3]) + (f" et {plural(len(moves) - 3, 'autre')}" if len(moves) > 3 else ''),
-                          group['before'], 'forecast', lot=source['id'], sort=group['before'].toordinal()))
+        tasks.append(task('transfers', 'warn' if source['sealed'] else 'info', f"Faire les échanges dans {source['path']}",
+                          sentences([f'{when} : sinon du matériel y périme sans servir',
+                                     ', '.join(moves[:3]) + (f" et {plural(len(moves) - 3, 'autre')}" if len(moves) > 3 else '')]),
+                          group['before'], 'transfers', lot=source['id'], sort=group['before'].toordinal(),
+                          how='Ouvrez Prévisions > Échanges à faire : chaque échange dit quoi sortir et quoi reprendre. '
+                              'Un échange fait disparaît de la liste.'))
     return tasks
 
 
@@ -459,54 +533,66 @@ def _periodic_tasks(today: date) -> list[dict[str, Any]]:
         who = identity_name(row.by) if row.by else ''
         if row.front:
             who = f'{who} sur {row.front}' if who else row.front
-        tasks.append(task('periodic', 'info', f'Étiquettes à imprimer : {text}',
-                          f'demandées par {who or "?"} le {_day(row.created)} : au poste, fenêtre « Impressions en '
-                          'attente », Lancer l\'impression (expire après 24h)', row.created,
-                          'label_prints' if row.kind == 'items' else '', sort=(-1, row.created.timestamp())))
+        tasks.append(task('periodic', 'info', f'Imprimer les étiquettes : {text}',
+                          f'Demandées par {who or "?"} le {_day(row.created)}. La demande expire après 24 h.', row.created,
+                          'label_prints' if row.kind == 'items' else '', sort=(-1, row.created.timestamp()),
+                          how='Touchez « Lancer l\'impression » dans Étiquettes : le poste les imprime dans la minute, '
+                              'ou au poste, fenêtre « Impressions en attente ».'))
     warning = timedelta(days=qrprotec_setting('KEY_EXPIRY_WARNING_DAYS'))
     # etiquettes privees des lots (cle) qui expirent : a renouveler et reimprimer (seulement si le nom declare est
     # autorise, sinon elles n'expirent plus)
     lots = Lots.objects.filter(active=True, verif_key_expires__isnull=False, verif_key_expires__lte=today + warning)
     for lot in lots.order_by('verif_key_expires') if lot_keys_expire() else ():
         expired = lot.verif_key_expires < today
-        tasks.append(task('periodic', 'warn' if expired else 'info', f'Étiquette clé : {lot.name}',
-                          ('expirée depuis le ' if expired else 'expire le ') + _day(lot.verif_key_expires)
-                          + ' : la renouveler et la réimprimer (fiche du lot, onglet Étiquettes)', lot.verif_key_expires,
-                          'lot_admin', lot=lot.id, sort=(0, lot.verif_key_expires.toordinal())))
+        tasks.append(task('periodic', 'warn' if expired else 'info', f"Renouveler l'étiquette clé de {lot.name}",
+                          ('Elle a expiré le ' if expired else 'Elle expire le ') + _day(lot.verif_key_expires) + '.',
+                          lot.verif_key_expires, 'lot_admin', lot=lot.id, sort=(0, lot.verif_key_expires.toordinal()),
+                          how='Au poste : fiche du lot (Lots, F2), onglet Étiquettes, renouveler puis réimprimer '
+                              'l\'étiquette clé et la coller à la place de l\'ancienne.'))
     # badges qui expirent (pas pour qui a une passkey : elle remplace la carte, Hippolyte 2026-12-05)
     for user in Secouristes.objects.filter(active=True, guest=False, key_expires__isnull=False, passkeys__isnull=True,
                                            key_expires__lte=today + warning).order_by('key_expires'):
         expired = user.key_expires < today
-        tasks.append(task('periodic', 'warn' if expired else 'info', f'Badge : {identity_name(format_identity_verified(user.matricule))}',
-                          ('expiré depuis le ' if expired else 'expire le ') + _day(user.key_expires)
-                          + ' : renouveler la clé et réimprimer le badge (Utilisateurs, admin)', user.key_expires,
-                          'users', sort=(0, user.key_expires.toordinal())))
+        name = identity_name(format_identity_verified(user.matricule))
+        tasks.append(task('periodic', 'warn' if expired else 'info', f'Renouveler la carte de connexion de {name}',
+                          ('Elle a expiré le ' if expired else 'Elle expire le ') + _day(user.key_expires) + '.',
+                          user.key_expires, 'users', sort=(0, user.key_expires.toordinal()),
+                          how='Au poste (admin) : Administration › Utilisateurs, renouveler la clé puis réimprimer la '
+                              'carte de connexion.'))
     # perimes (ou inutilisables) qui restent dans le stock
     expired_items = [item for item in Items.objects.select_related('pack__item_type', 'location__lot_type')
                      .filter(services.in_stock_q(), status=ItemStatus.ACTIVE) if item.needs_replacement(today)]
     if expired_items:
         counts = Counter(item.pack.item_type.name for item in expired_items)
         summary = ', '.join(f'{count} × {name}' for name, count in counts.most_common(5))
-        tasks.append(task('periodic', 'warn', 'Retirer les périmés du stock',
-                          f"{plural(len(expired_items), 'item périmé, inutilisable ou désactivé', 'items périmés, inutilisables ou désactivés')} : "
-                          f'{summary}',
-                          None, 'inventory', sort=(1, 0)))
+        places = Counter((item.location_id, item.location.name if item.location_id else 'Stock sans rangement')
+                         for item in expired_items)
+        row = task('periodic', 'warn', 'Retirer les périmés du stock',
+                   f"{plural(len(expired_items), 'item périmé, inutilisable ou désactivé est encore', 'items périmés, inutilisables ou désactivés sont encore')} "
+                   f'dans le stock : {summary}.', None, 'places', sort=(1, 0),
+                   how='Faites la vérif de chaque rangement concerné et scannez-y ces items : ils sont retirés du '
+                       'stock (« À JETER »). Jetez-les ensuite.')
+        row['places'] = [{'lot': lot, 'name': name, 'count': count}
+                         for (lot, name), count in sorted(places.items(), key=lambda pair: -pair[1])]
+        tasks.append(row)
     # departs en poste partis et pas clos depuis 24 h (rares departs de plusieurs jours : jamais clos tout seuls)
     since = timezone.now() - timedelta(hours=DEPART_LATE_HOURS)
     for depart in Depart.objects.filter(stage__in=(DepartStage.OUT, DepartStage.BACK),
                                         left__lte=since).order_by('left'):
-        tasks.append(task('periodic', 'warn', f'Départ pas clos : « {depart.name} »',
-                          f'parti le {_day(depart.left)} par {identity_name(depart.left_by)} : retour, réassort et '
-                          'rangement à vérifier, puis clore le départ', depart.left, 'depart',
-                          sort=(1, depart.left.timestamp())))
+        tasks.append(task('periodic', 'warn', f'Clore le départ « {depart.name} »',
+                          f'Parti le {_day(depart.left)} avec {identity_name(depart.left_by)}, toujours pas clos.',
+                          depart.left, 'depart', sort=(1, depart.left.timestamp()),
+                          how='Ouvrez le départ : vérifiez le retour, le réassort et le rangement, puis clôturez-le.'))
     # materiel non consommable retire d'un lot, ni dans un lot ni en stock
     loose = list(Items.objects.select_related('pack__item_type').filter(status=ItemStatus.LOOSE))
     if loose:
         counts = Counter(item.pack.item_type.name for item in loose)
         summary = ', '.join(f'{count} × {name}' for name, count in counts.most_common(5))
         tasks.append(task('periodic', 'info', 'Ranger le matériel hors lot',
-                          f"{plural(len(loose), 'item retiré', 'items retirés')} d'un lot, ni en stock ni dans un lot : {summary}", None,
-                          'inventory', sort=(1, 1)))
+                          f"{plural(len(loose), 'item a été retiré', 'items ont été retirés')} d'un lot et ne sont "
+                          f'ni en stock ni dans un lot : {summary}.', None, 'inventory', sort=(1, 1),
+                          how='Retrouvez-les, puis faites la vérif du rangement où vous les mettez et scannez-les : '
+                              '« Ajouter » les range.'))
     return tasks
 
 
@@ -524,10 +610,11 @@ def _unsorted_tasks() -> list[dict[str, Any]]:
         summary += f" et {plural(len(counts) - 5, 'autre type', 'autres types')}"
     # le Stock n'a pas d'etiquette et ne se verifie pas (storage_checks.schedule) : ce qui y est pose hors rangement
     # doit etre range dans un rangement, qui lui se verifie (Hippolyte, 2026-12-05)
-    how = ('scannez l’étiquette du rangement où vous les posez, scannez-les, puis « Ajouter » : ils y sont rangés et '
-           'seront contrôlés à la vérif de ce rangement')
     return [task('unsorted', 'info', f"Ranger {plural(len(items), 'item posé', 'items posés')} dans le stock hors "
-                 'rangement', f'{summary} · {how}', None, 'inventory')]
+                 'rangement', f"{plural(len(items), 'item est posé', 'items sont posés')} dans le stock sans "
+                 f'rangement : {summary}.', None, 'inventory',
+                 how='Scannez l’étiquette du rangement où vous les posez, scannez-les, puis « Ajouter » : ils y sont '
+                     'rangés et seront contrôlés à la vérif de ce rangement.')]
 
 
 def upcoming_expiries(rows: list[dict[str, Any]], today: date, days: int = UPCOMING_DAYS) -> list[dict[str, Any]]:
@@ -553,6 +640,21 @@ def upcoming_expiries(rows: list[dict[str, Any]], today: date, days: int = UPCOM
     return result
 
 
+def _todo_tasks(today: date) -> list[dict[str, Any]]:
+    """Rappels du TECH ajoutes a la main (tech_todos) : sans date, ou dans les 30 jours avant leur echeance."""
+    tasks = []
+    for todo, days in tech_todos.due_tasks(today):
+        level = 'warn' if days is not None and days < 0 else 'info'
+        row = task('manual', level, todo.title, sentences([tech_todos.when_text(days, todo.due),
+                                                           tech_todos.describe(todo)]),
+                   todo.due, 'todo', sort=(days if days is not None else 10 ** 6, todo.created.timestamp()),
+                   how='Touchez « Fait » une fois fait' + (' : il revient à la prochaine échéance.'
+                                                          if todo.every_months else '.'))
+        row['todo'] = tech_todos.todo_dict(todo, today)
+        tasks.append(row)
+    return tasks
+
+
 def _consumable_tasks(today: date) -> list[dict[str, Any]]:
     """Bobines ou rubans a commander (poste seulement : le web ne montre pas les consommables)."""
     return [task('orders', row['level'], row['title'], row['detail'], None, 'consumables', sort=row['autonomy'])
@@ -566,7 +668,8 @@ def todo(today: date | None = None, consumables_tasks: bool = False) -> dict[str
     lots = Lots.objects.select_related('lot_type').filter(active=True).order_by('lot_type__name', 'name')
     rows = ser.lot_list(lots, today=today)
     orders = open_orders()
-    tasks = (_report_tasks() + _lot_tasks(rows, today) + _revision_tasks(today) + _stock_verif_tasks(today) + _count_tasks(today)
+    tasks = (_report_tasks() + _lot_tasks(rows, today) + _revision_tasks(today) + _todo_tasks(today)
+             + _stock_verif_tasks(today) + _count_tasks(today)
              + _forecast_tasks(today, orders) + _min_tasks(today) + (_consumable_tasks(today) if consumables_tasks else [])
              + _periodic_tasks(today) + _unsorted_tasks())
     rank = {key: index for index, (key, _, _) in enumerate(CATEGORIES)}
@@ -598,6 +701,7 @@ EVENT_KINDS = {
     'order': 'Commande',
     'storage_verif': 'Vérif du stock',
     'count': 'Compte du stock',
+    'todo': 'Rappel',
 }
 EVENT_LEVEL_ORDER = {'bad': 0, 'warn': 1, 'soon': 2, 'info': 3}
 # precise en petit au-dessus de la date de la carte : une echeance (« avant le ») ou un jour fixe (« le »)
@@ -761,8 +865,10 @@ def _storage_verif_events(today: date, days: int) -> list[dict[str, Any]]:
     for check in storage_checks.schedule(today):
         if check.due > limit:
             continue
-        when = f"dernière le {_day(check.last)}" if check.last else 'jamais vérifié'
-        rows.append(event('storage_verif', check.due, today, check.name, f'{check.why()} · {when}',
+        when = f"Dernière vérif le {_day(check.last)}." if check.last else 'Jamais vérifié.'
+        rows.append(event('storage_verif', check.due, today,
+                          f'Vérifier le rangement {check.lot.name}' if check.lot else 'Vérifier le stock sans rangement',
+                          f'{when} {check.rhythm()}',
                           'warn' if check.due < today else None, 'lot' if check.lot else 'stock',
                           lot=check.lot.id if check.lot else None))
     return rows
@@ -777,6 +883,14 @@ def _count_events(today: date, days: int) -> list[dict[str, Any]]:
             for check in counted.count_schedule(today) if check.due <= limit]
 
 
+def _todo_events(today: date, days: int) -> list[dict[str, Any]]:
+    """Rappels dates du TECH dans l'horizon (retard compris), avec « Fait » sur la carte."""
+    limit = today + timedelta(days=days)
+    return [event('todo', todo.due, today, todo.title, tech_todos.describe(todo), None, 'todo',
+                  todo=tech_todos.todo_dict(todo, today))
+            for todo in tech_todos.open_todos() if todo.due is not None and todo.due <= limit]
+
+
 def events(today: date | None = None, days: int = EVENTS_DAYS) -> dict[str, Any]:
     """Evenements a venir sur `days` jours, separes des taches : revisions et desinfections (en retard d'abord),
     departs prevus, etiquettes cles et badges qui expirent, commandes recommandees. Un evenement par
@@ -788,7 +902,7 @@ def events(today: date | None = None, days: int = EVENTS_DAYS) -> dict[str, Any]
     rows = ser.lot_list(lots, today=today)
     result = (_maintenance_events(today, days) + _lot_maintenance_events(today, days) + _list_events(today, days)
               + _expiry_key_events(today, days) + _order_events(today, days) + _storage_verif_events(today, days)
-              + _count_events(today, days))
+              + _count_events(today, days) + _todo_events(today, days))
     kind_rank = {key: index for index, key in enumerate(EVENT_KINDS)}
     result.sort(key=lambda row: (row['date'], EVENT_LEVEL_ORDER[row['level']], kind_rank[row['kind']],
                                  row['title']))

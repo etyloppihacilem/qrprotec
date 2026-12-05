@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from inventory import min_advice, storage_checks, tasks
 from inventory.models import (
-    ItemMovement, Items, ItemType, LotRequirements, Lots, LotType, MovementKind, Verifs,
+    ItemMovement, Items, ItemType, LotRequirements, Lots, LotType, MovementKind, Operation, Verifs,
 )
 
 from .base import ApiTestCase, setUpModule, tearDownModule  # noqa: F401 (PIN facultatif pendant ces tests)
@@ -48,9 +48,9 @@ class StorageRhythmTests(ApiTestCase):
         check = self.check()
         self.assertEqual(check.interval, storage_checks.MAX_DAYS)
         self.assertIn('deux fois par an', check.why())
-        self.assertNotIn('Vérifier Armoire 1', [row['title'] for row in tasks.todo()['tasks']])
+        self.assertNotIn('Vérifier le rangement Armoire 1', [row['title'] for row in tasks.todo()['tasks']])
         events = tasks.events(days=120)['events']
-        self.assertIn('Armoire 1', [row['title'] for row in events if row['kind'] == 'storage_verif'])
+        self.assertIn('Vérifier le rangement Armoire 1', [row['title'] for row in events if row['kind'] == 'storage_verif'])
 
     def test_busy_storage_checked_sooner(self) -> None:
         Verifs.objects.create(lot=None, by='M:M001', datetime=timezone.now() - timedelta(days=45))
@@ -64,16 +64,16 @@ class StorageRhythmTests(ApiTestCase):
         # derniere verif du stock il y a 45 jours, delai d'environ 1 mois et demi depasse ou non selon l'historique
         late = check.due <= timezone.localdate()
         titles = [row['title'] for row in tasks.todo()['tasks'] if row['category'] == 'stock_verif']
-        self.assertEqual('Vérifier Armoire 1' in titles, late)
+        self.assertEqual('Vérifier le rangement Armoire 1' in titles, late)
 
     def test_never_verified_counts_from_creation(self) -> None:
         self.stock(10)
         check = self.check()
         self.assertIsNone(check.last)
         self.assertLess(check.due, timezone.localdate())  # cree il y a 400 jours
-        row = next(row for row in tasks.todo()['tasks'] if row['title'] == 'Vérifier Armoire 1')
+        row = next(row for row in tasks.todo()['tasks'] if row['title'] == 'Vérifier le rangement Armoire 1')
         self.assertEqual(row['level'], 'warn')  # plus d'un mois de retard
-        self.assertIn('jamais vérifié', row['detail'])
+        self.assertIn('Jamais vérifié', row['detail'])
 
     def test_stock_itself_never_verified_with_storages(self) -> None:
         """Le Stock n'a pas d'etiquette : avec des rangements, plus de « Vérifier le stock » ; ce qui y est pose hors
@@ -160,15 +160,60 @@ class MinAdviceTests(ApiTestCase):
         spread = next(reason for reason in row['reasons'] if reason['key'] == 'spread')
         self.assertEqual(spread['value'], 0)  # toujours 7 par semaine
 
-    def test_web_read_only(self) -> None:
+    def web_user(self) -> dict[str, str]:
         self.user.role = 'gestion'
         self.user.save()
-        code, body = self.call('POST', '/api/stock/forecast/summary/',
-                               {'user': {'matricule': 'M001', 'key': self.user.new_key}}, local=False)
+        return {'matricule': 'M001', 'key': self.user.new_key}
+
+    def test_web_apply_minimum(self) -> None:
+        # toutes les taches du TECH se font aussi sur le web (Hippolyte, 2026-12-05)
+        user = self.web_user()
+        code, body = self.call('POST', '/api/stock/forecast/summary/', {'user': user}, local=False)
         self.assertEqual(code, 200)
         self.assertIn('types', body['min_advice'])
-        code, _ = self.call('POST', '/api/stock/min-advice/apply/', {}, local=False)
-        self.assertEqual(code, 404)  # minimum change au poste seulement
+        self.used(self.compresses, [10] * 26)
+        recommended = self.row('compre')['recommended']
+        self.assertEqual(self.row('compre')['action'], f'Relever le minimum de 10 à {recommended}')
+        code, body = self.call('POST', '/api/min-advice/', {'user': user, 'type': 'compre', 'action': 'apply'},
+                               local=False)
+        self.assertEqual(code, 200)
+        self.compresses.refresh_from_db()
+        self.assertEqual(self.compresses.min_quantity, recommended)
+        self.assertEqual(next(row for row in body['types'] if row['type'] == 'compre')['status'], 'ok')
+        self.assertTrue(Operation.objects.filter(summary__contains='Minimum en stock de Compresses').exists())
+        code, _ = self.call('POST', '/api/min-advice/', {'user': user, 'type': 'compre', 'action': 'set',
+                                                         'value': 42}, local=False)
+        self.compresses.refresh_from_db()
+        self.assertEqual(self.compresses.min_quantity, 42)
+        code, _ = self.call('POST', '/api/min-advice/', {'type': 'compre', 'action': 'set', 'value': 1}, local=False)
+        self.assertIn(code, (401, 403))
+
+    def test_ignore_raise_comes_back_when_higher(self) -> None:
+        user = self.web_user()
+        self.used(self.compresses, [10] * 26)
+        self.assertEqual(self.row('compre')['status'], 'low')
+        code, body = self.call('POST', '/api/min-advice/', {'user': user, 'type': 'compre', 'action': 'ignore'},
+                               local=False)
+        self.assertEqual(code, 200)
+        self.assertEqual(self.row('compre')['status'], 'ignored')
+        self.assertNotIn('Relever le minimum en stock de Compresses', [task['title'] for task in tasks.todo()['tasks']])
+        self.used(self.compresses, [10] * 25 + [40])  # la consommation monte : la hausse revient
+        self.assertEqual(self.row('compre')['status'], 'low')
+
+    def test_ignore_lower_until_raise(self) -> None:
+        user = self.web_user()
+        ItemType.objects.filter(type='compre').update(min_quantity=500)
+        self.used(self.compresses, [10] * 26)
+        self.assertEqual(self.row('compre')['status'], 'high')
+        self.assertIn('Baisser le minimum en stock de Compresses', [task['title'] for task in tasks.todo()['tasks']])
+        self.call('POST', '/api/min-advice/', {'user': user, 'type': 'compre', 'action': 'ignore'}, local=False)
+        self.assertEqual(self.row('compre')['status'], 'ignored')
+        self.assertEqual(self.row('compre')['direction'], 'high')
+        self.used(self.compresses, [10] * 20 + [30] * 6)  # recommandation plus basse ou plus haute : toujours ignoree
+        if self.row('compre')['direction'] == 'high':
+            self.assertEqual(self.row('compre')['status'], 'ignored')
+        self.used(self.compresses, [60] * 26)  # devenue une hausse : elle revient
+        self.assertEqual(self.row('compre')['status'], 'low')
 
     def test_forecast_carries_advice(self) -> None:
         code, body = self.call('GET', '/api/stock/forecast/')

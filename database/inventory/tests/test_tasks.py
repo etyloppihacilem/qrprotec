@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from .base import *  # noqa: F401,F403
 from .base import setUpModule, tearDownModule  # noqa: F401 (PIN facultatif pendant ces tests)
+from inventory import tasks
 
 if TYPE_CHECKING:
     from inventory.models import Items, Lots, Secouristes
@@ -32,7 +33,7 @@ class TasksTests(ApiTestCase):
         self.assertEqual(code, 200)
         self.assertEqual(self.categories(body), ['invalid'])
         self.assertEqual(body['tasks'][0]['lot'], self.lot.id)
-        self.assertIn('jamais vérifié', body['tasks'][0]['detail'])
+        self.assertIn('jamais été vérifié', body['tasks'][0]['detail'])
         code, _ = self.call('POST', '/api/reports/', {'lot': self.lot.id, 'comment': 'fermeture cassée', 'usable': True})
         self.assertEqual(code, 201)
         code, body = self.call('GET', '/api/tasks/')
@@ -51,7 +52,7 @@ class TasksTests(ApiTestCase):
         invalid = [row for row in body['tasks'] if row['category'] == 'invalid']
         self.assertEqual(len(invalid), 1)
         detail = invalid[0]['detail']
-        self.assertIn('à remplacer : 1 périmé (Compresses), 1 désactivé (Compresses)', detail)
+        self.assertIn('À remplacer : 1 périmé (Compresses), 1 désactivé (Compresses)', detail)
         self.assertNotIn('inutilisable ou désactivé', detail)
         # l'item a remplacer n'est pas compte une 2e fois dans « manque »
         self.assertNotIn('manque', detail, detail)
@@ -74,7 +75,7 @@ class TasksTests(ApiTestCase):
         code, body = self.call('GET', '/api/tasks/')
         recommended = [row for row in body['tasks'] if row['category'] == 'recommended']
         self.assertEqual(len(recommended), 1)
-        self.assertIn('marqué utilisé', recommended[0]['detail'])
+        self.assertIn('Marqué utilisé', recommended[0]['detail'])
         # une verif complete leve la recommandation
         iids = list(Items.objects.filter(location=self.lot).values_list('iid', flat=True))
         self.call('POST', f'/api/lots/{self.lot.id}/verif/', {'items': iids, 'user': 'M001'})
@@ -179,7 +180,7 @@ class TasksTests(ApiTestCase):
         code, body = self.call('GET', '/api/tasks/')
         late = [row for row in body['tasks'] if row.get('order') == order]
         self.assertEqual(len(late), 1)
-        self.assertIn('pas livrée', late[0]['title'])
+        self.assertIn('Relancer la commande', late[0]['title'])
         self.assertTrue(body['orders_placed'][0]['late'])
         # decochee : la suggestion revient
         code, body = self.call('POST', f'/api/orders/{order}/cancel/', {})
@@ -195,3 +196,47 @@ class TasksTests(ApiTestCase):
         code, body = self.call('POST', '/api/tasks/summary/', {'user': self.badge(self.user)}, local=False)
         self.assertEqual(code, 200)
         self.assertEqual(body['count'], len(body['tasks']))
+
+    def test_todos(self) -> None:
+        # rappels du TECH ajoutes a la main (contrôle des extincteurs), web : sans date = tache, date = évènement
+        self.user.role = 'gestion'
+        self.user.save()
+        user = self.badge(self.user)
+        code, body = self.call('POST', '/api/todos/', {'user': user, 'title': ''}, local=False)
+        self.assertEqual(code, 400)
+        code, body = self.call('POST', '/api/todos/', {'user': user, 'title': 'Racheter du scotch'}, local=False)
+        self.assertEqual(code, 200)
+        manual = [row for row in body['tasks']['tasks'] if row['category'] == 'manual']
+        self.assertEqual([row['title'] for row in manual], ['Racheter du scotch'])
+        self.assertEqual(manual[0]['link'], 'todo')
+        far = (self.today + timedelta(days=60)).isoformat()
+        code, body = self.call('POST', '/api/todos/', {'user': user, 'title': 'Contrôle des extincteurs', 'due': far,
+                                                      'every_months': 12, 'detail': 'Appeler la société'}, local=False)
+        self.assertEqual(code, 200)
+        titles = [row['title'] for row in body['tasks']['tasks'] if row['category'] == 'manual']
+        self.assertNotIn('Contrôle des extincteurs', titles)  # dans 60 jours : pas encore une tache
+        events = tasks.events(days=90)['events']
+        event = next(row for row in events if row['kind'] == 'todo')
+        self.assertEqual(event['title'], 'Contrôle des extincteurs')
+        self.assertIn('À refaire tous les ans.', event['detail'])
+        todo = models.TechTodo.objects.get(title='Contrôle des extincteurs')
+        models.TechTodo.objects.filter(pk=todo.pk).update(due=self.today - timedelta(days=2))
+        row = next(row for row in tasks.todo()['tasks'] if row['title'] == 'Contrôle des extincteurs')
+        self.assertEqual(row['level'], 'warn')
+        self.assertIn('En retard de 2 jours', row['detail'])
+        # « Fait » : revient l'an prochain
+        code, body = self.call('POST', f'/api/todos/{todo.pk}/done/', {'user': user}, local=False)
+        self.assertEqual(code, 200)
+        todo.refresh_from_db()
+        self.assertIsNone(todo.done)
+        self.assertEqual(todo.due, models.add_months(self.today - timedelta(days=2), 12))
+        # une seule fois : clos ; supprime
+        once = models.TechTodo.objects.get(title='Racheter du scotch')
+        self.call('POST', f'/api/todos/{once.pk}/done/', {'user': user}, local=False)
+        once.refresh_from_db()
+        self.assertIsNotNone(once.done)
+        code, body = self.call('POST', f'/api/todos/{todo.pk}/delete/', {'user': user}, local=False)
+        self.assertEqual(code, 200)
+        self.assertEqual(body['todos'], [])
+        self.assertEqual(self.call('POST', '/api/todos/', {'user': {'matricule': 'x', 'key': 'y'}, 'title': 'a'},
+                                   local=False)[0], 403)

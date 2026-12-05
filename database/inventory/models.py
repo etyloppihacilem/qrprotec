@@ -385,6 +385,11 @@ class ItemType(models.Model):
     web_search_hidden = models.BooleanField(default=False)
     # « Au départ » (DepartShow) : mis en avant, normal (recherche) ou masque de l'ecran du depart
     depart_show = models.CharField(max_length=8, choices=DepartShow.choices, default=DepartShow.NORMAL)
+    # « Ignorer la valeur recommandée » du minimum en stock (min_advice, Hippolyte 2026-12-05) : sens ignore ('low' :
+    # hausse, 'high' : baisse) et valeur recommandee a ce moment. Une hausse ignoree revient si la recommandation monte
+    # encore ; une baisse ignoree ne revient que changee en hausse. Effacees quand le minimum change.
+    min_ignored_kind = models.CharField(max_length=8, blank=True, default='')
+    min_ignored_value = models.PositiveIntegerField(null=True, blank=True)
 
     @property
     def is_unit_group(self) -> bool:
@@ -1041,6 +1046,7 @@ class OperationKind(models.TextChoices):
     LOT_USED = 'lot_used', 'Lot marqué utilisé'
     LOT_REPORT = 'lot_report', "Rapport d'état de lot"
     ORDER = 'order', 'Commande'
+    TODO = 'todo', 'Rappel du TECH'
     CANCEL = 'cancel', 'Annulation'
     LOGIN = 'login', 'Connexion'
 
@@ -1669,6 +1675,28 @@ class StockOrder(models.Model):
 
     class Meta:
         ordering = ['placed']
+
+
+class TechTodo(models.Model):
+    """Rappel ajoute a la main par le TECH dans sa gestion (Hippolyte, 2026-12-05 : « contrôle des extincteurs ») :
+    une chose a faire, datee ou non, qui peut revenir tous les `every_months` mois.
+
+    Sans date : une tache tout de suite. Datee : un evenement « À venir », puis une tache dans les 30 jours qui
+    precedent (comme les revisions). « Fait » : clos (`done`), ou, s'il revient, `due` avance de `every_months` mois
+    depuis l'echeance et `last_done` garde la derniere fois.
+    """
+    title = models.CharField(max_length=120)
+    detail = models.TextField(blank=True, default='')
+    due = models.DateField(null=True, blank=True)
+    every_months = models.PositiveIntegerField(default=0)  # 0 : une seule fois
+    created = models.DateTimeField(default=timezone.now)
+    created_by = models.CharField(max_length=64, blank=True, default='')
+    last_done = models.DateTimeField(null=True, blank=True)
+    last_done_by = models.CharField(max_length=64, blank=True, default='')
+    done = models.DateTimeField(null=True, blank=True)  # clos (une seule fois, ou supprime)
+
+    class Meta:
+        ordering = ['due', 'created']
 
 
 class LabelSupport(models.TextChoices):
