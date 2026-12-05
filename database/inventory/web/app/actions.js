@@ -401,13 +401,19 @@ async function validateStep(partial = false, confirmed = false) {
     const stored = partial && top.storage && !done.some((row) => row.id === top.id);
     const finished = !partial || stored || done.some((row) => row.id === top.id);
     (incomplete.length ? feedback.warn : feedback.good)();
+    // sous-lot valide : sa vérif est enregistree, on peut s'arreter la ; les autres sous-lots du meme lot (pas encore
+    // faits) sont nommes, jamais le lot qui les regroupe (un secouriste n'a pas a savoir ce qu'est un B+)
+    const parentId = parentIdOf(top);
+    const others = finished && !atRoot ? childrenOf(parentId).filter((lot) => lot.id !== top.id && !state.done[lot.id]
+      && !done.some((row) => row.id === lot.id) && !lot.optional) : [];
     showInfo(incomplete.length ? 'warn' : 'ok',
       stored ? `✔ ${nb((report.restocked || []).length, 'item rangé', 'items rangés')} dans ${top.name}`
-        : `${finished ? '✔' : '↷'} ${top.name} ${finished ? 'validé' : done.length ? ': vérif partielle enregistrée' : ': réassort enregistré'}`
-        + (incomplete.length ? ', incomplet' : ''),
+        : !finished ? `↷ ${top.name} ${done.length ? ': vérif partielle enregistrée' : ': réassort enregistré'}`
+          : incomplete.length ? `⚠ Vérif de ${top.name} enregistrée : incomplet` : `✔ Vérif de ${top.name} enregistrée`,
       done.length > 1 ? `Lots vérifiés : ${done.map((row) => row.name).join(', ')}` : '',
       report.missing && report.missing.length ? `${nb(report.missing.length, 'item manquant', 'items manquants')}` : '',
-      atRoot && finished ? '' : finished ? `Retour à ${(lotById(parentIdOf(top)) || state.lot).name}.` : '',
+      atRoot && finished ? '' : finished ? (others.length
+        ? `Vous pouvez arrêter ici, ou continuer avec ${others.map((lot) => lot.name).join(', ')}.` : 'Vous pouvez arrêter ici.') : '',
       report.offline ? '📶 Hors connexion : gardé sur ce téléphone, envoyé dès le retour du réseau.' : '');
     if (!report.offline && (incomplete.length || (report.unknown || []).length)) showReport(report);
     // kit a scelle obligatoire dont on a lance la vérif (scanne dans le VPS) : valide complet, la vérif s'arrete la,
@@ -600,14 +606,23 @@ async function addToLot() {
   render();
 }
 
+// Items scannes pendant cette page (iid -> info) : le compte rendu nomme aussi ceux qui ne sont plus dans la pile
+// (perime venu du stock ou d'un autre lot, pile videe a la validation), au lieu de « Code non reconnu »
+const scannedInfo = new Map();
+function rememberItem(entry) {
+  if (entry && entry.iid && entry.info && entry.info.type_name) scannedInfo.set(entry.iid, entry.info);
+}
+
 function iidLabel(iid) {
-  const known = sessionLots().flatMap((lot) => lot.items || []).find((item) => item.iid === iid);
+  const known = sessionLots().flatMap((lot) => [...(lot.items || []), ...(lot.missing_items || [])]).find((item) => item.iid === iid);
   const entry = allScanned().find((e) => e.iid === iid && e.info);
-  const info = (known) || (entry && entry.info);
+  const cached = typeof vcache !== 'undefined' && vcache.item ? vcache.item(iid) : null;
+  const info = known || (entry && entry.info) || scannedInfo.get(iid) || (cached && cached.type_name ? cached : null);
   return info ? `${info.type_name} – ${info.peremption ? fmtDate(info.peremption) : 'non périssable'}` : idText(iid) || 'Code non reconnu';
 }
 
 function showReport(report) {
+  const full = detailed();
   const section = (title, list) => list && list.length
     ? [el('h3', {}, `${title} (${list.length})`), el('ul', {}, list.map((iid) => el('li', {}, iidLabel(iid))))]
     : [];
@@ -615,8 +630,9 @@ function showReport(report) {
   body.replaceChildren(
     el('h2', { style: `color:var(--${report.complete ? 'green' : report.partial ? 'orange' : 'red'})` },
       report.complete ? ((report.lots || []).length > 1 ? '✅ Lots complets' : '✅ Lot complet')
-        : report.partial ? '↷ Vérif partielle enregistrée' : '⚠️ Lot NON complet'),
-    !report.present.length && (report.sealed_lots || []).length ? '' : el('p', {}, `${nb(report.present.length, 'item présent', 'items présents')}.`),
+        : report.partial ? '↷ Vérif partielle enregistrée' : '⚠️ Incomplet'),
+    // secouristes et chefs : pas de comptes ni de liste d'items un par un (le manque par type suffit, en dessous)
+    !full || (!report.present.length && (report.sealed_lots || []).length) ? '' : el('p', {}, `${nb(report.present.length, 'item présent', 'items présents')}.`),
     (report.participants || []).length > 1 ? el('p', {}, `👥 Vérif à plusieurs : ${report.participants.join(', ')}.`) : '',
     (report.sealed_lots || []).length ? el('p', {}, `🔒 Scellé intact, compté comme vérifié : ${report.sealed_lots.join(', ')}.`) : '',
     report.unsealed ? el('p', { style: 'color:var(--orange)' },
@@ -629,10 +645,10 @@ function showReport(report) {
     ...(report.requirements || []).map((row) => requirementLine(
       (row.lot_name ? row.lot_name + ' · ' : '') + reqName(row), row.present, row)),
     ...section('Périmés ou inutilisables encore dans le lot : à remplacer', report.expired),
-    ...section('Périmés retirés du lot : à jeter', report.replaced),
+    ...section('Périmés à jeter', report.replaced),
     // etiquette a dechirer absente : l'ensemble a ete entame, il compte comme utilise
     ...section('Étiquette déchirée : utilisés', report.torn),
-    ...section('Attendus mais non scannés', report.missing.filter((iid) => !(report.torn || []).includes(iid))),
+    ...(full ? section('Attendus mais non scannés', report.missing.filter((iid) => !(report.torn || []).includes(iid))) : []),
     // non consommable absent du lot : retire du lot, hors lot (pas perdu) jusqu'a son retour en stock
     ...section('Non consommables absents : hors lot (à remettre en stock)', report.loose),
     ...section('Retrouvés', report.reactivated),

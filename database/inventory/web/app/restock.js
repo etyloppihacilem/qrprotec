@@ -186,7 +186,7 @@ function whereLines(need) {
   const { places, unknown } = wherePlaces(need.row);
   if (!places.length) {
     return [el('div', { class: 'restock-where none' }, unknown === 'loading' ? 'Recherche dans le stock…'
-      : unknown ? 'Emplacement dans le stock inconnu (hors connexion)' : 'Plus rien dans le stock : prévenez le TECH')];
+      : unknown ? 'Emplacement dans le stock inconnu (hors connexion)' : 'Plus rien dans le stock : le TECH en est averti')];
   }
   const short = el('div', { class: 'restock-where' }, `📦 ${placeName(places[0])} · ${places[0].count} dispo`,
     places.length > 1 ? el('span', { class: 'more' }, ` · ou ${places.slice(1, 3).map(placeName).join(', ')}`
@@ -330,6 +330,10 @@ async function restockValidate(force = false) {
     render();
     return;
   }
+  // « Valider la vérif incomplète » : on dit ce que ca fait avant (Hippolyte, 2026-12-04 : « est-ce que j'ai le droit ? »)
+  if (force && !await confirmDialog('Valider la vérif incomplète ?',
+    'Le lot restera rouge (incomplet) : le TECH verra ce qui manque. Vous pouvez aussi revenir chercher le matériel.',
+    'Valider incomplet', 'warning')) return;
   restock.stage = 'scan';
   if (!inCascade()) { await validate(false, false, true); return; }
   if (restock.end) {

@@ -356,6 +356,7 @@ $('#tasks-cancel').addEventListener('click', () => finishTasks(false));
 $('#tasks').addEventListener('cancel', (event) => { event.preventDefault(); finishTasks(false); });
 
 function showItemInfo(entry) {
+  rememberItem(entry);
   const info = entry.info;
   if (entry.error) { showInfo('bad', entry.error, idText(entry.iid)); return; }
   if (!info) return;
