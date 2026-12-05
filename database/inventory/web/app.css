@@ -690,13 +690,15 @@ button.task-row.soon { border-color: var(--yellow-line); background: var(--yello
 .event-group-toggle.warn { color: var(--orange); }
 .event-group-toggle.soon { color: var(--text); }
 .event-group { margin: 0 0 8px 26px; font-size: .92rem; }
-.event-group-head { display: block; width: 100%; text-align: left; margin: 8px 0 2px; padding: 0; background: transparent;
-  color: var(--navy); font-weight: 600; border-radius: 0; }
-.event-group-row { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0 2px 10px;
+.event-group-row { display: flex; align-items: baseline; gap: 10px; padding: 2px 0 2px 10px;
   border-bottom: 1px dashed var(--line); }
+.event-group-text { flex: 1; }
+.event-group-place { flex: none; max-width: 45%; text-align: right; margin: 0; padding: 0; background: transparent;
+  color: var(--navy); font-weight: 600; border-radius: 0; overflow-wrap: anywhere; }
+span.event-group-place { color: var(--muted); font-weight: normal; }
 .event-group-row.warn { color: var(--orange); font-weight: 600; }
 .event-group-row.soon { background: var(--yellow-bg); }
-.event-group-when { flex: none; color: var(--muted); }
+.event-group-when { flex: none; min-width: 4.2em; color: var(--muted); }
 .event-group-row.warn .event-group-when { color: inherit; }
 .tag.teal { background: #0f8a84; color: #fff; }
 .segmented .late-count { display: inline-block; min-width: 1.3em; margin-left: 4px; padding: 0 4px; border-radius: 999px;

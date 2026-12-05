@@ -454,8 +454,8 @@ class StockWindow final : public AppWindow {
       ImGui::EndChild();
     }
 
-    // Groupe replie (« Péremptions de décembre : 34 ») : deplie, liste compacte triee par lot, puis type, puis date,
-    // un intertitre par lot (bouton : ouvre le lot).
+    // Groupe replie (« Péremptions de décembre : 34 ») : deplie, liste compacte dans l'ordre chronologique, la date en
+    // tete de ligne, le lot au bout (bouton : ouvre le lot) ou « Stock ».
     void draw_event_group(App &app, const Json &group) {
       const std::string level = group["level"].str();
       const std::string title = group["title"].str() + " : " + std::to_string(group["count"].integer()) + "###"
@@ -467,32 +467,31 @@ class StockWindow final : public AppWindow {
         ImGui::PopStyleColor();
       if (!open)
         return;
-      std::string section;
-      int         index = 0;
+      int index = 0;
       for (const Json &row : group["rows"].items()) {
-        const std::string place = row["section"].str();
-        if (!place.empty() && place != section) {
-          section = place;
-          const std::string lot = row["lot"].str();
-          ImGui::PushID(("section" + std::to_string(index)).c_str());
-          if (!lot.empty()) {
-            if (ImGui::Selectable((place + " ›").c_str(), false, ImGuiSelectableFlags_None))
-              app.show_lot(lot);
-          } else {
-            ImGui::TextColored(colors::grey, "%s", place.c_str());
-          }
-          ImGui::PopID();
-        }
         const std::string row_level = row["level"].str();
         const ImVec4      color     = row_level == "warn"   ? colors::orange
                                     : row_level == "soon" ? colors::yellow
                                                           : ImGui::GetStyleColorVec4(ImGuiCol_Text);
+        ImGui::PushID(("row" + std::to_string(index)).c_str());
         ImGui::Indent();
         pile_mark(app, touches_pile(app, row) ? 1 : 0, "Touche la pile de scans");
-        ImGui::TextColored(color, "%s", row["text"].str().c_str());
+        ImGui::TextDisabled("%s", row["when"].str().c_str());
         ImGui::SameLine();
-        ImGui::TextDisabled("· %s", row["when"].str().c_str());
+        ImGui::TextColored(color, "%s", row["text"].str().c_str());
+        const std::string place = row["section"].str();
+        const std::string lot   = row["lot"].str();
+        if (!place.empty()) {
+          ImGui::SameLine();
+          if (!lot.empty()) {
+            if (ImGui::SmallButton((place + " ›").c_str()))
+              app.show_lot(lot);
+          } else {
+            ImGui::TextColored(colors::grey, "· %s", place.c_str());
+          }
+        }
         ImGui::Unindent();
+        ImGui::PopID();
         ++index;
       }
       ImGui::TreePop();
