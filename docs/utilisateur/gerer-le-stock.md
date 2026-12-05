@@ -322,13 +322,20 @@ stock, du plus important au moins important :
 Chaque tâche dit quoi faire ; la toucher (téléphone) ou son bouton (poste) ouvre la fiche du lot, les
 signalements, les prévisions ou la fenêtre où la traiter. Une tâche disparaît d'elle-même quand elle est faite.
 
-**Rythme des vérifs du stock.** Chaque rangement (et le stock sans rangement) est à vérifier au bout d'un
+**Rythme des vérifs du stock.** Chaque rangement est à vérifier au bout d'un
 délai qui dépend de ce qui en sort : le temps qu'il faut pour qu'environ **un quart de son contenu** sorte
 (vers un lot, un autre rangement, une liste, ou utilisé), au rythme mesuré sur l'historique des prévisions.
 Plus il en sort, plus il peut y avoir de manques et d'erreurs, plus on le vérifie souvent : **au plus une fois
 par mois**, et **au moins tous les 6 mois** même s'il n'en sort rien. La tâche dit pourquoi (« tous les 2 mois :
 40 items sortis par mois pour 160 dedans »). Une vérif du stock entier compte pour tous les rangements. Les
 prochaines vérifs de rangement sont aussi dans **À venir** (« Vérif du stock »).
+
+**Le Stock lui-même ne se vérifie pas.** Il n'a pas d'étiquette : ce n'est pas un lieu, c'est l'ensemble
+des rangements. Un Stock sans aucun item posé directement dedans, mais avec ses rangements, est l'état
+normal. Ce qui est posé dans le stock hors de tout rangement donne la tâche « Ranger N items posés dans le
+stock hors rangement » : scannez l'étiquette du rangement où vous les posez, scannez-les, puis **Ajouter**
+(web ou poste) ; ils seront ensuite contrôlés à la vérif de ce rangement. Seul un stock sans aucun
+rangement (en vrac) garde sa propre vérif, tant qu'il contient des items.
 
 **Commande passée.** Une commande suggérée a une case **Commandé** et sa quantité (modifiable) : cochez-la une
 fois la commande passée. Elle quitte les tâches et attend sa livraison sous « Commandes passées, en attente de
@@ -474,7 +481,7 @@ rythme actuel. L'objectif est de ne plus voir de rouge. Survolez ou touchez un m
   rangement et son contenu, puis l'étiquette du suivant et son contenu, etc., et validez une seule
   fois. Les items venus d'ailleurs vont dans le dernier rangement scanné. En vérif partielle, un
   rangement n'est vérifié que si tous ses items ont été scannés.
-- **Le stock non rangé** : scannez tout ce qui est en réserve hors rangement, puis **Vérif du stock**
+- **Le stock non rangé** (stock en vrac, sans aucun rangement) : scannez tout ce qui est en réserve, puis **Vérif du stock**
   dans la pile de scans. Les items scannés sont déclarés en stock (ceux d'un rangement y restent) ;
   les items en stock non scannés sont signalés manquants.
 

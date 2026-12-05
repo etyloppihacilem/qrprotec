@@ -67,16 +67,16 @@ CATEGORIES = [
                                           'vérif complète les remet au vert. Réassorts notés en poste à faire.'),
     ('revisions', 'Révisions et désinfections', 'Matériel à réviser ou à désinfecter, en retard ou dans les 30 '
                                                 'jours.'),
-    ('stock_verif', 'Vérifs du stock', 'Rangements (ou stock sans rangement) dont le délai de vérif est passé : de 1 '
-                                       'à 6 mois, plus court quand il en sort beaucoup. Une vérif contrôle que chaque '
-                                       'item est bien à sa place.'),
+    ('stock_verif', 'Vérifs du stock', 'Rangements dont le délai de vérif est passé : de 1 à 6 mois, plus court quand '
+                                       'il en sort beaucoup. Une vérif contrôle que chaque item est bien à sa place. Le '
+                                       'stock lui-même ne se vérifie pas : ce qui y est posé hors rangement est à ranger.'),
     ('orders', 'Commandes', 'Commandes à passer dans les 30 jours pour ne pas passer sous le minimum (prévisions). '
                             'Cochez « Commandé » une fois passée : elle attend sa livraison et se clôt à la réception.'),
     ('transfers', 'Déplacements', 'Échanges qui évitent de laisser périmer du matériel dans les 30 jours (prévisions).'),
     ('periodic', 'De temps en temps', 'Étiquettes à imprimer au poste, étiquettes et badges qui expirent, '
                                       'périmés du stock, listes pas rentrées, matériel hors lot, vérifs de routine.'),
-    ('unsorted', 'Sans rangement', 'Matériel en stock rangé nulle part : le ranger dans un rangement du stock quand '
-                                   'il y a le temps.'),
+    ('unsorted', 'Sans rangement', 'Matériel posé dans le stock hors de tout rangement : le ranger dans un rangement '
+                                   'du stock (scan de son étiquette, des items, puis « Ajouter »).'),
 ]
 ORDER_WINDOW_DAYS = 30
 REVISION_WINDOW_DAYS = 30
@@ -272,9 +272,9 @@ def _revision_tasks(today: date) -> list[dict[str, Any]]:
 
 
 def _stock_verif_tasks(today: date) -> list[dict[str, Any]]:
-    """Verifs du stock, par lieu : le stock hors rangement, ou chaque rangement (sa propre verif compte aussi), quand le
-    delai depuis sa derniere verif est passe. Ce delai depend de ce qui sort du lieu (storage_checks : de 1 a 6 mois,
-    Hippolyte, 2026-12-03) ; il remplace la vérif proposee au bout de 10 sorties. Au retour d'une liste, chaque item est
+    """Verifs du stock, par lieu : chaque rangement (sa propre verif compte aussi), ou le stock en vrac s'il n'y a aucun
+    rangement, quand le delai depuis sa derniere verif est passe. Ce delai depend de ce qui sort du lieu (storage_checks :
+    de 1 a 6 mois, Hippolyte, 2026-12-03) ; il remplace la vérif proposee au bout de 10 sorties. Au retour d'une liste, chaque item est
     remis dans le rangement d'ou il est sorti (on fait confiance aux secouristes) : la vérif controle qu'il y est. Le
     detail dit pourquoi ce delai et ce qui est sorti depuis la derniere verif."""
     tasks = []
@@ -522,8 +522,12 @@ def _unsorted_tasks() -> list[dict[str, Any]]:
     summary = ', '.join(f'{count} × {name}' for name, count in counts.most_common(5))
     if len(counts) > 5:
         summary += f" et {plural(len(counts) - 5, 'autre type', 'autres types')}"
-    return [task('unsorted', 'info', 'Ranger le matériel sans rangement',
-                 f"{plural(len(items), 'item')} en stock sans rangement : {summary}", None, 'inventory')]
+    # le Stock n'a pas d'etiquette et ne se verifie pas (storage_checks.schedule) : ce qui y est pose hors rangement
+    # doit etre range dans un rangement, qui lui se verifie (Hippolyte, 2026-12-05)
+    how = ('scannez l’étiquette du rangement où vous les posez, scannez-les, puis « Ajouter » : ils y sont rangés et '
+           'seront contrôlés à la vérif de ce rangement')
+    return [task('unsorted', 'info', f"Ranger {plural(len(items), 'item posé', 'items posés')} dans le stock hors "
+                 'rangement', f'{summary} · {how}', None, 'inventory')]
 
 
 def upcoming_expiries(rows: list[dict[str, Any]], today: date, days: int = UPCOMING_DAYS) -> list[dict[str, Any]]:
@@ -749,8 +753,8 @@ def _order_events(today: date, days: int) -> list[dict[str, Any]]:
 
 
 def _storage_verif_events(today: date, days: int) -> list[dict[str, Any]]:
-    """Prochaine vérif de chaque rangement (et du stock sans rangement) d'apres ce qui en sort (storage_checks), dans
-    l'horizon. En retard : aussi une tache (Vérifs du stock)."""
+    """Prochaine vérif de chaque rangement (ou du stock en vrac sans aucun rangement) d'apres ce qui en sort
+    (storage_checks), dans l'horizon. En retard : aussi une tache (Vérifs du stock)."""
     limit = today + timedelta(days=days)
     rows = []
     for check in storage_checks.schedule(today):

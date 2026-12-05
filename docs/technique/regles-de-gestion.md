@@ -325,7 +325,9 @@ matériel prévu par type (`DepartPlan`) et ses secouristes (`members`). Les lis
   (ajouté à `/api/stock/forecast/` et à son résumé web sous `min_advice`, lecture seule au web, tâche
   `orders` « Relever les minimums en stock »). Les items du stock sans rangement sont « Sans
   rangement » et leur rangement est la dernière tâche du TECH (catégorie `unsorted`, seulement s'il
-  existe des rangements).
+  existe des rangements). Le Stock n'a pas d'étiquette : dès qu'il existe un rangement, le stock sans
+  rangement n'a plus de vérif périodique (`storage_checks.schedule` ne le planifie que sans aucun
+  rangement et s'il contient des items) ; ce qui y est posé est à ranger, pas à vérifier.
 - **Clore** (`close`, depuis `out` ou `back`, `close-preview` dit ce qui va se passer) : les lots non
   scellés passent `verif_recommended` avec `back_from_list` (nom du départ), effacé à leur prochaine
   vérif ou à l'ouverture de leur scellé ; les consommables pas rentrés encore `out` passent `missing`
