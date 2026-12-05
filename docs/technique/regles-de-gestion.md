@@ -108,8 +108,8 @@ puis valide. `services.perform_verif(lot, iids, identity, partial)` :
    (`revision_due` < aujourd'hui, `Items.revision_late`) : avertissement si `revision_usable`, sinon
    l'item est à remplacer comme un périmé (`needs_replacement`, et `revision_blocked_q` dans les
    filtres du scellage, du stock et du stock bas). `_lot_core` donne `next_revision`,
-   `revision_late_count` et `revision_soon_count` (30 jours) ; `check_alerts` envoie
-   `revision_daily` (en retard ou dans les 7 jours, `services.maintenance_due`).
+   `revision_late_count` et `revision_soon_count` (30 jours) ; `check_alerts` les met dans
+   le résumé quotidien `expired_daily` (en retard ou dans les 7 jours, `services.maintenance_due`).
    **Désinfection** (`ItemType.disinfection_months` / `disinfection_tasks` / `disinfection_usable`,
    `Items.disinfection_due` / `disinfected_at` / `disinfected_by`) : mêmes règles que la révision, suivie à
    part (`models.MAINTENANCE` décrit les deux). `POST items/<iid>/revision/` prend `kind` (`revision` par

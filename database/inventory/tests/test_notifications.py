@@ -384,19 +384,20 @@ class WebPushTests(ApiTestCase):
         self.assertNotEqual(self.call('POST', '/api/server-problem/', {'source': 'sync'}, local=False)[0], 200)
 
     def test_subscribe_status_and_unsubscribe(self) -> None:
-        code, body = self.subscribe(stock_low=False, stock_empty=True)
+        code, body = self.subscribe(order_due=False, stock_empty=True)
         self.assertEqual(code, 200)
-        self.assertEqual((body['subscribed'], body['stock_low'], body['stock_empty']), (True, False, True))
+        self.assertEqual((body['subscribed'], body['order_due'], body['stock_empty']), (True, False, True))
+        self.assertNotIn('stock_low', body)  # retire au menage des notifications (2026-12-05)
         endpoint = self.subscription()['endpoint']
         code, body = self.call('POST', '/api/push/subscription/', {'user': self.badge, 'endpoint': endpoint}, local=False)
-        self.assertEqual((body['subscribed'], body['stock_low']), (True, False))
-        code, body = self.subscribe(stock_low=True, stock_empty=True)  # mise a jour, pas de doublon
+        self.assertEqual((body['subscribed'], body['order_due']), (True, False))
+        code, body = self.subscribe(order_due=True, stock_empty=True)  # mise a jour, pas de doublon
         self.assertEqual(self.webpush.PushSubscription.objects.count(), 1)
         code, body = self.call('POST', '/api/push/unsubscribe/', {'endpoint': endpoint}, local=False)
         self.assertTrue(body['deleted'])
         code, body = self.call('POST', '/api/push/subscription/', {'user': self.badge, 'endpoint': endpoint}, local=False)
         self.assertFalse(body['subscribed'])
-        self.assertEqual([row['type'] for row in body['types']][:3], ['stock_low', 'stock_empty', 'pin_blocked'])
+        self.assertEqual([row['type'] for row in body['types']][:3], ['stock_empty', 'pin_blocked', 'badge_renewed'])
 
     def test_test_notification(self) -> None:
         self.subscribe()
@@ -410,14 +411,14 @@ class WebPushTests(ApiTestCase):
         self.assertTrue(headers['Authorization'].startswith('vapid t='))
         self.assertEqual(self.messages()[0]['title'], 'QRProtec : test')
 
-    def test_stock_low_and_empty_once_per_crossing(self) -> None:
+    def test_stock_empty_once_per_crossing(self) -> None:
         self.subscribe()
-        self.create(self.garrot, None, 1)  # garrot 1/2 : bas mais pas vide ; compresses 0/10 : vide
+        self.create(self.garrot, None, 1)  # garrot 1/2 : bas mais pas vide (plus notifie) ; compresses 0/10 : vide
         with self.captureOnCommitCallbacks(execute=True):
             self.call('GET', '/api/stock/')
         [message] = self.messages()
         self.assertEqual(message['tag'], 'stock-empty')
-        self.assertEqual(message['body'], 'Stock vide : Compresses\nStock bas : Garrot 1/2')
+        self.assertEqual(message['body'], 'Stock vide : Compresses')
         self.sent.clear()
         with self.captureOnCommitCallbacks(execute=True):
             self.call('GET', '/api/stock/')
@@ -429,14 +430,14 @@ class WebPushTests(ApiTestCase):
         self.assertEqual([m['body'] for m in self.messages()], ['Stock vide : Garrot'])
 
     def test_preferences_and_expired_subscription(self) -> None:
-        self.subscribe(stock_low=True, stock_empty=False)
+        self.subscribe(stock_empty=True)
         with self.captureOnCommitCallbacks(execute=True):
             self.call('GET', '/api/stock/')
-        self.assertEqual([m['body'] for m in self.messages()], ['Stock bas : Compresses 0/10, Garrot 0/2'])
+        self.assertEqual([m['body'] for m in self.messages()], ['Stock vide : Compresses, Garrot'])
         # abonnement annule par le navigateur : supprime au premier envoi refuse
         self.sent.clear()
         self.reply = 410
-        ItemType.objects.update(low_notified=False)
+        ItemType.objects.update(low_notified=False, empty_notified=False)
         # envoi a la validation (sortie de captureOnCommitCallbacks) : assertLogs l'englobe
         with self.assertLogs('inventory.webpush', 'WARNING') as logs, self.captureOnCommitCallbacks(execute=True):
             self.call('GET', '/api/stock/')
@@ -452,12 +453,12 @@ class WebPushTests(ApiTestCase):
         self.assertEqual(self.sent, [])
 
     def test_gestion_receives_only_its_types(self) -> None:
-        self.subscribe(badge_renewed=True, lot_key_renewed=True)
+        self.subscribe(badge_renewed=True, stock_empty=True)
         Secouristes.objects.filter(matricule='A001').update(role='gestion')
         with self.captureOnCommitCallbacks(execute=True):
             self.call('POST', '/api/users/M001/renew-key/')  # reserve aux admins
-            self.call('POST', f'/api/lots/{self.lot.id}/rotate-key/')
-        self.assertEqual([message['title'] for message in self.messages()], ['QRProtec : étiquette de lot renouvelée'])
+            self.call('GET', '/api/stock/')
+        self.assertEqual([message['title'] for message in self.messages()], ['QRProtec : stock vide'])
 
     def test_seal_opening_notified(self) -> None:
         self.subscribe()
@@ -498,11 +499,11 @@ class WebPushTests(ApiTestCase):
         self.assertEqual(code, 200)
         self.assertEqual([(row['device'], row['current']) for row in body['devices']],
                          [('Firefox · Linux', False), ('Navigateur', True)])
-        self.assertEqual(len(body['types']), 15)  # sans les demandes de connexion (pas de passkey)
+        self.assertEqual(len(body['types']), 11)  # sans les demandes de connexion (pas de passkey)
         # alertes d'un autre appareil, puis desabonnement a distance
-        code, body = self.call('POST', f'/api/push/devices/{other.id}/', {'user': self.badge, 'stock_low': False},
+        code, body = self.call('POST', f'/api/push/devices/{other.id}/', {'user': self.badge, 'stock_empty': False},
                                local=False)
-        self.assertFalse(body['devices'][0]['stock_low'])
+        self.assertFalse(body['devices'][0]['stock_empty'])
         code, body = self.call('POST', f'/api/push/devices/{other.id}/', {'user': self.badge, 'delete': True},
                                local=False)
         self.assertEqual(len(body['devices']), 1)
@@ -515,7 +516,7 @@ class WebPushTests(ApiTestCase):
         code, _ = self.call('POST', f'/api/push/devices/{mine.id}/', {'user': badge, 'delete': True}, local=False)
         self.assertEqual(code, 404)
         code, body = self.call('POST', '/api/push/devices/', {'user': badge}, local=False)
-        self.assertEqual((body['devices'], len(body['types'])), ([], 10))  # avec le depart pas clos (gestion)
+        self.assertEqual((body['devices'], len(body['types'])), ([], 6))  # avec le depart pas clos (gestion)
 
     def test_admin_disables_types_per_user(self) -> None:
         self.subscribe()
@@ -524,14 +525,14 @@ class WebPushTests(ApiTestCase):
         self.assertEqual(row['push_devices'], 1)
         self.assertTrue(all(entry['enabled'] for entry in row['push_types']))
         self.assertEqual(self.call('PATCH', '/api/users/A001/', {'push_disabled': ['inconnu']})[0], 400)
-        code, row = self.call('PATCH', '/api/users/A001/', {'push_disabled': ['stock_low', 'stock_empty']})
-        self.assertEqual([entry['type'] for entry in row['push_types'] if not entry['enabled']], ['stock_low', 'stock_empty'])
+        code, row = self.call('PATCH', '/api/users/A001/', {'push_disabled': ['stock_empty', 'order_due']})
+        self.assertEqual([entry['type'] for entry in row['push_types'] if not entry['enabled']], ['stock_empty', 'order_due'])
         with self.captureOnCommitCallbacks(execute=True):
             self.call('GET', '/api/stock/')
         self.assertEqual(self.sent, [])
         # l'utilisateur ne voit plus ces types dans son gestionnaire
         code, body = self.call('POST', '/api/push/devices/', {'user': self.badge}, local=False)
-        self.assertNotIn('stock_low', [entry['type'] for entry in body['types']])
+        self.assertNotIn('stock_empty', [entry['type'] for entry in body['types']])
         self.call('PATCH', '/api/users/A001/', {'push_disabled': []})
         ItemType.objects.update(low_notified=False, empty_notified=False)  # nouveau passage sous le seuil
         with self.captureOnCommitCallbacks(execute=True):
@@ -547,7 +548,7 @@ class WebPushTests(ApiTestCase):
         self.assertEqual(name(''), 'Navigateur')
 
     def test_pin_blocked(self) -> None:
-        code, body = self.subscribe(stock_low=False, stock_empty=False)
+        code, body = self.subscribe(stock_empty=False)
         self.assertTrue(body['pin_blocked'])
         self.call('PATCH', '/api/users/M001/', {'pin': '123456'})
         self.user.refresh_from_db()
@@ -562,25 +563,19 @@ class WebPushTests(ApiTestCase):
         self.assertIn('Jeanne a oublié son code PIN', message['body'])
         # desactive pour ce navigateur
         self.call('PATCH', '/api/users/M001/', {'pin': '123456'})  # nouveau PIN : debloque
-        self.subscribe(stock_low=True, pin_blocked=False)
+        self.subscribe(stock_empty=True, pin_blocked=False)
         self.sent.clear()
         with self.captureOnCommitCallbacks(execute=True):
             self.call('POST', '/api/pin-forgot/', badge, local=False)
         self.assertEqual(self.sent, [])
 
     def test_key_renewed(self) -> None:
-        code, body = self.subscribe()
-        self.assertFalse(body['lot_key_renewed'])
+        # etiquettes cles pas en place : plus de notification de renouvellement, meme demandee
+        code, body = self.subscribe(stock_empty=False, pin_blocked=False, lot_key_renewed=True)
+        self.assertNotIn('lot_key_renewed', body)
         with self.captureOnCommitCallbacks(execute=True):
             self.call('POST', f'/api/lots/{self.lot.id}/rotate-key/')
         self.assertEqual(self.sent, [])
-        code, body = self.subscribe(stock_low=False, stock_empty=False, pin_blocked=False, lot_key_renewed=True)
-        self.assertTrue(body['lot_key_renewed'])
-        with self.captureOnCommitCallbacks(execute=True):
-            self.call('POST', f'/api/lots/{self.lot.id}/rotate-key/')
-        [message] = self.messages()
-        self.assertEqual(message['title'], 'QRProtec : étiquette de lot renouvelée')
-        self.assertIn('Sac A', message['body'])
 
 
 class DefaultContactTests(ApiTestCase):

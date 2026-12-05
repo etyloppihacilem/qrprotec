@@ -1125,19 +1125,19 @@ _GESTION_ROLES = (Role.GESTION, Role.ADMIN)
 _ADMIN_ROLES = (Role.ADMIN,)
 _ALL_ROLES = tuple(Role)
 PUSH_TYPES = {
-    'stock_low': ('Stock bas (sous le minimum fixé)', _GESTION_ROLES, True),
+    # menage des notifications du TECH (Hippolyte, 2026-12-05) : plus de « stock bas » (doublon de « commande à
+    # passer »), plus d'alertes d'etiquette cle (pas en place), un seul resume quotidien (expired_daily, avec les
+    # revisions et desinfections). Les champs des abonnements restent en base, sans effet : wants() ne lit que ce
+    # dictionnaire.
     'stock_empty': ('Stock vide (0 en stock)', _GESTION_ROLES, True),
     'pin_blocked': ("PIN d'un utilisateur bloqué (lien de déblocage)", _ADMIN_ROLES, True),
-    'lot_key_renewed': ("Étiquette clé d'un lot renouvelée", _GESTION_ROLES, False),
-    'lot_key_expiring': ('Étiquette clé de lot qui expire bientôt ou a expiré', _GESTION_ROLES, False),
     'badge_renewed': ("Badge d'un utilisateur renouvelé", _ADMIN_ROLES, False),
     'badge_expiring': ('Badge qui expire bientôt ou a expiré', _ADMIN_ROLES, False),
     'order_due': ('Commande à passer (prévisions de stock)', _GESTION_ROLES, True),
     'problem_report': ("Signalement d'un problème sur un item ou un lot", _ADMIN_ROLES, True),
     'seal_broken': ("Ouverture d'un lot scellé (étiquette d'ouverture, vérif, ajout ou retrait)", _GESTION_ROLES, True),
-    'expired_daily': ('Résumé quotidien des lots contenant des périmés (7h45)', _GESTION_ROLES, True),
-    'revision_daily': ('Résumé quotidien des révisions et désinfections de matériel à faire (7h45)',
-                       _GESTION_ROLES, True),
+    'expired_daily': ('Résumé quotidien du matériel à traiter : périmés, révisions, désinfections (7h45)',
+                      _GESTION_ROLES, True),
     # depart en poste parti depuis plus de 24 h et pas clos (une seule notification par depart, departs.py)
     'depart_late': ('Départ en poste pas clos 24 h après le départ', _GESTION_ROLES, True),
     # active par defaut (Hippolyte, 2026-12-05) : un sac reste rouge apres la vérif d'un secouriste, le TECH doit le savoir

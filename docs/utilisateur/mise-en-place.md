@@ -83,7 +83,7 @@ Conseils :
   imprimé dans chaque étiquette. Choisissez des codes parlants et réguliers.
 - Créez un type différent dès que le produit n'est pas interchangeable (taille de gants, masque
   adulte / enfant).
-- Le **stock minimum** déclenche l'alerte « stock bas » ; mettez 0 si vous ne voulez pas d'alerte.
+- Le **stock minimum** fait passer le type en « stock bas » dans l'état des stocks ; mettez 0 si vous n'en voulez pas.
 - La **taille de paquet** n'est qu'une valeur proposée à la réception.
 - **Étiquette à déchirer avant utilisation** : pour un ensemble étiqueté une seule fois (ex : un
   sachet de plusieurs sérums phy). Son étiquette porte « Déchirer avant utilisation » : on l'arrache
@@ -391,7 +391,7 @@ malle, posez le scellé et collez l'étiquette du scellé à côté. La malle re
 ## Étape 9 — Les alertes
 
 Activez les notifications web sur le téléphone de chaque utilisateur gestion ou admin (menu **⋯ > Notifications**).
-Voir [Administration](administration.md#notifications). Choisissez au moins « stock bas » et « ouverture
+Voir [Administration](administration.md#notifications). Choisissez au moins « stock vide » et « ouverture
 d'un lot scellé ».
 
 ## Étape 10 — Former les secouristes
