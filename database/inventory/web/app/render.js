@@ -584,7 +584,7 @@ function render() {
   chip.title = state.user && state.user.fonction ? state.user.fonction : '';
   // reassort, ou verif partielle (verif groupee dont certains lots sont complets) : bouton orange a cote de la validation
   const partial = state.busy ? [] : partialLots();
-  const restock = !state.busy && (partial.length > 0 || onlyNewItems());
+  const restock = !state.busy && (partial.length > 0 || (onlyNewItems() && !restockCompletes()));
   $('#restock').hidden = !restock;
   $('#undo-last').hidden = !state.scanned.length || state.busy;
   if (partial.length) $('#restock').textContent = `Vérif partielle (${partial.map((lot) => lot.name).join(', ')})`;
@@ -673,7 +673,7 @@ function renderCascadeActions(validateButton) {
   const known = new Set(sessionLots().filter((lot) => scope.has(lot.id))
     .flatMap((lot) => [...(lot.items || []), ...(lot.missing_items || [])].map((item) => item.iid)));
   const iids = entriesPayload(entries).items;
-  const restock = iids.length > 0 && !iids.some((iid) => known.has(iid));
+  const restock = iids.length > 0 && !iids.some((iid) => known.has(iid)) && !restockCompletes();
   $('#restock').hidden = !(partial.length || restock);
   if (partial.length) $('#restock').textContent = `Vérif partielle (${partial.map((lot) => lot.name).join(', ')})`;
   else setLabel($('#restock'), 'restock', level.storage ? `Ajouter ${iids.length} à ${name}` : `Ajouter ${iids.length} à ${name} (réassort)`);
