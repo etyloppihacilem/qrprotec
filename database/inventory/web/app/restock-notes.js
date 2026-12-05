@@ -139,7 +139,7 @@ function notesButton(lot) {
   return el('button', { type: 'button', class: 'used-btn', onclick: () => requireLogin('noter le réassort', () => openNotes(lot)) },
     icon('pencil'),
     el('span', { class: 'used-text' }, el('span', {}, 'Noter le réassort'),
-      el('span', { class: 'used-sub' }, total ? `(${nb(total, 'item noté', 'items notés')} : ajouter ou corriger)`
+      el('span', { class: 'used-sub' }, total ? `(${nb(total, 'objet noté', 'objets notés')} : ajouter ou corriger)`
         : '(le matériel que j\'ai utilisé, pour le remettre en fin de poste)')));
 }
 
@@ -303,7 +303,7 @@ function renderNotes() {
   const hadFocus = document.activeElement && document.activeElement.classList.contains('notes-search');
   const total = notes.rows.reduce((sum, row) => sum + row.quantity, 0);
   const lines = noteCandidates();
-  const search = el('input', { type: 'search', class: 'notes-search', placeholder: 'Chercher un autre item (compresses, gants…)',
+  const search = el('input', { type: 'search', class: 'notes-search', placeholder: 'Chercher un autre objet (compresses, gants…)',
     value: notes.query, autocomplete: 'off',
     oninput: (event) => { notes.query = event.target.value; renderNotes(); } });
   $('#notes-body').replaceChildren(
@@ -311,13 +311,13 @@ function renderNotes() {
       el('button', { type: 'button', class: 'chip', onclick: () => $('#notes').close() }, '← Terminé')),
     el('div', { class: 'notes-head' },
       el('h2', {}, `🧾 Réassort de ${lot.name}`),
-      el('p', {}, total ? `${nb(total, 'item noté', 'items notés')}. Liste partagée : les autres secouristes la voient et la complètent en direct.`
+      el('p', {}, total ? `${nb(total, 'objet noté', 'objets notés')}. Liste partagée : les autres secouristes la voient et la complètent en direct.`
         : 'Ce qui a servi pendant le poste, à remettre dans le lot. Liste partagée avec les autres secouristes, en direct.'),
       notes.refusal ? '' : search),
     el('div', { class: 'notes-scroll' },
       notes.refusal ? el('div', { class: 'banner warn' }, notes.refusal) : '',
       lines.length ? el('ul', { class: 'notes-rows' + (notes.refusal ? ' locked' : '') }, ...lines.map(noteLine))
-        : el('p', { class: 'notes-empty' }, notes.query ? 'Aucun item ne correspond.' : notes.types.length ? 'Cherchez l\'item utilisé.' : 'Chargement…')),
+        : el('p', { class: 'notes-empty' }, notes.query ? 'Aucun objet ne correspond.' : notes.types.length ? 'Cherchez l\'objet utilisé.' : 'Chargement…')),
     el('div', { class: 'notes-foot' },
       el('button', { type: 'button', class: 'primary big', onclick: () => $('#notes').close() }, 'Terminé')));
   const scroll = $('#notes-body .notes-scroll');
@@ -419,14 +419,14 @@ function renderRestockMode() {
   }));
   const added = Object.values(scanned).reduce((sum, n) => sum + n, 0);
   box.replaceChildren(
-    el('b', {}, `🧾 Réassort : scannez chaque item que vous ajoutez`),
+    el('b', {}, `🧾 Réassort : scannez chaque objet que vous ajoutez`),
     lines.length ? el('ul', {}, ...lines) : el('p', {}, 'Plus rien de noté : scannez ce que vous ajoutez au lot.'),
     el('button', { type: 'button', class: 'secondary', onclick: quitRestockMode }, 'Quitter le réassort'));
   if (state.busy || state.restock) return; // liste de courses : « Valider le réassort » est le bouton de la vérif
   const button = $('#restock');
   button.hidden = false;
-  setLabel(button, 'restock', added ? `Valider le réassort (${nb(added, 'item')})` : 'Terminer le réassort');
-  button.title = 'Les items scannés vont dans le lot, ceux notés comme utilisés en sont retirés.';
+  setLabel(button, 'restock', added ? `Valider le réassort (${nb(added, 'objet')})` : 'Terminer le réassort');
+  button.title = 'Les objets scannés vont dans le lot, ceux notés comme utilisés en sont retirés.';
 }
 
 function quitRestockMode() {
@@ -444,7 +444,7 @@ async function finishRestock() {
   if (missing.length) { feedback.warn(); toast('Pour le réassort : ' + missing.join(', ') + '.', true); return; }
   const added = Object.values(restockScannedByType()).reduce((sum, n) => sum + n, 0);
   const total = restockTotal(lot);
-  if (added < total && !await confirmDialog('Terminer le réassort ?', `${nb(total - added, 'item noté')} ${pl(total - added, 'n\'a', 'n\'ont')} pas été `
+  if (added < total && !await confirmDialog('Terminer le réassort ?', `${nb(total - added, 'objet noté')} ${pl(total - added, 'n\'a', 'n\'ont')} pas été `
     + `${pl(total - added, 'scanné', 'scannés')} (plus rien dans le stock ?) : ${pl(total - added, 'il reste', 'ils restent')} sur la liste du réassort et le lot sera incomplet.`, 'Terminer', 'warning')) return;
   state.busy = true;
   render();
@@ -457,7 +457,7 @@ async function finishRestock() {
     state.restock = null;
     feedback.good();
     const refused = (result.refused || []).map((row) => `${iidLabel(row.iid)} (${row.reason})`);
-    const lines = (result.lots || []).map((row) => `${row.name} : ${nb(row.added, 'item ajouté', 'items ajoutés')}`
+    const lines = (result.lots || []).map((row) => `${row.name} : ${nb(row.added, 'objet ajouté', 'objets ajoutés')}`
       + (row.left ? `, ${row.left} encore à remettre` : ''));
     toast(`Réassort fait. ${lines.join(' · ')}.` + (refused.length ? ` Non ${pl(refused.length, 'ajouté', 'ajoutés')} : ${refused.join(', ')}.` : ''),
       refused.length > 0);

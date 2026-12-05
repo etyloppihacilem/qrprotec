@@ -78,7 +78,7 @@ async function openFiche(kind, id, { key = '', seal = '', push = true, label = f
       if (fiche.token !== token) return;
       fiche.item = item;
       // objet perdu scanne par la personne qui l'a trouve : pas de popup des signalements
-      if (item.reported && (!item.lost_object || hasIdentity())) alertReports('item:' + item.iid, `Item signalé : ${item.type_name}`, item.reports);
+      if (item.reported && (!item.lost_object || hasIdentity())) alertReports('item:' + item.iid, `Objet signalé : ${item.type_name}`, item.reports);
     }
   } catch (e) {
     if (fiche.token !== token) return;
@@ -86,7 +86,7 @@ async function openFiche(kind, id, { key = '', seal = '', push = true, label = f
     if (fiche.token !== token) return;
     if (copy) Object.assign(fiche, copy);
     else fiche.error = e.status === 404 ? (kind === 'lot' ? 'Lot introuvable' : kind === 'pack' ? 'Paquet inconnu dans la base'
-      : 'Item inconnu dans la base') : e.message;
+      : 'Objet inconnu dans la base') : e.message;
   }
   renderFiche();
 }
@@ -138,7 +138,7 @@ async function launchVerif(id, key, label = false, resume = false) {
     && await joinVerif({ kind: 'lot', code: label ? 'fiche' : '', id, key })) return;
   const same = !!state.lot && !!lotById(id);
   if (!same && !resume) {
-    if (state.scanned.length && !await confirmDialog('Changer de lot ?', 'Les items déjà scannés restent dans la liste.', 'Changer de lot')) return;
+    if (state.scanned.length && !await confirmDialog('Changer de lot ?', 'Les objets déjà scannés restent dans la liste.', 'Changer de lot')) return;
     state.lotKey = '';
     state.lastVerif = null;
     state.extra = [];
@@ -264,9 +264,9 @@ function sealBanner(lot) {
       sealed ? el('div', { style: 'font-weight:400' }, sealed) : '');
   }
   if (lot.seal_check === 'valid') {
-    return el('div', { class: 'banner bad' }, el('b', {}, onlyOutdated(lot) ? '✘ Scellé intact mais périmés' : '✘ Scellé intact mais items à remplacer'),
-      el('div', {}, onlyOutdated(lot) ? `${nb(lot.expired_count, 'item périmé', 'items périmés')} : lot à ouvrir`
-        : `${nb(lot.expired_count, 'item')} à remplacer (${replaceReason(lot)}) : lot à ouvrir`), sealed ? el('div', { style: 'font-weight:400' }, sealed) : '');
+    return el('div', { class: 'banner bad' }, el('b', {}, onlyOutdated(lot) ? '✘ Scellé intact mais périmés' : '✘ Scellé intact mais objets à remplacer'),
+      el('div', {}, onlyOutdated(lot) ? `${nb(lot.expired_count, 'objet périmé', 'objets périmés')} : lot à ouvrir`
+        : `${nb(lot.expired_count, 'objet')} à remplacer (${replaceReason(lot)}) : lot à ouvrir`), sealed ? el('div', { style: 'font-weight:400' }, sealed) : '');
   }
   if (lot.seal_check === 'wrong') {
     return el('div', { class: 'banner warn' }, el('b', {}, "⚠ Étiquette d'un ancien scellé"),
@@ -352,7 +352,7 @@ function renderLotFiche(body, lot) {
     // credit de confiance du reassort (reglage du serveur decoche) : reassorts sans vérif encore possibles
     !full || !lot.restock_credit || lot.verif_recommended ? '' : el('p', { class: 'hint' },
       `Réassort sans vérif complète : encore ${nb(lot.restock_credit.outings_left, 'sortie')} et `
-      + `${nb(lot.restock_credit.items_left, 'item réassorti', 'items réassortis')}, jusqu'au ${fmtDate(lot.restock_credit.until)}.`),
+      + `${nb(lot.restock_credit.items_left, 'objet réassorti', 'objets réassortis')}, jusqu'au ${fmtDate(lot.restock_credit.until)}.`),
     lotDatesLines(lot, full),
     lot.seal_required && !lot.is_sealed && full
       ? el('p', {}, '🔒 Scellé obligatoire pour ce type de lot : il reste à traiter tant qu\'un nouveau scellé n\'est pas posé.') : '',
@@ -400,7 +400,7 @@ function renderLotFiche(body, lot) {
         'aria-label': open ? `Replier ${child.name}` : `Afficher le contenu de ${child.name}`,
         onclick: (event) => { event.stopPropagation(); toggle(); } }),
       el('div', { class: 'main' }, el('div', { class: 'name' }, ficheLink('lot', child.id, child.name)),
-        (full || lotKindShown(child)) ? el('div', { class: 'sub' }, [lotKindShown(child), full ? nb(child.item_count, 'item') : '']
+        (full || lotKindShown(child)) ? el('div', { class: 'sub' }, [lotKindShown(child), full ? nb(child.item_count, 'objet') : '']
           .filter(Boolean).join(' · ')) : null),
       stateBadge(subStatus.kind, stateText(subStatus.label)))));
       if (open) nodes.push(el('div', { class: 'sub-block' }, ...inner.nodes));
@@ -414,7 +414,7 @@ function renderLotFiche(body, lot) {
     return { nodes, shortage };
   };
   const { nodes: content, shortage } = block(lot, 1);
-  if (!content.length) content.push(el('p', { class: 'sub' }, 'Aucun item enregistré.'));
+  if (!content.length) content.push(el('p', { class: 'sub' }, 'Aucun objet enregistré.'));
   // contenu replie par defaut pour tout le monde, titre discret avec un petit carre [+] : la liste ne doit pas
   // servir a une verif « a la main » ; la verif passe par « Faire la vérif ». Deplie s'il manque quelque chose
   if (fiche.contentOpen === null) fiche.contentOpen = shortage;
@@ -563,7 +563,7 @@ function ficheFold(key, rows, line) {
   if (!showIds()) return [line(null)];
   const open = fiche.folds.has(key);
   const arrow = el('button', { type: 'button', class: 'fold', disabled: !rows.length, 'aria-expanded': String(open),
-    'aria-label': open ? 'Replier les items' : 'Afficher les items',
+    'aria-label': open ? 'Replier les objets' : 'Afficher les objets',
     onclick: () => { if (open) fiche.folds.delete(key); else fiche.folds.add(key); renderFiche(); } }, open ? '▾' : '▸');
   return [line(arrow), open ? el('ul', { class: 'iids' }, ...rows.map(([item, tag]) => iidRow(item, tag))) : ''];
 }
@@ -661,7 +661,7 @@ function expiryCard(lot) {
   return dateCard({ icon: 'hourglass', over: 'Prochaine péremption', soon: !!expired || (next && dueSoon(next.date)),
     main: next ? fmtDate(next.date) : 'Aucune',
     sub: next ? next.type + othersText(firstTypes.size - 1) + (expired ? ` · ${nb(expired, 'déjà périmé', 'déjà périmés')}` : '')
-      : expired ? nb(expired, 'item déjà périmé', 'items déjà périmés') : 'aucun item périssable',
+      : expired ? nb(expired, 'objet déjà périmé', 'objets déjà périmés') : 'aucun objet périssable',
     rows });
 }
 
@@ -796,7 +796,7 @@ function renderItemFiche(body, item) {
       ]),
       (item.tasks || []).length ? fact('Tâches à la vérif', el('ul', { class: 'tasks-facts' }, ...item.tasks.map((task) => el('li', {}, task)))) : [],
       item.deleted_reason ? fact('Raison', item.deleted_reason) : []),
-    where ? '' : el('p', { class: 'sub' }, "Aucun lot connu pour cet item : il n'y a pas de vérif à lancer."),
+    where ? '' : el('p', { class: 'sub' }, "Aucun lot connu pour cet objet : il n'y a pas de vérif à lancer."),
   );
 }
 
@@ -816,7 +816,7 @@ function packBanner(pack) {
   if (expired) return { kind: 'bad', label: '✘ Périmé' };
   if (!pack.opened) return { kind: 'ok', label: '✔ Paquet fermé' };
   if (label && label.valid) return { kind: 'ok', label: '✔ Paquet pré-étiqueté : contenu déjà étiqueté' };
-  return { kind: 'warn', label: '⚠ Paquet ouvert : ses items se scannent un par un' };
+  return { kind: 'warn', label: '⚠ Paquet ouvert : ses objets se scannent un par un' };
 }
 
 async function packAction(path, body, done) {
@@ -841,7 +841,7 @@ async function packAction(path, body, done) {
 
 function sendPackLabels(pack) {
   packAction('send-labels', {}, () => toast(
-    `${nb(pack.count, 'étiquette envoyée', 'étiquettes envoyées')} au poste : lancez l'impression dans « Impressions en attente », puis collez-en une sur chaque item.`));
+    `${nb(pack.count, 'étiquette envoyée', 'étiquettes envoyées')} au poste : lancez l'impression dans « Impressions en attente », puis collez-en une sur chaque objet.`));
 }
 
 async function prelabelPack(pack) {
@@ -849,7 +849,7 @@ async function prelabelPack(pack) {
   const again = pack.open_label && pack.open_label.valid;
   const ok = await confirmDialog(again ? "Réimprimer l'étiquette de paquet ouvert ?" : "Le contenu est déjà étiqueté ?",
     (again ? "L'ancienne étiquette ne vaudra plus rien. " : '')
-    + `Le paquet doit contenir ${nb(count, 'item')} de ${pack.type_name}, chacun avec son étiquette. Une étiquette de paquet ouvert part au poste : `
+    + `Le paquet doit contenir ${nb(count, 'objet')} de ${pack.type_name}, chacun avec son étiquette. Une étiquette de paquet ouvert part au poste : `
     + "posez-la de sorte qu'elle se déchire à l'ouverture du paquet. Elle compte tout le contenu en vérif tant que personne n'a ouvert le paquet.",
     "Envoyer l'étiquette au poste");
   if (!ok) return;
@@ -867,17 +867,17 @@ function packManageBlock(pack) {
   if (!pack.opened) {
     parts.push(button(`Ouvrir le paquet et envoyer les ${nb(pack.count, 'étiquette')} au poste`, 'primary',
       () => sendPackLabels(pack)));
-    parts.push(el('p', { class: 'sub' }, "Les étiquettes des items sortent au poste (« Impressions en attente ») : collez-en une sur chaque item."));
+    parts.push(el('p', { class: 'sub' }, "Les étiquettes des objets sortent au poste (« Impressions en attente ») : collez-en une sur chaque objet."));
     return el('div', { class: 'pack-manage' }, ...parts);
   }
   if (!pack.labels_printed) {
-    parts.push(el('p', { class: 'warn-text' }, "⚠ Les étiquettes des items n'ont pas encore été imprimées au poste (« Impressions en attente »)."));
+    parts.push(el('p', { class: 'warn-text' }, "⚠ Les étiquettes des objets n'ont pas encore été imprimées au poste (« Impressions en attente »)."));
     parts.push(button('Renvoyer les étiquettes au poste', 'secondary', () => sendPackLabels(pack)));
   } else if (!pack.prelabel_blocked) {
     const again = pack.open_label && pack.open_label.valid;
-    parts.push(button(again ? "Réimprimer l'étiquette de paquet ouvert" : `J'ai déjà étiqueté le contenu (${nb(pack.prelabel_count, 'item')})`,
+    parts.push(button(again ? "Réimprimer l'étiquette de paquet ouvert" : `J'ai déjà étiqueté le contenu (${nb(pack.prelabel_count, 'objet')})`,
       again ? 'secondary' : 'primary', () => prelabelPack(pack)));
-    if (!again) parts.push(el('p', { class: 'sub' }, "Items étiquetés et remis dans le paquet : une étiquette de paquet ouvert le referme, à déchirer à l'ouverture. Le paquet compte alors en vérif sans le rouvrir."));
+    if (!again) parts.push(el('p', { class: 'sub' }, "Objets étiquetés et remis dans le paquet : une étiquette de paquet ouvert le referme, à déchirer à l'ouverture. Le paquet compte alors en vérif sans le rouvrir."));
   } else if (!(pack.open_label && pack.open_label.valid)) {
     parts.push(el('p', { class: 'sub' }, pack.prelabel_blocked + '.'));
   }
@@ -897,11 +897,11 @@ function renderPackFiche(body, pack) {
   const prelabeled = !!(label && label.valid);
   const refused = fiche.key ? packRefusal(pack, { key: fiche.key }) : null;
   const advice = refused ? (label && label.valid && label.scanned === false
-    ? "Elle a été remplacée : scannez l'étiquette de paquet ouvert actuelle, ou les items un par un." : refused[1])
+    ? "Elle a été remplacée : scannez l'étiquette de paquet ouvert actuelle, ou les objets un par un." : refused[1])
     : !pack.opened
-    ? (detailed() ? '' : "Mieux vaut prendre des items déjà étiquetés. Si vous devez ouvrir ce paquet, prévenez le TECH : ses items n'ont pas encore d'étiquette.")
-    : prelabeled ? "Chaque item a déjà son étiquette : vous pouvez ouvrir le paquet, en déchirant l'étiquette de paquet ouvert."
-      : "Scannez chacun de ses items : l'étiquette du paquet ne compte plus en vérif.";
+    ? (detailed() ? '' : "Mieux vaut prendre des objets déjà étiquetés. Si vous devez ouvrir ce paquet, prévenez le TECH : ses objets n'ont pas encore d'étiquette.")
+    : prelabeled ? "Chaque objet a déjà son étiquette : vous pouvez ouvrir le paquet, en déchirant l'étiquette de paquet ouvert."
+      : "Scannez chacun de ses objets : l'étiquette du paquet ne compte plus en vérif.";
   body.replaceChildren(
     el('h2', {}, `${nb(prelabeled ? label.count : pack.count, 'unité')} × ${pack.type_name}`),
     el('div', { class: 'sub' }, showIds() ? `Paquet ${pack.id}` : 'Paquet'),
@@ -916,9 +916,9 @@ function renderPackFiche(body, pack) {
       pack.disabled > 0 ? fact('Désactivés', `${pack.disabled} sur ${pack.count} : à remplacer comme des périmés`) : [],
       fact('Réceptionné', when(pack.created, pack.created_by)),
       fact('Ouvert', pack.opened ? when(pack.opened, pack.opened_by) : 'Non, toujours fermé'),
-      pack.opened && detailed() ? fact('Étiquettes des items', pack.labels_printed ? 'imprimées ' + fmtOn(pack.labels_printed, { long: true }) : 'pas encore imprimées') : [],
+      pack.opened && detailed() ? fact('Étiquettes des objets', pack.labels_printed ? 'imprimées ' + fmtOn(pack.labels_printed, { long: true }) : 'pas encore imprimées') : [],
       label ? fact('Pré-étiqueté', when(label.at, label.by),
-        el('div', { class: 'sub' }, label.valid ? `Étiquette de paquet ouvert valable, ${nb(label.count, 'item')}`
+        el('div', { class: 'sub' }, label.valid ? `Étiquette de paquet ouvert valable, ${nb(label.count, 'objet')}`
           : `Étiquette de paquet ouvert plus valable : ${label.problem.charAt(0).toLowerCase() + label.problem.slice(1)}`)) : []),
   );
 }

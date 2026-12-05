@@ -177,7 +177,7 @@ function todoItem(item) {
     item.reported && !item.unusable ? el('span', { class: 'tag green', title: 'Problème connu du TECH, utilisable' }, 'problème connu') : null,
     item.tear_off ? el('span', { class: 'tag orange', title: 'Étiquette à déchirer : si elle manque, compté comme utilisé' }, 'à déchirer') : null,
     item.consumable === false ? el('span', { class: 'tag blue', title: 'Non consommable : s\'il manque, il passe hors lot (pas perdu)' }, 'non consommable') : null,
-    (item.tasks || []).length ? el('span', { class: 'tag blue', title: 'Tâches à cocher au scan de cet item' }, 'tâches') : null,
+    (item.tasks || []).length ? el('span', { class: 'tag blue', title: 'Tâches à cocher au scan de cet objet' }, 'tâches') : null,
     item.missed_verifs > 0 ? el('span', { class: 'tag orange' }, 'non vu') : null);
 }
 
@@ -291,7 +291,7 @@ function lotGroupRows(lot, groups, others, lastScan) {
   const sorted = (list) => list.sort((a, b) => order(a) - order(b)
     || (order(a) === 0 ? lastScanOf(b) - lastScanOf(a) : 0));
   const othersRows = () => (others.length ? groupHead(`${lot.id}:others`, 'other', others,
-    el('div', { class: 'main' }, 'Autres items du lot (hors définition)'),
+    el('div', { class: 'main' }, 'Autres objets du lot (hors définition)'),
     el('span', { class: 'count' }, String(others.length))) : []);
   if (!placed) {
     sorted(groups);
@@ -362,8 +362,8 @@ function renderTodo() {
       el('li', { class: 'group ' + (last.complete ? 'ok' : 'bad') },
         el('div', { class: 'main' },
           el('div', { class: 'name' }, `${last.complete ? '✔' : '✘'} Vérif enregistrée à ${at}`),
-          el('div', { class: 'sub' }, `${nb(last.present, 'item présent', 'items présents')} · ${what}`))),
-      el('li', { class: 'empty' }, 'Scannez un item pour commencer une nouvelle vérif.'));
+          el('div', { class: 'sub' }, `${nb(last.present, 'objet présent', 'objets présents')} · ${what}`))),
+      el('li', { class: 'empty' }, 'Scannez un objet pour commencer une nouvelle vérif.'));
     return 0;
   }
   if (sessionLots().length === 1 && sealWaiting(state.lot)) {
@@ -553,7 +553,7 @@ function renderDone() {
         onclick: () => { scannedAgain(); state.scanned.splice(index, 1); save(); render(); },
       }, '✕'));
   }).reverse(); // dernier scan en haut
-  list.replaceChildren(...(rows.length ? rows : [el('li', { class: 'empty' }, 'Aucun item scanné.')]));
+  list.replaceChildren(...(rows.length ? rows : [el('li', { class: 'empty' }, 'Aucun objet scanné.')]));
   return all.length;
 }
 
@@ -599,15 +599,15 @@ function render() {
   validateButton.classList.toggle('primary', !out);
   validateButton.classList.toggle('warning', out);
   const missing = blockers(false);
-  validateButton.title = state.busy ? 'Envoi de la vérif en cours.' : recorded ? 'Cette vérif est déjà enregistrée. Scannez un item pour en commencer une nouvelle.'
-    : out ? 'Ces items ne sont dans aucun lot : ils sont enregistrés comme sortis du stock.'
+  validateButton.title = state.busy ? 'Envoi de la vérif en cours.' : recorded ? 'Cette vérif est déjà enregistrée. Scannez un objet pour en commencer une nouvelle.'
+    : out ? 'Ces objets ne sont dans aucun lot : ils sont enregistrés comme sortis du stock.'
       : missing.length ? 'Pour valider : ' + missing.join(', ') + '.'
-        : 'Enregistre la vérif : les items scannés sont présents, ceux de « À scanner » sont signalés manquants.';
+        : 'Enregistre la vérif : les objets scannés sont présents, ceux de « À scanner » sont signalés manquants.';
   $('#validate-hint').hidden = !shared && !waiting;
   $('#validate-hint').textContent = waiting ? 'En attente des autres participants' : 'Valider ma partie de la vérif';
-  if (waiting) validateButton.title = 'Votre partie est validée. Scannez un item pour la reprendre.';
+  if (waiting) validateButton.title = 'Votre partie est validée. Scannez un objet pour la reprendre.';
   const validateText = waiting ? 'Partie validée ✔' : state.busy ? 'Envoi…' : recorded ? 'Vérif enregistrée ✔'
-    : out ? `Sortir ${nb(scannedIids().size, 'item')} du stock` : restock ? 'Vérif complète…'
+    : out ? `Sortir ${nb(scannedIids().size, 'objet')} du stock` : restock ? 'Vérif complète…'
       : missing.length ? 'Valider la vérif…' : 'Valider la vérif';
   setLabel(validateButton, validateText.startsWith('Valider') ? 'check' : '', validateText);
   if (inCascade() && !out) renderCascadeActions(validateButton);
@@ -627,7 +627,7 @@ function render() {
       : state.restock.end ? (left ? 'Valider le réassort…' : 'Valider le réassort et terminer')
       : left ? 'Valider la vérif…' : 'Valider la vérif');
     validateButton.title = left ? 'Il manque encore du matériel : la liste de réassort se rouvre.'
-      : state.restock.noted ? 'Les items scannés vont dans le lot, ceux notés comme utilisés en sont retirés.'
+      : state.restock.noted ? 'Les objets scannés vont dans le lot, ceux notés comme utilisés en sont retirés.'
         : 'Le réassort est fait : la vérif est complète.';
     $('#restock').hidden = true;
   }
@@ -639,11 +639,11 @@ function render() {
   live.publish(liveSnapshot(remaining));
   renderTeam();
   setTimeout(maybeVerifHelp, 0); // apres le rendu (et la fermeture eventuelle des popups de connexion)
-  $('#scan-hint').textContent = readerOpen() ? 'Scannez votre carte de connexion' : out ? "Scannez l'étiquette d'un lot pour une vérif, ou sortez ces items du stock"
-    : !state.lot ? (state.verifEntry ? "Scannez l'étiquette du sac à vérifier" : "Visez l'étiquette d'un lot ou un item")
+  $('#scan-hint').textContent = readerOpen() ? 'Scannez votre carte de connexion' : out ? "Scannez l'étiquette d'un lot pour une vérif, ou sortez ces objets du stock"
+    : !state.lot ? (state.verifEntry ? "Scannez l'étiquette du sac à vérifier" : "Visez l'étiquette d'un lot ou un objet")
     : !hasIdentity() ? (state.declaredAllowed ? 'Scannez votre carte de connexion (ou touchez « Non connecté ») pour pouvoir valider'
       : 'Scannez votre carte de connexion pour pouvoir valider')
-      : sealTarget && sealWaiting(sealTarget) ? "Scannez l'étiquette du scellé" : 'Scannez les items du lot';
+      : sealTarget && sealWaiting(sealTarget) ? "Scannez l'étiquette du scellé" : 'Scannez les objets du lot';
 }
 
 // Boutons de la vérif en cascade : valider le lot en cours (et revenir), terminer au lot global ; vérif partielle ou

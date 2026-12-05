@@ -405,7 +405,7 @@ $('#restock-have').addEventListener('click', () => {
   if (!restockNeeds(restockLots()).length) { restockValidate(false); return; }
   state.restock.stage = 'scan';
   feedback.info();
-  showInfo('lot', '🛒 Scannez chaque item en le rangeant', state.restock.end ? "L'écran dit dans quel lot le mettre." : '');
+  showInfo('lot', '🛒 Scannez chaque objet en le rangeant', state.restock.end ? "L'écran dit dans quel lot le mettre." : '');
   switchTab('todo');
   save();
   render();

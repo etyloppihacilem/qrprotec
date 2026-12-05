@@ -15,7 +15,7 @@ function blockers(needItems = true) {
     missing.push(`scannez l'étiquette ${labelTarget(lot)}`);
   }
   if (!hasIdentity()) missing.push(state.declaredAllowed ? 'scannez votre carte de connexion ou indiquez votre nom' : 'scannez votre carte de connexion');
-  if (needItems && !scannedIids().size) missing.push('scannez au moins un item');
+  if (needItems && !scannedIids().size) missing.push('scannez au moins un objet');
   return missing;
 }
 
@@ -150,13 +150,13 @@ async function validate(partial = false, auto = false, forced = false) {
     if (partial) {
       const names = verified.filter((lot) => lot.items && (lot.requirements.length || lot.items.length)).map((lot) => lot.name);
       return confirmDialog('Vérif partielle ?', `Seuls ${names.join(', ') || 'les lots complets'} seront vérifiés. `
-        + `Les autres items scannés sont ajoutés à leur lot (réassort${state.restockRecommends ? ', vérif recommandée' : ''}).`, 'Valider');
+        + `Les autres objets scannés sont ajoutés à leur lot (réassort${state.restockRecommends ? ', vérif recommandée' : ''}).`, 'Valider');
     }
     const expected = lots.reduce((sum, lot) => sum + expectedGroups(lot, plan).remaining, 0);
     const what = isMulti() ? 'les lots seront incomplets' : 'le lot sera incomplet';
     // il ne manque que des items hors definition du lot (pas de reassort) : question d'avant
     return !expected || forced || confirmDialog('Valider quand même ?',
-      `${nb(expected, 'item attendu', 'items attendus')} ${pl(expected, 'manque', 'manquent')} : ${what}.`, 'Valider incomplet', 'warning');
+      `${nb(expected, 'objet attendu', 'objets attendus')} ${pl(expected, 'manque', 'manquent')} : ${what}.`, 'Valider incomplet', 'warning');
   };
   if (!await confirmed()) { if (team || auto) live.unvalidate(); return; }
   state.busy = true;
@@ -183,7 +183,7 @@ async function validate(partial = false, auto = false, forced = false) {
     state.scanned = [];
     if (report) showReport(report); else feedback.good();
     live.done(report);
-    forgetLot(report ? 'Vérif enregistrée. Scannez un item ou l\'étiquette d\'un lot pour en commencer une autre.'
+    forgetLot(report ? 'Vérif enregistrée. Scannez un objet ou l\'étiquette d\'un lot pour en commencer une autre.'
       : `✔ Vérif de ${name} gardée sur ce téléphone (hors connexion) : elle sera envoyée dès le retour du réseau.`);
     loadLots();
     backToDepart();
@@ -299,7 +299,7 @@ function leaveLevelPopup(level, target, scope) {
     .reduce((sum, lot) => sum + expectedGroups(lot, plan).remaining, 0);
   const dialog = $('#leave-level');
   $('#leave-level-title').textContent = `Passer à ${target ? target.name : 'un autre lot'} ?`;
-  $('#leave-level-text').textContent = `${level.name} est incomplet : ${nb(missing, 'item attendu', 'items attendus')} pas encore ${pl(missing, 'scanné')}.`;
+  $('#leave-level-text').textContent = `${level.name} est incomplet : ${nb(missing, 'objet attendu', 'objets attendus')} pas encore ${pl(missing, 'scanné')}.`;
   $('#leave-level-validate').textContent = `Valider ${level.name} incomplet (les non scannés passent manquants)`;
   $('#leave-level-skip').textContent = `Passer sans valider (${level.name} reste à faire, scans gardés)`;
   $('#leave-level-stay').textContent = `Rester dans ${level.name}`;
@@ -361,15 +361,15 @@ async function validateStep(partial = false, confirmed = false) {
   if (partial) {
     const names = verified.filter(ownContent).map((lot) => lot.name);
     if (!await (names.length ? confirmDialog('Vérif partielle ?', `Seuls ${names.join(', ')} seront vérifiés. `
-      + `Les autres items scannés sont ajoutés à leur lot (réassort${state.restockRecommends ? ', vérif recommandée' : ''}).`, 'Valider')
-      : top.storage ? confirmDialog(`Ranger dans ${top.name} ?`, `Les items scannés sont rangés dans ${top.name} et la vérif se termine.`, 'Ranger')
-      : confirmDialog(`Réassort de ${top.name} ?`, 'Les items scannés sont ajoutés au lot sans vérif complète. ' + restockNote(top), 'Ajouter au lot'))) return;
+      + `Les autres objets scannés sont ajoutés à leur lot (réassort${state.restockRecommends ? ', vérif recommandée' : ''}).`, 'Valider')
+      : top.storage ? confirmDialog(`Ranger dans ${top.name} ?`, `Les objets scannés sont rangés dans ${top.name} et la vérif se termine.`, 'Ranger')
+      : confirmDialog(`Réassort de ${top.name} ?`, 'Les objets scannés sont ajoutés au lot sans vérif complète. ' + restockNote(top), 'Ajouter au lot'))) return;
   } else {
     const expected = lots.reduce((sum, lot) => sum + expectedGroups(lot, plan).remaining, 0);
     const subs = lots.filter((lot) => lot.id !== top.id && ownContent(lot)).map((lot) => lot.name);
     // il manque des items : ecran de reassort (au fur et a mesure, ou a la fin de la vérif du lot global)
     if (expected && !confirmed && !top.storage && askRestock(lots.map((lot) => lot.id), top.id)) return;
-    if (expected && !confirmed && !await confirmDialog('Valider quand même ?', `${nb(expected, 'item attendu', 'items attendus')} ${pl(expected, 'manque', 'manquent')} : ${top.name} sera incomplet`
+    if (expected && !confirmed && !await confirmDialog('Valider quand même ?', `${nb(expected, 'objet attendu', 'objets attendus')} ${pl(expected, 'manque', 'manquent')} : ${top.name} sera incomplet`
       + (subs.length ? ` (avec ${subs.join(', ')})` : '') + '.', 'Valider incomplet', 'warning')) return;
   }
   const payload = entriesPayload(entries);
@@ -407,11 +407,11 @@ async function validateStep(partial = false, confirmed = false) {
     const others = finished && !atRoot ? childrenOf(parentId).filter((lot) => lot.id !== top.id && !state.done[lot.id]
       && !done.some((row) => row.id === lot.id) && !lot.optional) : [];
     showInfo(incomplete.length ? 'warn' : 'ok',
-      stored ? `✔ ${nb((report.restocked || []).length, 'item rangé', 'items rangés')} dans ${top.name}`
+      stored ? `✔ ${nb((report.restocked || []).length, 'objet rangé', 'objets rangés')} dans ${top.name}`
         : !finished ? `↷ ${top.name} ${done.length ? ': vérif partielle enregistrée' : ': réassort enregistré'}`
           : incomplete.length ? `⚠ Vérif de ${top.name} enregistrée : incomplet` : `✔ Vérif de ${top.name} enregistrée`,
       done.length > 1 ? `Lots vérifiés : ${done.map((row) => row.name).join(', ')}` : '',
-      report.missing && report.missing.length ? `${nb(report.missing.length, 'item manquant', 'items manquants')}` : '',
+      report.missing && report.missing.length ? `${nb(report.missing.length, 'objet manquant', 'objets manquants')}` : '',
       atRoot && finished ? '' : finished ? (others.length
         ? `Vous pouvez arrêter ici, ou continuer avec ${others.map((lot) => lot.name).join(', ')}.` : 'Vous pouvez arrêter ici.') : '',
       report.offline ? '📶 Hors connexion : gardé sur ce téléphone, envoyé dès le retour du réseau.' : '');
@@ -423,7 +423,7 @@ async function validateStep(partial = false, confirmed = false) {
       if (!report.offline) showReport(report);
       finishCascade(report, `${top.name} validé complet : à resceller (le TECH le scelle depuis le poste).`);
     } else if (stored && (atRoot || top.id === state.startedIn)) {
-      finishCascade(report, `${nb((report.restocked || []).length, 'item rangé', 'items rangés')} dans ${top.name} : vérif terminée.`);
+      finishCascade(report, `${nb((report.restocked || []).length, 'objet rangé', 'objets rangés')} dans ${top.name} : vérif terminée.`);
     } else if (atRoot && finished) {
       finishCascade(report);
     } else {
@@ -520,9 +520,9 @@ async function takeOut() {
   const iids = [...scannedIids()];
   const missing = [];
   if (!hasIdentity()) missing.push(state.declaredAllowed ? 'scannez votre carte de connexion ou indiquez votre nom' : 'scannez votre carte de connexion');
-  if (!iids.length) missing.push('scannez au moins un item');
+  if (!iids.length) missing.push('scannez au moins un objet');
   if (missing.length) { feedback.warn(); toast('Pour sortir : ' + missing.join(', ') + '.', true); return; }
-  if (!await confirmDialog(`Sortir ${nb(iids.length, 'item')} du stock ?`, 'Sans lot. '
+  if (!await confirmDialog(`Sortir ${nb(iids.length, 'objet')} du stock ?`, 'Sans lot. '
     + "Ils redeviennent normaux s'ils sont scannés à une vérif ; sinon ils seront comptés comme utilisés "
     + 'au bout d\'un mois (ou à leur péremption).', 'Sortir du stock')) return;
   state.busy = true;
@@ -531,7 +531,7 @@ async function takeOut() {
     const result = await api('items/out/', { ...identity(), items: iids });
     state.scanned = [];
     feedback.good();
-    showInfo('ok', `${nb(result.out.length, 'item sorti', 'items sortis')} du stock`,
+    showInfo('ok', `${nb(result.out.length, 'objet sorti', 'objets sortis')} du stock`,
       `Scannez-les à une vérif dans les ${result.days} jours, sinon ils seront comptés comme utilisés.`,
       ...(result.refused || []).map((row) => showIds() ? `Non sorti : ${row.iid} (${row.reason})` : `Non sorti : ${row.reason}`));
     if (canSeeStock()) loadStock();
@@ -592,7 +592,7 @@ async function addToLot() {
     feedback.good();
     // items laisses de cote par le serveur (perime, supprime, dans un autre lot sans badge...)
     const refused = (result.refused || []).map((row) => `${iidLabel(row.iid)} (${row.reason})`);
-    toast(`${nb(result.moved.length, 'item ajouté', 'items ajoutés')} au lot${credit ? ' : lot réassorti, toujours vérifié' : ' : vérif complète recommandée'}.`
+    toast(`${nb(result.moved.length, 'objet ajouté', 'objets ajoutés')} au lot${credit ? ' : lot réassorti, toujours vérifié' : ' : vérif complète recommandée'}.`
       + (refused.length ? ` Non ${pl(refused.length, 'ajouté', 'ajoutés')} : ${refused.join(', ')}.` : ''),
       refused.length > 0);
     await loadLot(state.lot.id, '', true);
@@ -632,7 +632,7 @@ function showReport(report) {
       report.complete ? ((report.lots || []).length > 1 ? '✅ Lots complets' : '✅ Lot complet')
         : report.partial ? '↷ Vérif partielle enregistrée' : '⚠️ Incomplet'),
     // secouristes et chefs : pas de comptes ni de liste d'items un par un (le manque par type suffit, en dessous)
-    !full || (!report.present.length && (report.sealed_lots || []).length) ? '' : el('p', {}, `${nb(report.present.length, 'item présent', 'items présents')}.`),
+    !full || (!report.present.length && (report.sealed_lots || []).length) ? '' : el('p', {}, `${nb(report.present.length, 'objet présent', 'objets présents')}.`),
     (report.participants || []).length > 1 ? el('p', {}, `👥 Vérif à plusieurs : ${report.participants.join(', ')}.`) : '',
     (report.sealed_lots || []).length ? el('p', {}, `🔒 Scellé intact, compté comme vérifié : ${report.sealed_lots.join(', ')}.`) : '',
     report.unsealed ? el('p', { style: 'color:var(--orange)' },
@@ -641,7 +641,7 @@ function showReport(report) {
       el('ul', {}, report.lots.map((row) => el('li', {}, '  '.repeat(row.depth || 0)
         + (row.sealed ? `🔒 ${row.name} : scellé intact`
           : row.verified ? (row.complete ? '✔ ' : '✘ ') + row.name + (row.complete ? ' : complet' : ' : incomplet')
-          : `↷ ${row.name} : non vérifié` + (row.restocked ? `, ${nb(row.restocked, 'item ajouté', 'items ajoutés')} (réassort)` : '')))))] : []),
+          : `↷ ${row.name} : non vérifié` + (row.restocked ? `, ${nb(row.restocked, 'objet ajouté', 'objets ajoutés')} (réassort)` : '')))))] : []),
     ...(report.requirements || []).map((row) => requirementLine(
       (row.lot_name ? row.lot_name + ' · ' : '') + reqName(row), row.present, row)),
     ...section('Périmés ou inutilisables encore dans le lot : à remplacer', report.expired),
@@ -682,7 +682,7 @@ $('#restock').addEventListener('click', async () => {
   if (restockModeActive()) { finishRestock(); return; } // « Faire le réassort » (restock-notes.js)
   if (inCascade()) { validateStep(true); return; }
   if (partialLots().length) { validate(true); return; }
-  if (!await confirmDialog('Réassort ?', 'Les items scannés sont ajoutés sans vérif complète. ' + restockNote(state.lot), 'Ajouter au lot')) return;
+  if (!await confirmDialog('Réassort ?', 'Les objets scannés sont ajoutés sans vérif complète. ' + restockNote(state.lot), 'Ajouter au lot')) return;
   if (isMulti()) validate(true); else addToLot();
 });
 // Menu ⋯ de la vérif : une icone par action
@@ -698,7 +698,7 @@ $('#menu').addEventListener('click', async (event) => {
   $('#menu').close();
   if (action === 'manual') {
     const code = await promptDialog({ title: 'Saisir un code à la main',
-      text: showIds() ? "Code de l'item, id du lot ou URL d'une étiquette." : "Code imprimé sur l'étiquette.", ok: 'Envoyer' });
+      text: showIds() ? "Code de l'objet, id du lot ou URL d'une étiquette." : "Code imprimé sur l'étiquette.", ok: 'Envoyer' });
     if (code && code.trim()) {
       const value = code.trim();
       // un identifiant de lot seul (sans URL) est accepte pour ouvrir un lot sans etiquette
@@ -771,7 +771,7 @@ document.addEventListener('keydown', (event) => {
 });
 
 $('#clear').addEventListener('click', async () => {
-  if (!state.scanned.length || !await confirmDialog('Vider la liste des items scannés ?', '', 'Vider', 'danger')) return;
+  if (!state.scanned.length || !await confirmDialog('Vider la liste des objets scannés ?', '', 'Vider', 'danger')) return;
   scannedAgain();
   state.scanned = [];
   save(); render();

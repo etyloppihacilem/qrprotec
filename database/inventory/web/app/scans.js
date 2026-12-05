@@ -94,7 +94,7 @@ async function scanItem(scan) {
   // la camera du telephone relit l'etiquette avant qu'on ait lu les taches)
   if (taskPopup && taskPopup.entry.iid === scan.id) {
     feedback.task();
-    toast('Cochez toutes les tâches pour valider cet item.');
+    toast('Cochez toutes les tâches pour valider cet objet.');
     return;
   }
   const existing = state.scanned.find((entry) => entry.kind === 'item' && entry.iid === scan.id);
@@ -168,7 +168,7 @@ function itemChanged(entry, fresh) {
   if (fresh.expired && !entry.expired) { entry.expired = true; feedback.bad(); }
   const known = new Set(((before && before.reports) || []).map((report) => report.id));
   if (fresh.reported && (fresh.reports || []).some((report) => !known.has(report.id))) {
-    alertReports('item:' + fresh.iid, `Item signalé : ${fresh.type_name}`, fresh.reports);
+    alertReports('item:' + fresh.iid, `Objet signalé : ${fresh.type_name}`, fresh.reports);
   } else if (state.scanned[state.scanned.length - 1] === entry) showItemInfo(entry);
   save();
   render();
@@ -181,7 +181,7 @@ async function addItem(entry, scan, loaded = !!entry.info || !!entry.error) {
   // item a taches deja connu (cache de vérif) : bip des taches plus bas, pas celui d'un item valide
   const tasksAhead = !scan.task && !entry.tasksDone && !!entry.info && (entry.info.tasks || []).length > 0;
   if (entry.expired || entry.error) feedback.bad(); else if ((!scan.task || entry.tasksDone) && !tasksAhead) feedback.good();
-  showInfo(entry.expired ? 'bad' : 'ok', entry.expired ? badLabel(entry.info) : 'Item scanné',
+  showInfo(entry.expired ? 'bad' : 'ok', entry.expired ? badLabel(entry.info) : 'Objet scanné',
     scan.peremption ? 'Péremption : ' + fmtDate(scan.peremption) : 'Non périssable');
   render();
   if (!loaded) {
@@ -201,7 +201,7 @@ async function addItem(entry, scan, loaded = !!entry.info || !!entry.error) {
     return;
   }
   const info = entry.info;
-  if (info && info.reported) alertReports('item:' + info.iid, `Item signalé : ${info.type_name}`, info.reports);
+  if (info && info.reported) alertReports('item:' + info.iid, `Objet signalé : ${info.type_name}`, info.reports);
   // premier scan sans vérif en cours d'un item range dans un lot : c'est la vérif de ce lot qui commence
   if (!state.lot && state.scanned.length === 1 && state.scanned[0] === entry && info && info.location
       && !info.in_stock && info.status === 'active') {
@@ -213,8 +213,8 @@ async function addItem(entry, scan, loaded = !!entry.info || !!entry.error) {
       entry.place = currentPlace();
       save();
       render();
-      showInfo('lot', `Vérif de ${levelLot().name}`, `Commencée par le scan d'un de ses items (${info.type_name}).`,
-        'Scannez les autres items du lot.', discardAdvice(entry));
+      showInfo('lot', `Vérif de ${levelLot().name}`, `Commencée par le scan d'un de ses objets (${info.type_name}).`,
+        'Scannez les autres objets du lot.', discardAdvice(entry));
       return;
     }
   }
@@ -230,7 +230,7 @@ async function addItem(entry, scan, loaded = !!entry.info || !!entry.error) {
   }
   if (where && !isUnder(where.id, levelId())) {
     entry.place = currentPlace();
-    showInfo(entry.expired ? 'bad' : 'ok', entry.expired ? badLabel(info) : 'Item scanné',
+    showInfo(entry.expired ? 'bad' : 'ok', entry.expired ? badLabel(info) : 'Objet scanné',
       `${info.type_name} est rangé dans ${where.name} : il est compté dans ${levelLot().name}, où vous l'avez trouvé, et y sera déplacé.`,
       discardAdvice(entry));
     save();
@@ -242,7 +242,7 @@ async function addItem(entry, scan, loaded = !!entry.info || !!entry.error) {
     if (index >= 0) state.scanned.splice(index, 1);
     feedback.warn();
     showInfo('warn', `Déjà vérifié – ${where.name}`,
-      `${info.type_name} : ${where.name} a été validé ${fmtOn(state.done[where.id].at)}, cet item n'est pas recompté.`,
+      `${info.type_name} : ${where.name} a été validé ${fmtOn(state.done[where.id].at)}, cet objet n'est pas recompté.`,
       `Scannez l'étiquette de ${where.name} pour le refaire.`);
     save();
     render();
@@ -289,7 +289,7 @@ function openReplace(entry) {
   if (info.unusable && !info.disabled) facts.push(el('p', {}, el('b', {}, 'Signalé inutilisable.')));
   if (info.peremption) facts.push(el('p', {}, el('b', {}, 'Péremption : '), fmtDate(info.peremption)));
   $('#replace-item-facts').replaceChildren(...facts);
-  showInfo('bad', label + ' – ' + info.type_name, 'Item à remplacer.');
+  showInfo('bad', label + ' – ' + info.type_name, 'Objet à remplacer.');
   const dialog = $('#replace-item');
   if (!dialog.open) dialog.showModal();
 }
@@ -301,7 +301,7 @@ function closeReplace(next) {
   if (dialog.open) dialog.close();
   if (!entry) return;
   if (!next) {
-    showInfo('warn', 'Item non validé : ' + entry.info.type_name, badLabel(entry.info) + ', à remplacer. Rescannez-le pour voir ses tâches.');
+    showInfo('warn', 'Objet non validé : ' + entry.info.type_name, badLabel(entry.info) + ', à remplacer. Rescannez-le pour voir ses tâches.');
     return;
   }
   entry.replaceSeen = true;
@@ -324,7 +324,7 @@ function showTasks(entry) {
   for (const box of boxes) box.addEventListener('change', update);
   $('#tasks-list').replaceChildren(...tasks.map((task, index) => el('li', {}, el('label', {}, boxes[index], ' ', task))));
   update();
-  showInfo('task', 'Tâches : ' + entry.info.type_name, `${nb(tasks.length, 'tâche')} à compléter pour valider cet item.`);
+  showInfo('task', 'Tâches : ' + entry.info.type_name, `${nb(tasks.length, 'tâche')} à compléter pour valider cet objet.`);
   if (!dialog.open) dialog.showModal();
 }
 
@@ -335,7 +335,7 @@ function finishTasks(done) {
   const dialog = $('#tasks');
   if (dialog.open) dialog.close();
   if (!done) {
-    showInfo('warn', 'Item non validé : ' + entry.info.type_name, 'Toutes ses tâches doivent être cochées. Rescannez-le pour les reprendre.');
+    showInfo('warn', 'Objet non validé : ' + entry.info.type_name, 'Toutes ses tâches doivent être cochées. Rescannez-le pour les reprendre.');
     return;
   }
   entry.tasksDone = true;
@@ -389,7 +389,7 @@ function discardAdvice(entry) {
   const inLot = row && [...(row.lot.items || []), ...(row.lot.missing_items || [])].some((item) => item.iid === entry.iid);
   if (row && !inLot) return '🗑 Ne le mettez pas dans le lot : jetez-le.';
   if (have >= need) return '🗑 Retirez-le du lot et jetez-le : le lot a son compte sans lui.';
-  return `🗑 À remplacer : jetez-le dès qu'un item non périmé le remplace (non ${pl(need, 'périmé')} : ${have}/${need}).`;
+  return `🗑 À remplacer : jetez-le dès qu'un objet non périmé le remplace (non ${pl(need, 'périmé')} : ${have}/${need}).`;
 }
 
 // Scan (item ou paquet) perime que la vérif retirera du lot, a jeter (planSession().discard)
@@ -404,13 +404,13 @@ function discardedEntry(plan) {
 function packRefusal(pack, scan) {
   const label = pack.open_label;
   if (scan.key) {
-    if (!label || label.scanned === false) return ['Ancienne étiquette de paquet ouvert', 'Elle ne vaut plus rien : scannez les items un par un.'];
-    if (!label.valid) return ['Étiquette de paquet ouvert plus valable', `${label.problem}. Scannez les items un par un.`];
+    if (!label || label.scanned === false) return ['Ancienne étiquette de paquet ouvert', 'Elle ne vaut plus rien : scannez les objets un par un.'];
+    if (!label.valid) return ['Étiquette de paquet ouvert plus valable', `${label.problem}. Scannez les objets un par un.`];
     return null;
   }
   if (!pack.opened) return null;
-  if (label && label.valid) return ['Paquet ouvert', "Scannez plutôt son étiquette de paquet ouvert (contenu déjà étiqueté), ou ses items un par un."];
-  return ['Paquet ouvert', 'Son étiquette ne compte plus : scannez ses items un par un.'];
+  if (label && label.valid) return ['Paquet ouvert', "Scannez plutôt son étiquette de paquet ouvert (contenu déjà étiqueté), ou ses objets un par un."];
+  return ['Paquet ouvert', 'Son étiquette ne compte plus : scannez ses objets un par un.'];
 }
 
 const packItems = (pack, scan) => (scan.key && pack.open_label ? pack.open_label.items || [] : pack.items);
@@ -579,7 +579,7 @@ async function joinVerif(scan) {
     state.current = covered.id;
     state.askPlace = false;
     feedback.info();
-    showInfo('ok', `${covered.name} fait partie de la vérif en cours`, 'Scannez ses items : ceux venus du stock y seront rangés.');
+    showInfo('ok', `${covered.name} fait partie de la vérif en cours`, 'Scannez ses objets : ceux venus du stock y seront rangés.');
     save();
     render();
     return true;
@@ -609,7 +609,7 @@ async function joinVerif(scan) {
   feedback.info();
   showInfo('ok', `${lot.name} ajouté à la vérif`,
     covered ? `${lot.name} faisait déjà partie de la vérif${keysUsed() ? ' : son étiquette clé est enregistrée' : ''}.`
-      : `Les items attendus de ${lot.name} s'ajoutent à la vérif en cours.`,
+      : `Les objets attendus de ${lot.name} s'ajoutent à la vérif en cours.`,
     scan.key && keysUsed() ? `🔑 Étiquette clé de ${lot.name} scannée`
       : keyOk() ? '' : `Scannez l'étiquette clé de ${lot.name} (ou d'un autre lot de la vérif) pour valider.`);
   save();
@@ -640,8 +640,8 @@ async function scanSeal(scan) {
   } else if (lot.seal_check === 'valid') {
     feedback.bad();
     showInfo('bad', `✘ Scellé intact mais ${onlyOutdated(lot) ? 'périmés' : 'items à remplacer'} – ${lot.name}`,
-      onlyOutdated(lot) ? `${nb(lot.expired_count, 'item périmé', 'items périmés')} : lot à ouvrir`
-        : `${nb(lot.expired_count, 'item')} à remplacer (${replaceReason(lot)}) : lot à ouvrir`, sealInfo);
+      onlyOutdated(lot) ? `${nb(lot.expired_count, 'objet périmé', 'objets périmés')} : lot à ouvrir`
+        : `${nb(lot.expired_count, 'objet')} à remplacer (${replaceReason(lot)}) : lot à ouvrir`, sealInfo);
   } else {
     feedback.bad();
     showInfo('bad', `✘ ${lot.seal_check === 'wrong' ? "Étiquette d'un ancien scellé" : 'Scellé brisé'} – ${lot.name}`,
@@ -771,7 +771,7 @@ function showOpening(result, fromUrl = false) {
         sealedLine ? el('p', { class: 'sub' }, sealedLine) : '')
       : el('div', { class: 'opening-box warn' },
         el('b', {}, '⚠ Une partie du contenu n\'était plus valide'),
-        el('p', {}, 'Vérifiez les dates avant d\'utiliser un item (en rouge ci-dessous).'),
+        el('p', {}, 'Vérifiez les dates avant d\'utiliser un objet (en rouge ci-dessous).'),
         sealedLine ? el('p', { class: 'sub' }, sealedLine) : ''),
     el('div', { class: 'opening-box tech' },
       el('b', {}, '🛠 Le TECH est au courant'),
@@ -805,7 +805,7 @@ function showOpening(result, fromUrl = false) {
       el('span', { class: 'date' }, group.expired ? `${group.expired} à remplacer`
         : group.first ? 'jusqu\'au ' + fmtDate(group.first) : '')))));
   }
-  if (!any) parts.push(el('p', { class: 'sub' }, 'Aucun item enregistré dans ce lot.'));
+  if (!any) parts.push(el('p', { class: 'sub' }, 'Aucun objet enregistré dans ce lot.'));
   $('#opening-body').replaceChildren(...parts);
   $('#opening-body').scrollTop = 0;
   $('#opening').hidden = false;
@@ -982,7 +982,7 @@ async function scanCount(scan) {
 async function openCounter(lot, rows) {
   const values = await counterDialog({
     title: rows.length > 1 ? `Combien dans ${lot.name} ?` : `Combien de ${rows[0].type_name} ?`,
-    text: rows.length > 1 ? 'Comptez chaque item, puis validez.' : `Dans ${lot.name}.`,
+    text: rows.length > 1 ? 'Comptez chaque objet, puis validez.' : `Dans ${lot.name}.`,
     rows: rows.map((row) => {
       const current = countOf(lot.id, row.type);
       const last = row.last_count;
@@ -1033,7 +1033,7 @@ async function openStockCount(types) {
     toast('Compte du stock impossible : ' + e.message, true);
     return;
   }
-  if (!rows.length) { feedback.bad(); showInfo('bad', 'Compte du stock', 'Item compté inconnu ou archivé.'); return; }
+  if (!rows.length) { feedback.bad(); showInfo('bad', 'Compte du stock', 'Objet compté inconnu ou archivé.'); return; }
   feedback.info();
   const values = await counterDialog({
     title: rows.length > 1 ? 'Combien en stock ?' : `Combien de ${rows[0].name} en stock ?`,
