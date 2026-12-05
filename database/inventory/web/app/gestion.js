@@ -511,7 +511,8 @@ function eventCard(row) {
   return el('div', { class: 'event-card ' + row.level },
     el('div', { class: 'event-date' }, row.late
       ? [el('span', { class: 'event-day' }, '!'), el('span', { class: 'event-month' }, 'retard')]
-      : [el('span', { class: 'event-day' }, date ? String(date.getDate()) : '?'),
+      : [row.date_label ? el('span', { class: 'event-date-label' }, row.date_label) : '',
+        el('span', { class: 'event-day' }, date ? String(date.getDate()) : '?'),
         el('span', { class: 'event-month' }, date ? MONTHS[date.getMonth()] : '')]),
     el('div', { class: 'event-content' }, body,
       m ? el('div', { class: 'event-actions' },
