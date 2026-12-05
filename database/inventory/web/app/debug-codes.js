@@ -8,7 +8,8 @@
 
 const DEBUG_TAPS = 5;
 const DEBUG_TAP_MS = 700;               // ecart maximal entre deux appuis
-const DEBUG_AUTO = [0, 1500, 3000];     // suite automatique : arretee, toutes les 1,5 s, toutes les 3 s
+const DEBUG_SPEEDS = [300, 500, 750, 1000, 1500, 3000]; // suite automatique : un code toutes les … ms
+const DEBUG_SPEED_KEY = 'qrprotec.debug-speed';
 const DEBUG_SEARCH_MAX = 150;           // resultats affiches d'une recherche
 const DEBUG_STATUS = { active: 'En place', ...ITEM_STATUS };
 const DEBUG_CHIPS = { public: 'Publique', key: 'Clé', seal: 'Scellé', sealopen: 'Ouverture' };
@@ -23,7 +24,8 @@ const debug = {
   tab: 'cards',       // onglet affiche : 'cards' (cartes, en premier), 'codes' (etiquettes des lots, items...) ou 'ux'
   open: new Set(),    // lots et groupes deplies (liste de leurs items)
   built: '',          // etat de la page deja dessine (le champ de recherche garde le focus aux autres render())
-  player: null,       // {title, entries, index, auto, barcode} : code affiche en grand
+  player: null,       // {title, entries, index, auto, barcode} : code affiche en grand (auto : 0 ou ms)
+  speed: 1500,        // vitesse de la suite automatique (ms), gardee d'une fois a l'autre
   timer: 0,
   wakeLock: null,
   qr: new Map(),      // images des QR deja calcules
@@ -31,7 +33,11 @@ const debug = {
 };
 let debugTaps = { count: 0, at: 0 };
 const DEBUG_TAB_KEY = 'qrprotec.debug-tab';
-try { if (['codes', 'ux'].includes(localStorage.getItem(DEBUG_TAB_KEY))) debug.tab = localStorage.getItem(DEBUG_TAB_KEY); } catch (e) { /* stockage bloque */ }
+try {
+  if (['codes', 'ux'].includes(localStorage.getItem(DEBUG_TAB_KEY))) debug.tab = localStorage.getItem(DEBUG_TAB_KEY);
+  const speed = Number(localStorage.getItem(DEBUG_SPEED_KEY));
+  if (DEBUG_SPEEDS.includes(speed)) debug.speed = speed;
+} catch (e) { /* stockage bloque */ }
 
 function debugTap() {
   if (!isAdmin()) return;
@@ -82,7 +88,15 @@ function debugIndex() {
   }
 }
 
-// ---- Codes a afficher : {code, kind, title, lines, barcode}
+// ---- Codes a afficher : {code, kind, title, lines, barcode, alerts}
+// alerts : mentions en couleur de ce qui est scanne ({level, text}, level bad = rouge, invalide ; warn = orange ;
+// off = gris, hors service), pour savoir pendant un test ce que la vérif doit en dire
+
+function debugItemAlerts(item) {
+  const alerts = [...(item.alerts || [])];
+  if (item.status !== 'active') alerts.unshift({ level: 'off', text: DEBUG_STATUS[item.status] || item.status });
+  return alerts;
+}
 
 function debugItemEntry(item) {
   const lot = debug.lots.get(item.lot);
@@ -93,18 +107,22 @@ function debugItemEntry(item) {
     barcode: item.style === 'barcode',
     kind: `${item.tasks ? 'Étiquette de tâches' : "Étiquette d'item"} · ${DEBUG_STYLES[item.style] || item.style}`,
     title: item.type_name,
-    lines: [item.short, item.peremption ? `Périme le ${fmtDate(item.peremption)}` : 'Sans péremption',
-      place + (item.disabled ? ' · désactivé' : '')],
+    lines: [item.short, item.peremption ? `Périme le ${fmtDate(item.peremption)}` : 'Sans péremption', place],
+    alerts: debugItemAlerts(item),
   };
 }
+
+// Mentions en couleur, en pastilles (lecteur, liste de la suite, lignes d'items de la page)
+const debugAlertChips = (alerts) => (alerts || []).map((alert) => el('span', { class: `debug-alert ${alert.level}`, title: alert.text }, alert.text));
+const debugAlertLevel = (alerts) => ['bad', 'warn', 'off'].find((level) => (alerts || []).some((alert) => alert.level === level)) || '';
 
 function debugLotEntry(lot, code) {
   return {
     code: code.code,
     kind: code.label,
     title: lot.name,
-    lines: [`${lot.type_name} · ${lot.id}`, lot.sealed ? 'Scellé' + (lot.seal_number ? ` n° ${lot.seal_number}` : '') : '',
-      lot.active ? '' : 'Lot désactivé'].filter(Boolean),
+    lines: [`${lot.type_name} · ${lot.id}`, lot.sealed ? 'Scellé' + (lot.seal_number ? ` n° ${lot.seal_number}` : '') : ''].filter(Boolean),
+    alerts: lot.active ? [] : [{ level: 'off', text: 'Lot désactivé' }],
   };
 }
 
@@ -115,6 +133,7 @@ function debugPackEntry(pack) {
     title: `${pack.type_name} ×${pack.count}`,
     lines: [pack.id, pack.peremption ? `Périme le ${fmtDate(pack.peremption)}` : 'Sans péremption',
       pack.opened ? 'Déjà ouvert' : 'Fermé'],
+    alerts: [pack.expired ? { level: 'bad', text: 'Périmé' } : null, pack.opened ? { level: 'off', text: 'Déjà ouvert' } : null].filter(Boolean),
   };
 }
 
@@ -142,14 +161,28 @@ function debugLotSequence(lot, deep) {
 
 // ---- Affichage en grand
 
-function debugQr(code) {
-  if (!debug.qr.has(code)) {
+// version = 0 : la plus petite qui contient le code ; sinon version imposee (plus de modules, meme contenu)
+function debugQr(code, version = 0) {
+  const key = `${version}|${code}`;
+  if (!debug.qr.has(key)) {
+    const qr = qrcode(version, 'M');
+    qr.addData(code);
+    qr.make();
+    debug.qr.set(key, qr.createDataURL(8, 32)); // marge blanche de 4 modules
+  }
+  return el('img', { class: 'debug-qr', src: debug.qr.get(key), alt: code });
+}
+
+// Version (taille en modules) du plus petit QR code qui contient ce code
+const debugQrVersions = new Map();
+function debugQrVersion(code) {
+  if (!debugQrVersions.has(code)) {
     const qr = qrcode(0, 'M');
     qr.addData(code);
     qr.make();
-    debug.qr.set(code, qr.createDataURL(8, 32)); // marge blanche de 4 modules
+    debugQrVersions.set(code, (qr.getModuleCount() - 17) / 4);
   }
-  return el('img', { class: 'debug-qr', src: debug.qr.get(code), alt: code });
+  return debugQrVersions.get(code);
 }
 
 // Code 128 (jeu B) de l'iid court, comme les etiquettes code-barres du poste (table de web/code128.js, chargee
@@ -172,7 +205,10 @@ function debugBarcode(text) {
 function playDebug(title, entries, code = '') {
   if (!entries.length) { toast('Rien à afficher.'); return; }
   const index = Math.max(0, entries.findIndex((entry) => entry.code === code));
-  debug.player = { title, entries, index, auto: 0, barcode: true };
+  // tous les QR codes d'une suite ont le meme nombre de modules (celui du plus long) : d'un code a l'autre, les
+  // carres gardent la meme taille a l'ecran, le telephone qui scanne n'a pas a refaire la mise au point
+  const version = Math.max(...entries.map((entry) => debugQrVersion(entry.code)));
+  debug.player = { title, entries, index, auto: 0, barcode: true, version };
   clearInterval(debug.timer);
   renderDebugPlayer();
   const dialog = $('#debug-player');
@@ -201,6 +237,15 @@ function debugAuto(delay) {
   renderDebugPlayer();
 }
 
+// Vitesse choisie : gardee pour la prochaine fois, et la suite (re)part a cette vitesse
+function debugSpeed(delay) {
+  debug.speed = delay;
+  try { localStorage.setItem(DEBUG_SPEED_KEY, String(delay)); } catch (e) { /* stockage bloque */ }
+  debugAuto(delay);
+}
+
+const debugSeconds = (delay) => `${String(delay / 1000).replace('.', ',')} s`;
+
 function debugPlayerClosed() {
   clearInterval(debug.timer);
   debug.player = null;
@@ -213,32 +258,43 @@ function renderDebugPlayer() {
   const entry = player.entries[player.index];
   const count = player.entries.length;
   const canBarcode = entry.barcode && !!window.Code128;
-  const autoNext = DEBUG_AUTO[(DEBUG_AUTO.indexOf(player.auto) + 1) % DEBUG_AUTO.length];
   const close = () => $('#debug-player').close();
+  const level = debugAlertLevel(entry.alerts);
+  // place fixe pour chaque partie (code, mentions, lignes d'info) : Précédent / Suivant ne bougent jamais,
+  // quel que soit le code affiche (QR court ou long, code-barres, nombre de lignes)
+  const lines = [...entry.lines, '', '', ''].slice(0, 3);
   $('#debug-player').replaceChildren(
     el('div', { class: 'debug-head' },
       el('div', {}, el('b', {}, player.title), count > 1 ? el('div', { class: 'hint' }, `${player.index + 1} / ${count}`) : ''),
       el('button', { type: 'button', 'aria-label': 'Fermer', onclick: close }, '✕')),
-    el('div', { class: 'debug-code', title: count > 1 ? 'Toucher pour passer au suivant' : '',
+    el('div', { class: `debug-code ${level}`, title: count > 1 ? 'Toucher pour passer au suivant' : '',
       onclick: count > 1 ? () => debugStep(1) : null },
-    canBarcode && player.barcode ? debugBarcode(entry.code) : debugQr(entry.code)),
+    canBarcode && player.barcode ? debugBarcode(entry.code) : debugQr(entry.code, player.version)),
+    el('div', { class: 'debug-alerts', role: 'status' }, ...debugAlertChips(entry.alerts)),
     el('div', { class: 'debug-info' },
       el('div', { class: 'hint' }, entry.kind),
       el('b', {}, entry.title),
-      ...entry.lines.map((line) => el('div', {}, line)),
-      el('code', { class: 'break' }, entry.code)),
+      ...lines.map((line) => el('div', {}, line || '\u00a0')),
+      el('code', {}, entry.code)),
     count > 1 ? el('div', { class: 'debug-nav' },
       el('button', { type: 'button', disabled: player.index === 0 ? '' : null, onclick: () => debugStep(-1) }, '◀ Précédent'),
-      el('button', { type: 'button', class: player.auto ? 'active' : '', onclick: () => debugAuto(autoNext) },
-        player.auto ? `Auto ${player.auto / 1000} s` : 'Auto'),
+      el('button', { type: 'button', class: player.auto ? 'active' : '', onclick: () => debugAuto(player.auto ? 0 : debug.speed) },
+        player.auto ? '■ Stop' : '▶ Auto'),
       el('button', { type: 'button', class: 'primary', disabled: player.index === count - 1 ? '' : null,
         onclick: () => debugStep(1) }, 'Suivant ▶')) : '',
-    canBarcode ? el('button', { type: 'button', class: 'text-link', onclick: () => { player.barcode = !player.barcode; renderDebugPlayer(); } },
-      player.barcode ? 'Afficher en QR code' : 'Afficher le code-barres') : '',
+    count > 1 ? el('div', { class: 'debug-speeds', role: 'group', 'aria-label': 'Vitesse de la suite automatique' },
+      el('span', { class: 'hint' }, 'Auto :'),
+      ...DEBUG_SPEEDS.map((delay) => el('button', { type: 'button',
+        class: (player.auto ? player.auto === delay : debug.speed === delay) ? 'active' : '',
+        'aria-pressed': String(player.auto === delay), onclick: () => debugSpeed(delay) }, debugSeconds(delay)))) : '',
+    count > 1 || canBarcode ? el('button', { type: 'button', class: 'text-link', style: canBarcode ? '' : 'visibility: hidden',
+      onclick: () => { player.barcode = !player.barcode; renderDebugPlayer(); } },
+    player.barcode ? 'Afficher en QR code' : 'Afficher le code-barres') : '', // place gardee : la liste ne bouge pas
     count > 1 ? el('ol', { class: 'debug-seq' }, ...player.entries.map((row, index) => el('li', {
       class: index === player.index ? 'active' : '',
       onclick: () => { player.index = index; renderDebugPlayer(); },
-    }, el('span', {}, row.title), el('span', { class: 'hint' }, ` ${row.kind.split(' · ')[0]} · ${row.lines[0] || ''}`)))) : '');
+    }, el('span', {}, row.title), el('span', { class: 'hint' }, ` ${row.kind.split(' · ')[0]} · ${row.lines[0] || ''}`),
+    ...debugAlertChips(row.alerts)))) : '');
   // seule la liste du bas defile jusqu'au code en cours : le code affiche en haut reste en place
   const list = $('#debug-player .debug-seq');
   const active = list && list.querySelector('li.active');
@@ -264,8 +320,8 @@ const debugMatch = (needle, ...fields) => fields.some((field) => field && String
 function debugItemRow(item, title, entries) {
   return el('button', { type: 'button', class: 'debug-item', onclick: () => playDebug(title, entries(), item.code) },
     el('span', {}, item.type_name),
-    el('span', { class: 'hint' }, ` ${item.short}${item.peremption ? ' · ' + fmtDate(item.peremption) : ''}`
-      + (item.status !== 'active' ? ' · ' + (DEBUG_STATUS[item.status] || item.status) : '')));
+    el('span', { class: 'hint' }, ` ${item.short}${item.peremption ? ' · ' + fmtDate(item.peremption) : ''}`),
+    ...debugAlertChips(debugItemAlerts(item)));
 }
 
 function debugToggle(key) {

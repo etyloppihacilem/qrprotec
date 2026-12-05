@@ -1034,15 +1034,32 @@ button.debug-item { text-align: left; background: var(--panel); border-radius: 0
 #debug-player > * { flex: none; }
 #debug-player[open] { display: flex; }
 .debug-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-.debug-code { background: #fff; display: flex; justify-content: center; cursor: pointer; }
 .debug-qr { width: min(92vw, 52dvh, 520px); aspect-ratio: 1; image-rendering: pixelated; display: block; }  /* taille connue avant le chargement de l'image : la liste ne bouge pas */
-.debug-barcode { width: min(92vw, 640px); padding: 6vh 0; }
+/* Lecteur : chaque partie a une hauteur fixe (cadre du code = celle du QR, code-barres centre dedans ; une ligne de
+   mentions ; 5 lignes d'info + 2 pour le code) : Précédent / Suivant restent au meme endroit d'un code a l'autre */
+#debug-player .debug-code { background: #fff; display: flex; justify-content: center; align-items: center; cursor: pointer;
+  height: min(92vw, 52dvh, 520px); box-sizing: content-box; border: 6px solid transparent; border-radius: 8px; }
+#debug-player .debug-code.bad { border-color: var(--red); }
+#debug-player .debug-code.warn { border-color: var(--orange); }
+#debug-player .debug-code.off { border-color: #8a8f94; }
+.debug-barcode { width: min(92vw, 640px); }
 .debug-barcode svg { display: block; width: 100%; height: 18dvh; fill: #000; }
+.debug-alerts { display: flex; justify-content: center; gap: 6px; height: 1.9rem; overflow: hidden; flex-wrap: nowrap; }
+.debug-alert { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .85rem; font-weight: 700; white-space: nowrap;
+  color: #fff; background: #8a8f94; line-height: 1.5; }
+.debug-alert.bad { background: var(--red); }
+.debug-alert.warn { background: var(--orange); }
+#debug-player .debug-alerts .debug-alert { font-size: 1rem; padding: 3px 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.debug-seq .debug-alert, .debug-item .debug-alert { font-size: .72rem; padding: 0 6px; margin-left: 6px; vertical-align: 1px; }
 .debug-info { text-align: center; }
-.debug-info code { display: block; font-size: .78rem; color: var(--muted); margin-top: 4px; }
+.debug-info > * { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.35; height: 1.35em; }
+.debug-info code { font-size: .78rem; color: var(--muted); margin-top: 4px; white-space: normal; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; height: 2.7em; }
 .debug-nav { display: flex; gap: 8px; }
-.debug-nav button { flex: 1; }
-.debug-nav button.active { background: var(--blue); color: #fff; }
+.debug-nav button { flex: 1; white-space: nowrap; padding-left: 6px; padding-right: 6px; }
+.debug-nav button.active, .debug-speeds button.active { background: var(--blue); color: #fff; }
+.debug-speeds { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center; }
+.debug-speeds button { padding: 4px 10px; font-size: .85rem; }
 #debug-player > .debug-seq { flex: 1 1 0; min-height: 5em; overflow-y: auto; position: relative; margin: 0; padding: 0 0 0 2.2em;
   font-size: .85rem; border-top: 1px solid var(--line); }
 .debug-seq li { padding: 4px 0; cursor: pointer; }
