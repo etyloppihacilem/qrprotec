@@ -297,14 +297,16 @@ class SettingsWindow final : public AppWindow {
       const char *const levels[] = { "Aucun : la pile ne sert qu'aux vérifs et à ses boutons",
                                      "Repères : ce qui est dans la pile est marqué ● dans les fenêtres",
                                      "Repères et filtre « Pile » des listes",
-                                     "Repères, filtre et dernier scan choisi dans la fenêtre de travail" };
+                                     "Repères, filtre et dernier scan ouvert (ligne choisie, fiche d'un paquet)" };
       ImGui::SetNextItemWidth(380.0f);
       ImGui::Combo("Lien avec les fenêtres", &settings.scan_stack_level, levels, IM_ARRAYSIZE(levels));
       help_marker("Repères : items, types, lots, paquets, signalements, opérations... de la pile marqués ● (avec leur "
                   "nombre) dans toutes les fenêtres ouvertes, sans rien cacher.\nFiltre : pastille « Pile » dans la "
                   "barre de filtres des listes, pour ne garder que ce qui touche la pile.\nDernier scan : la ligne "
                   "du dernier item ou paquet scanné est choisie et affichée dans la fenêtre de travail (la dernière "
-                  "cliquée), sauf pendant une saisie ou une vérif.");
+                  "cliquée), sauf pendant une saisie ou une vérif ; un paquet fermé scanné ouvre sa fiche (gestion). "
+                  "Aux autres niveaux, « Ouvrir... » sur sa ligne de la pile l'ouvre.\nRéglable aussi en haut de la "
+                  "pile de scans (« Après un scan »).");
       ImGui::BeginDisabled(settings.scan_stack_level < 2);
       ImGui::Checkbox("Filtre « Pile » automatique", &settings.scan_stack_auto_filter);
       ImGui::EndDisabled();

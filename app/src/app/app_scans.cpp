@@ -140,8 +140,9 @@ void App::handle_scan(const std::string &code, ScanSource source) {
       entry.place      = verif_place();
       const int id     = entry.id;
       resolve_pack(id);
-      // le responsable peut ouvrir le paquet directement depuis sa fiche
-      if (privileged())
+      // le responsable peut ouvrir le paquet directement depuis sa fiche : elle s'ouvre seule au niveau « dernier
+      // scan ouvert » de la pile (hors vérif), sinon le bouton « Fiche du paquet » de la pile l'ouvre
+      if (privileged() && settings.scan_stack_level >= 3 && !verif.active)
         show_pack(scan.id, scan.key);
       return;
     }

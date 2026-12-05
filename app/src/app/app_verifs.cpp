@@ -95,6 +95,60 @@ void App::pack_opened(const std::string &pack_id) {
       resolve_pack(entry.id);
 }
 
+// Paquets ouverts un par un sur le serveur (comme « Ouvrir le paquet » de sa fiche), puis un seul apercu avec les
+// etiquettes de tous leurs items, numerotees par paquet. Un paquet refuse est signale, les autres restent ouverts.
+void App::open_packs(const std::vector< std::string > &pack_ids) {
+  if (pack_ids.empty() || opening_packs_)
+    return;
+  struct Batch {
+    std::size_t                left = 0;
+    std::vector< Parameters >  labels;
+    std::vector< std::string > opened;
+    std::vector< std::string > errors;
+  };
+  const auto batch = std::make_shared< Batch >();
+  batch->left      = pack_ids.size();
+  opening_packs_   = true;
+  Json body;
+  body["user"] = user_ref();
+  for (const std::string &id : pack_ids)
+    api.post("/api/packs/" + url_encode(id) + "/open/", body, [this, batch, id](const ApiResult &result) {
+      if (!result.ok) {
+        batch->errors.push_back(id + " : " + result.error);
+      } else {
+        const Json &items = result.data["items"];
+        const int   count = static_cast< int >(items.size());
+        for (int index = 0; index < count; ++index)
+          batch->labels.push_back(item_parameters(items[index], index + 1, count));
+        batch->opened.push_back(id);
+        pack_opened(id);
+      }
+      if (--batch->left > 0)
+        return;
+      opening_packs_ = false;
+      if (!batch->errors.empty()) {
+        std::string message = "Paquets non ouverts :";
+        for (const std::string &error : batch->errors)
+          message += "\n" + error;
+        notify(message, true);
+      }
+      if (batch->opened.empty())
+        return;
+      const std::vector< std::string > opened = batch->opened;
+      if (!preview_labels(TemplateCategory::Item, batch->labels, nb(opened.size(), "paquet ouvert")))
+        return;
+      // etiquettes parties a l'imprimante : chaque paquet peut ensuite etre pre-etiquete
+      preview.on_print = [this, opened]() {
+        for (const std::string &pack : opened)
+          api.post("/api/packs/" + url_encode(pack) + "/printed/", Json::object(), [this](const ApiResult &done) {
+            if (!done.ok)
+              notify(done.error, true);
+            ++catalog.packs_version;
+          });
+      };
+    });
+}
+
 // La connexion n'est demandee qu'a la validation de la verif (submit_verif).
 void App::start_verif(const std::string &lot_id, const std::string &key, bool label) {
   {
