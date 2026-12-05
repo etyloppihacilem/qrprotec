@@ -498,8 +498,11 @@ téléphone > **Départ** (grande tuile de la deuxième ligne) ; poste, **Dépar
 les départs en cours, en direct : **tout le parcours se fait à plusieurs en même temps**, chacun voit tout
 de suite ce que les autres prennent, vérifient ou notent.
 
-- **Créer un départ** : tout le monde, secouristes compris. Le départ commence tout de suite, à l'étape
-  du matériel.
+- **Créer un départ** : tout le monde, secouristes compris. Pas de formulaire : le départ est créé tout de
+  suite sous le nom « Départ du <date> » (à changer par « Modifier » si besoin), avec vous dedans, et commence
+  à l'étape du matériel. Il s'affiche avec la mention « maintenant » et la liste des secouristes ; le départ
+  dont vous faites partie est mis en avant, tout en haut de la liste. Chefs, gestion et admins ont aussi
+  **🚨 Départ urgent**, seulement en déclenchement urgent.
 - **Prévoir un départ** (chef, gestion, admin) : une **date**, les **secouristes** qui en font partie (ils
   voient « Vous faites partie de ce départ ») et le **matériel prévu**, le plus souvent par type (« 1 B+,
   1 lot C, 2 talkies ») plutôt que des lots précis. Les départs prévus apparaissent aussi dans « À venir »

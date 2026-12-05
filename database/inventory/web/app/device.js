@@ -308,7 +308,7 @@ function renderDeviceSettings() {
   box.hidden = !user || !user.device;
   if (box.hidden) return;
   const rows = state.deviceSessions;
-  const parts = [el('h3', {}, 'Appareils connectés'), el('p', { class: 'hint' }, deviceEndText(user)
+  const parts = [el('h3', {}, 'Où vous êtes connecté'), el('p', { class: 'hint' }, 'Les téléphones, tablettes et ordinateurs connectés à votre compte. Un appareil perdu ou prêté : déconnectez-le ici. ' + deviceEndText(user)
     + (isAdmin() ? ' L\'outil de debug redemande votre code ou votre passkey toutes les 12 h.' : ''))];
   if (rows == null) parts.push(el('p', { class: 'hint' }, 'Chargement…'));
   else {

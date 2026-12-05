@@ -164,9 +164,9 @@ function renderScanSettings() {
   if (!box) return;
   const input = el('input', { type: 'checkbox', checked: scanBubbleOn() ? '' : null, onchange: () => saveScanBubble(input) });
   box.replaceChildren(el('h3', {}, 'Écran de scan'),
-    el('label', { class: 'check' }, input, 'Bulle de scan'),
-    el('p', { class: 'hint' }, 'Cochée : le bouton ↘ de l\'écran de scan réduit la caméra dans une petite fenêtre en '
-      + 'bas de l\'écran, la liste prend toute la place. Décochée : la caméra reste en haut de l\'écran.'
+    el('label', { class: 'check' }, input, 'Réduire la caméra pendant le scan'),
+    el('p', { class: 'hint' }, 'Cochée : le bouton ↘ met la caméra dans une petite fenêtre en bas, la liste prend toute la place. '
+      + 'Décochée : la caméra reste en haut.'
       + (state.user ? '' : ' Connectez-vous pour l\'enregistrer sur votre compte.')));
 }
 
@@ -182,7 +182,7 @@ async function saveScanBubble(input) {
     await setWebPrefs({ scan_bubble: value });
     rememberScanBubble();
     syncScanBubble();
-    toast(value ? 'Bulle de scan activée.' : 'Bulle de scan désactivée.');
+    toast(value ? 'Caméra réduite pendant le scan.' : 'Caméra en haut pendant le scan.');
   } catch (e) {
     feedback.bad();
     input.checked = !value;
@@ -202,10 +202,10 @@ function renderPinSettings() {
   const parts = [el('h3', {}, 'Code PIN')];
   const atLogin = !!user.pin_at_login;
   parts.push(el('p', { class: 'hint' }, !hasPin
-    ? 'Pas de code PIN : la carte suffit pour vous connecter. Un code vous permet de vous connecter sans carte '
-      + '(Nom + PIN), et peut être demandé après la carte.'
-    : atLogin ? 'Votre code PIN est demandé après la carte, et permet de vous connecter sans carte (Nom + PIN).'
-      : 'Votre code PIN sert seulement à vous connecter sans carte (Nom + PIN) : la carte suffit.'));
+    ? 'Pas de code PIN : votre carte de connexion suffit. Avec un code, vous pourrez aussi vous connecter sans '
+      + 'carte, avec votre nom et ce code.'
+    : atLogin ? 'Votre code est demandé après la carte. Il permet aussi de vous connecter sans carte, avec votre nom.'
+      : 'Votre code sert seulement à vous connecter sans carte, avec votre nom. Avec la carte, il n\'est pas demandé.'));
   // « Demander a chaque connexion » : changee tout de suite avec un PIN, envoyee avec le PIN choisi sinon (cochee
   // par defaut quand le code est obligatoire), imposee pour un admin
   const askInput = el('input', { type: 'checkbox', id: 'settings-pin-at-login' });
@@ -290,7 +290,7 @@ function renderVerifSettings() {
   };
   box.replaceChildren(el('h3', {}, 'Vérif'),
     check('Explication de la vérif', !webPref('verif_help_hidden'),
-      'Rappel en 3 points au début de chaque vérif.',
+      'Les 3 pages d\'explication (son, scanner, à plusieurs) au début d\'une vérif.',
       (on) => setWebPrefs({ verif_help_hidden: !on })));
 }
 

@@ -1101,6 +1101,7 @@ dialog#verif-help.slides[open] { display: flex; }
 #home-depart .depart-new { width: 100%; margin: 6px 0; padding: 14px; font-size: 1.05rem; }
 #home-depart .depart-banner { cursor: pointer; margin: 6px 0; }
 #home-depart .depart-mine { color: var(--navy); font-weight: 600; }
+#home-depart li.depart-card.mine { border-color: var(--navy); box-shadow: 0 0 0 2px var(--navy) inset; background: #eef3fa; }
 #home-depart .depart-late { color: var(--red); font-weight: 600; white-space: normal; }
 #home-depart li.depart-card.late { box-shadow: inset 4px 0 0 var(--red); }
 #home-depart .depart-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

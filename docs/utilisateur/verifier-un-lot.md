@@ -104,7 +104,7 @@ tape toujours `@`, `#` ou `{`.
 **Quitter cette vérif** (menu **⋯**) abandonne la vérif sans rien enregistrer et revient à l'accueil.
 Les réglages ⚙ et la déconnexion sont sur l'accueil (ou touchez votre prénom en haut).
 
-La caméra occupe le tiers haut de l'écran. Avec **Bulle de scan** cochée dans les réglages ⚙ (décochée
+La caméra occupe le tiers haut de l'écran. Avec **Réduire la caméra pendant le scan** cochée dans les réglages ⚙ (décochée
 par défaut), le bouton **↘** la réduit en vignette dans un coin, comme pendant un appel vidéo : la liste
 prend tout l'écran et le scan continue. Touchez la vignette pour la remettre en haut.
 

@@ -158,6 +158,15 @@ class DepartTests(ApiTestCase):
         self.assertIn('1 périmé', shopping[0]['reasons'])
         self.assertEqual([verif['id'] for verif in rows[red.id]['verifs']], [red.id])  # le rouge garde sa vérif
 
+    def test_quick_depart_named_and_mine_first(self) -> None:
+        """« Créer un départ » sans rien : « Départ du <date> », le créateur dedans, son départ en tête de liste."""
+        other = self.new_depart(self.other)
+        mine = self.new_depart(self.user)
+        self.assertEqual(mine['name'], 'Départ du ' + self.today.strftime('%d/%m'))
+        self.assertTrue(mine['member'])
+        self.assertEqual(self.as_(self.user, '/api/departs/list/')[1]['departs'][0]['id'], mine['id'])
+        self.assertEqual(self.as_(self.other, '/api/departs/list/')[1]['departs'][0]['id'], other['id'])
+
     def test_planned_by_chief(self) -> None:
         code, body = self.as_(self.user, '/api/departs/', {'planned': True, 'date': self.today.isoformat()})
         self.assertEqual(code, 403, body)  # seuls les chefs prevoient
