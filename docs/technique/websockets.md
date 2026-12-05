@@ -178,9 +178,9 @@ Chaque connexion a son thread, et le faucheur le sien. Les règles suivies parto
 Le premier message doit être `hello`, sinon la connexion est fermée. Il porte au choix :
 
 - `id`, `pid`, `token` : reprise d'un participant existant (rechargement, reconnexion) ;
-- `join` : id d'une vérif à rejoindre (bouton « Rejoindre » du suivi, ou bandeau « X vérifie aussi ce
-  lot ») ;
-- `solo: true` : nouvelle vérif qui ne doit pas être fusionnée (après « Quitter ») ;
+- `join` : id d'une vérif à rejoindre (bouton « Rejoindre » du suivi) ;
+- `solo: true` : nouvelle vérif qui ne doit pas être fusionnée (après « Quitter » la vérif commune) ; la
+  session se fusionne de nouveau dès qu'elle passe à un autre lot global ;
 - l'identité : `user` (badge `{matricule, key}`, ou `{session}` après une connexion par nom et PIN) ou
   `name` (nom déclaré, 30 caractères au plus).
 
@@ -267,7 +267,7 @@ Le message `team` :
 | `keyed` | lots dont **le serveur** a la clé : celui qui a rejoint sait qu'il n'a pas à scanner l'étiquette clé. Les clés elles-mêmes ne sortent jamais. |
 | `labeled` | lots dont une étiquette a été scannée par quelqu'un de la vérif. |
 | `entries` | scans **des autres** participants, chacun avec `who`. |
-| `nearby` | autres vérifs en cours du même lot global (`{id, who, lot}`), qu'on peut rejoindre. |
+| `nearby` | autres vérifs en cours du même lot global restées à part (`{id, who, lot}`, « Quitter » ou trop de participants), citées sans bouton : la vérif d'un lot déjà en cours se rejoint d'office par la fusion. Une vérif abandonnée sans rien dedans n'y est pas. |
 | `done` | cascade : `session.steps`, lots déjà validés. |
 
 ## Partager les scans entre participants

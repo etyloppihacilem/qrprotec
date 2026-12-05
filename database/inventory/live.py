@@ -435,12 +435,15 @@ class LiveHub:
         return sorted(rows, key=lambda row: row['lots'])
 
     def _nearby(self, session: LiveSession) -> list[Any]:
-        """Autres verifs en cours sur le meme lot global : on peut les rejoindre depuis le scanner."""
+        """Autres verifs en cours sur le meme lot global, pas fusionnees (quelqu'un a quitte la verif commune pour
+        continuer seul, ou trop de participants) : affichees au scanner, sans bouton pour les rejoindre, la verif d'un
+        lot deja en cours se rejoint d'office (_merge). Une verif abandonnee sans rien dedans n'est pas citee."""
         state = session.state
         if not state or session.done:
             return []
         return [{'id': other.id, 'who': other.who, 'lot': other.state['lot']} for other in self.sessions.values()
-                if other is not session and not other.done and other.state and other.state['root'] == state['root']]
+                if other is not session and not other.done and other.state and other.state['root'] == state['root']
+                and not self._abandoned(other)]
 
     def _team(self, session: LiveSession, me: Participant) -> dict[str, Any]:
         return {
@@ -846,7 +849,12 @@ class LiveHub:
                         session, participant = self._restart(participant, websocket)
                         self._changed(previous)
                     with self.lock:
+                        before = (session.state or {}).get('root')
                         participant.state = clean_state(message)
+                        # « Quitter » la verif commune ne vaut que pour ce lot : la verif d'un autre lot global se
+                        # fusionne de nouveau (rejointe d'office si elle est deja en cours)
+                        if session.solo and before and participant.state and participant.state.get('root') != before:
+                            session.solo = False
                         participant.entries = clean_entries(message.get('entries'))
                         for lot_id, key in clean_keys(message.get('keys')):
                             if key or lot_id not in session.lots:

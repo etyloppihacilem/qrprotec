@@ -739,7 +739,7 @@ async function quitVerif() {
   const count = state.scanned.length;
   if (count && !await confirmDialog('Quitter cette vérif ?', `${nb(count, 'scan')} ${pl(count, 'ne sera pas enregistré', 'ne seront pas enregistrés')}.`, 'Quitter', 'danger')) return;
   state.waitingTeam = false;
-  if (live.inTeam()) live.leave();
+  if (live.inTeam()) live.leave(false);
   state.scanned = [];
   forgetLot();
   // vérif lancee depuis un depart : retour au depart
