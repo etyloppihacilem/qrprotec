@@ -19,6 +19,7 @@ pour leur creer a la demande un QR code de connexion temporaire (views.debug_tem
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 from django.db.models import Q
@@ -27,7 +28,7 @@ from django.utils import timezone
 from . import serializers as ser
 from . import services
 from .idendity import short_names
-from .models import Items, LabelStyle, Lots, Role, SealedPacks, Secouristes, lot_code, pack_code
+from .models import MAINTENANCE, Items, LabelStyle, Lots, Role, SealedPacks, Secouristes, lot_code, pack_code
 from .models import item_code as printed_iid
 
 
@@ -40,7 +41,38 @@ def item_code(item: Items) -> str:
     return ser.public_url('task' if item_type.tasks else 'item', id=short)
 
 
-def item_row(item: Items) -> dict[str, Any]:
+SOON_DAYS = 30  # peremption proche : mention orange
+
+
+def item_alerts(item: Items, today: date) -> list[dict[str, str]]:
+    """Mentions en couleur du lecteur de debug, pour savoir ce que l'on scanne pendant un test : `bad` (rouge) =
+    invalide, a remplacer (Items.needs_replacement) ; `warn` (orange) = a surveiller. Le statut (sorti, disparu...)
+    est ajoute par le front.
+    Jamais qui a desactive ou signale (pas de matricule dans le catalogue)."""
+    alerts: list[dict[str, str]] = []
+    item_type = item.pack.item_type
+    peremption = item.pack.peremption
+    if peremption is not None and peremption < today:
+        alerts.append({'level': 'bad', 'text': 'Périmé'})
+    elif peremption is not None and (peremption - today).days <= SOON_DAYS:
+        days = (peremption - today).days
+        alerts.append({'level': 'warn', 'text': "Périme aujourd'hui" if days == 0 else
+                       f"Périme dans {days} jour{'s' if days > 1 else ''}"})
+    if item.disabled:
+        alerts.append({'level': 'bad', 'text': 'Désactivé' + (f' : {item.disabled_reason}' if item.disabled_reason else '')})
+    if item.unusable:
+        alerts.append({'level': 'bad', 'text': 'Signalé inutilisable'})
+    elif item.reported:
+        alerts.append({'level': 'warn', 'text': 'Signalé'})
+    for kind, fields in MAINTENANCE.items():
+        if item.maintenance_late(kind, today):
+            usable = getattr(item_type, fields['usable'])
+            alerts.append({'level': 'warn' if usable else 'bad',
+                           'text': fields['late'].capitalize() + ('' if usable else ' (inutilisable)')})
+    return alerts
+
+
+def item_row(item: Items, today: date | None = None) -> dict[str, Any]:
     item_type = item.pack.item_type
     return {
         'iid': item.iid,
@@ -55,6 +87,7 @@ def item_row(item: Items) -> dict[str, Any]:
         'style': item_type.label_style,
         'tasks': bool(item_type.tasks),
         'code': item_code(item),
+        'alerts': item_alerts(item, today or timezone.localdate()),
     }
 
 
@@ -135,15 +168,17 @@ def lot_row(lot: Lots, depth: int) -> dict[str, Any]:
 def catalog() -> dict[str, Any]:
     items = list(Items.objects.select_related('pack__item_type')
                  .order_by('pack__item_type__name', 'pack__peremption', 'iid'))
+    today = timezone.localdate()
     return {
         'lots': [lot_row(lot, depth) for lot, depth in lot_tree()],
-        'items': [item_row(item) for item in items],
+        'items': [item_row(item, today) for item in items],
         'packs': [{
             'id': pack.id,
             'type_name': pack.item_type.name,
             'peremption': ser._date(pack.peremption),
             'count': pack.count,
             'opened': pack.opened is not None,
+            'expired': pack.peremption is not None and pack.peremption < today,
             'code': ser.public_url('pack', id=pack_code(pack.id)),
         } for pack in SealedPacks.objects.select_related('item_type').order_by('opened', '-created')],
         'users': rescuers(),

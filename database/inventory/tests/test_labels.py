@@ -52,6 +52,22 @@ class DebugCodesTests(ApiTestCase):
             self.assertNotIn(user.matricule, text)
         self.assertNotIn('badge?', json.dumps(body['users']))
 
+    def test_item_alerts(self) -> None:
+        """Mentions en couleur du lecteur : perime et desactive en rouge, peremption proche et signalement en orange."""
+        from inventory import debug_codes
+        expired, soon, fine = (self.create(self.compresses, self.today + timedelta(days=days), 1)[0] for days in (-1, 10, 90))
+
+        def texts(item: Items) -> list[tuple[str, str]]:
+            return [(alert['level'], alert['text']) for alert in debug_codes.item_alerts(item, self.today)]
+
+        self.assertEqual(texts(expired), [('bad', 'Périmé')])
+        self.assertEqual(texts(soon), [('warn', 'Périme dans 10 jours')])
+        self.assertEqual(texts(fine), [])
+        fine.disabled, fine.disabled_reason, fine.reported = True, 'rappel produit', True
+        self.assertEqual(texts(fine), [('bad', 'Désactivé : rappel produit'), ('warn', 'Signalé')])
+        fine.unusable = True
+        self.assertEqual(texts(fine)[1], ('bad', 'Signalé inutilisable'))
+
 
 class LabelErrorTests(TestCase):
     """Message « Scannez l'étiquette … » : le nom du lot et de ses sous-lots, jamais « lot ou sous-lot »."""
