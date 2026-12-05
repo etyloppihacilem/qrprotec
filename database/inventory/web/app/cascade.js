@@ -501,6 +501,12 @@ function stateWhen(lot, status) {
   if (lot.verif_required && status.kind === 'bad' && status.label.includes('Vérif nécessaire')) {
     return line(lot.verif_required_at, lot.verif_required_by, 'Demandée ');
   }
+  // lot rouge a cause d'un signalement (objet inutilisable, ou le lot lui-meme) : quand et par qui il a ete signale,
+  // pas la derniere vérif (on croirait que c'est celui qui a verifie qui a rendu le lot incomplet)
+  if (status.kind === 'bad' && (lot.unusable || /signalé/.test(status.label))) {
+    const report = latestReport(lot);
+    if (report) return line(report.created, report.by, 'Signalé ');
+  }
   if (lot.is_sealed) return line(lot.sealed, lot.sealed_by);
   if (lot.verif_recommended && status.kind === 'warn') {
     if (lot.restocked_count) return line(lot.restocked, lot.restocked_by, detailed() ? `${nb(lot.restocked_count, 'item')} · ` : '');
@@ -511,7 +517,15 @@ function stateWhen(lot, status) {
   return line(lot.last_verif, lot.last_verif_by);
 }
 
-// Cadre d'etat d'un lot (fiche, onglet Lot de la vérif) : la bulle, l'etat (detaille en gestion/admin, en un mot
+// Signalement ouvert le plus recent d'un lot, de ses sous-lots ou de leurs items (inutilisables d'abord)
+function latestReport(lot) {
+  const reports = [lot, ...(lot.descendants || [])].flatMap((sub) => [...(sub.reports || []),
+    ...(sub.items || []).flatMap((item) => item.reports || [])]).filter((report) => report.created);
+  const pool = reports.some((report) => !report.usable) ? reports.filter((report) => !report.usable) : reports;
+  return pool.sort((a, b) => (a.created < b.created ? 1 : -1))[0] || null;
+}
+
+// Cadre d'etat d'un lot (fiche) : la bulle, l'etat (detaille en gestion/admin, en un mot
 // sinon) et en sous-titre de quand il date
 function stateCard(lot, status = lotHeadStatus(lot)) {
   const label = detailed() ? status.label : shortStatus(lot, status).word;

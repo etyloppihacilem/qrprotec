@@ -298,12 +298,13 @@ function renderHomePage() {
 // sans retrait ni depli, le lot parent ecrit en dessous. pick (page « Départ ») : { lead(lot), click(lot),
 // note(lot), cls(lot) } case devant le lot, toucher la ligne, ligne d'explication et classe en plus.
 // etat d'un lot dans son cadre (« État des lots ») : un seul mot. Incomplet a cause d'items a remplacer : « Périmés »
-// ou « Signalés » (toujours au pluriel) quand c'est la seule cause, « Incomplet » sinon (le detail est sur la fiche)
+// ou « Objet inutilisable » (signale, au pluriel s'il y en a plusieurs : on comprend qu'il faut le remplacer avant de
+// prendre le lot) quand c'est la seule cause, « Incomplet » sinon (le detail est sur la fiche)
 function stateWord(lot, status, top) {
   if (!top && !lot.is_sealed && lot.last_verif && !lot.complete && lot.expired_count && status.label.startsWith('✘ Incomplet')) {
     const outdated = lot.outdated_count ?? lot.expired_count;
     if (outdated >= lot.expired_count) return 'Périmés';
-    if ((lot.unusable_count || 0) >= lot.expired_count) return 'Signalés';
+    if ((lot.unusable_count || 0) >= lot.expired_count) return lot.unusable_count > 1 ? 'Objets inutilisables' : 'Objet inutilisable';
     return 'Incomplet';
   }
   return stateText(status.label).split(',')[0];
@@ -360,7 +361,8 @@ function lotRows(rerender, pick = null) {
       el('div', { class: 'main' },
         el('div', { class: 'name' }, (indent ? '└ ' : '') + lot.name + (lot.id === state.lotId ? ' (en cours)' : '')),
         el('div', { class: 'sub' }, [flat && lot.parent_name ? `dans ${lot.parent_name}` : '', lotKindShown(lot),
-          top ? 'lot global' : '', lot.is_sealed ? '' : `vérif${top ? ' la plus ancienne' : ''} : ` + (verif ? fmtDateTime(verif) : 'jamais')]
+          // « lot global », « la plus ancienne » : pour la gestion et les admins ; les autres lisent « vérif : … »
+          top && detailed() ? 'lot global' : '', lot.is_sealed ? '' : `vérif${top && detailed() ? ' la plus ancienne' : ''} : ` + (verif ? fmtDateTime(verif) : 'jamais')]
           .filter(Boolean).join(' · ')),
         lot.is_sealed ? el('div', { class: 'sub' }, sealedUntil(lot)) : null,
         lot.out_with ? el('div', { class: 'sub out-with', title: `Départ « ${lot.out_with} »` }, '🚑 En poste') : null,
@@ -381,7 +383,8 @@ function renderLotsPage() {
     view.replaceChildren(...parts);
     return;
   }
-  parts.push(el('p', { class: 'hint' }, "Touchez un lot pour l'ouvrir. Un lot global affiche l'état de l'ensemble de ses sous-lots."));
+  parts.push(el('p', { class: 'hint' }, detailed() ? "Touchez un lot pour l'ouvrir. Un lot global affiche l'état de l'ensemble de ses sous-lots."
+    : "Touchez un lot pour l'ouvrir."));
   const { lotRow, hidden } = lotRows(renderLotsPage);
   // rangements du stock dans leur propre tableau, sous celui des lots, seulement si la case est cochee (sinon
   // seul le rangement en cours reste dans le tableau des lots)

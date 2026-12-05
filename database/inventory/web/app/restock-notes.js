@@ -94,7 +94,10 @@ function ficheRestockParts(lot, current) {
   const who = current ? '' : verifElsewhere(lot);
   const groups = restockGroups(lot);
   const parts = [];
-  if (who) parts.push(el('div', { class: 'verif-live' }, `▶ Vérif en cours (${who}) : le réassort se fera pendant la vérif.`));
+  // dit simplement qui verifie en ce moment ; le reassort note n'est evoque que s'il y en a un
+  const names = who.split(', ').map((name) => (name === 'Non connecté' ? "Quelqu'un" : name)).join(', ');
+  if (who) parts.push(el('div', { class: 'verif-live' }, `▶ ${names} ${/,/.test(who) ? 'vérifient' : 'vérifie'} ce lot en ce moment.`
+    + (groups.length ? ' Le matériel noté sera remis pendant cette vérif.' : '')));
   if (groups.length) {
     const many = groups.length > 1 || groups[0].lot.id !== lot.id;
     const editable = !who && !lot.storage && lot.active && !lot.is_sealed;
