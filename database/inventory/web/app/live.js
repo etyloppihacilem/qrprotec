@@ -178,13 +178,14 @@ const live = (() => {
       team = null;
       restart();
     },
-    // quitter la vérif commune : la suite se fait seul, sur une nouvelle session
-    leave() {
+    // quitter la vérif commune : la suite se fait seul, sur une nouvelle session. alone false (« Quitter cette
+    // vérif ») : on abandonne toute la vérif, la suivante se fusionne de nouveau avec celle du meme lot
+    leave(alone = true) {
       session = null;
       team = null;
       join = '';
       joined = false;
-      solo = true;
+      solo = alone;
       store();
       sent = '';
       if (pending) restart(); else stop();
@@ -346,16 +347,10 @@ function renderTeam() {
   } else if (live.joining()) {
     parts.push(el('span', {}, '👥 Connexion à la vérif commune…'));
   } else if (team && team.nearby.length && state.lot) {
+    // autre vérif du meme lot restee a part (« Quitter » la vérif commune) : citee, sans bouton. Commencer la vérif
+    // d'un lot deja en vérif la rejoint d'office (fusion du serveur, Hippolyte 2026-12-05)
     const other = team.nearby[0];
-    parts.push(el('span', {}, `👥 ${other.who || 'Quelqu\'un'} vérifie aussi ${other.lot ? other.lot.name : 'ce lot'}.`),
-      el('button', { type: 'button', onclick: async () => {
-        if (!state.user) { toast('Scannez votre carte de connexion pour rejoindre sa vérif.', true); return; }
-        if (!await confirmDialog(`Rejoindre la vérif de ${other.who || 'cette personne'} ?`, "Vos scans s'ajoutent à la sienne.", 'Rejoindre')) return;
-        state.waitingTeam = false;
-        state.askPlace = !state.scanned.length;
-        live.join(other.id);
-        render();
-      } }, 'Rejoindre'));
+    parts.push(el('span', {}, `👥 ${other.who || 'Quelqu\'un'} vérifie aussi ${other.lot ? other.lot.name : 'ce lot'} de son côté.`));
   }
   // vérif rejointe sans rien scanner : dans quel sous-lot est-on ? (les items venus du stock y seront ranges)
   const places = sessionLots().filter((lot) => (lot.requirements || []).length || (lot.items || []).length);

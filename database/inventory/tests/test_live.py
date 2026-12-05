@@ -566,6 +566,13 @@ class LiveHubTests(ApiTestCase):
         self.wait(lambda: any(other.state for other in list(self.hub.sessions.values()) if other is not session))
         self.assertEqual(len(self.hub.sessions), 2)
         self.assertFalse(any(m.get('merged') for m in third.sent))
+        alone = next(other for other in self.hub.sessions.values() if other is not session)
+        self.assertTrue(alone.solo)
+        # la vérif d'un autre lot global sur cette session : « Quitter » ne vaut plus, elle se fusionne de nouveau
+        other = Lots(lot_type=self.lot_type, name='Sac B', created_by='test')
+        other.save()
+        third.push({'type': 'state', 'lot': {'id': other.id, 'name': other.name}, 'root': other.id, 'keys': []})
+        self.wait(lambda: not alone.solo)
         for socket in (first, second, third):
             socket.push(None)
 
