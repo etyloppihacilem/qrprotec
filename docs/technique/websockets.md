@@ -154,6 +154,7 @@ serveur ni injecter de champ inattendu.
 | `MAX_LOTS` | 20 | lots d'une vérif groupée (et clés, étiquettes). |
 | `GRACE` | 20 s | un participant déconnecté depuis plus longtemps ne retient plus l'envoi de la vérif commune. |
 | `LOST_KEEP` | 15 min | vérif dont plus aucun téléphone n'est connecté : gardée (le temps d'un rechargement), puis enregistrée ou abandonnée. |
+| `EMPTY_KEEP` | 2 min | même chose pour une vérif où rien n'a été scanné ni validé (étiquette scannée puis téléphone fermé) : fermée bien plus vite. |
 | `DONE_KEEP` | 10 min | vérif terminée : encore affichée dans le suivi. |
 | `REAPER_PERIOD` | 10 s | période du faucheur. |
 
@@ -301,8 +302,11 @@ participants (une session qui ferait déborder reste à part) et ne demande pas 
 à « Rejoindre » : les deux vérifs ont été commencées sur place, sur le même matériel.
 
 « Quitter » la vérif commune (bandeau) ouvre une nouvelle session `solo`, que la fusion ignore : on
-continue seul avec ses propres scans. `_restart` (nouvelle vérif après la fin) ne crée pas de session
-`solo`.
+continue seul avec ses propres scans. Elle se fusionne de nouveau dès qu'elle passe à un autre lot global, et
+« Quitter cette vérif » (menu ⋯, toute la vérif abandonnée) ne rend pas la suivante `solo`. `_restart` (nouvelle
+vérif après la fin) ne crée pas de session `solo`. Il n'y a pas de bouton « Rejoindre » au scanner : commencer la
+vérif d'un lot déjà en vérif la rejoint d'office. Une vérif abandonnée sans rien dedans (`_abandoned`) n'est ni
+fusionnée ni citée, et le faucheur la ferme après `EMPTY_KEEP`.
 
 `_changed` diffuse un changement à tous les participants **de toutes les vérifs du même lot global**,
 pour que le bandeau « X vérifie aussi ce lot » (`nearby`) reste à jour même sans fusion (sessions

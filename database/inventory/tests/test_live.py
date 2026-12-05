@@ -598,6 +598,12 @@ class LiveHubTests(ApiTestCase):
         self.assertFalse(any(m.get('merged') for m in first.sent))
         mine = next(s for s in self.hub.sessions.values() if s.connected)
         self.assertEqual(len(mine.participants), 1)
+        # ni citee comme autre vérif du lot (pas de bandeau), et fermee bien avant les 15 min d'une vérif commencee
+        self.assertEqual(self.hub._nearby(mine), [])
+        abandoned = next(s for s in self.hub.sessions.values() if not s.connected)
+        self.assertEqual(self.hub.reap(abandoned.lost + 60), [])  # rechargement de la page possible
+        self.assertEqual(self.hub.reap(abandoned.lost + self.live.EMPTY_KEEP + 1), [abandoned.id])
+        self.assertLess(self.live.EMPTY_KEEP, self.live.LOST_KEEP)
         # un participant deconnecte sans scan ni validation est retire de la vérif commune par le ramasseur
         idle = self.live.Participant('M:M002', 'Paul', True)
         idle.lost = time.monotonic() - self.live.GRACE - 1

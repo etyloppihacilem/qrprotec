@@ -86,6 +86,8 @@ MAX_ENTRIES = 300           # scans partages par participant
 MAX_LOTS = 20               # lots d'une verif groupee
 LOST_KEEP = 15 * 60         # verif dont les telephones sont deconnectes : gardee (rechargement de la page), puis
                             # abandonnee, ou enregistree par le serveur si elle est complete ou si quelqu'un a valide
+EMPTY_KEEP = 2 * 60          # verif sans telephone connecte ou rien n'a ete scanne ni valide : fermee bien plus vite
+                            # (le temps d'un rechargement de la page ou d'un ecran mis en veille)
 DONE_KEEP = 10 * 60         # verif terminee : encore affichee comme terminee
 GRACE = 20                  # participant deconnecte depuis GRACE s : il ne retient plus l'envoi de la verif commune
 REAPER_PERIOD = 10.0
@@ -558,7 +560,7 @@ class LiveHub:
         with self.lock:
             for session in self.sessions.values():
                 if not session.connected:
-                    keep = DONE_KEEP if session.done else LOST_KEEP
+                    keep = DONE_KEEP if session.done else EMPTY_KEEP if self._abandoned(session) else LOST_KEEP
                     if session.saving or now - max(session.lost, session.finished) <= keep:
                         continue
                     if not session.done and session.steps and (session.state or {}).get('cascade'):
