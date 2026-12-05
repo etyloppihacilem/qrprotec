@@ -152,8 +152,8 @@ Deux règles :
   bouton ↘ de l'écran de scan (`#cam-mini`) réduit la caméra dans un coin (`body.cam-mini`) ; décochée (le
   défaut), le bouton est caché et la caméra reste en haut (`syncScanBubble`). Toute connexion passe par la
   **grande fenêtre de connexion** (`#login-gate`, `openGate`), qui s'ouvre aussi au début d'une vérif sans connexion : la caméra (`#camera`, placée par `placeGateCamera`) au
-  milieu, « Scannez votre carte », connexion nom + PIN ; seule une carte y est acceptée. À une vérif, la
-  connexion n'est pas imposée : « Continuer sans compte (invité) » ferme la fenêtre. Puis son **code
+  milieu, « Scannez votre carte », connexion nom + PIN ; seule une carte y est acceptée. Plus d'invité
+  qui se déclare lui-même : le bouton du bas est « Annuler » (`ensureVerifIdentity` = `ensureIdentity`). Puis son **code
   PIN** (`renderPinSettings`, `POST api/me/pin/`), ses **réglages de la vérif**
   (`renderVerifSettings`, `POST api/me/prefs/` `{user, web_prefs}` : `models.WEB_PREFS`, renvoyés dans
   `user.web_prefs`, `webPref()` ; aussi `PATCH api/users/<matricule>/` `{web_prefs}` par un admin au poste,

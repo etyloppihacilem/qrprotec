@@ -91,8 +91,10 @@ tape toujours `@`, `#` ou `{`.
    haut, rien de scanné ensuite, complets en bas ; connecté en administrateur, touchez un produit
    pour déplier les codes de ses items, les périmés en rouge),
    **Scannés** (rôles gestion et admin seulement, avec « Annuler le dernier » et « Vider la liste » ;
-   tout le monde a le bouton ↶ pour annuler le dernier scan), **Lot** (exigences scannées /
-   attendues). Un périmé ou un code inconnu fait clignoter l'écran en rouge, biper et vibrer.
+   tout le monde a le bouton ↶ pour annuler le dernier scan, ou Ctrl+Z sur un ordinateur). Ce qui
+   reste à scanner est en gris, pas en rouge, et **Valider** ne passe au vert que quand tout est
+   scanné. Un objet pris dans un autre lot le dit : « Pris dans X : il est compté ici, X en aura un de
+   moins ». Un périmé ou un code inconnu fait clignoter l'écran en rouge, biper et vibrer.
    La ligne d'information sous la caméra dit ce qui vient d'être scanné (badge, item…). Au début de la
    vérif, elle donne le nom du lot et « L'étiquette est scannée » (ou l'étiquette à scanner), pas
    l'état passé du lot : on est en train de le vérifier.
@@ -140,9 +142,13 @@ L'adresse du site (ou le scan de votre carte avec l'appareil photo) ouvre la **p
 
 - **Se connecter** (en haut à droite) ouvre une grande fenêtre « Scannez votre carte » : montrez le QR
   code de votre carte à la caméra, ou touchez « Pas de carte ? Connexion avec nom et prénom ». La même
-  fenêtre s'ouvre quand vous lancez une vérif sans être connecté ; sans compte (secouriste d'une autre
-  antenne), touchez « Continuer sans compte (invité) ».
-- **Scanner** : l'écran de vérif, caméra prête à scanner. Le bouton 🏠 y ramène à l'accueil.
+  fenêtre s'ouvre quand vous validez une vérif sans être connecté : il faut une carte de connexion (ou
+  son nom et son code), on ne participe plus sans compte.
+- **Vérifier un sac**, pour tout le monde : la caméra s'ouvre, « Scannez l'étiquette du sac à vérifier »,
+  et la vérif de ce sac commence. Un lot scellé intact ouvre sa fiche : on ne le vérifie jamais tant que
+  son scellé n'a pas été ouvert.
+- **Scanner** (gestion et admin seulement) : l'écran de scan universel, caméra prête (fiche d'un item ou
+  d'un lot, vérif, réassort…). Le bouton 🏠 y ramène à l'accueil.
 - **Suivi des vérifs** : les vérifs **en cours, en direct** (lot, qui vérifie, items scannés,
   reste à scanner) et les **dernières vérifs** enregistrées. Touchez une vérif terminée pour son
   compte rendu (chaque sous-lot vérifié sous son lot, avec son état), d'où les noms de lots ouvrent
@@ -150,10 +156,10 @@ L'adresse du site (ou le scan de votre carte avec l'appareil photo) ouvre la **p
   confirmer que ses équipiers ont fait leur vérif. Badge demandé. Une vérif faite sans réseau est
   datée à l'heure de ses scans ; l'heure où le serveur l'a reçue est donnée à côté (« 📶 Faite hors
   connexion · reçue par le serveur le … »).
-- **Départ**, en grand sur la deuxième ligne (pour un poste de secours) : les départs en cours, en
+- **Départ en poste**, en grand sur la deuxième ligne (pour un poste de secours) : les départs en cours, en
   direct, et **Créer un départ**. Un départ suit six étapes (matériel, vérifs, réassort, départ, réassort
   noté en poste, retour) et se fait à plusieurs : voir [Départs en poste](gerer-le-stock.md#départs-en-poste).
-- En larges boutons de même taille **État des lots** (tous les lots et leur état ; toucher un lot l'ouvre) et **Signalements**, puis tout en bas **Gestion de la TECH** (tâches, état des stocks, prévisions) : rôles gestion et admin (badge demandé, grisé pour les autres).
+- En larges boutons de même taille **État des lots** (tous les lots et leur état ; toucher un lot l'ouvre) et **Signalements**, puis tout en bas **Gestion de la TECH** (tâches, état des stocks, prévisions) : rôles gestion et admin seulement, cachée pour les autres (et sans connexion). Les mots « lot global », « sous-lot », « sans rangement » ne s'affichent qu'à la gestion et aux admins.
 - ⚙ : vos réglages, une fois connecté : **code PIN** (le choisir, le changer avec l'ancien, ou le
   supprimer s'il n'est pas obligatoire : jamais pour un admin, ni quand le TECH l'a imposé ; case
   **Demander à chaque connexion** : décochée, le code ne sert qu'à se connecter sans badge), puis
@@ -209,12 +215,9 @@ s'affiche chez tout le monde et tous les participants sont enregistrés sur la v
 ont fermé leur page, le compte rendu part dès que ceux qui restent ont tous validé. Scanner un item
 après avoir validé sa partie la « dé-valide ». **Quitter** dans le bandeau reprend la vérif seul, sans être rejoint automatiquement ensuite.
 
-**Invités.** Un secouriste sans compte (d'une autre antenne, par exemple) peut participer à une vérif à
-plusieurs sous la supervision d'un secouriste connecté : il commence la vérif du même lot sur son
-téléphone sans se connecter. Quand il valide, son prénom lui est demandé (facultatif) : il apparaît comme
-« Lucas (invité) », ou « Invité » sans prénom, dans le bandeau, le suivi et le compte rendu. Une vérif à
-plusieurs ne se valide qu'avec au moins un secouriste connecté et authentifié (badge, ou nom et PIN) :
-elle est enregistrée à son nom, les invités parmi les participants.
+**Sans compte.** Plus personne ne se déclare invité soi-même : pour valider, il faut être connecté
+(carte de connexion, ou nom et code). Un téléphone qui a rejoint une vérif sans rien scanner et qui
+s'est fermé disparaît des participants ; il ne reste pas en « Non connecté » pendant 15 minutes.
 
 La vérif est sur le serveur, partagée, dès qu'elle commence : premier item scanné, étiquette clé du
 lot, ou **Lancer une vérif** depuis la fiche du lot. Une vérif dont tous les téléphones sont fermés
@@ -449,8 +452,7 @@ scannés en réassort (il passe orange), sans déclarer manquant le reste de son
 ## Fiche papier du lot (PDF)
 
 Pour vérifier un lot sur papier, ouvrez sa fiche au téléphone (scan d'une de ses étiquettes ou liste
-**État des lots** de la page d'accueil) et touchez **📄 Fiche PDF** (aussi dans l'onglet **Lot** du
-lecteur). La fiche, au
+**État des lots** de la page d'accueil) et touchez **📄 Fiche PDF** (gestion et admin). La fiche, au
 format A4, liste les types d'items attendus **par emplacement** (dans l'ordre choisi par le TECH), avec la quantité attendue et
 des cases à remplir (quantité trouvée, péremption la plus proche, OK), puis « Vérifié le / Par /
 Signature » et une zone de remarques. Les items non périssables ont la case péremption grisée.
