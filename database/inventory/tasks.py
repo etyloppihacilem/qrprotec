@@ -675,8 +675,8 @@ def _month_of(name: str) -> str:
 
 def _expiry_groups(rows: list[dict[str, Any]], today: date, days: int) -> list[dict[str, Any]]:
     """Peremptions a venir regroupees par mois, a la fin de la liste (pas une carte par peremption : trop nombreuses).
-    Un groupe par mois, compte en items, avec le detail compact trie par lot, puis par type, puis par date (le stock
-    apres les lots)."""
+    Un groupe par mois, compte en items, avec le detail compact dans l'ordre chronologique (ce qui perime en premier en
+    tete), puis par lot (le stock apres les lots), puis par type."""
     months = defaultdict(list)
     for row in upcoming_expiries(rows, today, days):
         date = datetime.fromisoformat(row['date']).date()
@@ -684,8 +684,8 @@ def _expiry_groups(rows: list[dict[str, Any]], today: date, days: int) -> list[d
     groups = []
     for (year, month), entries in sorted(months.items()):
         name = _month_name(entries[0][0], today)
-        entries.sort(key=lambda pair: (pair[1]['lot'] is None, pair[1]['place'].lower(), pair[1]['name'].lower(),
-                                       pair[0]))
+        entries.sort(key=lambda pair: (pair[0], pair[1]['lot'] is None, pair[1]['place'].lower(),
+                                       pair[1]['name'].lower()))
         level = min((row['level'] for _, row in entries), key=EVENT_LEVEL_ORDER.get)
         count = sum(row['count'] for _, row in entries)
         groups.append({

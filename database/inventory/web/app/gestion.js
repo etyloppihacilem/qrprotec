@@ -575,17 +575,14 @@ function eventGroup(parts, group, first) {
   onclick: () => { state.eventGroupsOpen[group.key] = !open; renderStock(); } },
   el('span', { class: 'fold-box' }, open ? '−' : '+'), `${group.title} : ${group.count}`));
   if (!open) return;
+  // ordre chronologique : la date en tete de ligne, le lot (ou le stock) au bout, cliquable vers la fiche du lot
   const list = el('div', { class: 'event-group' });
-  let section = null;
   for (const row of group.rows) {
-    if (row.section && row.section !== section) {
-      section = row.section;
-      const lot = row.lot;
-      list.append(el(lot ? 'button' : 'div', { type: lot ? 'button' : null, class: 'event-group-head',
-        onclick: lot ? () => openFiche('lot', lot) : null }, row.section, lot ? el('span', { class: 'hint' }, ' ›') : ''));
-    }
+    const lot = row.lot;
     list.append(el('div', { class: 'event-group-row' + (row.level === 'info' ? '' : ' ' + row.level) },
-      el('span', {}, row.text), el('span', { class: 'event-group-when' }, row.when)));
+      el('span', { class: 'event-group-when' }, row.when), el('span', { class: 'event-group-text' }, row.text),
+      el(lot ? 'button' : 'span', { type: lot ? 'button' : null, class: 'event-group-place',
+        onclick: lot ? () => openFiche('lot', lot) : null }, row.section || '', lot ? el('span', { class: 'hint' }, ' ›') : '')));
   }
   parts.push(list);
 }

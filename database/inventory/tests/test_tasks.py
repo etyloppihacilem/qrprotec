@@ -131,11 +131,11 @@ class TasksTests(ApiTestCase):
                          [(1, 'warn', '1 × Compresses'), (5, 'soon', '2 × Compresses'), (20, 'info', '1 × Compresses')])
         self.assertEqual(sum(group['count'] for group in body['groups'] if group['kind'] == 'expiry'), 4)
         self.assertEqual({row['key']: row['count'] for row in body['kinds']}['expiry'], 4)
-        # par lot, puis type, puis date : le lot avant le stock
-        group = body['groups'][0]
-        self.assertTrue(group['title'].startswith('Péremptions d'))
-        lots = [row['lot'] for row in group['rows']]
-        self.assertEqual(lots, sorted(lots, key=lambda lot: lot is None))
+        # ordre chronologique dans le mois (ce qui perime en premier en tete), le lot avant le stock a date egale
+        for group in body['groups']:
+            self.assertTrue(group['title'].startswith('Péremptions d'))
+            keys = [(row['date'], row['lot'] is None) for row in group['rows']]
+            self.assertEqual(keys, sorted(keys))
         stock = next(row for row in upcoming if row['lot'] is None)
         self.assertEqual((stock['section'], stock['link']), ('Stock', 'stock'))
         # horizon plus long : la peremption a 40 jours apparait
