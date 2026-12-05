@@ -569,6 +569,22 @@ function knownIids() {
 }
 
 // Verif partielle : des lots sont complets, mais pas tous (verif groupee seulement)
+// Reassort (que des objets nouveaux) qui remplit a lui seul le lot : plus rien d'attendu, c'est une vérif complete
+// (Hippolyte, 2026-12-05) ; « Ajouter au lot (réassort) » n'est pas propose et ne pose pas la question du reassort.
+// Vérif en cascade : le lot ou l'on est et ses sous-lots commences. Un rangement du stock garde son « Ajouter ».
+function restockCompletes() {
+  if (!state.lot || state.busy || !allScanned().length) return false;
+  const plan = planSession();
+  let lots = sessionLots().filter((lot) => !plan.intact.has(lot.id));
+  if (inCascade()) {
+    const top = levelLot();
+    const scope = scopeOf(top.id, excludedFor(top.id));
+    lots = lots.filter((lot) => scope.has(lot.id));
+  }
+  return lots.some(ownContent) && !lots.some((lot) => lot.storage)
+    && lots.reduce((sum, lot) => sum + expectedGroups(lot, plan).remaining, 0) === 0;
+}
+
 function partialLots() {
   if (!isMulti() || !allScanned().length) return [];
   const plan = planSession();
@@ -680,6 +696,8 @@ const restockNote = (lot) => (!lot || !lot.restock_credit ? 'Le lot sera signal�
 
 $('#restock').addEventListener('click', async () => {
   if (restockModeActive()) { finishRestock(); return; } // « Faire le réassort » (restock-notes.js)
+  // le reassort remplit le lot : vérif complete, sans la question du reassort
+  if (restockCompletes()) { if (inCascade()) validateStep(false); else validate(false); return; }
   if (inCascade()) { validateStep(true); return; }
   if (partialLots().length) { validate(true); return; }
   if (!await confirmDialog('Réassort ?', 'Les objets scannés sont ajoutés sans vérif complète. ' + restockNote(state.lot), 'Ajouter au lot')) return;
