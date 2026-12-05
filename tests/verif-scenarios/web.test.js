@@ -11,7 +11,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
-const { planVerif } = require('../../database/inventory/web/app/verif-plan.js');
+const { planVerif, brokenByMoves } = require('../../database/inventory/web/app/verif-plan.js');
 
 const DIR = __dirname;
 
@@ -75,3 +75,35 @@ for (const name of fs.readdirSync(DIR).filter((file) => file.endsWith('.json')).
     assert.deepStrictEqual(result.discard, [...(expected.discard || [])].sort(), `${name} : perimes a jeter`);
   });
 }
+
+// Objets pris dans un lot (vérif en cascade) : lots qui n'ont plus leur compte (brokenByMoves). Hippolyte, 2026-12-05 :
+// compresse neuve mise dans le sac O2 (valide), puis rescannee dans le sac de soin : le sac O2 n'est plus complet.
+test('brokenByMoves : lot vide par un objet pris ailleurs', () => {
+  const sacO2 = { id: 'O2', requirements: [{ type: 'COMPRE', type_name: 'Compresse', required: 1 }],
+    items: [{ iid: 'COMPRE1', type: 'COMPRE' }, { iid: 'COMPRE2', type: 'COMPRE', expired: true }] };
+  const broken = brokenByMoves([sacO2], [{ iid: 'COMPRE1', from: 'O2' }]);
+  assert.strictEqual(broken.length, 1);
+  assert.strictEqual(broken[0].lot, sacO2);
+  assert.deepStrictEqual(broken[0].rows.map(({ row, missing }) => [row.type, missing]), [['COMPRE', 1]]);
+  // le perime ne comptait deja pas : le prendre ne change rien
+  assert.deepStrictEqual(brokenByMoves([sacO2], [{ iid: 'COMPRE2', from: 'O2' }]), []);
+});
+
+test('brokenByMoves : lot qui a son compte sans lui, rangement, facultatif', () => {
+  const extra = { id: 'A', requirements: [{ type: 'COMPRE', required: 1 }],
+    items: [{ iid: 'COMPRE1', type: 'COMPRE' }, { iid: 'COMPRE2', type: 'COMPRE' }] };
+  assert.deepStrictEqual(brokenByMoves([extra], [{ iid: 'COMPRE1', from: 'A' }]), []);
+  const storage = { ...extra, id: 'S', storage: true };
+  assert.deepStrictEqual(brokenByMoves([storage], [{ iid: 'COMPRE1', from: 'S' }, { iid: 'COMPRE2', from: 'S' }]), []);
+  const optional = { id: 'F', requirements: [{ type: 'CASQUE', required: 0, optional: true, expected: 1 }],
+    items: [{ iid: 'CASQUE1', type: 'CASQUE' }] };
+  assert.deepStrictEqual(brokenByMoves([optional], [{ iid: 'CASQUE1', from: 'F' }]), []);
+  assert.strictEqual(brokenByMoves([optional], [{ iid: 'CASQUE1', from: 'F' }], { full: true }).length, 1);
+});
+
+test('brokenByMoves : type a unites', () => {
+  const lot = { id: 'B', requirements: [{ type: 'SERUMP', required: 100, unit: 'mL', fills: { SERU50: 50 } }],
+    items: [{ iid: 'SERU501', type: 'SERU50' }, { iid: 'SERU502', type: 'SERU50' }] };
+  const broken = brokenByMoves([lot], [{ iid: 'SERU501', from: 'B' }]);
+  assert.deepStrictEqual(broken[0].rows.map(({ missing }) => missing), [50]);
+});

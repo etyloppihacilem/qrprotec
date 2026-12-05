@@ -198,6 +198,19 @@ struct CascadeDone {
     std::string at; // heure (HH:MM)
     bool        complete = false;
     bool        sealed   = false; // scelle intact constate
+    // valide puis vide par un item pris pour un autre lot (validation confirmee malgre la fenetre « ne sera plus
+    // complet ») : « 1 × Compresse pris pour Sac de soin : il y manque 1 × Compresse »
+    std::string taken;
+};
+
+// Vérif en cascade : valider un lot ou l'on a compte des items pris dans un autre lot de la verif qui n'aura plus son
+// compte (compresse du sac O2 deja valide rescannee dans le sac de soin). La fenetre le dit avant d'envoyer.
+struct BrokenPrompt {
+    bool        open    = false;
+    bool        partial = false; // validation demandee (submit_step)
+    std::string top;             // lot a valider
+    std::string title;           // « Sac O2 ne sera plus complet »
+    std::string text;
 };
 
 struct VerifSession {
@@ -237,6 +250,8 @@ struct VerifSession {
     bool                                  after_enter = false;
     std::vector< std::string >            auto_done; // lots valides automatiquement, pour le message
     LeavePrompt                           leave_prompt;
+    BrokenPrompt                          broken_prompt;
+    bool                                  broken_confirmed = false; // « Valider quand même » : envoi sans redemander
     int                                   after_entry = -1; // item scanne qui a lance la validation (popup)
     bool                      loading    = false;
     bool                      submitting = false;
@@ -578,6 +593,13 @@ class App {
     // sous-lot en cours incomplet, deja commence : ouvre la popup « Passer a target ? » (true si ouverte)
     bool                        ask_leave(const std::string &target, int entry_id);
     void                        answer_leave(int choice); // 0 : valider incomplet, 1 : passer sans valider, 2 : rester
+    // lot de la verif qui contient l'item (contenu a jour apres chaque etape), sinon son lot d'apres le serveur
+    std::string                 verif_holder(const std::string &iid, const Json &item) const;
+    // lots de la verif qui n'auraient plus leur compte si l'on validait scope (items pris ailleurs, broken_by_moves) ;
+    // moved : {iid: lot d'ou il part}
+    std::vector< BrokenLot >    verif_broken(const std::set< std::string >                  &scope,
+                                             std::map< std::string, std::string > *moved = nullptr) const;
+    void                        answer_broken(bool validate); // fenetre « ne sera plus complet » : valider ou annuler
     void                        finish_cascade(const std::string &message = "");
     void add_stack_to_lot();
     void verif_target_lot();

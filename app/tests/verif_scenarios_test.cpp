@@ -15,6 +15,9 @@
 #include <string>
 #include <vector>
 
+using qrprotec::BrokenLot;
+using qrprotec::BrokenRow;
+using qrprotec::broken_by_moves;
 using qrprotec::Json;
 
 namespace {
@@ -155,6 +158,45 @@ std::vector< std::string > play(const Json &scenario) {
     return errors;
 }
 
+// Items pris dans un lot (verif en cascade) : lots qui n'ont plus leur compte (broken_by_moves, meme cas que
+// web.test.js). Hippolyte, 2026-12-05 : compresse neuve mise dans le sac O2 puis rescannee dans le sac de soin.
+std::vector< std::string > broken_checks() {
+    std::vector< std::string > errors;
+    std::string                error;
+    const Json lots = Json::parse(R"([
+        {"id": "O2", "requirements": [{"type": "COMPRE", "type_name": "Compresse", "required": 1}],
+         "items": [{"iid": "COMPRE1", "type": "COMPRE"}, {"iid": "COMPRE2", "type": "COMPRE", "expired": true}]},
+        {"id": "A", "requirements": [{"type": "COMPRE", "required": 1}],
+         "items": [{"iid": "COMPRA1", "type": "COMPRE"}, {"iid": "COMPRA2", "type": "COMPRE"}]},
+        {"id": "S", "storage": true, "requirements": [{"type": "COMPRE", "required": 1}],
+         "items": [{"iid": "COMPRS1", "type": "COMPRE"}]},
+        {"id": "B", "requirements": [{"type": "SERUMP", "required": 100, "unit": "mL", "fills": {"SERU50": 50}}],
+         "items": [{"iid": "SERU501", "type": "SERU50"}, {"iid": "SERU502", "type": "SERU50"}]}
+    ])", &error);
+    if (!error.empty())
+        return { "broken_by_moves : " + error };
+    std::vector< const Json * > all;
+    for (const Json &lot : lots.items())
+        all.push_back(&lot);
+    const auto broken = broken_by_moves(all, { { "COMPRE1", "O2" }, { "COMPRA1", "A" }, { "COMPRS1", "S" },
+                                               { "SERU501", "B" } });
+    std::vector< std::string > got;
+    for (const BrokenLot &lot : broken)
+        for (const BrokenRow &row : lot.rows)
+            got.push_back((*lot.lot)["id"].str() + ":" + (*row.row)["type"].str() + ":" + std::to_string(row.missing));
+    const std::vector< std::string > expected = { "O2:COMPRE:1", "B:SERUMP:50" };
+    if (got != expected) {
+        std::string text;
+        for (const std::string &one : got)
+            text += " " + one;
+        errors.push_back("broken_by_moves :" + (text.empty() ? std::string(" aucun") : text));
+    }
+    // le perime ne comptait deja pas : le prendre ne vide rien
+    if (!broken_by_moves(all, { { "COMPRE2", "O2" } }).empty())
+        errors.push_back("broken_by_moves : perime pris compte comme un manque");
+    return errors;
+}
+
 } // namespace
 
 int main() {
@@ -173,6 +215,11 @@ int main() {
             std::cout << "         " << message << "\n";
         failures += !errors.empty();
     }
+    const std::vector< std::string > broken = broken_checks();
+    std::cout << (broken.empty() ? "ok     " : "ECHEC  ") << "broken_by_moves\n";
+    for (const std::string &message : broken)
+        std::cout << "         " << message << "\n";
+    failures += !broken.empty();
     if (files.empty()) {
         std::cout << "aucun scenario dans " << QRPROTEC_SCENARIOS_DIR << "\n";
         return 1;

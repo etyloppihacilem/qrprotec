@@ -71,4 +71,20 @@ struct DiscardCheck {
 };
 DiscardCheck discard_check(const std::vector< VerifPlanLot > &plan, const std::string &iid, const std::string &type);
 
+// Items pris dans un lot pour etre comptes ailleurs (verif en cascade : une compresse du sac O2 deja valide rescannee
+// dans le sac de soin y est deplacee) : lots qui n'auraient plus leur compte sans eux. Meme regle que brokenByMoves
+// (web/app/verif-plan.js). lots : lots de la verif avec leurs items et requirements (contenu a jour) ; moved : {iid:
+// lot d'ou il part}. Seuls les attendus qui passent sous leur minimum, ou s'y enfoncent, a cause de ces items ; un
+// perime ou un facultatif ne comptait deja pas, un rangement du stock n'est jamais « vide ».
+struct BrokenRow {
+    const Json *row     = nullptr; // attendu du lot (requirements)
+    int         missing = 0;       // ce qui y manquera, en unites pour un type a unites
+};
+struct BrokenLot {
+    const Json              *lot = nullptr;
+    std::vector< BrokenRow > rows;
+};
+std::vector< BrokenLot > broken_by_moves(const std::vector< const Json * >        &lots,
+                                         const std::map< std::string, std::string > &moved, bool full = false);
+
 } // namespace qrprotec

@@ -223,7 +223,7 @@ async function addItem(entry, scan, loaded = !!entry.info || !!entry.error) {
   // vérif en cascade : un item est compte dans le lot ou l'on est (on l'y a trouve), meme range ailleurs dans la
   // vérif ; on ne change de lot qu'en scannant son etiquette. Seul un item d'un sous-lot du lot en cours fait entrer
   // dans ce sous-lot (on n'est encore dans aucun d'eux), sauf s'il a deja ete valide.
-  const where = inCascade() && info && !entry.error && info.location ? lotById(info.location) : null;
+  const where = inCascade() && info && !entry.error ? holderOf(entry.iid, info) : null;
   // reassort (restock.js) : un item venu du stock va dans le lot du reassort qui en manque, l'ecran dit lequel
   if (!where && restockDispatch(entry)) {
     save();
@@ -232,9 +232,24 @@ async function addItem(entry, scan, loaded = !!entry.info || !!entry.error) {
   }
   if (where && !isUnder(where.id, levelId())) {
     entry.place = currentPlace();
-    showInfo(entry.expired ? 'bad' : 'ok', entry.expired ? badLabel(info) : 'Objet scanné',
-      `${info.type_name} est rangé dans ${where.name} : il est compté dans ${levelLot().name}, où vous l'avez trouvé, et y sera déplacé.`,
-      discardAdvice(entry));
+    if (where.storage) {
+      showInfo(entry.expired ? 'bad' : 'ok', entry.expired ? badLabel(info) : 'Objet scanné',
+        `${info.type_name} est rangé dans ${where.name} : il est compté dans ${levelLot().name}, où vous l'avez trouvé, et y sera déplacé.`,
+        discardAdvice(entry));
+    } else {
+      // pris dans un autre lot (deja valide ou non) : on le dit en grand, avec ce qui y manquera (Hippolyte,
+      // 2026-12-05 : une compresse mise dans le sac O2 puis rescannee dans le sac de soin avait vide le sac O2 sans
+      // rien dire)
+      const scope = scopeOf(levelId());
+      const broken = brokenLots(scopeEntries(scope), scope).find((row) => row.lot.id === where.id);
+      const done = state.done[where.id];
+      if (!entry.expired) feedback.warn();
+      showInfo(entry.expired ? 'bad' : 'warn', `⚠ ${entry.expired ? badLabel(info) + ' – ' : ''}Pris dans ${where.name}`,
+        `${info.type_name} était rangé dans ${where.name}${done ? `, validé ${fmtOn(done.at)}` : ''}. Il est compté ici, `
+          + `dans ${levelLot().name}, et sera retiré de ${where.name}.`,
+        broken ? `${where.name} ne sera plus complet : il y manquera ${brokenText(broken)}.` : '',
+        discardAdvice(entry));
+    }
     save();
     render();
     return;

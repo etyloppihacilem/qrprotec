@@ -372,6 +372,9 @@ async function validateStep(partial = false, confirmed = false) {
     if (expected && !confirmed && !await confirmDialog('Valider quand même ?', `${nb(expected, 'objet attendu', 'objets attendus')} ${pl(expected, 'manque', 'manquent')} : ${top.name} sera incomplet`
       + (subs.length ? ` (avec ${subs.join(', ')})` : '') + '.', 'Valider incomplet', 'warning')) return;
   }
+  // objets pris dans un autre lot de la vérif (deja valide ou non) qui n'aurait plus son compte : prevenir avant
+  const broken = brokenLots(entries, scope);
+  if (broken.length && !await confirmBroken(broken, top)) return;
   const payload = entriesPayload(entries);
   state.busy = true;
   render();
@@ -391,6 +394,7 @@ async function validateStep(partial = false, confirmed = false) {
       ...(credentials ? { live: credentials } : {}),
     }, top.name)) || offlineReport(verified, plan, payload.sealed);
     stepDone(report, [...payload.items, ...payload.sealed.map((row) => row.id)]);
+    markBroken(broken, top);
     state.startedAt = new Date().toISOString(); // l'etape suivante de la vérif en cascade commence
     state.scanned = state.scanned.filter((entry) => !(entry.kind === 'seal' && payload.sealed.some((row) => row.id === entry.iid)));
     const done = (report.lots || []).filter((row) => row.verified);
@@ -442,6 +446,37 @@ async function validateStep(partial = false, confirmed = false) {
   }
 }
 
+// Valider un lot ou l'on a compte des objets pris dans un autre lot de la vérif qui n'aura plus son compte (souvent un
+// lot deja valide : compresse du sac O2 rescannee dans le sac de soin) : on le dit avant, en grand. false : annule.
+function confirmBroken(broken, top) {
+  const lines = broken.map(({ lot, rows, taken }) => {
+    const done = state.done[lot.id];
+    return `${lot.name}${done ? ` (validé ${fmtOn(done.at)})` : ''} : ${takenText(taken)} pris ici, `
+      + `il y manquera ${brokenText({ rows })}.`;
+  });
+  const names = broken.map(({ lot }) => lot.name);
+  const several = broken.length > 1;
+  const count = broken.reduce((sum, row) => sum + row.taken.length, 0);
+  const already = broken.filter(({ lot }) => state.done[lot.id]).length;
+  feedback.warn();
+  return confirmDialog(several ? `${names.join(' et ')} ne seront plus complets` : `${names[0]} ne sera plus complet`,
+    `${lines.join(' ')} ${count > 1 ? 'Remettez les objets à leur place et annulez leurs scans'
+      : "Remettez l'objet à sa place et annulez son scan"}, ou validez ${top.name} et complétez ${names.join(', ')} ensuite`
+      + `${already ? ` (${already > 1 ? 'leurs vérifs ne comptent' : 'sa vérif ne compte'} plus comme complète${already > 1 ? 's' : ''})` : ''}.`,
+    `Valider ${top.name} quand même`, 'warning');
+}
+
+// Etape validee malgre des lots qui n'ont plus leur compte : un lot deja valide de la cascade passe incomplet (ligne du
+// lot, compte rendu de fin de vérif), avec ce qui y manque et ou c'est parti
+function markBroken(broken, top) {
+  for (const { lot, rows, taken } of broken) {
+    const done = state.done[lot.id];
+    if (!done) continue;
+    state.done[lot.id] = { ...done, complete: false,
+      taken: `${takenText(taken)} pris pour ${top.name} : il y manque ${brokenText({ rows })}` };
+  }
+}
+
 // Compte rendu local d'une etape mise en attente (hors connexion) : les lots valides d'apres le plan de la vérif,
 // complets ou non, et les lots scelles intacts. Le vrai compte rendu viendra du serveur a l'envoi.
 function offlineReport(lots, plan, sealed = []) {
@@ -490,6 +525,8 @@ function finishCascade(report = null, message = '') {
   // compte rendu de toute la vérif (chaque etape validee, par soi ou un autre participant), a chaque fois : sans lui,
   // une cascade toute complete ne montrait rien (seule une etape incomplete ouvrait le sien)
   const verifs = [...new Set(Object.values(state.done).map((row) => row.verif).filter(Boolean))];
+  // lots valides puis vides par un objet pris pour un autre lot (markBroken) : incomplets dans le compte rendu
+  const taken = Object.fromEntries(Object.entries(state.done).filter(([, row]) => row.taken).map(([id, row]) => [id, row.taken]));
   const name = state.lot ? state.lot.name : '';
   const left = state.scanned.length;
   live.quit();
@@ -500,7 +537,7 @@ function finishCascade(report = null, message = '') {
   backToDepart();
   if (verifs.length && !(report && report.offline)) {
     if ($('#report').open) $('#report').close(); // celui de la derniere etape est dans le compte rendu commun
-    openVerifReport(verifs, true);
+    openVerifReport(verifs, true, taken);
   }
 }
 

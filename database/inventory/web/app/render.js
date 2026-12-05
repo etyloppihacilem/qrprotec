@@ -440,6 +440,7 @@ function renderCascade(list) {
     } else if (done) {
       cls = done.complete || done.sealed ? 'ok' : 'bad';
       sub = done.sealed ? `🔒 Scellé intact constaté ${fmtOn(done.at)}`
+        : done.taken ? `✘ Validé ${fmtOn(done.at)}, plus complet : ${done.taken}`
         : `✔ Validé ${fmtOn(done.at)}${done.by ? ' par ' + done.by : ''}${done.complete ? '' : ' · incomplet'}`;
     } else if (sealed) {
       cls = 'ok';

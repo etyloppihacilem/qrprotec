@@ -410,6 +410,14 @@ Armoire 1 »). C'est ainsi qu'on corrige un objet rangé dans la mauvaise armoir
 sac une compresse prise dans la réserve. Seule exception : un objet d'un lot contenu dans celui où vous
 êtes (un sac de l'armoire, un sac quand vous êtes au niveau du VPS) vous fait entrer dans ce lot.
 
+**Objet pris dans un autre lot** : un objet rangé dans un autre lot du VPS (pas un rangement du stock),
+déjà validé ou non, est signalé en orange au scan (« ⚠ Pris dans Sac O2 : la compresse était rangée dans
+Sac O2, validé à 14:32. Elle est comptée ici et sera retirée de Sac O2 »), avec ce qui manquera dans ce
+lot s'il n'a plus son compte sans elle. Avant de valider le lot où vous êtes, une fenêtre « Sac O2 ne
+sera plus complet » le redit : remettez l'objet à sa place et annulez son scan, ou validez quand même.
+Un lot déjà validé de la vérif passe alors en rouge (« plus complet : 1 × Compresse pris pour Sac de
+soin ») dans la liste et dans le compte rendu de fin de vérif.
+
 **Validation automatique** : quand le lot où vous êtes est complet (plus rien d'attendu à scanner) et
 que vous scannez l'étiquette ou le scellé d'un autre lot (ex : l'étiquette de l'armoire 2 alors que
 l'armoire 1 est complète), le lot complet est validé tout seul (« ✔ Armoire 1 complet : validé

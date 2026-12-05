@@ -88,6 +88,44 @@ function isUnder(id, top) {
   return false;
 }
 
+// Lot de la vérif qui contient l'item : d'apres le contenu des lots, recharge apres chaque etape (un item range dans un
+// sous-lot deja valide de la cascade y est, meme si le cache de vérif le croit encore au stock), sinon d'apres sa
+// fiche serveur (info.location)
+function holderOf(iid, info) {
+  return sessionLots().find((lot) => (lot.items || []).some((item) => item.iid === iid))
+    || (info && info.location ? lotById(info.location) : null) || null;
+}
+
+// Items scannes (entries) pris dans un autre lot de la vérif que celui ou ils sont comptes, hors du scope valide en
+// meme temps et hors rangements du stock (y prendre est l'usage normal) : [{iid, type_name, from}]
+function movedItems(entries, scope = new Set()) {
+  const result = [];
+  for (const entry of entries) {
+    if (entry.error || entry.kind !== 'item') continue;
+    const from = holderOf(entry.iid, entry.info);
+    if (!from || from.storage || scope.has(from.id) || isUnder(from.id, entry.place || state.lotId)) continue;
+    result.push({ iid: entry.iid, type_name: (entry.info && entry.info.type_name) || '', from: from.id });
+  }
+  return result;
+}
+
+// Lots de la vérif qui ne seraient plus complets si l'on validait ces scans (brokenByMoves, verif-plan.js), avec
+// les items qui en partent : [{lot, rows, taken: [{iid, type_name}]}]
+function brokenLots(entries, scope = new Set()) {
+  const moved = movedItems(entries, scope);
+  return brokenByMoves(sessionLots(), moved, { full: !!state.full })
+    .map((row) => ({ ...row, taken: moved.filter((item) => item.from === row.lot.id) }));
+}
+
+// « 2 × Compresse » : items pris dans un lot, par type
+function takenText(taken) {
+  const counts = new Map();
+  for (const item of taken) counts.set(item.type_name || '?', (counts.get(item.type_name || '?') || 0) + 1);
+  return [...counts].map(([name, count]) => `${count} × ${name}`).join(', ');
+}
+// « il y manquera 1 × Compresse »
+const brokenText = (broken) => broken.rows.map(({ row, missing }) => lackingText(row, missing)).join(', ');
+
 const subtreeIds = (top) => sessionLots().filter((lot) => isUnder(lot.id, top)).map((lot) => lot.id);
 
 // Sous-lots du lot global jusqu'au lot id (exclu le lot global)

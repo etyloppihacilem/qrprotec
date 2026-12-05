@@ -671,7 +671,9 @@ function restockRecentRow(row) {
 const reportView = { report: null, open: new Set() };
 
 // quiet : fin d'une vérif en cascade, le compte rendu n'est qu'un plus (rien a dire s'il ne vient pas)
-async function openVerifReport(ids, quiet = false) {
+// taken : {id du lot: texte}, lots valides dans la cascade puis vides par un objet pris pour un autre lot (markBroken) :
+// incomplets, avec ce qui y manque
+async function openVerifReport(ids, quiet = false, taken = {}) {
   let reports;
   try {
     reports = await Promise.all([].concat(ids).map((id) => api(`verifs/${id}/report/`, { user: badge() })));
@@ -699,7 +701,8 @@ async function openVerifReport(ids, quiet = false) {
   });
   const frame = (lot) => byId.size > 1 && !covered(lot.id) && hasVerifiedUnder(lot.id)
     && !(lot.present_count + lot.missing_count + lot.expired_count);
-  const lots = [...byId.values()].filter((lot) => !frame(lot));
+  const lots = [...byId.values()].filter((lot) => !frame(lot))
+    .map((lot) => (taken[lot.id] ? { ...lot, complete: false, partial: false, taken: taken[lot.id] } : lot));
   // durée : du début de la 1re étape à la fin de la dernière, seulement si chaque étape a son début (vérifs d'avant
   // le chronométrage : pas de durée). Tri sur l'instant, pas sur le texte : heures locales avec leur décalage, au
   // changement d'heure « 02:10+01:00 » vient après « 02:50+02:00 »
@@ -709,7 +712,7 @@ async function openVerifReport(ids, quiet = false) {
   const started = reports.some((one) => one.started)
     ? reports.map((one) => one.started || one.at).sort(byTime)[0] : null;
   const at = reports.map((one) => one.at).sort(byTime).pop();
-  reportView.report = { ...last, at, started, complete: reports.every((one) => one.complete),
+  reportView.report = { ...last, at, started, complete: reports.every((one) => one.complete) && lots.every((lot) => !lot.taken),
     participants: [...new Set(reports.flatMap((one) => [one.by, ...(one.participants || [])]))].filter((who) => who !== last.by),
     lots, sealed: reports.flatMap((one) => one.sealed),
     operations: reports.flatMap((one) => one.operations) };
@@ -759,6 +762,7 @@ function renderVerifReport() {
   const typeText = (row) => `${row.count} × ${row.type_name}` + (row.peremption ? ` · ${fmtDate(row.peremption)}` : '');
   // ce qui reste à faire sur le lot, toujours visible
   const issues = (lot) => [
+    lot.taken ? el('div', { class: 'vr-issue bad' }, cap(lot.taken)) : null,
     ...(lot.lacking || []).map((row) => el('div', { class: 'vr-issue bad' },
       `Manque ${lackingText(row, Math.max(0, row.required - row.present))}`,
       full ? el('span', { class: 'vr-ratio' }, ` (${row.present}/${row.required}${row.unit && isGroupRow(row) ? ' ' + row.unit : ''})`) : null)),

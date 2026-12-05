@@ -173,5 +173,37 @@ function planVerif(lots, entries, { cascade = false, full = false } = {}) {
   return { lots: lots.map((lot) => plan[lot.id]), target, typeNames, discard };
 }
 
+// Items pris dans un lot pour etre comptes ailleurs (vérif en cascade : une compresse du sac O2 deja valide rescannee
+// dans le sac de soin y est deplacee) : lots qui n'auraient plus leur compte sans eux. lots : lots de la vérif avec
+// leurs items et requirements (contenu a jour) ; moved : [{iid, from}], from le lot d'ou l'item part. Renvoie
+// [{lot, rows: [{row, missing}]}], missing en unites pour un type a unites : seulement les attendus qui passent sous
+// leur minimum, ou s'y enfoncent, a cause de ces items (un perime ou un facultatif ne compte deja pas).
+function brokenByMoves(lots, moved, { full = false } = {}) {
+  const gone = {};
+  for (const item of moved) (gone[item.from] = gone[item.from] || new Set()).add(item.iid);
+  const result = [];
+  for (const lot of lots) {
+    const taken = gone[lot.id];
+    if (!taken || lot.storage) continue;
+    const rows = [];
+    for (const row of lot.requirements || []) {
+      if (row.check) continue;
+      const need = row.optional ? (full ? row.expected || 0 : 0) : row.required || 0;
+      if (need <= 0) continue;
+      let before = 0;
+      let after = 0;
+      for (const item of lot.items || []) {
+        if (item.expired || (item.optional && !full)) continue;
+        const units = rowWeights([row], item.type).reduce((sum, [, weight]) => sum + weight, 0);
+        before += units;
+        if (!taken.has(item.iid)) after += units;
+      }
+      if (after < need && after < before) rows.push({ row, missing: need - after });
+    }
+    if (rows.length) result.push({ lot, rows });
+  }
+  return result;
+}
+
 // node (tests) : module CommonJS ; navigateur : script classique, fonctions partagees avec les autres scripts
-if (typeof module !== 'undefined' && module.exports) module.exports = { planVerif, rowWeights, mainRow, checkedMap, countsMap };
+if (typeof module !== 'undefined' && module.exports) module.exports = { planVerif, rowWeights, mainRow, checkedMap, countsMap, brokenByMoves };
