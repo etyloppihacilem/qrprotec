@@ -632,6 +632,10 @@ class LotType(models.Model):
     # pris sans scanner au depart (ex : le VPS, dont on ne scanne pas l'etiquette) : ajoute a la main seulement, ses
     # sous-lots a place fixe partent avec lui
     depart_no_scan = models.BooleanField(default=False)
+    # « Se vérifie en entier » (Hippolyte, 2026-12-05) : le VPS part et rentre en bloc, scanner une de ses armoires
+    # lance la vérif en cascade de tout le VPS. Decoche (B+, simple raccourci pour deux sacs) : scanner un sac = la
+    # vérif de ce sac seul, sans parler du B+ (Lots.verif_root).
+    verif_whole = models.BooleanField(default=False)
 
     def __str__(self) -> str:
         return f"{self.name} ({self.type})"
@@ -953,6 +957,15 @@ class Lots(models.Model):
     def root(self) -> Lots:
         chain = self.ancestors()
         return chain[-1] if chain else self
+
+    def verif_root(self) -> Lots:
+        """Lot d'ou part la vérif de ce lot : le plus haut parent dont le type « se vérifie en entier » (VPS), sinon
+        le lot lui-meme (un sac du B+ se verifie seul)."""
+        top = self
+        for parent in self.ancestors():
+            if parent.lot_type.verif_whole:
+                top = parent
+        return top
 
     def descendants(self, include_self: bool = True) -> list[Lots]:
         """Sous-lots actifs, en profondeur d'abord (ordre d'affichage), le lot lui-meme en tete."""

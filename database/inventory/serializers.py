@@ -296,7 +296,8 @@ def item_last_location(item: Items) -> dict[str, Any] | None:
         'storage_kind': storage_kind(lot),
         'storage_location': storage_location(lot),
         'storage_reserve': storage_reserve(lot),
-        'path': [{'id': parent.id, 'name': parent.name} for parent in reversed(lot.ancestors())],
+        'path': [{'id': parent.id, 'name': parent.name} for parent in reversed(lot.ancestors())
+                 if parent.lot_type_id != STOCK_LOT_TYPE],  # le lot Stock n'existe que pour la base
         'current': item.location_id == lot.id,
         'at': _date(at),
     }
@@ -362,6 +363,7 @@ def lot_type_dict(lot_type: LotType) -> dict[str, Any]:
         'archived': lot_type.archived,
         'depart_show': lot_type.depart_show,        # « Au départ » (departs.py)
         'depart_no_scan': lot_type.depart_no_scan,  # pris sans scanner au départ (VPS)
+        'verif_whole': lot_type.verif_whole,  # se vérifie en entier (VPS), voir Lots.verif_root
         'lot': lot.id if lot else '',
         'lot_count': lot_type.lots_set.count(),
         'locations': list(lot_type.locations or []),
@@ -804,6 +806,9 @@ def lot_dict(lot: Lots, local: bool = False, with_items: bool = False, today: da
         ancestors = lot.ancestors()
         children = lot.children.filter(active=True)
     data = _lot_core(lot, today, items, preload)
+    # le lot Stock (stock0) n'existe que pour la base : jamais dans le chemin ni comme parent affiche (Hippolyte,
+    # 2026-12-05 : « pourquoi le stock est dans la salle tech ? »)
+    ancestors = [parent for parent in ancestors if parent.lot_type_id != STOCK_LOT_TYPE]
     data['parent_name'] = ancestors[0].name if ancestors else ''
     # hidden : lot cache dans la hierarchie (B+ du VPS), saute par le fil « Dans : » du web
     data['path'] = [{'id': parent.id, 'name': parent.name, 'hidden': hidden_in_verif(parent)}
@@ -814,6 +819,10 @@ def lot_dict(lot: Lots, local: bool = False, with_items: bool = False, today: da
     ]
     if with_global:
         data['global'] = lot_global(lot, today)
+    if preload is None:
+        # lot d'ou part sa vérif (Lots.verif_root) : les fronts y chargent la vérif en cascade (le VPS pour ses
+        # armoires) ; un sac du B+ se verifie seul. Pas dans les listes (preload) : le detail du lot suffit
+        data['verif_root'] = lot.verif_root().id
     if preload is None and lot.is_sealed and children:
         # lot scelle : valide jusqu'a la premiere peremption sous le scelle, sous-lots compris (comme lot_list)
         sealed_items = [item for sub_lot in lot.descendants()

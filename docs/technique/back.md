@@ -347,3 +347,9 @@ Web Push (vecteurs RFC), relais WebSocket (vrai serveur sur un port libre, clien
 
 Ajouter un test pour toute règle de gestion modifiée. Les tests tournent pendant la construction du
 RPM : un test rouge bloque la publication.
+
+**Lot d'où part une vérif** (`Lots.verif_root`, champ `verif_root` du détail d'un lot) : le plus haut parent
+dont le type « se vérifie en entier » (`LotType.verif_whole`, VPS), sinon le lot lui-même (un sac du B+). Les
+fronts y chargent la vérif en cascade (web `rootOf` / `loadLot`, poste `root_of` / `start_verif`) ; le cache de
+vérif (`verif_cache._lot_records`) a un enregistrement par lot d'où part une vérif. Le lot Stock (`stock0`)
+n'apparaît jamais dans un chemin (`path`, `parent_name`, rangements du réassort).

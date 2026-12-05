@@ -288,7 +288,9 @@ class Places:
         if place == 'stock':
             return {'id': None, 'name': 'Stock', 'path': 'Stock', 'sealed': False}
         chain = self.chain(place)
-        return {'id': place, 'name': chain[0].name, 'path': ' › '.join(lot.name for lot in reversed(chain)),
+        # le lot Stock n'existe que pour la base : pas dans le chemin affiche
+        return {'id': place, 'name': chain[0].name,
+                'path': ' › '.join(lot.name for lot in reversed(chain) if not lot.is_stock or lot is chain[0]),
                 'sealed': self.sealed(place)}
 
 

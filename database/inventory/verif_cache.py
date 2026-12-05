@@ -69,7 +69,22 @@ def _lot_records(today: date) -> dict[str, Any]:
     """Lots globaux et lots seuls, avec tous leurs sous-lots (« descendants ») : le front trouve un sous-lot dans
     l'arbre de son lot global, la vérif se fait toujours depuis le lot global (loadLot)."""
     records = {}
-    roots = Lots.objects.select_related('lot_type', 'replaces').filter(active=True).exclude(parent__active=True)
+    # lots d'ou part une vérif (Lots.verif_root) : lots seuls ou globaux, et sous-lots d'un parent qui ne « se vérifie
+    # pas en entier » (sacs d'un B+) ; un sous-lot du VPS reste dans l'arbre du VPS
+    lots = list(Lots.objects.select_related('lot_type', 'replaces').filter(active=True))
+    by_id = {lot.id: lot for lot in lots}
+
+    def whole_above(lot: Lots) -> bool:
+        seen = {lot.id}
+        parent = by_id.get(lot.parent_id or '')
+        while parent is not None and parent.id not in seen:
+            if parent.lot_type.verif_whole:
+                return True
+            seen.add(parent.id)
+            parent = by_id.get(parent.parent_id or '')
+        return False
+
+    roots = [lot for lot in lots if not whole_above(lot)]
     for lot in roots:
         # meme detail que lots/<id>/ (views.lot_detail), sans cle ni depart : la fiche reste en ligne
         data = ser.lot_dict(lot, with_items=True, today=today)

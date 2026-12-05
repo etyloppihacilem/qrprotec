@@ -464,10 +464,12 @@ const vcache = (() => {
   function roots() {
     if (lotRoots) return lotRoots;
     lotRoots = new Map();
+    // un sac du B+ est un lot du cache a part (il se verifie seul) : il garde son propre id, meme s'il est aussi
+    // dans l'arbre du B+
+    for (const [key, lot] of records) if (key.startsWith('l:')) lotRoots.set(lot.id, lot.id);
     for (const [key, lot] of records) {
       if (!key.startsWith('l:')) continue;
-      lotRoots.set(lot.id, lot.id);
-      for (const row of lot.descendants || []) lotRoots.set(row.id, lot.id);
+      for (const row of lot.descendants || []) if (!records.has('l:' + row.id)) lotRoots.set(row.id, lot.id);
     }
     return lotRoots;
   }

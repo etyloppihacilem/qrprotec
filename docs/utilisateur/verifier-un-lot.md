@@ -369,7 +369,13 @@ Au retour d'intervention, quand on remet dans le sac ce qui a été utilisé :
 Le reste du contenu du sac n'est pas touché. Le sac passe **orange** « vérif recommandée », avec le
 nombre d'objets ajoutés, la date et votre nom, jusqu'à la prochaine vérif complète.
 
-## Vérif en cascade : un lot qui contient des lots (VPS, armoires, B+)
+## Vérif en cascade : un lot qui contient des lots (VPS, armoires)
+
+**Quels lots ?** Ceux dont le type a la case **Se vérifie en entier** (poste, Gestion des lots > type de
+lot), cochée par exemple pour le VPS, qui part et rentre en bloc : scanner une de ses armoires ou un de
+ses sacs lance la vérif de tout le VPS. Décochée (le B+, simple raccourci pour un sac de soin et un sac
+O2) : scanner un sac lance la vérif de ce sac seul, sans jamais parler du B+ ; l'état du B+ reste celui de
+ses sacs dans l'État des lots. La case est cochée d'office pour les types « Pris sans scanner au départ ».
 
 On ne vérifie jamais tout un VPS d'un coup : on fait un lot, puis une armoire, puis le suivant. La
 vérif suit donc l'arborescence des lots.
