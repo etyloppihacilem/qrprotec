@@ -207,8 +207,8 @@ const reportUserLabel = (row) => (row.status === 'resolved' ? 'Résolu' : row.us
 // signalement resolu ne dit plus « inutilisable » : l'objet est de nouveau utilisable, ou desactive / retire)
 const reportStateText = (row) => (row.status !== 'resolved'
   ? (row.usable ? '✔ Toujours utilisable' : '✘ Inutilisable : à remplacer')
-  : row.resolution === 'disabled' ? '✔ Résolu : item désactivé, remplacé à la prochaine vérif'
-  : row.resolution === 'removed' ? '✔ Résolu : item retiré de l\'inventaire'
+  : row.resolution === 'disabled' ? '✔ Résolu : objet désactivé, remplacé à la prochaine vérif'
+  : row.resolution === 'removed' ? '✔ Résolu : objet retiré de l\'inventaire'
   : '✔ Résolu : de nouveau utilisable');
 
 // Zone de texte de la reponse, par signalement : gardee a travers les rechargements de la liste. Enregistree par le
@@ -270,15 +270,15 @@ function reportCard(row, manage) {
           // item non conforme : desactive (remplace a la prochaine verif comme un perime) ou deja retire
           choice(el('button', { type: 'button', class: 'primary', onclick: () => resolve('ok') },
             icon('check'), 'Résolu · remis en service'),
-          'L\'item est conforme ou réparé : il redevient utilisable.'),
+          'L\'objet est conforme ou réparé : il redevient utilisable.'),
           choice(el('button', { type: 'button', class: 'warning', onclick: async () => {
             if (await confirmDialog(`Désactiver ${row.item} ?`, 'Il devra être remplacé comme un périmé.', 'Désactiver', 'warning')) resolve('disabled');
-          } }, 'Résolu · item désactivé'),
-          'Item non conforme : compté comme périmé, remplacé à la prochaine vérif.'),
+          } }, 'Résolu · objet désactivé'),
+          'Objet non conforme : compté comme périmé, remplacé à la prochaine vérif.'),
           choice(el('button', { type: 'button', class: 'danger', onclick: async () => {
-            if (await confirmDialog(`Retirer ${row.item} de l'inventaire ?`, "L'item a déjà été jeté.", 'Retirer', 'danger')) resolve('removed');
-          } }, 'Résolu · item retiré'),
-          'L\'item a déjà été jeté : il sort de l\'inventaire.'),
+            if (await confirmDialog(`Retirer ${row.item} de l'inventaire ?`, "L'objet a déjà été jeté.", 'Retirer', 'danger')) resolve('removed');
+          } }, 'Résolu · objet retiré'),
+          'L\'objet a déjà été jeté : il sort de l\'inventaire.'),
         ] : [choice(el('button', { type: 'button', class: 'primary', onclick: () => resolve('') }, icon('check'), 'Résolu'),
           'Problème réglé : l\'objet redevient utilisable.')])),
       ];

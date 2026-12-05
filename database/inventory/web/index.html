@@ -127,7 +127,7 @@
 
   <!-- Reste de l'ecran : informations et listes -->
   <section id="panel">
-    <div id="info" class="info empty">Scannez l'étiquette d'un lot, un item ou votre carte de connexion.</div>
+    <div id="info" class="info empty">Scannez l'étiquette d'un lot, un objet ou votre carte de connexion.</div>
     <!-- Reassort d'une vérif incomplete, scan du reassort : ce qu'il reste a ranger, lot par lot (web/app/restock.js) -->
     <div id="restock-banner" class="restock-banner" hidden></div>
     <!-- « Faire le réassort » : ce qui a ete note en poste, a scanner en le remettant (web/app/restock-notes.js) -->
@@ -214,7 +214,7 @@
     <form id="tasks-form">
       <h2 id="tasks-title"></h2>
       <p id="tasks-sub" class="hint"></p>
-      <p>Vous devez compléter toutes les tâches pour valider cet item.</p>
+      <p>Vous devez compléter toutes les tâches pour valider cet objet.</p>
       <ul id="tasks-list" class="tasks"></ul>
       <div class="dialog-buttons">
         <button type="button" id="tasks-cancel" class="secondary">Annuler</button>
@@ -228,7 +228,7 @@
     <h2 id="replace-item-title"></h2>
     <p id="replace-item-sub" class="hint"></p>
     <div id="replace-item-banner" class="replace-banner"></div>
-    <p>L'item ne compte plus dans son lot et doit être remplacé.</p>
+    <p>L'objet ne compte plus dans son lot et doit être remplacé.</p>
     <div id="replace-item-facts"></div>
     <div class="dialog-buttons">
       <button type="button" id="replace-item-cancel" class="secondary">Fermer</button>
@@ -268,8 +268,8 @@
         <p class="slide-lead">Chaque scan fait un bip : vous savez qu'il est compté sans regarder l'écran.</p>
         <button type="button" id="verif-help-sound" class="slide-test">Tester le son</button>
         <ul class="slide-details">
-          <li><b>Bip aigu</b> : l'item est compté.</li>
-          <li><b>Bip grave</b> et écran rouge : regardez l'écran (item périmé, pas de ce lot…).</li>
+          <li><b>Bip aigu</b> : l'objet est compté.</li>
+          <li><b>Bip grave</b> et écran rouge : regardez l'écran (objet périmé, pas de ce lot…).</li>
           <li>Pas de son ? Vérifiez que le téléphone n'est pas en silencieux.</li>
         </ul>
       </section>

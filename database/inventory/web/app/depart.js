@@ -513,7 +513,7 @@ function departLotRow(data, row) {
       icon('restock'), row.restock_todo ? 'Noter du réassort en plus' : 'Noter le réassort')];
     if (data.stage === 'back' && row.restock_todo) {
       buttons.push(el('button', { type: 'button', class: 'warning', onclick: (event) => { event.stopPropagation(); restockFromDepart(row.id); } },
-        icon('restock'), `Faire le réassort (${nb(row.restock_todo, 'item')})`));
+        icon('restock'), `Faire le réassort (${nb(row.restock_todo, 'objet')})`));
     }
     children.push(el('div', { class: 'actions depart-lot-actions' }, ...buttons));
   }
@@ -711,7 +711,7 @@ function departDetail() {
   } else if (data.stage === 'back') {
     parts.push(el('div', { class: 'banner info' }, 'Retour : faites le réassort de chaque lot, rescannez les consommables, rangez, puis clôturez.'));
     if (data.to_return) parts.push(departScanBar(data, `Scanner ce qui rentre (${data.to_return})`));
-    parts.push(el('h3', {}, data.restock_todo ? `Lots (réassort : ${nb(data.restock_todo, 'item')})` : 'Lots'),
+    parts.push(el('h3', {}, data.restock_todo ? `Lots (réassort : ${nb(data.restock_todo, 'objet')})` : 'Lots'),
       el('ul', { class: 'list' }, ...data.lots.map((row) => departLotRow(data, row))));
     if (data.items.length) parts.push(el('h3', {}, 'Matériel en plus'), el('ul', { class: 'list' }, ...departItemRows(data)));
     parts.push(el('div', { class: 'depart-go' }, el('button', { type: 'button', class: 'primary', disabled: depart.busy || null, onclick: departClose }, '✔ Clore le départ')));

@@ -509,7 +509,7 @@ function stateWhen(lot, status) {
   }
   if (lot.is_sealed) return line(lot.sealed, lot.sealed_by);
   if (lot.verif_recommended && status.kind === 'warn') {
-    if (lot.restocked_count) return line(lot.restocked, lot.restocked_by, detailed() ? `${nb(lot.restocked_count, 'item')} · ` : '');
+    if (lot.restocked_count) return line(lot.restocked, lot.restocked_by, detailed() ? `${nb(lot.restocked_count, 'objet')} · ` : '');
     if (lot.back_from_list) return line(lot.restocked, lot.restocked_by, `« ${lot.back_from_list} » · `);
     if (lot.marked_used) return line(lot.marked_used, lot.marked_used_by);
     return line(lot.unsealed, lot.unsealed_by);

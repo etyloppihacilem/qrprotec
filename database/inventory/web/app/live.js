@@ -297,7 +297,7 @@ function teamReport(report) {
   state.scanned = [];
   state.waitingTeam = false;
   live.done(null);
-  forgetLot('Vérif enregistrée. Scannez un item ou l\'étiquette d\'un lot pour en commencer une autre.');
+  forgetLot('Vérif enregistrée. Scannez un objet ou l\'étiquette d\'un lot pour en commencer une autre.');
   loadLots();
   backToDepart();
 }
@@ -307,7 +307,7 @@ async function joinLiveVerif(row) {
   if (!state.user) { openReader('live'); toast('Scannez votre carte de connexion pour rejoindre une vérif.'); return; }
   const lotId = row.lot && row.lot.id;
   if (state.scanned.length && state.lotId !== lotId
-    && !await confirmDialog('Rejoindre cette vérif ?', 'Les items que vous avez déjà scannés sur un autre lot sont oubliés.', 'Rejoindre')) return;
+    && !await confirmDialog('Rejoindre cette vérif ?', 'Les objets que vous avez déjà scannés sur un autre lot sont oubliés.', 'Rejoindre')) return;
   if (state.lotId !== lotId) {
     state.scanned = [];
     state.lot = null; state.lotId = ''; state.lotKey = ''; state.extra = [];
@@ -321,7 +321,7 @@ async function joinLiveVerif(row) {
   enterScanner();
   switchTab('todo');
   if (lotId) loadLot(lotId);
-  showInfo('lot', `Vérif de ${row.who || 'quelqu\'un'} rejointe`, 'Scannez vos items : ils s\'ajoutent à la vérif commune.');
+  showInfo('lot', `Vérif de ${row.who || 'quelqu\'un'} rejointe`, 'Scannez vos objets : ils s\'ajoutent à la vérif commune.');
   save();
   render();
 }
@@ -372,7 +372,7 @@ function renderTeam() {
       } }, lot.name))));
   } else if (!state.askPlace && places.length > 1 && checkRunning() && state.current) {
     const current = places.find((lot) => lot.id === currentPlace());
-    if (current) parts.push(el('span', { title: 'Les items venus du stock scannés maintenant y sont rangés. Scannez l\'étiquette d\'un autre lot pour changer.' },
+    if (current) parts.push(el('span', { title: 'Les objets venus du stock scannés maintenant y sont rangés. Scannez l\'étiquette d\'un autre lot pour changer.' },
       `📍 ${current.name}`));
   }
   box.hidden = !parts.length;
@@ -565,7 +565,7 @@ function liveCard(row) {
     ? `${done.complete ? '✔' : '✘'} Terminée à ${timeOf(done.at)} : ${nb(done.lots, 'lot validé', 'lots validés')}` + (done.incomplete ? `, dont ${nb(done.incomplete, 'incomplet')}` : '')
     : done
     ? `${done.complete ? '✔' : done.partial ? '↷' : '✘'} Validée à ${timeOf(done.at)} : ${done.complete ? 'complet' : done.partial ? 'vérif partielle' : 'incomplet'}, ${nb(done.present, 'présent')}`
-    : row.connected ? (row.scanned.length ? `En cours · dernier scan ${ago(row.updated)}` : 'En cours · aucun item scanné')
+    : row.connected ? (row.scanned.length ? `En cours · dernier scan ${ago(row.updated)}` : 'En cours · aucun objet scanné')
       : `Connexion perdue ${ago(row.updated)}`;
   const open = watch.open.has(row.id);
   const shown = open ? [...row.scanned].reverse() : row.scanned.slice(-4).reverse();
@@ -658,7 +658,7 @@ function renderLive() {
 // Reassort dans les vérifs récentes (items ranges sans vérif complete, reassort note en poste compris) : son resume,
 // clic : fiche du lot
 function restockRecentRow(row) {
-  const counts = [row.added ? nb(row.added, 'item ajouté', 'items ajoutés') : '',
+  const counts = [row.added ? nb(row.added, 'objet ajouté', 'objets ajoutés') : '',
     row.consumed ? `${nb(row.consumed, 'utilisé')} en poste` : ''].filter(Boolean).join(' · ');
   return el('li', { class: 'warn', title: 'Voir la fiche du lot', onclick: () => openFiche('lot', row.lots[0].id) },
     el('div', { class: 'main' },

@@ -23,7 +23,7 @@ avec son badge.** Le reste de cette page détaille les cas particuliers.
    - Si vous scannez l'étiquette **publique**, la fiche du lot s'affiche avec **Lancer une vérif** :
      cette étiquette compte pour valider. Au poste, la scanner **deux fois de suite** lance
      directement la vérif. Une vérif lancée sans avoir scanné d'étiquette (depuis la
-     liste des lots, ou par le premier item scanné) demande d'en scanner une avant de valider.
+     liste des lots, ou par le premier objet scanné) demande d'en scanner une avant de valider.
 2. **Scannez chaque objet.** Il apparaît dans la **pile de scans** (colonne de droite) et disparaît de
    la liste « À scanner ».
    - Un **périmé** fait biper la douchette (LED orange) et s'affiche en rouge « PÉRIMÉ ». Si le lot a
@@ -40,7 +40,7 @@ avec son badge.** Le reste de cette page détaille les cas particuliers.
    **Se connecter avec nom, prénom et PIN** de la pile de scans connecte aussi, si vous avez un code PIN.
    Le compte rendu s'affiche :
    - **✔ VÉRIF ENREGISTRÉE : LOT COMPLET** : tout va bien ;
-   - **✘ INCOMPLET** : la liste de ce qui manque, des périmés restés dans le lot, des items attendus
+   - **✘ INCOMPLET** : la liste de ce qui manque, des périmés restés dans le lot, des objets attendus
      mais non scannés. Complétez depuis le stock et refaites une vérif, ou signalez-le à la
      logistique (elle a peut-être déjà reçu une notification).
 
@@ -58,9 +58,9 @@ Tout se fait sans souris :
 | Touche | Effet |
 |---|---|
 | `F1` à `F4` | Pile de scans, Lots, Départs, Téléphone-douchette |
-| `F5` à `F12` | mode gestion (rôle gestion ou admin) : Gestion de la TECH, Stock, Items, Types de lots, Réception, Éditeur d'étiquettes (admin), Signalements, Réglages (admin) |
+| `F5` à `F12` | mode gestion (rôle gestion ou admin) : Gestion de la TECH, Stock, Objets, Types de lots, Réception, Éditeur d'étiquettes (admin), Signalements, Réglages (admin) |
 | `Ctrl+G` | passer du mode normal au mode gestion, et inversement (rôle gestion ou admin) |
-| `Ctrl+K` | « Aller à… » : un lot, un type, un item, une fenêtre ou une action |
+| `Ctrl+K` | « Aller à… » : un lot, un type, un objet, une fenêtre ou une action |
 | `Ctrl+1`, `Ctrl+2`… | choisir l'onglet d'une fenêtre à onglets |
 | `Alt` + lettre soulignée | actionner le bouton (ex. `Alt+V` pour **Valider la vérif** si le V est souligné) |
 | `Ctrl+F11` | plein écran : une seule fenêtre visible, sur tout l'écran |
@@ -89,13 +89,13 @@ tape toujours `@`, `#` ou `{`.
    (fenêtre **Utilisateurs** > **Réglages du web**), et vous dans les réglages ⚙.
 3. **Scannez chaque objet.** Onglets en bas : **À scanner** (ce qui reste, par produit : en cours en
    haut, rien de scanné ensuite, complets en bas ; connecté en administrateur, touchez un produit
-   pour déplier les codes de ses items, les périmés en rouge),
+   pour déplier les codes de ses objets, les périmés en rouge),
    **Scannés** (rôles gestion et admin seulement, avec « Annuler le dernier » et « Vider la liste » ;
    tout le monde a le bouton ↶ pour annuler le dernier scan, ou Ctrl+Z sur un ordinateur). Ce qui
    reste à scanner est en gris, pas en rouge, et **Valider** ne passe au vert que quand tout est
    scanné. Un objet pris dans un autre lot le dit : « Pris dans X : il est compté ici, X en aura un de
    moins ». Un périmé ou un code inconnu fait clignoter l'écran en rouge, biper et vibrer.
-   La ligne d'information sous la caméra dit ce qui vient d'être scanné (badge, item…). Au début de la
+   La ligne d'information sous la caméra dit ce qui vient d'être scanné (badge, objet…). Au début de la
    vérif, elle donne le nom du lot et « L'étiquette est scannée » (ou l'étiquette à scanner), pas
    l'état passé du lot : on est en train de le vérifier.
 4. **Valider la vérif.** Si l'étiquette du lot n'a pas été scannée, une fenêtre demande de la
@@ -115,7 +115,7 @@ La liste en cours est conservée si la page se recharge ou si le téléphone se 
 d'une étiquette avec l'appareil photo : on ne retombe pas sur une vérif commencée une heure plus tôt.
 Le menu **⋯** permet de saisir un code à la main, de changer de lot ou de se déconnecter.
 
-### Fiches des lots et des items
+### Fiches des lots et des objets
 
 Une étiquette scannée avec l'appareil photo du téléphone (hors du lecteur QRProtec) ouvre une fiche,
 sans caméra :
@@ -129,11 +129,11 @@ sans caméra :
   d'inventaire. **Faire la vérif**, en bas de l'écran, ouvre le lecteur ; juste dessous, **Partir avec
   ce lot** et **J'ai utilisé du matériel de ce lot**.
 - **étiquette clé** : la même fiche, étiquette clé déjà scannée.
-- **étiquette d'un item** : produit, péremption, état et **dernier emplacement connu** (le lot où il
+- **étiquette d'un objet** : produit, péremption, état et **dernier emplacement connu** (le lot où il
   est, ou celui qu'il a quitté s'il a été utilisé, sorti ou signalé disparu). **Faire la vérif**
-  lance la vérif de ce lot. Pendant une vérif, un bouton ajoute l'item aux scans en cours.
+  lance la vérif de ce lot. Pendant une vérif, un bouton ajoute l'objet aux scans en cours.
 
-Dans une fiche, les lots et les items sont cliquables : touchez un sous-lot, le lot global ou un item
+Dans une fiche, les lots et les objets sont cliquables : touchez un sous-lot, le lot global ou un objet
 du contenu pour ouvrir sa fiche. Le bouton retour du téléphone revient à la fiche précédente.
 
 ### Page d'accueil
@@ -148,9 +148,9 @@ L'adresse du site (ou le scan de votre carte avec l'appareil photo) ouvre la **p
   et la fiche du sac s'ouvre : son état dit s'il faut le vérifier (« Une vérif est nécessaire »). **Faire
   la vérif** la lance, avec la connexion et l'explication. Un lot scellé intact n'a pas de bouton de
   vérif : on ne le vérifie jamais tant que son scellé n'a pas été ouvert.
-- **Scanner** (gestion et admin seulement) : l'écran de scan universel, caméra prête (fiche d'un item ou
+- **Scanner** (gestion et admin seulement) : l'écran de scan universel, caméra prête (fiche d'un objet ou
   d'un lot, vérif, réassort…). Le bouton 🏠 y ramène à l'accueil.
-- **Suivi des vérifs** : les vérifs **en cours, en direct** (lot, qui vérifie, items scannés,
+- **Suivi des vérifs** : les vérifs **en cours, en direct** (lot, qui vérifie, objets scannés,
   reste à scanner) et les **dernières vérifs** enregistrées. Touchez une vérif terminée pour son
   compte rendu (chaque sous-lot vérifié sous son lot, avec son état), d'où les noms de lots ouvrent
   leur fiche. Pratique pour le chef de poste qui veut
@@ -171,28 +171,28 @@ L'adresse du site (ou le scan de votre carte avec l'appareil photo) ouvre la **p
 Une vérif commencée au téléphone apparaît dans le **Suivi des vérifs** dès le premier scan, et y
 reste affichée quelques minutes une fois validée.
 
-## Vérif d'un lot qui a des sous-lots : où va un item ?
+## Vérif d'un lot qui a des sous-lots : où va un objet ?
 
 La vérif d'un lot qui a des sous-lots se fait **en cascade**, un lot à la fois (voir « Vérif en
 cascade » plus bas). Dans le lot où vous êtes :
 
-- Un item **déjà rangé dans un des lots de la vérif** y reste : on l'a trouvé là.
-- Un item **venu du stock** va dans le dernier lot dont vous avez scanné l'étiquette (publique ou
+- Un objet **déjà rangé dans un des lots de la vérif** y reste : on l'a trouvé là.
+- Un objet **venu du stock** va dans le dernier lot dont vous avez scanné l'étiquette (publique ou
   clé), ou dans un de ses sous-lots qui en attend encore. Scannez donc l'étiquette du sous-lot devant
-  lequel vous êtes avant d'y ranger des items du stock. Le sous-lot en cours est rappelé par 📍.
-- Un item **d'un autre sous-lot** (ex : un item de l'armoire 2 pendant la vérif de l'armoire 1) est
+  lequel vous êtes avant d'y ranger des objets du stock. Le sous-lot en cours est rappelé par 📍.
+- Un objet **d'un autre sous-lot** (ex : un objet de l'armoire 2 pendant la vérif de l'armoire 1) est
   déplacé dans le lot vérifié. Si vous l'avez trouvé dans l'armoire 2, scannez l'étiquette
-  (publique ou clé) de l'armoire 2 : elle s'ajoute à la vérif, et l'item y reste.
+  (publique ou clé) de l'armoire 2 : elle s'ajoute à la vérif, et l'objet y reste.
 - Pour valider, il faut avoir scanné **l'étiquette (publique ou clé) d'au moins un lot de la vérif**,
   d'un de ses sous-lots ou du lot qui le contient : c'est ce qui montre que la vérif est bien celle
   de ce lot et pas d'un autre. L'étiquette du scellé d'un sous-lot compte aussi. L'étiquette clé
   n'est plus exigée quand on est identifié (badge, ou nom et PIN) ; elle ne l'est que sans badge,
   sous un nom déclaré, si le serveur le permet (une seule suffit alors, celle de n'importe quel lot
   de la vérif).
-- Sans vérif en cours et sans rien dans la liste des scans, scanner l'étiquette d'un item ou d'un lot
+- Sans vérif en cours et sans rien dans la liste des scans, scanner l'étiquette d'un objet ou d'un lot
   dans le scanner ouvre sa **fiche** en grand, comme le lien ouvert avec l'appareil photo du
-  téléphone. **Faire la vérif** y commence la vérif du lot (pour un item, celle du lot où il est
-  rangé, avec l'item déjà compté comme scanné).
+  téléphone. **Faire la vérif** y commence la vérif du lot (pour un objet, celle du lot où il est
+  rangé, avec l'objet déjà compté comme scanné).
 
 ## Vérifier à plusieurs
 
@@ -207,7 +207,7 @@ demandé pour rejoindre) :
 Si vous rejoignez une vérif de plusieurs sous-lots sans avoir rien scanné, le bandeau demande où vous
 êtes : choisissez le sous-lot, ou scannez son étiquette.
 
-Les scans de chacun s'ajoutent à la vérif commune : tout le monde voit les mêmes items « À scanner »,
+Les scans de chacun s'ajoutent à la vérif commune : tout le monde voit les mêmes objets « À scanner »,
 et l'onglet **Scannés** indique qui a scanné quoi. Un petit bandeau 👥 sous les informations liste
 les participants (✔ : a validé sa partie). Pas besoin de rescanner l'étiquette du lot :
 celle scannée par un autre participant suffit.
@@ -215,14 +215,14 @@ celle scannée par un autre participant suffit.
 Tant que d'autres participants sont connectés, **Valider** ne valide que **votre partie** (« Valider
 ma partie de la vérif » sous le bouton). Le dernier qui valide envoie la vérif : le compte rendu
 s'affiche chez tout le monde et tous les participants sont enregistrés sur la vérif. Si les autres
-ont fermé leur page, le compte rendu part dès que ceux qui restent ont tous validé. Scanner un item
+ont fermé leur page, le compte rendu part dès que ceux qui restent ont tous validé. Scanner un objet
 après avoir validé sa partie la « dé-valide ». **Quitter** dans le bandeau reprend la vérif seul, sans être rejoint automatiquement ensuite.
 
 **Sans compte.** Plus personne ne se déclare invité soi-même : pour valider, il faut être connecté
 (carte de connexion, ou nom et code). Un téléphone qui a rejoint une vérif sans rien scanner et qui
 s'est fermé disparaît des participants ; il ne reste pas en « Non connecté » pendant 15 minutes.
 
-La vérif est sur le serveur, partagée, dès qu'elle commence : premier item scanné, étiquette clé du
+La vérif est sur le serveur, partagée, dès qu'elle commence : premier objet scanné, étiquette clé du
 lot, ou **Lancer une vérif** depuis la fiche du lot. Une vérif dont tous les téléphones sont fermés
 depuis 15 minutes est **abandonnée**, sauf si tout ce qui était attendu a été scanné ou si au moins
 une personne a validé sa partie : elle est alors enregistrée telle quelle, au nom de ceux qui y ont
@@ -246,29 +246,29 @@ Pour quitter la page de scan du téléphone, touchez **← Accueil** en haut ou 
 de connexion, même quand la connexion est perdue. Si le serveur est injoignable (Wi-Fi coupé), la page
 le dit : **Réessayer** une fois le réseau revenu, ou fermez la page.
 
-## Items à tâches (étiquette de tâches)
+## Objets à tâches (étiquette de tâches)
 
-Certains items ont des tâches à faire à chaque vérif (ex : DAE : voyant vert allumé, électrodes dans
-leur date). Leur étiquette de tâches porte la liste. Quand vous la scannez (ou l'étiquette d'item du
+Certains objets ont des tâches à faire à chaque vérif (ex : DAE : voyant vert allumé, électrodes dans
+leur date). Leur étiquette de tâches porte la liste. Quand vous la scannez (ou l'étiquette d'objet du
 même objet), la douchette clignote en **bleu** avec un bip différent, l'écran clignote en bleu et une
-fenêtre s'ouvre avec le nom de l'item et ses tâches à cocher :
+fenêtre s'ouvre avec le nom de l'objet et ses tâches à cocher :
 
-- cochez **toutes** les tâches puis **Valider** : l'item est compté comme vu ;
-- **Annuler** (ou scanner autre chose) : l'item n'est **pas** compté. Rescannez-le pour reprendre
+- cochez **toutes** les tâches puis **Valider** : l'objet est compté comme vu ;
+- **Annuler** (ou scanner autre chose) : l'objet n'est **pas** compté. Rescannez-le pour reprendre
   ses tâches.
 
-Au poste, un item à tâches scanné **avant** de lancer la vérif en fait partie : s'il est validé, il
+Au poste, un objet à tâches scanné **avant** de lancer la vérif en fait partie : s'il est validé, il
 compte dans son lot ; sinon sa fenêtre de tâches se rouvre au lancement de la vérif.
 
 Au poste, le **TECH** peut scanner deux fois de suite l'étiquette de tâches pour valider toutes
 les tâches d'un coup. Sur le téléphone, les tâches se cochent toujours une à une.
 
-Item à tâches **périmé ou désactivé** (à remplacer) : sur le téléphone, sa fiche (péremption, ou
+Objet à tâches **périmé ou désactivé** (à remplacer) : sur le téléphone, sa fiche (péremption, ou
 motif, date et auteur de la désactivation) s'affiche d'abord, puis **Voir les tâches** ouvre ses
-tâches. Au poste, l'écran clignote en rouge, sans fenêtre de tâches : l'item compte comme un
+tâches. Au poste, l'écran clignote en rouge, sans fenêtre de tâches : l'objet compte comme un
 périmé, à remplacer.
 
-## Items comptés : « Combien de … ? »
+## Objets comptés : « Combien de … ? »
 
 Les sucres, gobelets ou piles n'ont pas d'étiquette chacun : le lot a une **étiquette de comptage**
 « Combien de … ? » par emplacement (la pochette sucre peut demander les sucres et les gobelets à la fois).
@@ -280,7 +280,7 @@ Les sucres, gobelets ou piles n'ont pas d'étiquette chacun : le lot a une **ét
 3. **Valider** : la ligne passe au vert si le minimum est atteint, à l'orange sinon (le lot sera incomplet).
    Recompter remplace le compte.
 
-Un item compté qui n'a pas été compté manque, comme une case non cochée.
+Un objet compté qui n'a pas été compté manque, comme une case non cochée.
 
 **Boîte à ouvrir de temps en temps** (boîte de piles de rechange) : dans la vérif en cascade, elle
 s'affiche « Scannez son étiquette sans l'ouvrir ». Scannez son étiquette de l'extérieur : elle est vérifiée
@@ -289,7 +289,7 @@ sans y entrer, comme un scellé. Quand elle est à ouvrir (échéance passée ou
 
 ## Il manque du matériel : l'écran de réassort (téléphone)
 
-Sur le téléphone, **Valider la vérif** quand il manque des items n'enregistre pas tout de suite un
+Sur le téléphone, **Valider la vérif** quand il manque des objets n'enregistre pas tout de suite un
 lot incomplet : un écran de réassort s'ouvre.
 
 1. **La liste de courses** : ce qui manque, par type (« 2 × Sérum physiologique »), avec en dessous
@@ -298,8 +298,8 @@ lot incomplet : un écran de réassort s'ouvre.
    au fur et à mesure en prenant le matériel : ce n'est qu'un aide-mémoire, rien n'est enregistré
    au stock. À plusieurs sur la même vérif, tout le monde voit les mêmes cases cochées.
 2. **J'ai tout le réassort** (même si tout n'est pas coché) : retour au lecteur. Scannez chaque
-   objet en le mettant dans le lot. Les items à cocher (gobelets…) se cochent dans la liste en les
-   sortant du stock, puis à nouveau dans le lot en les y rangeant. Les items comptés (sucres…) se
+   objet en le mettant dans le lot. Les objets à cocher (gobelets…) se cochent dans la liste en les
+   sortant du stock, puis à nouveau dans le lot en les y rangeant. Les objets comptés (sucres…) se
    recomptent avec leur étiquette « Combien de … ? » une fois rangés.
 3. **Valider la vérif** : s'il ne manque plus rien, le lot est **complet**. Sinon la liste se rouvre
    avec ce qui reste.
@@ -331,19 +331,19 @@ les téléphones et au poste.
   aussi la liste orange « Réassort à faire » de la fiche) : un écran en plein écran liste le matériel le
   plus utilisé dans ce lot en haut (calculé par le serveur au démarrage puis chaque jour, d'après
   l'année passée), puis le reste du matériel prévu ; + et − sur chaque ligne, qui changent tout de suite.
-  Ce qui est déjà noté est en tête à l'ouverture ; ce qu'on note pendant l'écran reste à sa place, pour enchaîner les +, et remonte à la prochaine ouverture. Un autre item se trouve par la recherche. Il faut être connecté. Le **−** ne sert qu'à corriger une erreur de saisie : il n'annule que vos propres ajouts des 5 dernières minutes. Pour retirer du matériel remis dans le lot, faites le réassort (scan). La gestion et les admins peuvent toujours retirer, après confirmation quand le − serait grisé pour un secouriste.
+  Ce qui est déjà noté est en tête à l'ouverture ; ce qu'on note pendant l'écran reste à sa place, pour enchaîner les +, et remonte à la prochaine ouverture. Un autre objet se trouve par la recherche. Il faut être connecté. Le **−** ne sert qu'à corriger une erreur de saisie : il n'annule que vos propres ajouts des 5 dernières minutes. Pour retirer du matériel remis dans le lot, faites le réassort (scan). La gestion et les admins peuvent toujours retirer, après confirmation quand le − serait grisé pour un secouriste.
 - Le lot passe en **orange « Réassort à faire »** tant que la liste n'est pas vide. Un état rouge
   (incomplet, vérif nécessaire…) l'emporte toujours : il demande une vérif complète.
 - À la fin du poste, **Faire le réassort** (à côté de **Lancer une vérif**) ouvre la **liste de courses**
   du matériel noté (où le trouver dans le stock, cases à cocher), comme après une vérif incomplète ;
-  **J'ai tout le réassort**, puis scannez chaque item remis dans le lot et **Valider le réassort**. Au
-  poste, l'écran de scan s'ouvre directement avec la liste notée. Les items notés sont retirés de
-  l'inventaire, les nouveaux comptés dans le lot. Un item scanné qui n'était pas noté est ajouté
+  **J'ai tout le réassort**, puis scannez chaque objet remis dans le lot et **Valider le réassort**. Au
+  poste, l'écran de scan s'ouvre directement avec la liste notée. Les objets notés sont retirés de
+  l'inventaire, les nouveaux comptés dans le lot. Un objet scanné qui n'était pas noté est ajouté
   normalement. Ce qui n'a pas pu être remis reste sur la liste (le lot passe rouge s'il lui manque
   quelque chose).
 - Un réassort ne demande jamais de vérif complète : en urgence, le lot repart. Qu'il redevienne vert
   ou passe en vérif recommandée dépend du réglage **Réassort : vérif recommandée pour les suivants**
-  et du crédit de confiance (plus on a réassorti d'items depuis la dernière vérif complète, moins le
+  et du crédit de confiance (plus on a réassorti d'objets depuis la dernière vérif complète, moins le
   compte est fiable).
 - **Vérif en cours** : la fiche du lot l'indique (« Vérif en cours (Jeanne) »). Pendant ce temps, pas
   de réassort ni de note : la vérif s'en charge. Une vérif incomplète remplace la liste par ce qui
@@ -362,7 +362,7 @@ Au retour d'intervention, quand on remet dans le sac ce qui a été utilisé :
 
 - **Au poste** : scannez les objets ajoutés, puis l'**étiquette clé** du sac, puis **Ajouter au
   lot … (réassort)** dans la pile de scans. Pendant une vérif où vous n'avez scanné que des objets
-  nouveaux, un bouton orange **Ajouter N item(s) au lot – réassort, sans vérif** fait la même chose.
+  nouveaux, un bouton orange **Ajouter N objet(s) au lot – réassort, sans vérif** fait la même chose.
 - **Au téléphone** : scannez l'étiquette clé, les objets ajoutés, puis **Ajouter au lot
   (réassort)**.
 
@@ -384,7 +384,7 @@ vérif suit donc l'arborescence des lots.
    sous-lots : Armoire 1, Armoire 2, Lot accouchement… avec leur état actuel, et en dessous ce que le
    VPS contient directement.
 2. Scannez l'étiquette (publique ou clé) de l'**Armoire 1**, ou touchez sa ligne : vous **entrez**
-   dedans. Le chemin (VPS 1 › Armoire 1) est rappelé en haut. Scanner directement un item de l'armoire
+   dedans. Le chemin (VPS 1 › Armoire 1) est rappelé en haut. Scanner directement un objet de l'armoire
    y entre aussi.
 3. Dans l'armoire, scannez un **sac de soin** : vous entrez dans le sac, vous faites sa vérif, puis
    **Valider Sac de soin** : il est enregistré tout de suite et vous revenez dans l'Armoire 1, où il
@@ -396,18 +396,18 @@ vérif suit donc l'arborescence des lots.
 
 Chaque lot validé est une vérif à part, enregistrée dès sa validation : si vous vous arrêtez au milieu,
 les armoires faites restent faites. Un lot où vous n'êtes pas entré n'est pas touché (pas de
-« manquants » pour une armoire que vous n'avez pas ouverte). Un item d'un lot déjà validé pendant
+« manquants » pour une armoire que vous n'avez pas ouverte). Un objet d'un lot déjà validé pendant
 cette vérif est refusé (« Déjà vérifié ») : rentrez dans le lot (touchez sa ligne) pour le refaire.
 **← Retour** (« ← Stock », « ← Armoire 1 »…) remonte d'un niveau en validant le lot où vous êtes : vert
 s'il est complet, rouge (incomplet, les non scannés passent manquants) sinon. Si rien n'y a été scanné,
 il remonte sans rien enregistrer (un lot vert rouvert pour le refaire redevient vert). Dans la liste, un lot pas encore validé reste gris ; son état d'avant
 la vérif est affiché en pastille de couleur après « état actuel ».
 
-**Changer de lot** : on passe à un autre lot en scannant son **étiquette** (ou son scellé). Un item
+**Changer de lot** : on passe à un autre lot en scannant son **étiquette** (ou son scellé). Un objet
 scanné compte toujours dans le lot où vous êtes, là où vous l'avez trouvé, même si la base le croyait
 rangé ailleurs dans le VPS : il y sera déplacé à la validation (« rangé dans Armoire 2, compté dans
-Armoire 1 »). C'est ainsi qu'on corrige un item rangé dans la mauvaise armoire, ou qu'on remet dans un
-sac une compresse prise dans la réserve. Seule exception : un item d'un lot contenu dans celui où vous
+Armoire 1 »). C'est ainsi qu'on corrige un objet rangé dans la mauvaise armoire, ou qu'on remet dans un
+sac une compresse prise dans la réserve. Seule exception : un objet d'un lot contenu dans celui où vous
 êtes (un sac de l'armoire, un sac quand vous êtes au niveau du VPS) vous fait entrer dans ce lot.
 
 **Validation automatique** : quand le lot où vous êtes est complet (plus rien d'attendu à scanner) et
@@ -415,10 +415,10 @@ que vous scannez l'étiquette ou le scellé d'un autre lot (ex : l'étiquette de
 l'armoire 1 est complète), le lot complet est validé tout seul (« ✔ Armoire 1 complet : validé
 automatiquement ») et vous entrez dans l'autre. Un lot incomplet n'est jamais validé tout seul.
 
-**Quitter un lot incomplet** : si vous avez déjà scanné des items dans le lot où vous êtes et que vous
+**Quitter un lot incomplet** : si vous avez déjà scanné des objets dans le lot où vous êtes et que vous
 scannez l'étiquette d'un autre lot, une fenêtre « Passer à Armoire 2 ? » donne trois choix :
 
-- **Valider Armoire 1 incomplet** : les items pas encore scannés passent manquants, puis vous entrez
+- **Valider Armoire 1 incomplet** : les objets pas encore scannés passent manquants, puis vous entrez
   dans l'armoire 2 ;
 - **Passer sans valider** : l'armoire 1 reste à faire, ses scans sont gardés pour quand vous y
   reviendrez ;
@@ -462,9 +462,9 @@ scannés en réassort (il passe orange), sans déclarer manquant le reste de son
 
 Pour vérifier un lot sur papier, ouvrez sa fiche au téléphone (scan d'une de ses étiquettes ou liste
 **État des lots** de la page d'accueil) et touchez **📄 Fiche PDF** (gestion et admin). La fiche, au
-format A4, liste les types d'items attendus **par emplacement** (dans l'ordre choisi par le TECH), avec la quantité attendue et
+format A4, liste les types d'objets attendus **par emplacement** (dans l'ordre choisi par le TECH), avec la quantité attendue et
 des cases à remplir (quantité trouvée, péremption la plus proche, OK), puis « Vérifié le / Par /
-Signature » et une zone de remarques. Les items non périssables ont la case péremption grisée.
+Signature » et une zone de remarques. Les objets non périssables ont la case péremption grisée.
 
 Un lot global (un B+) donne **une page par sous-lot** : la première page liste les sous-lots et le
 numéro de leur page. Depuis un sous-lot, **Fiche du lot global en PDF** imprime tout le lot global.
@@ -509,11 +509,11 @@ peut le **signaler** au TECH, pendant une vérif ou en dehors.
 
 - **Pendant une vérif** : le bouton noir **⚠ Signaler un problème** du lot en cours (sur le téléphone,
   dans la fiche du lot ; au poste, en bas de la fenêtre Vérif). Il n'y a plus de petit (!) dans la
-  liste des items : on le prenait pour une case à cocher ;
-- **Hors vérif** : scannez l'étiquette de l'item ou du lot, puis **Signaler un problème** sur sa fiche.
+  liste des objets : on le prenait pour une case à cocher ;
+- **Hors vérif** : scannez l'étiquette de l'objet ou du lot, puis **Signaler un problème** sur sa fiche.
   Au poste, le bouton est dans la fenêtre du lot et le (!) dans la pile de scans ;
 - **Paquet fermé** : le (!) à côté du paquet dans la pile de scans du poste, ou **Signaler un
-  problème sur ce paquet** dans la fenêtre Paquet fermé du poste. Le signalement vaut pour tous ses items.
+  problème sur ce paquet** dans la fenêtre Paquet fermé du poste. Le signalement vaut pour tous ses objets.
 
 Le signalement s'ouvre **en plein écran**, avec un panneau attention jaune dans le titre : ce n'est
 **pas** la validation de la vérif. Si tout va bien, on annule.
@@ -521,14 +521,14 @@ Le signalement s'ouvre **en plein écran**, avec un panneau attention jaune dans
 La connexion est demandée **avant** de rédiger. Il faut ensuite répondre à **« L'objet est-il toujours
 utilisable ? »** et, si on veut, ajouter un commentaire :
 
-- **Oui** : l'item reste compté normalement, la vérif n'est pas bloquée ;
-- **Non** : l'item est marqué **INUTILISABLE** et doit être **remplacé**, comme un périmé, tant que le
+- **Oui** : l'objet reste compté normalement, la vérif n'est pas bloquée ;
+- **Non** : l'objet est marqué **INUTILISABLE** et doit être **remplacé**, comme un périmé, tant que le
   signalement est ouvert.
 
-Le signalement part tout de suite, indépendamment de la vérif. Un item signalé est compté comme vu
+Le signalement part tout de suite, indépendamment de la vérif. Un objet signalé est compté comme vu
 pendant la vérif en cours et n'est **jamais marqué disparu** tant que son signalement est ouvert.
 
-Scanner un item (ou un paquet) qui a un signalement en cours, quel qu'il soit, fait **biper** le
+Scanner un objet (ou un paquet) qui a un signalement en cours, quel qu'il soit, fait **biper** le
 téléphone ou le poste (la douchette elle-même si elle est en mode SDK) et ouvre une **fenêtre** avec
 les signalements et leurs commentaires.
 

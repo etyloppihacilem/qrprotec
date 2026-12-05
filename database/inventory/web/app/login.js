@@ -237,7 +237,7 @@ async function loadTasks() {
 
 async function chooseLot(id, tab = 'todo') {
   if (!(state.lot && lotById(id))) {
-    if (state.scanned.length && !await confirmDialog('Changer de lot ?', 'Les items déjà scannés restent dans la liste.', 'Changer de lot')) return;
+    if (state.scanned.length && !await confirmDialog('Changer de lot ?', 'Les objets déjà scannés restent dans la liste.', 'Changer de lot')) return;
     state.lotKey = '';
     state.lastVerif = null;
     state.extra = [];
