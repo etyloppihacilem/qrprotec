@@ -191,7 +191,7 @@ def poste_otp_check(matricule: str, key_id: str, code: str,
         return None  # passkey verifiee il y a plus de 12 h (session web liee a l'appareil)
     user = Secouristes.objects.filter(matricule=str(data.get('m', ''))[:16]).first()
     if (user is None or user.matricule != str(matricule or '') or data.get('k') != user.key_hash[-8:]
-            or not user.badge_valid() or user.pin_blocked is not None or not user.passkeys.exists()):
+            or not user.access_valid() or user.pin_blocked is not None or not user.passkeys.exists()):
         return None
     now = time.time() if now is None else now
     current = int(now // POSTE_OTP_STEP)
@@ -214,7 +214,7 @@ def temp_login_user(matricule: str, token: str) -> Secouristes | None:
         return None
     user = Secouristes.objects.filter(matricule=str(data.get('m', ''))[:16]).first()
     if (user is None or user.matricule != str(matricule or '') or data.get('k') != user.key_hash[-8:]
-            or not user.badge_valid() or user.pin_blocked is not None):
+            or not user.access_valid() or user.pin_blocked is not None):
         return None
     return user
 
@@ -225,7 +225,7 @@ def session_user(token: str) -> Secouristes | None:
     if data is None:
         return None
     user = Secouristes.objects.filter(matricule=str(data.get('m', ''))).first()
-    if user is None or not user.badge_valid() or not session_valid(user, token):
+    if user is None or not user.access_valid() or not session_valid(user, token):
         return None
     return user
 
@@ -271,6 +271,6 @@ def credentials_user(credentials: str | dict[str, str] | None) -> Secouristes | 
     if user.check_key(credentials.get('key')):
         return user
     token = credentials.get('session')
-    if token and user.badge_valid() and session_valid(user, token):
+    if token and user.access_valid() and session_valid(user, token):
         return user
     return None

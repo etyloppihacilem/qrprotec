@@ -9,7 +9,7 @@ import hashlib
 import json
 import struct
 import time
-from datetime import datetime, timezone as dt_timezone
+from datetime import datetime, timedelta, timezone as dt_timezone
 from unittest import mock
 from urllib.parse import parse_qs, urlparse
 from typing import Any
@@ -18,10 +18,11 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from django.core.cache import cache
 from django.test import override_settings
+from django.utils import timezone as dj_timezone
 
 from .. import passkeys as webauthn
 from .. import sessions, views
-from ..models import Operation, Passkey, Role
+from ..models import Operation, Passkey, Role, Secouristes, WebSession
 from .base import ApiTestCase, quiet_stderr
 
 ORIGIN = 'https://example.com'  # PUBLIC_BASE_URL des tests
@@ -327,6 +328,65 @@ class PasskeyTests(ApiTestCase):
         code, _ = self.call('POST', '/api/auth/temp/', {'matricule': 'M001', 'token': views.temp_login_token(self.user)},
                             local=False)
         self.assertEqual(code, 403)
+
+    def test_otp_temporary_card_on_shared_web(self) -> None:
+        # la passkey remplace la carte (Hippolyte, 2026-12-05) : le QR code du telephone est une carte temporaire qui
+        # connecte aussi un web partage (tablette de l'antenne), jamais un appareil personnel
+        from .test_web_sessions import FakeDevice
+        self.register()
+        _, user = self.login()
+        otp = user['poste_otp']
+        start = (int(time.time()) // 30 + 1) * 30 + 15.0
+        secret = base64.urlsafe_b64decode(otp['secret'] + '=' * (-len(otp['secret']) % 4))
+        tablet = FakeDevice()
+        body = {'matricule': 'M001', 'token': otp['id'], 'code': sessions.totp(secret, int(start // 30)),
+                'device_key': tablet.public}
+        with mock.patch('inventory.sessions.time.time', return_value=start):
+            code, refused = self.call('POST', '/api/auth/temp/', body, local=False)
+            self.assertEqual(code, 403)
+            self.assertIn('web partagé', refused['error'])
+            cache.clear()
+            code, web = self.call('POST', '/api/auth/temp/', {**body, 'shared': True}, local=False)
+        self.assertEqual(code, 200, web)
+        self.assertNotIn('nom', web)  # jamais de nom de famille sur le web
+        session = WebSession.objects.get(user=self.user)
+        self.assertEqual((session.method, session.shared, session.idle_seconds), ('passkey_qr', True, 3600))
+        self.assertIsNotNone(session.expires)
+        assert session.expires is not None
+        self.assertLessEqual(session.expires - session.created, timedelta(hours=12))
+        self.assertIsNone(session.verified_until)  # pas de PIN ni de passkey sur la tablette
+
+    def test_expired_card_replaced_by_passkey(self) -> None:
+        # carte expiree d'un secouriste qui a une passkey : plus de rappel de renouvellement, la passkey, ses sessions
+        # et la carte temporaire marchent toujours ; la carte elle-meme est refusee avec une explication
+        from .. import notifications, tasks
+        self.register()
+        today = dj_timezone.localdate()
+        Secouristes.objects.filter(pk=self.user.pk).update(key_expires=today - timedelta(days=3))
+        code, user = self.login()
+        self.assertEqual(code, 200, user)
+        self.assertTrue(user['has_passkey'])
+        code, refused = self.call('POST', '/api/auth/', {'matricule': 'M001', 'key': self.user.new_key,
+                                                         'pin': '432100'}, local=False)
+        self.assertEqual(code, 403)
+        self.assertTrue(refused.get('card_expired'), refused)
+        self.assertIn('passkey la remplace', refused['error'])
+        # au poste, nom et PIN toujours possibles
+        code, poste = self.call('POST', '/api/auth/name/', {'nom': 'Dupont', 'prenom': 'Jeanne', 'pin': '432100'},
+                                session=False)
+        self.assertEqual(code, 200, poste)
+        cache.clear()
+        code, _ = self.otp_scan(user['poste_otp'], (int(time.time()) // 30 + 1) * 30 + 15.0)
+        self.assertEqual(code, 200)
+        # aucun rappel : ni tache du TECH, ni « À venir », ni notification
+        self.assertFalse([row for row in tasks._periodic_tasks(today) if row['title'].startswith('Badge')])
+        self.assertFalse([row for row in tasks._expiry_key_events(today, 60) if row.get('kind') == 'badge'])
+        self.assertEqual(notifications.check_key_expirations(today)['badge_expiring'], [])
+        # sans passkey : de nouveau carte expiree, rappels revenus
+        self.user.passkeys.all().delete()
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.access_valid())
+        self.assertTrue([row for row in tasks._periodic_tasks(today) if row['title'].startswith('Badge')])
 
     def browser_approve(self, request_id: str, **kwargs: Any) -> tuple[int, dict[str, Any]]:
         _, body = self.call('POST', '/api/auth/passkey/options/', {}, local=False)

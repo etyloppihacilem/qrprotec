@@ -547,7 +547,11 @@ Calculées par `inventory/forecast.py` à chaque appel (`GET /api/stock/forecast
   aucun droit : il s'affiche dans la liste des utilisateurs, sous « Connecté » sur le poste et sur le
   badge avec `{{fonction}}`.
 - Le **badge** (QR avec matricule et clé) identifie. Il expire au bout d'un an ; le renouveler
-  invalide l'ancien.
+  invalide l'ancien. **Passkey = plus de carte à renouveler** (Hippolyte, 2026-12-05) : pour qui a une
+  passkey, ni tâche du TECH, ni « À venir », ni notification « badge qui expire », et le compte reste
+  utilisable après l'expiration de la carte (`Secouristes.access_valid` : passkey, sessions, QR codes de
+  connexion, nom + PIN au poste). La carte expirée elle-même reste refusée, avec un message qui renvoie
+  à la passkey et à la carte temporaire du téléphone.
 - Le **PIN** (6 chiffres ou plus pour un nouveau code, sans vraie limite haute ; les anciens codes de 4 ou 5 chiffres restent valables) authentifie : obligatoire pour les admins. Pour les autres, selon
   `pin_mode` du secouriste : `required` (obligatoire), `login` (obligatoire à chaque connexion, voir
   plus bas), `disabled` (jamais de PIN, le PIN existant est

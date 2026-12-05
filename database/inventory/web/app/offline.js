@@ -535,8 +535,12 @@ function parseCode(raw) {
   // dans un lot, <base>/count?t=a pour le stock
   if (route === 'count' && p.get('t')) return { kind: 'count', code, lot: p.get('lot') || '', types: p.get('t').split(',').filter(Boolean) };
   if (route === 'verif' && p.get('lot')) return { kind: 'lot', code, id: p.get('lot'), key: p.get('key') || '' };
-  // badge, ou QR code de connexion temporaire (t) cree par un admin dans l'outil de debug
-  if (route === 'badge' && p.get('m')) return { kind: 'user', code, id: p.get('m'), key: p.get('key') || '', temp: p.get('t') || '' };
+  // badge, QR code de connexion temporaire (t) cree par un admin dans l'outil de debug, ou carte temporaire du
+  // telephone d'un secouriste connecte avec sa passkey (o : cle OTP, c : code de 30 s)
+  if (route === 'badge' && p.get('m')) {
+    return { kind: 'user', code, id: p.get('m'), key: p.get('key') || '', temp: p.get('t') || '',
+      otp: p.get('o') || '', otpCode: p.get('c') || '' };
+  }
   // etiquette du paquet ferme, ou etiquette de paquet ouvert (paquet pre-etiquete, avec sa cle o=)
   if (route === 'pack' && p.get('id')) return { kind: 'pack', code, id: p.get('id'), key: p.get('o') || '' };
   if (route === 'seal' && p.get('lot') && p.get('s')) return { kind: 'seal', code, id: p.get('lot'), key: p.get('s') };

@@ -71,7 +71,10 @@ retrouvés sont réactivés.
 ## Connexion
 
 **« Badge invalide ou expiré ».**
-Le badge a plus d'un an ou a été renouvelé. Demandez un nouveau badge au TECH.
+Le badge a plus d'un an ou a été renouvelé. Demandez un nouveau badge au TECH. Si vous avez une
+passkey, plus besoin de badge : connectez-vous avec elle, ou, sur une tablette en web partagé ou au
+poste, montrez la **carte temporaire** de votre téléphone (bouton QR code à côté de votre prénom, sur
+l'accueil, quand vous êtes connecté avec la passkey).
 
 **« PIN bloqué ».**
 Cinq PIN faux : attendez 5 minutes. PIN oublié : le TECH en définit un nouveau,

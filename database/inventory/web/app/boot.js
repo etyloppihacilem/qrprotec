@@ -44,7 +44,8 @@ async function boot() {
     // carte scannee : page d'accueil
     history.replaceState(null, '', './');
     showHome('menu', false);
-    if (params.get('t')) await tempLogin(params.get('m'), params.get('t'));
+    if (params.get('o') && params.get('c')) await otpLogin(params.get('m'), params.get('o'), params.get('c'));
+    else if (params.get('t')) await tempLogin(params.get('m'), params.get('t'));
     else await login(params.get('m'), params.get('key') || '');
   } else if (route === 'poste' && params.get('r')) {
     // l'application d'un poste non kiosk demande une connexion par la passkey de ce navigateur

@@ -251,7 +251,9 @@ function restore() {
     // connexion liee a l'appareil (web/app/device.js) : sa duree est tenue par le serveur, verifiee au premier jeton
     const sessionOk = user && (user.device || user.key
       || (user.loginAt && Date.now() - user.loginAt < (user.sessionMs || NAME_SESSION_MS)));
-    if (user && sessionOk && !idle && user.key_expires && new Date(user.key_expires) >= today()) state.user = user;
+    // carte expiree : la passkey la remplace (plus de renouvellement annuel), le serveur garde sa session
+    const cardOk = user && (user.has_passkey || (user.key_expires && new Date(user.key_expires) >= today()));
+    if (user && sessionOk && !idle && cardOk) state.user = user;
     state.declaredName = localStorage.getItem(STORAGE_NAME) || '';
     const session = JSON.parse(localStorage.getItem(STORAGE_SESSION) || 'null');
     const fresh = session && session.at && Date.now() - session.at < SESSION_TIMEOUT_MS;
