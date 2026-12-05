@@ -310,6 +310,27 @@ async function saveDepartForm() {
   }
 }
 
+// « Créer un départ » non prévu : créé tout de suite, sans formulaire, nommé « Départ du <date> » par le serveur, avec
+// le secouriste connecté dedans ; le nom et la note se changent ensuite par « Modifier ».
+async function quickDepart(urgent = false) {
+  if (depart.busy) return;
+  depart.busy = true;
+  try {
+    const body = { user: badge() };
+    if (urgent) body.urgent = true;
+    const result = await api('departs/', body);
+    depart.busy = false;
+    toast(`${result.name} créé : scannez ce que vous prenez.`);
+    depart.data = result;
+    openDepart(result.id);
+    startDepartScan();
+  } catch (e) {
+    depart.busy = false;
+    toast(e.message, true);
+    renderDepartPage(true);
+  }
+}
+
 const canPlanDepart = () => !!(depart.index ? depart.index.can_plan : depart.data && depart.data.can_plan);
 
 function departForm() {
@@ -398,11 +419,13 @@ function departStepper(data) {
 }
 
 function departCard(row) {
-  return el('li', { class: 'depart-card' + (row.late ? ' late' : ''), onclick: () => openDepart(row.id) },
+  // départ non prévu (sans date) en préparation : « maintenant » ; le départ du secouriste connecté est mis en avant
+  const when = row.stage === 'planned' ? (row.date ? fmtListDate(row.date) : '') : row.stage === 'prep' && !row.date ? 'maintenant' : '';
+  return el('li', { class: 'depart-card' + (row.late ? ' late' : '') + (row.member ? ' mine' : ''), onclick: () => openDepart(row.id) },
     el('div', { class: 'main' },
       el('div', { class: 'name' }, row.urgent ? '🚨 ' : '', row.name),
-      el('div', { class: 'sub' }, [row.date && row.stage === 'planned' ? fmtListDate(row.date) : '', row.step_label,
-        row.lots.length ? nb(row.lots.length, 'lot') : '', row.members.map((m) => m.name).join(', ')].filter(Boolean).join(' · ')),
+      el('div', { class: 'sub' }, [when, row.step_label, row.lots.length ? nb(row.lots.length, 'lot') : ''].filter(Boolean).join(' · ')),
+      row.members.length ? el('div', { class: 'sub depart-members' }, '👥 ' + row.members.map((m) => m.name).join(', ')) : '',
       row.member ? el('div', { class: 'sub depart-mine' }, '👤 Vous faites partie de ce départ') : '',
       row.late ? el('div', { class: 'sub depart-late' }, '⏰ Parti depuis plus de 24 h : à clore au retour') : ''),
     el('span', { class: 'tag ' + (DEPART_TAGS[row.stage] || 'blue') }, row.stage_label));
@@ -415,9 +438,10 @@ function departIndex() {
   const mine = index.departs.filter((row) => row.member && row.stage === 'planned');
   mine.forEach((row) => parts.push(el('div', { class: 'banner info depart-banner', onclick: () => openDepart(row.id) },
     `👤 Vous faites partie du départ « ${row.name} »` + (row.date ? ` (${fmtListDate(row.date).replace('📅 ', '')})` : ''))));
-  parts.push(el('button', { type: 'button', class: 'primary depart-new', onclick: () => newDepartForm(false) }, '🎒 Créer un départ'));
+  parts.push(el('button', { type: 'button', class: 'primary depart-new', disabled: depart.busy || null, onclick: () => quickDepart(false) }, '🎒 Créer un départ'));
   if (index.can_plan) {
     parts.push(el('button', { type: 'button', class: 'secondary depart-new', onclick: () => newDepartForm(true) }, '📅 Prévoir un départ'));
+    parts.push(el('button', { type: 'button', class: 'secondary depart-new', disabled: depart.busy || null, onclick: () => quickDepart(true) }, '🚨 Départ urgent (seulement en déclenchement urgent)'));
   }
   if (index.departs.length) parts.push(el('h3', {}, 'En cours'), el('ul', { class: 'list' }, ...index.departs.map(departCard)));
   else parts.push(el('p', { class: 'hint' }, 'Aucun départ en cours. « Créer un départ », puis scannez ce que vous prenez.'));

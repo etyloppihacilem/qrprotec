@@ -198,6 +198,11 @@ const reportLabel = (row) => (row.status === 'new' ? 'Nouveau'
   : row.status === 'resolved' ? 'Résolu' + (row.resolution_label ? ' · ' + row.resolution_label.toLowerCase() : '')
   : `En cours · ${row.usable ? 'utilisable' : 'inutilisable'}`);
 
+// Pour le secouriste (pas le TECH) : mêmes couleurs que les lots. Rouge = inutilisable, orange = problème signalé mais
+// toujours utilisable, vert = résolu. Les couleurs du TECH (rouge = nouveau, à traiter) restent sur ses boutons.
+const reportUserColor = (row) => (row.status === 'resolved' ? 'green' : row.usable ? 'orange' : 'red');
+const reportUserLabel = (row) => (row.status === 'resolved' ? 'Résolu' : row.usable ? 'Utilisable' : 'Inutilisable');
+
 // Ce qu'il faut retenir de l'objet : en cours, utilisable ou non ; resolu, ce que la resolution en a fait (un
 // signalement resolu ne dit plus « inutilisable » : l'objet est de nouveau utilisable, ou desactive / retire)
 const reportStateText = (row) => (row.status !== 'resolved'
@@ -227,7 +232,8 @@ function reportCard(row, manage) {
   const name = row.pack && !showIds() ? `Paquet de ${row.type_name || 'items'}` : row.target;
   const target = row.item ? ficheLink('item', row.item, name) : row.lot ? ficheLink('lot', row.lot, name) : name;
   const parts = [
-    el('div', { class: 'row-head' }, el('div', { class: 'name' }, target), el('span', { class: 'tag ' + row.color }, reportLabel(row))),
+    el('div', { class: 'row-head' }, el('div', { class: 'name' }, target), manage ? el('span', { class: 'tag ' + row.color }, reportLabel(row))
+      : el('span', { class: 'tag ' + reportUserColor(row) }, reportUserLabel(row))),
     el('div', { class: 'sub' }, `Signalé par ${row.by} ${fmtOn(row.created, { long: true })}` + (row.item && showIds() ? ` · ${row.item}` : '')),
     el('div', {}, reportStateText(row)),
     row.comment ? el('p', { class: 'comment' }, row.comment) : '',
@@ -297,9 +303,10 @@ function renderReports() {
     view.replaceChildren(...parts);
     return;
   }
+  // la légende des couleurs du TECH n'est que pour lui : le secouriste a les couleurs des lots, sans légende
   parts.push(el('p', { class: 'hint' }, data.can_manage
     ? 'Rouge : nouveau. Orange : en cours, objet inutilisable. Vert : en cours et toujours utilisable, ou résolu.'
-    : 'Suivi en lecture seule. Rouge : nouveau, orange : en cours (inutilisable), vert : utilisable ou résolu.'));
+    : 'Le matériel signalé en panne ou abîmé. Le TECH est prévenu et s\'en occupe.'));
   if (!data.reports.length) parts.push(el('p', { class: 'hint' }, state.reportsShow === 'open' ? 'Aucun signalement en cours.' : 'Aucun signalement.'));
   parts.push(...data.reports.map((row) => reportCard(row, data.can_manage)));
   view.replaceChildren(...parts);

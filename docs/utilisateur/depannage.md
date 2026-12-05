@@ -98,7 +98,7 @@ remarchent.
 Avec une passkey, ou la carte et le code PIN : 30 jours sans ouvrir l'appli, 90 jours au plus. Avec le nom et
 le code PIN : 7 jours sans ouvrir l'appli, 30 jours au plus. Avec la carte seule : tant qu'elle est valable.
 Les admins redonnent leur code (ou leur passkey) toutes les 12 h pour ouvrir l'outil de debug.
-Téléphone perdu : ⚙ Réglages > **Appareils connectés** sur un autre appareil, ou demandez au TECH.
+Téléphone perdu : ⚙ Réglages > **Où vous êtes connecté** sur un autre appareil, ou demandez au TECH.
 
 **Me connecter au poste sans carte (passkey).**
 Connecté au téléphone avec votre passkey, touchez le petit bouton QR code à côté de votre prénom sur

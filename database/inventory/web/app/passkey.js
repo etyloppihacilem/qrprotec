@@ -160,19 +160,19 @@ async function loadPasskeys() {
 function renderPasskeySettings() {
   const box = $('#settings-passkey');
   if (!box) return;
-  box.hidden = !state.user || state.user.guest;
+  box.hidden = !state.user;
   if (box.hidden) return;
   const rows = state.passkeys;
-  const parts = [el('h3', {}, 'Passkey')];
+  const parts = [el('h3', {}, 'Se connecter avec son téléphone')];
   if (!passkeySupported()) {
     parts.push(el('p', { class: 'hint' }, 'Ce navigateur ne gère pas les passkeys (ou la page n\'est pas en HTTPS).'));
   } else if (rows == null) {
     parts.push(el('p', { class: 'hint' }, 'Chargement…'));
   } else if (!rows.length) {
-    parts.push(el('p', { class: 'hint' }, 'Connectez-vous avec l\'empreinte, le visage ou le code de votre téléphone, '
-      + 'sans sortir votre carte.'));
+    parts.push(el('p', { class: 'hint' }, 'Une passkey vous connecte avec l\'empreinte, le visage ou le code de votre téléphone, '
+      + 'sans sortir votre carte de connexion.'));
   } else {
-    parts.push(el('p', { class: 'hint' }, 'Vous vous connectez avec votre téléphone (empreinte, visage ou code) ou avec votre carte.'));
+    parts.push(el('p', { class: 'hint' }, 'Vous pouvez vous connecter avec votre téléphone (empreinte, visage ou code) ou avec votre carte de connexion.'));
     rows.forEach((row) => parts.push(el('div', { class: 'passkey-row' },
       el('div', {}, el('b', {}, row.device || 'Passkey'),
         el('div', { class: 'hint' }, `Créée ${fmtDateTime(row.created, { on: true })}`
@@ -182,7 +182,7 @@ function renderPasskeySettings() {
   if (passkeySupported() && rows != null && !sharedWeb()) {
     parts.push(el('div', { class: 'push-buttons' }, el('button', { type: 'button', class: rows.length ? '' : 'primary',
       onclick: async () => { if (await createPasskey()) renderPasskeySettings(); } }, icon('key'),
-    rows.length ? 'Ajouter une passkey (autre appareil)' : 'Créer une passkey')));
+    rows.length ? 'Ajouter un autre téléphone' : 'Créer une passkey sur ce téléphone')));
   }
   box.replaceChildren(...parts);
 }

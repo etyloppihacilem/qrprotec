@@ -135,8 +135,9 @@ Deux règles :
   ouvre le scanner), et ses tuiles : **Scanner** (`enterScanner`, l'écran de vérif, caméra
   démarrée), **Suivi des vérifs** (`renderLive`), puis en grand sur la deuxième ligne **Départ** (`renderDepartPage`, objet `depart` de `app/depart.js` :
   les départs en cours, `POST api/departs/list/`, rechargés en direct au message WebSocket `departs` de
-  `/ws/restock` ; « Créer un départ » ; un départ dont l'utilisateur fait partie porte « Vous faites partie de ce
-  départ ». Le détail d'un départ suit les 6 étapes (matériel, vérifs, réassort en liste de courses, départ,
+  `/ws/restock` ; « Créer un départ » crée tout de suite un départ « Départ du <date> » sans formulaire
+  (`quickDepart`, « Départ urgent » pour chefs/gestion/admins) ; un départ dont l'utilisateur fait partie est en
+  tête de liste, mis en avant (`.depart-card.mine`), et porte « Vous faites partie de ce départ ». Le détail d'un départ suit les 6 étapes (matériel, vérifs, réassort en liste de courses, départ,
   réassort noté pendant le poste, retour) : `POST api/departs/<id>/`, actions `POST api/departs/<id>/<action>/`
   (création `POST api/departs/`, membres `departs/users/`), matériel proposé selon « Au départ » (mis en avant,
   normal, masqué) par `POST api/departs/options/` ; le scan du matériel passe
@@ -146,7 +147,7 @@ Deux règles :
   `POST api/lots/summary/`) et Signalements et, tout en bas, **Gestion de la TECH** (`stockParts` : vues À faire `renderTasks` via `POST api/tasks/summary/`, À venir `renderEvents` via `POST api/events/summary/` (horizon `state.eventsDays`, filtre `state.eventsKind` ; commandes recommandées : `openOrderExplain`, détail `explain` calculé par `order_explain.py`), état des stocks, prévisions ; badge gestion/admin). Tuiles masquées selon le rôle (`renderHomePage`) : secouriste sans Gestion de la TECH, chef sans Gestion de la TECH ; sans connexion tout est affiché.
   Chaque page a son ancre (`#lots`, `#suivi`, `#depart`, `#stock`, `#scan`) : le bouton retour du téléphone
   ramène à l'accueil. Le bouton ⚙ (**réglages**, dès qu'un utilisateur est connecté)
-  ouvre la case **Bulle de scan** (`renderScanSettings`, réglage `scan_bubble` de `web_prefs` ;
+  ouvre la case **Réduire la caméra pendant le scan** (`renderScanSettings`, réglage `scan_bubble` de `web_prefs` ;
   sans connexion, gardée sur le téléphone, et le dernier connecté la fixe pour le téléphone). Cochée, le
   bouton ↘ de l'écran de scan (`#cam-mini`) réduit la caméra dans un coin (`body.cam-mini`) ; décochée (le
   défaut), le bouton est caché et la caméra reste en haut (`syncScanBubble`). Toute connexion passe par la

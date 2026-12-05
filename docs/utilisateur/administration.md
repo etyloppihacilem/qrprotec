@@ -407,7 +407,7 @@ debug du web (QR codes, cartes d'invités, passkeys) et le déblocage du PIN d'u
 PIN (ou la passkey) **toutes les 12 h** : une petite fenêtre s'ouvre, puis l'action reprend toute seule.
 Le reste de la gestion et de l'administration ne redemande rien. Renouveler la carte, bloquer le PIN ou désactiver le compte
 déconnecte tous ses appareils. Téléphone perdu : **Utilisateurs > Connexions au web > Déconnecter du web**
-(sans renouveler la carte), ou la personne elle-même dans ⚙ Réglages > **Appareils connectés**.
+(sans renouveler la carte), ou la personne elle-même dans ⚙ Réglages > **Où vous êtes connecté**.
 
 ## Écrans du web à revoir (suivi de l'ergonomie)
 

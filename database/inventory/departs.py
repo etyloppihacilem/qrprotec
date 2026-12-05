@@ -823,7 +823,8 @@ def visible(user: Secouristes) -> dict[str, Any]:
     closed = list(Depart.objects.filter(stage=DepartStage.CLOSED, closed__gte=since).order_by('-closed')[:20])
     order = {DepartStage.BACK: 0, DepartStage.OUT: 1, DepartStage.PREP: 2, DepartStage.PLANNED: 3}
     rows = [depart_dict(depart, user) for depart in active]
-    rows.sort(key=lambda row: (order[row['stage']], not row['member'], row['date'] or '', row['created']))
+    # le depart du secouriste connecte tout en haut, mis en avant
+    rows.sort(key=lambda row: (not row['member'], order[row['stage']], row['date'] or '', row['created']))
     return {'departs': rows,
             'closed': [{'id': depart.id, 'name': depart.name, 'closed': _date(depart.closed),
                         'urgent': depart.urgent} for depart in closed],
