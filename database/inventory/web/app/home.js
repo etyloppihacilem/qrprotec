@@ -96,8 +96,8 @@ vcache.onChange((keys) => {
 setInterval(() => { if (!inHome() || checkRunning()) vcache.refresh(55000); }, 60000);
 window.addEventListener('online', () => { if (!inHome() || checkRunning()) vcache.refresh(0); });
 
-// verif : ouvert par « Vérifier un sac » : l'etiquette d'un lot lance tout de suite sa vérif (pas sa fiche), sauf un
-// lot scelle intact, qu'on ne verifie jamais
+// verif : ouvert par « Vérifier un sac » : texte « Scannez l'étiquette du sac à vérifier » ; l'etiquette ouvre la
+// fiche du sac (état, vérif nécessaire ou non, « Faire la vérif »)
 function enterScanner(start = true, push = true, verif = false) {
   state.verifEntry = verif;
   if (push) history.pushState(null, '', new URL('./#scan', document.baseURI).href);
