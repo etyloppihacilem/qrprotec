@@ -1309,6 +1309,19 @@ dialog.order-explain .legend { row-gap: 2px; }
 .legend i.l.o-min { border-top-style: dashed; border-color: var(--red); }
 .legend i.l.o-need { border-top-style: dotted; border-color: #7ea6dc; }
 .legend i.l.o-rate { border-top-style: dashed; border-color: var(--orange); }
+.order-chart .o-static { stroke: var(--muted); stroke-width: 1.2; }
+.order-chart .o-horizon { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 1 3; }
+.order-chart .o-dot { fill: var(--blue); }
+.legend i.l.o-static { border-top-width: 1px; border-color: var(--muted); }
+/* Previsions : choix du graphe (tout le stock ou un type), ligne du type choisi encadree en bleu */
+.forecast-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 8px 0 2px; scroll-margin-top: 12px; }
+.forecast-pick label { display: flex; align-items: center; gap: 6px; flex: 1 1 220px; font-weight: 600; font-size: .9rem; }
+.forecast-pick select { flex: 1; min-width: 0; font: inherit; font-weight: 400; padding: 6px 8px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--panel); color: var(--text); }
+.forecast-pick .hint { margin: 0; flex-basis: 100%; }
+.forecast-type-sub { margin: 4px 0 0; }
+.forecast-row { cursor: pointer; }
+.stock-row.forecast-row.picked { margin: 4px 0; border: 2px solid var(--blue); border-radius: 6px; padding-left: 8px; }
 
 /* Code d'etat d'un lot (le meme au poste) : bulle a fond blanc, contour et icone de la couleur de l'etat.
    Coche verte = valide, fleche en cercle avec horloge orange = vérif recommandee, croix rouge = a traiter. */

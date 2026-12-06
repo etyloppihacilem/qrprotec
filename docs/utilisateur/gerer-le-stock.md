@@ -500,6 +500,10 @@ graphe des péremptions des six prochains mois, types à surveiller avec la comm
 échanges à faire. Dans le graphe, chaque barre compte les items qui périment ce mois-là (stock, lots,
 scellés) ; la barre rouge **périmés (à jeter)** en montre la part qui ne sera pas utilisée à temps au
 rythme actuel. L'objectif est de ne plus voir de rouge. Survolez ou touchez un mois pour le détail.
+Le graphe montre tout le stock par défaut ; choisissez un type dans la liste **Graphe** au-dessus, ou
+touchez sa ligne plus bas, pour n'afficher que ce type, comme au poste : sa consommation, la commande à
+passer, son **stock prévu** mois par mois (avec et sans consommation, face au minimum) et ses péremptions.
+**← Tout le stock** (ou un nouvel appui sur la ligne) revient à tous les types.
 
 ## Vérifier la réserve
 
