@@ -16,8 +16,10 @@ import json
 from datetime import timedelta
 from typing import Any
 
+from django.utils import timezone
+
 from .base import ApiTestCase, setUpModule, tearDownModule  # noqa: F401 (PIN facultatif pendant ces tests)
-from ..models import Items
+from ..models import Items, ItemMovement, MovementKind
 
 
 class DashboardTests(ApiTestCase):
@@ -47,9 +49,12 @@ class DashboardTests(ApiTestCase):
                          ['lots', 'restock', 'consumption', 'spending', 'reports', 'lists', 'labels', 'software', 'fun'])
         for part in body['sections']:
             for chart in part['charts']:
-                self.assertEqual(len(chart['labels']), 12)
+                # historique de 5 ans (purge automatique) : les fronts comparent les annees
+                self.assertEqual(len(chart['labels']), 60)
+                self.assertEqual(len(chart['months']), 60)
+                self.assertEqual(chart['months'][-1], self.today.strftime('%Y-%m'))
                 for series in chart['series']:
-                    self.assertEqual(len(series['values']), 12)
+                    self.assertEqual(len(series['values']), 60)
         self.assertNotIn('Dupont', json.dumps(body))  # web : jamais de nom de famille
         # lot jamais verifie : rouge, dans les alertes
         lots = self.part(body, 'lots')
@@ -98,3 +103,33 @@ class DashboardTests(ApiTestCase):
         self.assertEqual(scores['restock']['level'], 'bad')
         self.assertIsNone(scores['lists']['value'])  # pas encore de liste : gris
         self.assertIsNotNone(body['overall']['value'])
+
+    def test_expired_cost_chart(self) -> None:
+        cost = next(chart for chart in self.part(self.call('GET', '/api/dashboard/')[1], 'consumption')['charts']
+                    if chart['key'] == 'expired_cost')
+        self.assertTrue(cost['optional'])
+        self.assertIn('commandes fournisseurs', cost['note'])  # pas encore de prix
+        code, _ = self.call('POST', '/api/purchases/orders/', {
+            'supplier': 'Medisafe', 'number': 'A1', 'ordered': self.today.isoformat(), 'shipping': '0',
+            'lines': [{'type': self.compresses.type, 'quantity': 20, 'unit_price': '0,50'},
+                      {'type': self.garrot.type, 'quantity': 2, 'unit_price': 9}]})
+        self.assertEqual(code, 201)
+        compress = self.create(self.compresses, self.today - timedelta(days=3), 2)
+        garrot = self.create(self.garrot, None, 1)
+        now = timezone.now()
+        year_ago = now - timedelta(days=400)
+        for item, kind, at in ((compress[0], MovementKind.DISCARDED, now), (compress[1], MovementKind.REPLACED, now),
+                               (garrot[0], MovementKind.DISCARDED, year_ago)):
+            ItemMovement.objects.create(item=item, item_type=item.pack.item_type, kind=kind, at=at)
+        # utilise : pas compte ; absence annulee (item retrouve) : pas comptee non plus
+        ItemMovement.objects.create(item=garrot[0], item_type=self.garrot, kind=MovementKind.USED, at=now)
+        ItemMovement.objects.create(item=garrot[0], item_type=self.garrot, kind=MovementKind.DISCARDED, at=now,
+                                    cancelled=now)
+        body = self.call('GET', '/api/dashboard/')[1]
+        cost = next(chart for chart in self.part(body, 'consumption')['charts'] if chart['key'] == 'expired_cost')
+        values = dict(zip(cost['months'], cost['series'][0]['values']))
+        self.assertEqual(values[timezone.localtime(now).strftime('%Y-%m')], 1.0)  # 2 compresses a 0,50
+        self.assertEqual(values[timezone.localtime(year_ago).strftime('%Y-%m')], 9.0)
+        self.assertEqual(sum(cost['series'][0]['values']), 10.0)
+        self.assertEqual(cost['note'], '')
+        self.assertEqual(cost['unit'], '€')
