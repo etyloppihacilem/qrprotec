@@ -1826,7 +1826,7 @@ def user_detail(request: Request, matricule: str) -> Response:
 
 def guest_card_patch(request: Request, card: Secouristes) -> Response:
     """Carte d'invite : seulement active (desactivee, activee ou non : plus de connexion, sessions coupees), duree de
-    vie (heures apres l'activation) et nom/prenom corriges. Toujours role secouriste, jamais de PIN."""
+    vie (heures apres l'activation), nom/prenom corriges et commentaire (`comment`, note des admins). Toujours role secouriste, jamais de PIN."""
     data = request.data
     changes = []
     if 'active' in data:
@@ -1838,6 +1838,9 @@ def guest_card_patch(request: Request, card: Secouristes) -> Response:
         except ValueError as exc:
             raise ApiError(str(exc))
         changes.append(f'durée {card.guest_hours}h')
+    if 'comment' in data:  # note des admins, a tout moment (activee ou non)
+        card.guest_comment = guests.clean_comment(data['comment'])
+        changes.append(f'commentaire « {card.guest_comment} »' if card.guest_comment else 'commentaire effacé')
     for field, length, label in (('nom', 32, 'nom'), ('prenom', 32, 'prénom'), ('guest_antenna', 64, 'antenne')):
         if field in data and card.guest_activated is not None:
             value = ' '.join(str(data[field] or '').split())[:length]
@@ -1845,9 +1848,9 @@ def guest_card_patch(request: Request, card: Secouristes) -> Response:
                 raise ApiError('Nom, prénom et antenne obligatoires')
             setattr(card, field, value)
             changes.append(label)
-    unknown = set(data) - {'active', 'guest_hours', 'nom', 'prenom', 'guest_antenna'}
+    unknown = set(data) - {'active', 'guest_hours', 'nom', 'prenom', 'guest_antenna', 'comment'}
     if unknown:
-        raise ApiError("Carte d'invité : seuls l'état, la durée et le nom se modifient")
+        raise ApiError("Carte d'invité : seuls l'état, la durée, le nom et le commentaire se modifient")
     card.save()
     journal.record(OperationKind.USER, front_identity(request),
                    f"carte d'invité {card.matricule} ({card}) modifiée : {', '.join(changes) or 'aucun changement'}",
@@ -1876,8 +1879,9 @@ def guest_card_actions(request: Request, matricule: str) -> Response:
 @api_view(['GET', 'POST'])
 @handle_errors
 def guest_cards(request: Request) -> Response:
-    """Cartes d'invites (poste, admins). GET : toutes les cartes. POST {"count", "guest_hours"?} : nouvelles cartes a
-    imprimer, avec leur cle en clair (badge_url) dans cette reponse seulement."""
+    """Cartes d'invites (poste, admins). GET : toutes les cartes. POST {"count", "guest_hours"?, "comment"?} :
+    nouvelles cartes a imprimer (toutes avec le meme commentaire, ex : « rangée dans le VPS au cas où »), avec leur
+    cle en clair (badge_url) dans cette reponse seulement."""
     require_front(request, ADMIN)
     if request.method == 'GET':
         return Response({'cards': guests.cards(), 'hours': ServerSettings.get().guest_hours})
@@ -1887,14 +1891,16 @@ def guest_cards(request: Request) -> Response:
                  if request.data.get('guest_hours') not in (None, '') else None)
     except ValueError as exc:
         raise ApiError(str(exc))
+    comment = guests.clean_comment(request.data.get('comment'))
     admin = front_user(request)
     rows = []
     with transaction.atomic():
         for _ in range(count):
-            card = guests.create_guest_card(admin, hours)
+            card = guests.create_guest_card(admin, hours, comment=comment)
             journal.record(OperationKind.USER, front_identity(request),
                            f"carte d'invité {card.matricule} créée par {admin}, valable {card.guest_hours}h "
-                           "après sa première connexion", matricule=card.matricule)
+                           "après sa première connexion" + (f" (« {comment} »)" if comment else ''),
+                           matricule=card.matricule)
             row = guests.card_row(card)
             row['badge_url'] = ser.public_url('badge', m=card.matricule, key=card.new_key)
             rows.append(row)

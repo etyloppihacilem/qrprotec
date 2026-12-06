@@ -75,6 +75,9 @@ Laissez-en 2 ou 3 aux équipes qui peuvent recevoir des secouristes non enregist
   d'un lot à une date donnée. Il n'a pas de matricule, ni de code PIN, et a les droits d'un secouriste.
 - La carte vaut **48h après cette première connexion** (Réglages > Règles du serveur, « Durée des
   cartes d'invités », et carte par carte avec **Durée…**). Avant, elle reste utilisable un an.
+- Un **commentaire** se note à la création (le même pour toutes les cartes créées d'un coup, par exemple
+  « rangées dans le VPS au cas où ») et se change carte par carte avec **Commentaire…**. Il n'est que
+  pour les admins : l'invité ne le voit pas, et il n'est pas imprimé.
 - **Désactiver** coupe une carte, même déjà activée : l'invité est déconnecté tout de suite.
 - Une carte sert à un seul invité. Le numéro d'une carte **jamais activée** se reprend (**Reprendre le
   numéro**) : nouvelle carte à imprimer, l'ancienne ne marche plus.

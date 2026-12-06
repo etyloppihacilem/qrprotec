@@ -439,8 +439,8 @@ codes**, en deux onglets :
 
 - **Cartes** (ouvert par défaut) : d'abord la **connexion de dépannage**, la liste des secouristes par
   ordre alphabétique avec une recherche (prénom, fonction, matricule) ; toucher un nom montre son QR code
-  de connexion et ses passkeys. Puis les cartes d'invités (« Créer une carte », désactiver, reprendre,
-  réactiver). Le chiffre sur l'onglet compte les cartes d'invités en cours.
+  de connexion et ses passkeys. Puis les cartes d'invités (« Créer une carte » avec un commentaire facultatif,
+  commentaire, désactiver, reprendre, réactiver). Le chiffre sur l'onglet compte les cartes d'invités en cours.
 - **Étiquettes** : le code de toutes les étiquettes (items, lots, scellés, paquets, listes ; jamais les
   badges), à afficher en grand et à scanner à la douchette, un par un ou à la suite (tout le contenu d'un
   lot ou d'un sous-lot). Le champ de recherche accepte un nom, un iid ou un code scanné.

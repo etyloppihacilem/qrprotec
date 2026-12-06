@@ -1833,26 +1833,36 @@ def debug_guest_cards(request: Request) -> Response:
     """Cartes d'invites depuis l'outil de debug du web (admins) : {"user", "action"?}.
     - sans action (ou "list") : toutes les cartes, avec l'admin qui a cree chacune ;
     - "create" : nouvelle carte montree a l'ecran (lien badge?m=...&key=... en QR code), a activer dans les 24h,
-      puis valable la duree des cartes d'invites (48h par defaut) ;
+      puis valable la duree des cartes d'invites (48h par defaut), {"comment"?} ;
     - "disable" / "enable" {"matricule"} : desactive une carte (activee ou non, sessions coupees) ou la reactive.
+    - "comment" {"matricule", "comment"} : commentaire des admins sur la carte (vide : efface). "create" le prend
+      aussi.
     Chaque carte creee ou modifiee est notee au journal."""
     admin = connected_user(request, ADMIN, sensitive=True)
     action = str(request.data.get('action') or 'list')
     by = f'{SOURCE_VERIFIED}:{admin.matricule}'
     if action == 'create':
-        card = guests.create_guest_card(admin, activate_within_hours=guests.WEB_ACTIVATION_HOURS)
+        card = guests.create_guest_card(admin, activate_within_hours=guests.WEB_ACTIVATION_HOURS,
+                                        comment=guests.clean_comment(request.data.get('comment')))
         journal.record(OperationKind.USER, by,
                        f"carte d'invité {card.matricule} créée par {admin} depuis le web : à activer dans les "
-                       f"{guests.WEB_ACTIVATION_HOURS}h, valable {card.guest_hours}h ensuite",
+                       f"{guests.WEB_ACTIVATION_HOURS}h, valable {card.guest_hours}h ensuite"
+                       + (f" (« {card.guest_comment} »)" if card.guest_comment else ''),
                        matricule=card.matricule)
         row = guests.card_row(card, public=True)
         row['url'] = ser.public_url('badge', m=card.matricule, key=card.new_key)
         return Response({'card': row, 'cards': guests.cards(public=True)})
-    if action in ('disable', 'enable', 'reuse', 'reactivate'):
+    if action in ('disable', 'enable', 'reuse', 'reactivate', 'comment'):
         card = Secouristes.objects.filter(matricule=str(request.data.get('matricule', ''))[:16], guest=True).first()
         if card is None:
             raise ApiError("Carte d'invité inconnue", status.HTTP_404_NOT_FOUND)
-        if action in ('disable', 'enable'):
+        if action == 'comment':
+            card.guest_comment = guests.clean_comment(request.data.get('comment'))
+            card.save(update_fields=['guest_comment'])
+            journal.record(OperationKind.USER, by, f"carte d'invité {card.matricule} ({card}) : "
+                           + (f"commentaire « {card.guest_comment} »" if card.guest_comment else 'commentaire effacé')
+                           + f' par {admin}', matricule=card.matricule)
+        elif action in ('disable', 'enable'):
             card.active = action == 'enable'
             card.save(update_fields=['active'])
             journal.record(OperationKind.USER, by, f"carte d'invité {card.matricule} ({card}) "
@@ -1864,7 +1874,7 @@ def debug_guest_cards(request: Request) -> Response:
             row['url'] = ser.public_url('badge', m=card.matricule, key=card.new_key)
             return Response({'card': row, 'cards': guests.cards(public=True)})
     elif action != 'list':
-        raise ApiError('action : list, create, disable, enable, reuse ou reactivate')
+        raise ApiError('action : list, create, disable, enable, reuse, reactivate ou comment')
     return Response({'cards': guests.cards(public=True)})
 
 
