@@ -279,7 +279,25 @@ $('#name-login-passkey').hidden = !passkeySupported();
 // poste?r=<demande> dans le navigateur de l'ordinateur. On y valide avec sa passkey (cle USB, gestionnaire de mots de
 // passe, trousseau, telephone) ; le poste, qui attend de son cote, recoit la session. Ce navigateur n'est pas connecte
 // pour autant. Le code a 4 chiffres est celui qu'affiche l'application : sans lui, ne rien valider.
-async function openPosteBrowserLogin(requestId) {
+//
+// Depuis 2026-12-06 (Hippolyte), le poste montre d'abord cette adresse en QR code, a scanner dans l'appli. Si la passkey
+// de l'appli a ete verifiee il y a moins de 12 h, pas de nouvelle confirmation : `direct` (QR scanne dans l'appli ou
+// notification touchee) valide aussitot, sinon un bouton valide sans redemander la passkey.
+const passkeyRecentlyVerified = () => {
+  const user = state.user;
+  if (!user || !user.passkey_session) return false;
+  const device = user.device;
+  if (device) {
+    return device.method === 'passkey' && !!device.verified_until
+      && Date.parse(device.verified_until) > Date.now() + (device.offset || 0);
+  }
+  // session d'avant les sessions liees a l'appareil : jeton passkey de 12 h, comme la carte temporaire
+  const otp = user.poste_otp;
+  const skew = otp && otp.server_time && otp.received_at ? otp.server_time - otp.received_at : 0;
+  return !!(otp && otp.expires && Date.now() + skew < otp.expires);
+};
+
+async function openPosteBrowserLogin(requestId, { direct = false } = {}) {
   const dialog = $('#poste-browser');
   const body = $('#poste-browser-body');
   const title = el('h2', {}, 'Connexion de l\'application QRProtec');
@@ -289,17 +307,46 @@ async function openPosteBrowserLogin(requestId) {
   try {
     info = await api('auth/poste-browser/info/', { request: requestId });
   } catch (e) {
+    feedback.bad();
     show(el('p', {}, e.message));
     return;
   }
-  if (!passkeySupported()) {
-    show(el('p', {}, 'Ce navigateur ne gère pas les passkeys (ou la page n\'est pas en HTTPS). Connectez-vous au poste avec votre carte.'));
-    return;
-  }
   const error = el('p', { class: 'error' });
+  const done = (data) => {
+    feedback.info();
+    show(el('p', {}, el('b', {}, `C'est fait, ${data.prenom} : l'application est connectée.`)),
+      el('p', { class: 'hint' }, direct ? 'Vous pouvez revenir à l\'application.'
+        : 'Vous pouvez fermer cet onglet et revenir à l\'application.'));
+    if (!state.user) setTimeout(() => window.close(), 1500); // ferme l'onglet du navigateur de l'ordinateur quand il le permet
+  };
+  let fallback = false; // session refusee par le serveur : la passkey est demandee
+  const quick = () => !fallback && passkeyRecentlyVerified();
+  // passkey verifiee il y a moins de 12 h : les identifiants de la session suffisent
+  const approveWithSession = async () => {
+    await ensureDeviceAccess();
+    return api('auth/poste-browser/approve/', { request: requestId, user: credentials() });
+  };
   const validate = async (button) => {
     button.disabled = true;
     error.textContent = '';
+    if (quick()) {
+      try {
+        done(await approveWithSession());
+        return;
+      } catch (e) {
+        if (!(e && e.data && e.data.passkey_required)) {
+          feedback.bad();
+          error.textContent = e.message;
+          button.disabled = !!(e.status === 404 || e.status === 409);
+          return;
+        }
+        fallback = true; // plus de 12 h cote serveur : on demande la passkey
+      }
+    }
+    if (!passkeySupported()) {
+      error.textContent = 'Ce navigateur ne gère pas les passkeys (ou la page n\'est pas en HTTPS). Connectez-vous au poste avec votre carte.';
+      return;
+    }
     let credential;
     try {
       const { publicKey } = await api('auth/passkey/options/', {});
@@ -311,18 +358,33 @@ async function openPosteBrowserLogin(requestId) {
       return;
     }
     try {
-      const data = await api('auth/poste-browser/approve/', { request: requestId, credential: assertionJson(credential) });
-      feedback.info();
-      show(el('p', {}, el('b', {}, `C'est fait, ${data.prenom} : l'application est connectée.`)),
-        el('p', { class: 'hint' }, 'Vous pouvez fermer cet onglet et revenir à l\'application.'));
-      setTimeout(() => window.close(), 1500); // ferme l'onglet quand le navigateur le permet
+      done(await api('auth/poste-browser/approve/', { request: requestId, credential: assertionJson(credential) }));
     } catch (e) {
       feedback.bad();
       error.textContent = e.message;
       button.disabled = !!(e.status === 404 || e.status === 409);
     }
   };
-  const button = el('button', { type: 'button', class: 'primary', onclick: () => validate(button) }, icon('key'), 'Valider avec ma passkey');
+  if (direct && quick()) {
+    show(el('p', { class: 'hint' }, 'Connexion de l\'application…'));
+    try {
+      done(await approveWithSession());
+      return;
+    } catch (e) {
+      if (!(e && e.data && e.data.passkey_required)) {
+        feedback.bad();
+        show(el('p', {}, e.message));
+        return;
+      }
+      fallback = true;
+    }
+  }
+  if (!quick() && !passkeySupported()) {
+    show(el('p', {}, 'Ce navigateur ne gère pas les passkeys (ou la page n\'est pas en HTTPS). Connectez-vous au poste avec votre carte.'));
+    return;
+  }
+  const button = el('button', { type: 'button', class: 'primary', onclick: () => validate(button) }, icon('key'),
+    quick() ? 'Valider' : 'Valider avec ma passkey');
   show(el('p', {}, `Ordinateur : ${info.poste}`),
     el('p', {}, 'Code affiché par l\'application :'),
     el('p', { class: 'poste-browser-code' }, info.code),

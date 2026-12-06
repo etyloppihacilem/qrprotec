@@ -548,6 +548,8 @@ function parseCode(raw) {
   if (route === 'scanner' && p.get('s') && p.get('k')) return { kind: 'remote', code, search: url.search };
   if (route === 'pinreset' && p.get('m') && p.get('t')) return { kind: 'pinreset', code, id: p.get('m'), key: p.get('t') };
   if (route === 'liste' && p.get('id')) return { kind: 'liste', code, id: p.get('id') };
+  // QR code de l'application d'un poste : « Se connecter avec une passkey » (poste?r=<demande>)
+  if (route === 'poste' && p.get('r')) return { kind: 'poste', code, id: p.get('r') };
   return { kind: 'unknown', code };
 }
 

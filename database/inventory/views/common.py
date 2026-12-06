@@ -71,7 +71,7 @@ from .. import webpush
 from ..idendity import SOURCE_VERIFIED, format_identity_verified, guest_identity, identity_from_request, identity_name, short_name
 from ..remote_scanner import hub as scanner_hub
 from ..sessions import (  # noqa: F401 (tests)
-    SESSION_MAX_AGE, TEMP_LOGIN_MAX_AGE, TEMP_SESSION_MAX_AGE, credentials_user, passkey_session, poste_otp,
+    SESSION_MAX_AGE, TEMP_LOGIN_MAX_AGE, TEMP_SESSION_MAX_AGE, credentials_user, passkey_session, passkey_verified, poste_otp,
     poste_otp_check, session_method, session_token, session_user, session_valid, session_verified, temp_login_data,
     temp_login_token,
     temp_login_user, web_session,

@@ -260,6 +260,18 @@ def session_verified(user: Secouristes, token: str | None) -> bool:
     return web_sessions.access_data(token) is None
 
 
+def passkey_verified(user: Secouristes, token: str | None) -> bool:
+    """Passkey verifiee il y a moins de 12 h par ce jeton : session web liee a l'appareil ouverte avec une passkey et
+    confirmee depuis moins de 12 h, ou jeton de session passkey de 12 h (avant les sessions liees a l'appareil). Vaut
+    validation d'une demande de connexion d'un poste (QR code scanne dans l'appli, Hippolyte, 2026-12-06)."""
+    if not session_valid(user, token) or not user.passkeys.exists():
+        return False
+    session = web_session(user, token)
+    if session is not None:
+        return session.method == 'passkey' and web_sessions.is_verified(session)
+    return passkey_session(user, str(token or ''))
+
+
 def credentials_user(credentials: str | dict[str, str] | None) -> Secouristes | None:
     """Secouriste d'identifiants {"matricule", "key"} (badge) ou {"matricule", "session"} (jeton de connexion, seul
     identifiant du telephone apres une connexion par nom et PIN). None s'ils ne sont pas valides."""

@@ -367,7 +367,7 @@ if ('serviceWorker' in navigator) {
     if (event.data && event.data.tab === 'poste' && event.data.url) {
       // demande de connexion de l'application d'un ordinateur : page de validation avec la passkey
       const request = new URL(event.data.url, location.href).searchParams.get('r');
-      if (request) openPosteBrowserLogin(request);
+      if (request) openPosteBrowserLogin(request, { direct: true });
       return;
     }
     if (event.data && event.data.tab === 'stock' && canSeeStock()) { showHome('stock'); loadStock(); }

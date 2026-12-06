@@ -434,6 +434,42 @@ class PasskeyTests(ApiTestCase):
         # le navigateur, lui, n'est pas connecte : la reponse de validation n'a pas de session
         self.assertNotIn('session', body)
 
+    def test_poste_browser_approved_by_recent_passkey_session(self) -> None:
+        # QR code du poste scanne dans l'appli (Hippolyte, 2026-12-06) : passkey verifiee il y a moins de 12 h, pas de
+        # nouvelle confirmation ; sinon 403 passkey_required et le web demande la passkey
+        from .test_web_sessions import FakeDevice
+        self.register()
+
+        def approve(credentials: dict[str, Any]) -> tuple[int, dict[str, Any], dict[str, str]]:
+            _, start = self.call('POST', '/api/auth/poste-browser/', {}, session=False)
+            code, body = self.call('POST', '/api/auth/poste-browser/approve/',
+                                   {'request': start['request'], 'user': credentials}, local=False)
+            return code, body, {'request': start['request'], 'poll': start['poll']}
+
+        # jeton passkey de 12 h (connexion sans session liee a l'appareil)
+        _, legacy = self.login()
+        code, body, poll = approve({'matricule': 'M001', 'session': legacy['session']})
+        self.assertEqual((code, body), (200, {'prenom': 'Jeanne'}))
+        code, poste = self.call('POST', '/api/auth/poste-browser/poll/', poll, session=False)
+        self.assertEqual((code, poste['matricule']), (200, 'M001'))
+        # connexion par nom et PIN, ou sans identifiants : la passkey est demandee
+        _, by_name = self.call('POST', '/api/auth/name/', {'nom': 'Dupont', 'prenom': 'Jeanne', 'pin': '432100'},
+                               local=False)
+        for credentials in ({'matricule': 'M001', 'session': by_name.get('session', 'x')}, {}):
+            code, body, _ = approve(credentials)
+            self.assertEqual((code, body.get('passkey_required')), (403, True), body)
+        # session liee a l'appareil, ouverte avec la passkey : verifiee il y a moins de 12 h, puis plus
+        _, options = self.call('POST', '/api/auth/passkey/options/', {}, local=False)
+        code, device = self.call('POST', '/api/auth/passkey/', {'credential': self.phone.get(options['publicKey']),
+                                                                'device_key': FakeDevice().public}, local=False)
+        self.assertEqual(code, 200, device)
+        credentials = {'matricule': 'M001', 'session': device['session']}
+        code, body, _ = approve(credentials)
+        self.assertEqual(code, 200, body)
+        WebSession.objects.filter(user=self.user).update(verified_until=dj_timezone.now() - timedelta(minutes=1))
+        code, body, _ = approve(credentials)
+        self.assertEqual((code, body.get('passkey_required')), (403, True), body)
+
     def test_poste_browser_request_expires(self) -> None:
         self.register()
         _, start = self.call('POST', '/api/auth/poste-browser/', {}, session=False)
