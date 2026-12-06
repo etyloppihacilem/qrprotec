@@ -34,7 +34,8 @@ Fenêtre **Utilisateurs** (menu **Administration › Utilisateurs**, en mode ges
   téléphone), cochée par défaut quand le code est obligatoire pour lui. Toujours cochée pour un admin.
 - **Réglages du web** : les réglages que l'utilisateur choisit dans le ⚙ du front web, modifiables ici
   (**Explication de la vérif masquée** : décochez-la pour lui
-  réafficher le rappel en 3 points au début de sa prochaine vérif).
+  réafficher le rappel en 3 points au début de sa prochaine vérif ; **Explication du réassort
+  masquée**, de même pour « Faire le réassort »).
 - **Connexion sans badge** : un utilisateur qui a un PIN peut se connecter avec son prénom, son nom
   et son PIN (téléphone : bouton « Nom + PIN » du petit lecteur ou puce « Non connecté » ; poste :
   lien « Sans badge » de la fenêtre de connexion). Après 5 essais faux, pause de 15 minutes ; après

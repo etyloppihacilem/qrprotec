@@ -342,7 +342,10 @@ function renderVerifSettings() {
   box.replaceChildren(el('h3', {}, 'Vérif'),
     check('Explication de la vérif', !webPref('verif_help_hidden'),
       'Les 3 pages d\'explication (son, scanner, à plusieurs) au début d\'une vérif.',
-      (on) => setWebPrefs({ verif_help_hidden: !on })));
+      (on) => setWebPrefs({ verif_help_hidden: !on })),
+    check('Explication du réassort', !webPref('restock_help_hidden'),
+      'Les 3 pages d\'explication (son, liste de courses, scan) au début de « Faire le réassort ».',
+      (on) => setWebPrefs({ restock_help_hidden: !on })));
 }
 
 const PIN_FIELDS = ['has_pin', 'pin_required', 'pin_mode', 'pin_can_disable', 'pin_mandatory', 'pin_at_login',

@@ -261,13 +261,13 @@
 
   <!-- Explication de la vérif, apres la connexion (sauf « ne plus afficher ce message ») : 3 pages plein ecran,
        passees avec le bouton du bas. L'essentiel en grand, le detail en dessous, plus petit. -->
-  <dialog id="verif-help" class="slides" aria-labelledby="verif-help-title-0">
+  <dialog id="verif-help" class="slides help-slides" aria-labelledby="verif-help-title-0">
     <div class="slides-track">
       <section class="slide" data-slide="0">
         <div class="slide-icon" aria-hidden="true">🔊</div>
         <h2 id="verif-help-title-0">Montez le son</h2>
         <p class="slide-lead">Chaque scan fait un bip : vous savez qu'il est compté sans regarder l'écran.</p>
-        <button type="button" id="verif-help-sound" class="slide-test">Tester le son</button>
+        <button type="button" id="verif-help-sound" class="slide-test help-sound">Tester le son</button>
         <ul class="slide-details">
           <li><b>Bip aigu</b> : l'objet est compté.</li>
           <li><b>Bip grave</b> et écran rouge : regardez l'écran (objet périmé, pas de ce lot…).</li>
@@ -300,7 +300,49 @@
     </div>
     <footer class="slides-foot">
       <div class="slides-dots" aria-hidden="true"><span></span><span></span><span></span></div>
-      <button type="button" id="verif-help-ok" class="primary big">Suivant</button>
+      <button type="button" id="verif-help-ok" class="primary big help-ok">Suivant</button>
+    </footer>
+  </dialog>
+  <!-- Explication de « Faire le réassort » (restock-notes.js) : meme fonctionnement que celle de la vérif, masquable
+       a part (reglage restock_help_hidden) -->
+  <dialog id="restock-help" class="slides help-slides" aria-labelledby="restock-help-title-0">
+    <div class="slides-track">
+      <section class="slide" data-slide="0">
+        <div class="slide-icon" aria-hidden="true">🔊</div>
+        <h2 id="restock-help-title-0">Montez le son</h2>
+        <p class="slide-lead">Chaque scan fait un bip : vous savez qu'il est compté sans regarder l'écran.</p>
+        <button type="button" id="restock-help-sound" class="slide-test help-sound">Tester le son</button>
+        <ul class="slide-details">
+          <li><b>Bip aigu</b> : l'objet est compté.</li>
+          <li><b>Bip grave</b> et écran rouge : regardez l'écran (objet périmé, pas de ce lot…).</li>
+          <li>Pas de son ? Vérifiez que le téléphone n'est pas en silencieux.</li>
+        </ul>
+      </section>
+      <section class="slide" data-slide="1">
+        <div class="slide-icon" aria-hidden="true">🧾</div>
+        <h2>Prenez le matériel noté</h2>
+        <p class="slide-lead">La liste de courses dit ce qui a été utilisé et où le trouver dans le stock.</p>
+        <ul class="slide-details">
+          <li>Cochez chaque ligne quand vous l'avez prise.</li>
+          <li>Ce n'est pas une vérif : seul le matériel noté est à remettre.</li>
+          <li>Touchez <b>J'ai tout le réassort</b> quand vous avez tout.</li>
+        </ul>
+      </section>
+      <section class="slide" data-slide="2">
+        <div class="slide-icon" aria-hidden="true">📦</div>
+        <h2>Scannez ce que vous remettez</h2>
+        <p class="slide-lead">Scannez chaque objet en le rangeant dans le lot : il y est ajouté.</p>
+        <ul class="slide-details">
+          <li>Le lot a des sacs ? Pas besoin d'y entrer : chaque objet va là où il manque.</li>
+          <li>À la fin, touchez <b>Valider le réassort</b> en bas : vous quittez le réassort.</li>
+          <li>Ce qui n'a pas été remis reste sur la liste du réassort.</li>
+        </ul>
+        <label class="verif-help-hide"><input type="checkbox" id="restock-help-hide"> Ne plus afficher ces explications</label>
+      </section>
+    </div>
+    <footer class="slides-foot">
+      <div class="slides-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+      <button type="button" id="restock-help-ok" class="primary big help-ok">Suivant</button>
     </footer>
   </dialog>
   <!-- Grande fenetre de connexion (« Bulle de connexion » decochee dans les reglages, le defaut) : la camera du
