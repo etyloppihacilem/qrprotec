@@ -106,7 +106,7 @@ window.addEventListener('online', () => { if (!inHome() || checkRunning()) vcach
 // fiche du sac (état, vérif nécessaire ou non, « Faire la vérif »)
 function enterScanner(start = true, push = true, verif = false) {
   state.verifEntry = verif;
-  if (push) history.pushState(null, '', new URL('./#scan', document.baseURI).href);
+  if (push) pushApp(new URL('./#scan', document.baseURI).href);
   vcache.refresh(55000); // tout pour la vérif, charge en arriere-plan (vérif possible hors connexion)
   watchStop();
   if (ficheOpen()) closeFiche();

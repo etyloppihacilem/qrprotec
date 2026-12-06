@@ -230,6 +230,11 @@ function renderRestock() {
   if (restock && (!state.lot || (restock.noted && !restockModeActive()))) state.restock = null;
   const open = !!state.restock && state.restock.stage === 'list';
   if ($('#restock-screen').hidden === open) {
+    // liste de courses = un ecran : entree d'historique, le retour du navigateur (bouton retour d'Android) la ferme
+    // comme « ← Continuer la vérif » ; fermee par un autre bouton, son entree est sautee au retour (login.js popstate)
+    const entry = history.state || {};
+    if (open && !entry.restock) pushApp(location.href, { restock: true });
+    else if (!open && entry.restock) history.replaceState({ ...entry, restock: false, skip: true }, '', location.href);
     $('#restock-screen').hidden = !open;
     document.body.classList.toggle('restock-open', open);
     syncCamera();
@@ -412,4 +417,4 @@ $('#restock-have').addEventListener('click', () => {
 });
 $('#restock-later').addEventListener('click', restockAtEnd);
 $('#restock-force').addEventListener('click', () => restockValidate(true));
-$('#restock-back').addEventListener('click', closeRestock);
+$('#restock-back').addEventListener('click', () => appBack(closeRestock));
