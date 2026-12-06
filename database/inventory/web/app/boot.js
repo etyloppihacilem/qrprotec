@@ -22,6 +22,9 @@ async function boot() {
     if (fiche.lot) renderFiche(); // encadre de l'etiquette cle
   }).catch(() => {});
   const route = location.pathname.replace(/\/+$/, '').split('/').pop();
+  // « Installer l'application » touche dans un autre navigateur (settings.js openInBrowser) : ecran d'installation
+  const wantInstall = new URLSearchParams(location.search).get('install') === '1'
+    || (route === 'badge' && new URLSearchParams(location.search).get('i') === '1');
   // id de l'etiquette sans le code de l'antenne ; etiquette d'une autre antenne : ecran de scan, sans rien ouvrir
   const { params, foreign } = labelParams(route, location.search);
   // on retire la cle de la barre d'adresse (historique, partage d'ecran)
@@ -108,6 +111,10 @@ async function boot() {
   if (state.user && canSeeStock()) loadStock();
   if (state.user) loadReports(true);
   registerAppWorker();
+  if (wantInstall) {
+    if (route !== 'badge') history.replaceState(null, '', './' + location.hash);
+    openInstallWelcome();
+  }
 }
 
 // Suivi de l'ergonomie (web/ux-monitor.js, reglage du serveur active dans l'onglet UX de l'outil de debug) : le

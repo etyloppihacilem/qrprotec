@@ -49,7 +49,7 @@ function welcomeAfterLogin(user) {
     nextWelcomeStep();
     return;
   }
-  if (!user || user.guest || user !== state.user || verifInProgress()) return;
+  if (!user || user.guest || user !== state.user || verifInProgress() || welcomeOpen()) return;
   const steps = [];
   if (passkeyCanOffer() && !user.has_passkey && !user.passkey_session && !webPref('passkey_offered')) {
     steps.push('passkey');
@@ -69,6 +69,7 @@ function welcomeAfterLogin(user) {
 
 function openWelcome(options) {
   Object.assign(welcome, options, { open: true, step: 0, created: false, skipped: false, busy: false, error: '',
+    installWaitUntil: 0, openFailed: false,
     atLogin: options.pinAtLoginDefault });
   const dialog = $('#welcome');
   renderWelcome();
@@ -123,6 +124,12 @@ function renderWelcome() {
   const body = $('#welcome-body');
   const step = welcome.steps[welcome.step];
   const count = welcome.steps.length;
+  if (step === 'install' && !welcome.installWaitUntil) {
+    // fenetre d'installation du navigateur pas encore prete (service worker a peine enregistre) : on l'attend un peu
+    welcome.installWaitUntil = Date.now() + INSTALL_WAIT_MS;
+    setTimeout(() => { if (welcomeOpen() && welcome.steps[welcome.step] === 'install') renderWelcome(); },
+      INSTALL_WAIT_MS + 50);
+  }
   const parts = [];
   parts.push(el('p', { class: 'welcome-hello' }, welcome.prenom ? `Bienvenue ${welcome.prenom} !` : 'Bienvenue !'));
   if (count > 1) {
@@ -184,9 +191,15 @@ function welcomeNotifyStep() {
   ];
 }
 
-// Installer l'appli (guide MDN « Making PWAs installable ») : Chrome et Edge ont leur fenetre d'installation
-// (beforeinstallprompt, gardee par settings.js) ; sinon (Safari, Firefox Android, fenetre pas encore prete) les gestes
-// de cet appareil, les memes que dans ⚙ Reglages.
+// Installer l'appli (guide MDN « Making PWAs installable »), le plus simple possible (Hippolyte, 2026-12-06 : « il
+// faut que ce soit fluide et simple ») : un seul gros bouton « Installer l'application ».
+// - Chrome / Edge : il ouvre la fenetre d'installation du navigateur (beforeinstallprompt, gardee par settings.js),
+//   attendue quelques secondes a l'ouverture (« Préparation… ») ;
+// - autre navigateur (Firefox, Samsung Internet, Chrome sur iPhone...) : il rouvre QRprotec dans Chrome ou Safari, deja
+//   connecte (settings.js openInBrowser), sur ce meme ecran : un appui de plus sur le bouton et c'est installe ;
+// - Safari (iPhone), ou pas de fenetre du navigateur : les gestes de l'appareil, faute de mieux.
+const INSTALL_WAIT_MS = 5000;
+
 function welcomeInstallStep() {
   const done = welcome.created && welcome.steps[welcome.step - 1] === 'passkey'
     ? el('p', { class: 'welcome-done' }, '✔ Passkey créée') : '';
@@ -198,31 +211,46 @@ function welcomeInstallStep() {
     el('p', {}, kind === 'desktop' ? 'Elle s\'ouvre dans sa propre fenêtre, sans passer par le navigateur.'
       : 'Son icône rejoint vos autres applis : QRprotec s\'ouvre en plein écran, même sans réseau.'),
   ];
-  if (installPrompt) {
+  const later = el('button', { type: 'button', class: 'secondary', onclick: () => nextWelcomeStep() }, 'Plus tard');
+  // autre navigateur : rouvrir dans Chrome / Safari, sauf si c'est deja rate (alors les gestes, ci-dessous)
+  const other = otherBrowser(kind) && OPEN_IN[kind] && !welcome.openFailed;
+  const waiting = !installPrompt && !otherBrowser(kind) && kind !== 'ios'
+    && Date.now() < (welcome.installWaitUntil || 0);
+  if (installPrompt || other || waiting) {
     parts.push(el('div', { class: 'welcome-buttons' },
-      el('button', { type: 'button', class: 'primary', onclick: welcomeStartInstall }, icon('install'),
-        'Installer l\'application'),
-      el('button', { type: 'button', class: 'secondary', onclick: () => nextWelcomeStep() }, 'Plus tard')));
+      el('button', { type: 'button', class: 'primary', disabled: waiting || null,
+        onclick: other ? () => openInBrowser(kind, welcomeOpenFailed) : welcomeStartInstall },
+      icon('install'), waiting ? 'Préparation…' : 'Installer l\'application'),
+      later));
+    if (other) parts.push(el('p', { class: 'hint' }, `L'installation se fait dans ${OPEN_IN[kind]}.`));
     return parts;
   }
-  // autre navigateur (Firefox, Samsung Internet, Chrome sur iPhone...) : d'abord rouvrir la page dans Chrome / Safari
-  const openIn = openInBrowserButton(kind, true);
-  if (openIn) {
-    parts.push(el('p', { class: 'hint' }, `Ce navigateur ne sait pas installer l'appli : ouvrez QRprotec dans `
-      + `${OPEN_IN[kind]} (vous y serez déjà connecté), puis suivez les étapes.`),
-    el('div', { class: 'welcome-buttons' }, openIn));
-  }
-  const steps = OPEN_IN[kind] ? INSTALL_STEPS[kind].steps.slice(1) : INSTALL_STEPS[kind].steps;
-  if (openIn) parts.push(el('p', { class: 'hint' }, `Puis, dans ${OPEN_IN[kind]} :`));
-  parts.push(el('ol', { class: 'install-steps welcome-install-steps' }, steps.map((step) => el('li', {}, step))));
+  // l'installation n'a pas marche (fenetre refusee, pas de fenetre, autre navigateur pas ouvert) : les gestes
+  const wrong = otherBrowser(kind) && OPEN_IN[kind];
+  parts.push(el('ol', { class: 'install-steps welcome-install-steps' },
+    INSTALL_STEPS[kind].steps.slice(OPEN_IN[kind] && !wrong ? 1 : 0).map((step) => el('li', {}, step))));
+  if (wrong) parts.push(el('p', { class: 'hint' }, INSTALL_STEPS[kind].note));
   if (kind === 'ios') {
     parts.push(el('p', { class: 'hint' }, 'L\'appli installée a sa propre session : connectez-vous une fois dedans.'));
   }
-  parts.push(el('p', { class: 'hint' }, 'Vous retrouverez ces explications dans ⚙ Réglages > Installer l\'appli.'),
-    el('div', { class: 'welcome-buttons' },
-      el('button', { type: 'button', class: openIn ? 'secondary' : 'primary', onclick: () => nextWelcomeStep() },
-        openIn ? 'Plus tard' : 'Terminer')));
+  parts.push(el('div', { class: 'welcome-buttons' },
+    el('button', { type: 'button', class: 'primary', onclick: () => nextWelcomeStep() }, 'Terminer')));
   return parts;
+}
+
+function welcomeOpenFailed() {
+  if (!welcomeOpen()) return;
+  welcome.openFailed = true;
+  renderWelcome();
+}
+
+// Ecran d'installation seul : ouvert par « Installer l'application » depuis un autre navigateur (badge?...&i=1 ou
+// ?install=1, voir boot.js), ou par le bouton des Reglages qui n'a pas la fenetre du navigateur sous la main.
+function openInstallWelcome() {
+  if (!installPossible() || sharedWeb()) return;
+  if (welcomeOpen()) return;
+  openWelcome({ before: null, prenom: (state.user && state.user.prenom) || '', steps: ['install'],
+    pinAtLoginDefault: false, pinAtLoginLocked: false });
 }
 
 async function welcomeStartInstall() {
