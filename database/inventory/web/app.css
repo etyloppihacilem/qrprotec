@@ -1066,8 +1066,11 @@ button.debug-item { text-align: left; background: var(--panel); border-radius: 0
 /* Nouvelles etiquettes d'items (admins) : formulaire puis demandes en attente et recentes */
 #label-print-form label { display: flex; flex-direction: column; gap: 4px; margin: 10px 0 2px; font-weight: 600; }
 #label-print-form label[hidden] { display: none; }
-#label-print-form select, #label-print-form input { font: inherit; font-weight: normal; padding: 8px; }
+#label-print-form select, #label-print-form input { font: inherit; font-weight: normal; padding: 8px; border: 1px solid var(--line);
+  border-radius: 8px; background: #fff; box-sizing: border-box; width: 100%; }
 #label-print-list h3 { margin: 16px 0 4px; }
+#label-print-form { max-width: 520px; }
+#label-print-send { margin-top: 8px; width: 100%; }
 #label-print-list .row-head button { flex: none; }
 
 /* Vérif : bouton des admins « Rendre la vérif complète » (le facultatif devient obligatoire) */
