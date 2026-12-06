@@ -126,9 +126,11 @@ function ficheRestockButtons(lot, current, noVerif) {
   if (can && !who) buttons.push(notesButton(lot));
   if (canSeeStock() && lot.active && !lot.storage) {
     // « Vérif nécessaire » : seule une vérif complète la retire, même pour un admin (pas de bouton pour l'enlever)
+    // lot scelle : la demande ne se fait que sur sa fiche (jamais par celle d'un lot parent), remarque a l'appui
     if (!lot.verif_required) buttons.push(el('button', { type: 'button', class: 'used-btn', onclick: () => markRequired(lot, true) }, icon('verif'),
-        el('span', { class: 'used-text' }, el('span', {}, 'Vérif nécessaire'),
-          el('span', { class: 'used-sub' }, '(le lot passe en rouge jusqu\'à une vérif complète)'))));
+        el('span', { class: 'used-text' }, el('span', {}, lot.is_sealed ? 'Vérif nécessaire (lot scellé)' : 'Vérif nécessaire'),
+          el('span', { class: 'used-sub' }, lot.is_sealed ? `(🔒 ${sealName(lot)} : le lot passe en rouge jusqu'à une vérif complète)`
+            : '(le lot passe en rouge jusqu\'à une vérif complète)'))));
     if (state.usedButtonManagers && !lot.is_sealed) buttons.push(usedButton(lot));
   }
   return buttons;
@@ -143,11 +145,42 @@ function notesButton(lot) {
         : '(le matériel que j\'ai utilisé, pour le remettre en fin de poste)')));
 }
 
+// « Scellé n°12 » d'un lot scelle
+function sealName(lot) {
+  return `Scellé${lot.seal_number ? ' n°' + lot.seal_number : ''}`;
+}
+
+// Sous-lots scelles sous `lot` (pas ceux ranges dans un autre scelle) : la demande de vérif du parent les laisse de
+// cote, ils sont scelles. Leur demande se fait sur leur propre fiche.
+function sealedSubLots(lot) {
+  const rows = (lot.global && lot.global.lots) || [];
+  const inside = new Set([lot.id]);
+  const sealed = [];
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const row of rows) {
+      if (inside.has(row.id) || sealed.includes(row) || !inside.has(row.parent)) continue;
+      if (row.is_sealed) sealed.push(row);
+      else inside.add(row.id);
+      grew = true;
+    }
+  }
+  return sealed;
+}
+
 async function markRequired(lot, on) {
-  if (on && !await confirmDialog(`Vérif nécessaire pour ${lot.name} ?`, 'Le lot (et ses sous-lots) passe en rouge jusqu\'à sa prochaine vérif complète.', 'Vérif nécessaire', 'warning')) return;
+  const sealed = sealedSubLots(lot).map((row) => row.name);
+  const text = lot.is_sealed
+    ? `🔒 Ce lot est scellé (${sealName(lot)}). Il passe en rouge, avec son contenu, jusqu'à sa prochaine vérif complète.`
+    : 'Le lot (et ses sous-lots) passe en rouge jusqu\'à sa prochaine vérif complète.'
+      + (sealed.length ? ` ${pl(sealed.length, 'Le sous-lot scellé', 'Les sous-lots scellés')} (${sealed.join(', ')}) `
+        + `${pl(sealed.length, 'n\'est pas concerné', 'ne sont pas concernés')} : la demande se fait sur leur fiche.` : '');
+  if (on && !await confirmDialog(`Vérif nécessaire pour ${lot.name} ?`, text, 'Vérif nécessaire', 'warning')) return;
   try {
     const result = await api(`lots/${encodeURIComponent(lot.id)}/required/`, { user: badge(), on });
-    toast(on ? `Vérif nécessaire : ${result.marked.join(', ')}.` : 'Demande de vérif retirée.');
+    const skipped = result.sealed || [];
+    toast(on ? `Vérif nécessaire : ${result.marked.join(', ')}.`
+      + (skipped.length ? ` Scellés laissés de côté : ${skipped.join(', ')}.` : '') : 'Demande de vérif retirée.');
     state.lots = null;
     refreshFiche();
   } catch (e) {

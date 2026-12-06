@@ -1747,15 +1747,27 @@ def mark_used(lot: Lots, identity: str) -> list[Lots]:
     return marked
 
 
-def mark_required(lot: Lots, identity: str, on: bool = True) -> list[Lots]:
+def mark_required(lot: Lots, identity: str, on: bool = True) -> tuple[list[Lots], list[Lots]]:
     """Bouton « Vérif nécessaire » (gestion, admin) : le lot et ses sous-lots (pas les rangements du stock) passent en
-    rouge jusqu'a leur prochaine verif, scelles compris. Seule une verif complete la retire (l'API refuse on=False, meme pour un admin). Renvoie les lots
-    changes."""
+    rouge jusqu'a leur prochaine verif. Seule une verif complete la retire (l'API refuse on=False, meme pour un admin).
+
+    Un sous-lot scelle (et ce qu'il contient) n'est pas marque : il est scelle, sa demande se fait seulement sur sa
+    propre fiche. Le lot demande lui-meme est marque meme s'il est scelle (demande faite sur sa fiche).
+    Renvoie (lots changes, sous-lots scelles laisses de cote)."""
     if not lot.active:
         raise ValueError('Lot inactif')
     now = timezone.now()
     changed = []
+    sealed: list[Lots] = []
+    under_seal: set[str] = set()
     for target in lot.descendants():
+        if target.parent_id in under_seal:
+            under_seal.add(target.id)
+            continue
+        if target.id != lot.id and target.is_sealed:
+            under_seal.add(target.id)
+            sealed.append(target)
+            continue
         if target.lot_type.storage or not target.active or target.verif_required == on:
             continue
         target.verif_required = on
@@ -1764,13 +1776,18 @@ def mark_required(lot: Lots, identity: str, on: bool = True) -> list[Lots]:
         target.save(update_fields=['verif_required', 'verif_required_at', 'verif_required_by'])
         changed.append(target)
     if not changed:
+        if sealed and on:
+            raise ValueError(f"Sous-lots scellés ({', '.join(target.name for target in sealed)}) : "
+                             'demandez leur vérif depuis leur propre fiche')
         raise ValueError('Rien à changer' if not on else 'Déjà en vérif nécessaire')
     others = [target.name for target in changed if target.id != lot.id]
     journal.record(OperationKind.LOT_USED, identity,
                    ('vérif nécessaire' if on else 'vérif nécessaire retirée')
-                   + (f" (avec {', '.join(others)})" if others else ''), lot=lot, at=now,
-                   lots=[target.id for target in changed], required=on)
-    return changed
+                   + (' (lot scellé)' if lot.is_sealed and on else '')
+                   + (f" (avec {', '.join(others)})" if others else '')
+                   + (f" (scellés laissés de côté : {', '.join(target.name for target in sealed)})" if sealed else ''),
+                   lot=lot, at=now, lots=[target.id for target in changed], required=on)
+    return changed, sealed
 
 
 def move_refusal(item: Items, lot: Lots | None, today: date, declared: bool = False, tree: Collection[str] = ()) -> str:

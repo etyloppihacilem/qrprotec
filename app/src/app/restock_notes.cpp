@@ -117,7 +117,13 @@ void App::mark_lot_required(const std::string &lot_id, const std::string &name, 
         notify("Vérif nécessaire : " + result.error, true);
         return;
       }
-      notify(on ? name + " : vérif nécessaire (rouge jusqu'à une vérif complète)." : name + " : demande de vérif retirée.");
+      // sous-lots scelles laisses de cote : leur demande se fait sur leur propre fiche
+      std::string sealed;
+      for (const Json &row : result.data["sealed"].items())
+        sealed += (sealed.empty() ? "" : ", ") + row.str();
+      notify(on ? name + " : vérif nécessaire (rouge jusqu'à une vérif complète)."
+                      + (sealed.empty() ? "" : " Scellés laissés de côté : " + sealed + ".")
+                : name + " : demande de vérif retirée.");
       refresh_lots();
     });
   });
