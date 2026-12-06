@@ -894,6 +894,8 @@ class App {
     void                 pile_note_filtered(const std::string &id, const std::string &title);
     std::string          pile_unfilter_; // fenetre dont le filtre est retire depuis la pile (lu par PileLink)
     bool                 order_pile_types_ = false; // nouvelle commande avec les types de la pile (Commandes fournisseurs)
+    // nouvelle commande qui complete ces cases « Commandé » cochees (tache « Compléter la commande »)
+    std::vector< long long > complete_orders_;
     void                 show_pile();    // ouvre la pile (pastille de la barre, etiquette cle sur pile masquee)
 
   private:

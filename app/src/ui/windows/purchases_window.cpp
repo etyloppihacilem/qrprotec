@@ -177,6 +177,8 @@ std::string type_name(const App &app, const std::string &code) {
 struct LineForm {
     int         id = 0; // 0 : nouvelle ligne
     int         received = 0;
+    long long   checked = 0; // case « Commandé » cochee (web ou poste) que la ligne complete (0 : aucune)
+    std::string checked_info;
     std::string type;
     int         quantity = 1;
     std::string unit_price; // texte tape (virgule acceptee), vide : prix inconnu
@@ -231,12 +233,15 @@ class PurchasesWindow final : public AppWindow {
       if (tab == "purchase_new") {
         // « Commander les types de la pile » (Stock) : nouvelle commande avec une ligne par type scanne
         const bool with_pile = std::exchange(app.order_pile_types_, false);
-        app.leave_form(unsaved_order(app), [this, &app, with_pile] {
+        const std::vector< long long > checked = std::exchange(app.complete_orders_, {});
+        app.leave_form(unsaved_order(app), [this, &app, with_pile, checked] {
           start_new(app);
           if (with_pile) {
             form_.lines.clear();
             add_pile_lines(app);
           }
+          if (!checked.empty())
+            add_checked_lines(app, checked);
         });
       }
       pile_.sync(app, *this); // pile de scans : commandes des types scannes
@@ -429,6 +434,44 @@ class PurchasesWindow final : public AppWindow {
       return std::any_of(form_.lines.begin(), form_.lines.end(), [&type](const LineForm &line) { return line.type == type; });
     }
 
+    // Cases « Commandé » cochees (web ou poste) sans fournisseur ni prix, pas encore completees par une ligne du
+    // formulaire (commandes passees des taches, `incomplete`)
+    std::vector< const Json * > checked_to_complete(const App &app) const {
+      std::vector< const Json * > rows;
+      for (const Json &row : app.catalog.tasks["orders_placed"].items()) {
+        const long long id = static_cast< long long >(row["id"].num());
+        if (row["incomplete"].boolean()
+            && std::none_of(form_.lines.begin(), form_.lines.end(), [id](const LineForm &line) { return line.checked == id; }))
+          rows.push_back(&row);
+      }
+      return rows;
+    }
+
+    // une ligne par case cochee a completer (ids vide : toutes), avec la quantite cochee ; ligne vide retiree
+    void add_checked_lines(const App &app, const std::vector< long long > &ids) {
+      form_.lines.erase(std::remove_if(form_.lines.begin(), form_.lines.end(),
+                                       [](const LineForm &line) { return line.id == 0 && line.type.empty(); }),
+                        form_.lines.end());
+      for (const Json *row : checked_to_complete(app)) {
+        const long long id = static_cast< long long >((*row)["id"].num());
+        if (!ids.empty() && std::find(ids.begin(), ids.end(), id) == ids.end())
+          continue;
+        LineForm line;
+        line.type         = (*row)["type"].str();
+        line.quantity     = std::max(1, (*row)["quantity"].integer(1));
+        line.checked      = id;
+        const int days    = (*row)["days"].integer();
+        line.checked_info = "Complète la commande cochée "
+                          + (days == 0 ? std::string("aujourd'hui") : days == 1 ? std::string("hier")
+                                                                      : "il y a " + nb(days, "jour"))
+                          + ((*row)["placed_by"].str().empty() ? std::string() : " par " + (*row)["placed_by"].str())
+                          + " (" + std::to_string((*row)["quantity"].integer()) + " × " + (*row)["name"].str() + ")";
+        form_.lines.push_back(line);
+      }
+      if (form_.lines.empty())
+        form_.lines.push_back(LineForm{});
+    }
+
     // une ligne par type d'item de la pile pas encore dans le formulaire, quantite = nombre scanne ; ligne vide retiree
     void add_pile_lines(const App &app) {
       form_.lines.erase(std::remove_if(form_.lines.begin(), form_.lines.end(),
@@ -584,6 +627,7 @@ class PurchasesWindow final : public AppWindow {
         row["type"]       = line.type;
         row["quantity"]   = line.quantity;
         row["unit_price"] = line.unit_price;
+        row["checked"]    = Json(line.checked);
         body["lines"].push_back(row);
       }
       return body;
@@ -790,6 +834,8 @@ class PurchasesWindow final : public AppWindow {
           }
           if (line.received > 0)
             ImGui::TextDisabled("%s déjà", nb(line.received, "reçu", "reçus").c_str());
+          if (line.checked)
+            ImGui::TextColored(colors::blue, "%s", line.checked_info.c_str());
           ImGui::TableNextColumn();
           ImGui::SetNextItemWidth(-FLT_MIN);
           const int before = line.quantity;
@@ -837,6 +883,14 @@ class PurchasesWindow final : public AppWindow {
         form_.lines.erase(form_.lines.begin() + remove);
       if (button("+ Ajouter une ligne"))
         form_.lines.push_back(LineForm{});
+      // cases « Commandé » cochees (souvent sur le web) : fournisseur, quantite et prix se saisissent ici
+      if (const std::size_t checked = checked_to_complete(app).size(); checked > 0) {
+        ImGui::SameLine();
+        if (button(("+ Commandes cochées à compléter (" + std::to_string(checked) + ")").c_str()))
+          add_checked_lines(app, {});
+        ImGui::SetItemTooltip("Ajoute une ligne par commande cochée « Commandé » (web ou poste) sans fournisseur ni "
+                              "prix : enregistrée ici, elle devient une ligne de cette commande.");
+      }
       // types des items scannes pas encore commandes ici : une ligne chacun
       int missing = 0;
       for (const auto &[type, count] : app.pile().types)
@@ -900,6 +954,8 @@ class PurchasesWindow final : public AppWindow {
         row["type"]       = line.type;
         row["quantity"]   = line.quantity;
         row["unit_price"] = line.unit_price;
+        if (line.checked)
+          row["checked"] = Json(line.checked);
         body["lines"].push_back(row);
       }
       const std::string path = form_.id ? "/api/purchases/orders/" + std::to_string(form_.id) + "/" : "/api/purchases/orders/";

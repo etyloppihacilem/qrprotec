@@ -362,7 +362,8 @@ class StockWindow final : public AppWindow {
           detail += " par " + row["placed_by"].str();
         if (row["received"].integer() > 0)
           detail += " · reçu " + std::to_string(row["received"].integer()) + "/" + std::to_string(row["quantity"].integer());
-        detail += " · se clôt toute seule à la réception";
+        detail += row["incomplete"].boolean() ? " · fournisseur et prix à compléter (Commandes fournisseurs)"
+                                              : " · se clôt toute seule à la réception";
         ImGui::Indent();
         ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
         ImGui::TextWrapped("%s", detail.c_str());
@@ -640,6 +641,12 @@ class StockWindow final : public AppWindow {
         if (!row["type"].str().empty() && row["quantity"].integer() > 0) {
           ImGui::SameLine();
           draw_order_controls(app, row, "task");
+        }
+      } else if (link == "complete_order") {
+        // case « Commandé » cochee (souvent sur le web) : fournisseur, quantite et prix se saisissent au poste
+        if (small_button("Compléter la commande")) {
+          app.complete_orders_ = { static_cast< long long >(row["order"].num()) };
+          app.show_stock_tab("purchase_new");
         }
       } else if (link == "count") {
         // item compte (sucres, gobelets) : compte du stock a la main
