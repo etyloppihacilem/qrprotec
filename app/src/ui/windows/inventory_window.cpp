@@ -3146,10 +3146,16 @@ class InventoryWindow final : public AppWindow {
       ImGui::PushID(row["type"].str().c_str());
       ImGui::Separator();
       const std::string status = row["status"].str();
-      const ImVec4      color  = status == "low" ? colors::red : status == "high" ? colors::orange : colors::green;
+      const ImVec4      color  = status == "low"       ? colors::red
+                               : status == "high"    ? colors::orange
+                               : status == "ignored" ? colors::grey
+                                                     : colors::green;
       ImGui::TextUnformatted(row["name"].str().c_str());
       ImGui::SameLine();
-      ImGui::TextColored(color, "%s", status == "low" ? "· trop bas" : status == "high" ? "· trop haut" : "· adapté");
+      ImGui::TextColored(color, "%s", status == "low"       ? "· trop bas"
+                                      : status == "high"    ? "· trop haut"
+                                      : status == "ignored" ? "· recommandation ignorée"
+                                                            : "· adapté");
       ImGui::Text("Minimum actuel %s, recommandé %s", with_unit(row, row["current"].integer()).c_str(),
                   with_unit(row, row["recommended"].integer()).c_str());
       if (row["recommended"].integer() != row["current"].integer()) {
@@ -3165,6 +3171,17 @@ class InventoryWindow final : public AppWindow {
                           app.refresh_forecast();
                         });
         }
+      }
+      // « Ignorer la valeur recommandée » (une hausse revient si elle monte encore, une baisse seulement changee en
+      // hausse) et l'inverse
+      if (status == "low" || status == "high") {
+        ImGui::SameLine();
+        if (small_button("Ignorer la valeur recommandée"))
+          app.min_advice_action(row["type"].str(), row["name"].str(), "ignore");
+      } else if (status == "ignored") {
+        ImGui::SameLine();
+        if (small_button("Ne plus ignorer"))
+          app.min_advice_action(row["type"].str(), row["name"].str(), "unignore");
       }
       ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
       ImGui::TextWrapped("%s", row["summary"].str().c_str());
@@ -3204,11 +3221,11 @@ class InventoryWindow final : public AppWindow {
                                 + nb(advice["weeks"].integer(), "semaine")
                                 + "). Une commande est recommandée quand le stock va passer sous ce minimum.";
       ImGui::TextWrapped("%s", intro.c_str());
-      std::vector< const Json * > rows, ok;
+      std::vector< const Json * > rows, ok, ignored;
       for (const Json &row : advice["types"].items()) {
         if (row["status"].str() == "none" || !search_matches(filter_, row["name"].str()))
           continue;
-        (row["status"].str() == "ok" ? ok : rows).push_back(&row);
+        (row["status"].str() == "ok" ? ok : row["status"].str() == "ignored" ? ignored : rows).push_back(&row);
       }
       std::stable_sort(rows.begin(), rows.end(), [](const Json *a, const Json *b) {
         return ((*a)["status"].str() == "low") > ((*b)["status"].str() == "low");
@@ -3223,6 +3240,14 @@ class InventoryWindow final : public AppWindow {
         ImGui::Separator();
         if (ImGui::TreeNode(("Minimums adaptés (" + std::to_string(ok.size()) + ")###min_ok").c_str())) {
           for (const Json *row : ok)
+            draw_min_row(app, *row);
+          ImGui::TreePop();
+        }
+      }
+      if (!ignored.empty()) {
+        ImGui::Separator();
+        if (ImGui::TreeNode(("Recommandations ignorées (" + std::to_string(ignored.size()) + ")###min_ignored").c_str())) {
+          for (const Json *row : ignored)
             draw_min_row(app, *row);
           ImGui::TreePop();
         }

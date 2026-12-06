@@ -573,6 +573,9 @@ class StockWindow final : public AppWindow {
           app.open_window("departs");
       } else if (row["link"].str() == "users" || row["link"].str() == "lot_admin") {
         ImGui::TextDisabled(row["link"].str() == "users" ? "Utilisateurs (menu Administration)" : "Lots (F2), fiche du lot");
+      } else if (row["todo"].is_object()) {
+        if (small_button("Fait"))
+          app.todo_done(static_cast< long long >(row["todo"]["id"].integer()), row["title"].str());
       }
       ImGui::EndGroup();
       ImGui::EndChild();
@@ -629,9 +632,10 @@ class StockWindow final : public AppWindow {
           app.show_consumables = true;
           app.open_window("print_counts");
         }
-      } else if (link == "forecast") {
-        if (small_button(row["category"].str() == "orders" ? "Voir les commandes" : "Voir les transferts"))
-          app.show_stock_tab(row["category"].str() == "orders" ? "orders" : "transfers");
+      } else if (link == "forecast" || link == "orders" || link == "transfers") {
+        const bool orders = link == "orders" || (link == "forecast" && row["category"].str() == "orders");
+        if (small_button(orders ? "Voir les commandes" : "Voir les transferts"))
+          app.show_stock_tab(orders ? "orders" : "transfers");
         // case « Commandé » d'une commande suggeree (quantite modifiable) : la suggestion attend la livraison
         if (!row["type"].str().empty() && row["quantity"].integer() > 0) {
           ImGui::SameLine();
@@ -641,6 +645,24 @@ class StockWindow final : public AppWindow {
         // item compte (sucres, gobelets) : compte du stock a la main
         if (!row["type"].str().empty() && small_button("Compter le stock"))
           app.open_stock_count({ row["type"].str() });
+      } else if (link == "minimums") {
+        if (small_button("Voir les minimums"))
+          app.show_stock_tab("minimums");
+      } else if (link == "todo") {
+        // rappel ajoute a la main par le TECH (web) : « Fait »
+        if (row["todo"].is_object() && small_button("Fait"))
+          app.todo_done(static_cast< long long >(row["todo"]["id"].integer()), row["title"].str());
+      } else if (link == "places") {
+        for (const Json &place : row["places"].items()) {
+          if (place["lot"].is_null())
+            continue;
+          ImGui::PushID(place["lot"].str().c_str());
+          if (small_button((place["name"].str() + " (" + std::to_string(place["count"].integer()) + ")").c_str()))
+            app.show_lot(place["lot"].str());
+          ImGui::SameLine();
+          ImGui::PopID();
+        }
+        ImGui::NewLine();
       } else if (link == "stock") {
         if (small_button("Voir l'état du stock"))
           app.show_stock_tab("stock");

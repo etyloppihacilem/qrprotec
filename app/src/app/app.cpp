@@ -1025,6 +1025,8 @@ void App::draw_gestion_menus(bool dark_bar) {
       show_stock_tab("orders");
     if (tab_menu_item(*this, "Transferts entre lots", "inventory"))
       show_stock_tab("transfers");
+    if (tab_menu_item(*this, "Minimums", "inventory"))
+      show_stock_tab("minimums");
     ImGui::EndMenu();
   }
   if (bar_menu(bar, "Réception")) {
