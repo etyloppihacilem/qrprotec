@@ -111,10 +111,12 @@ avec la passkey ; ensuite, le bouton **Confirmer avec ma passkey** en donne un n
 
 **Ne plus taper mon code PIN sur mon ordinateur (passkey).**
 Sur un ordinateur où l'application QRProtec est installée (pas la borne), cliquez sur **Se connecter
-avec une passkey** dans la fenêtre de connexion. Le navigateur s'ouvre : vérifiez que le code à 4
-chiffres est le même que dans l'application, puis **Valider avec ma passkey** (clé USB, Bitwarden,
-trousseau du Mac ou téléphone). L'application se connecte d'elle-même. Si la case « Machine
-partagée » est décochée, l'application propose la passkey en premier à chaque ouverture : Entrée suffit.
+avec une passkey** dans la fenêtre de connexion. Un QR code s'affiche : scannez-le avec l'appli
+QRProtec de votre téléphone. Si vous y êtes connecté avec votre passkey depuis moins de 12 heures,
+c'est tout ; sinon, l'appli vous demande votre passkey. Sans téléphone, cliquez sur **Ouvrir le
+navigateur** : vérifiez que le code à 4 chiffres est le même que dans l'application, puis **Valider
+avec ma passkey** (clé USB, Bitwarden, trousseau du Mac). L'application se connecte d'elle-même. Si la case « Machine
+partagée » est décochée, l'application propose la passkey en premier à chaque ouverture : Entrée affiche le QR code (et Entrée encore ouvre le navigateur).
 Si vous avez activé les notifications des demandes de connexion (proposées après la création de la
 passkey, ou dans ⚙ Réglages > Notifications), votre téléphone reçoit aussi la demande : touchez-la et
 validez avec la passkey du téléphone.

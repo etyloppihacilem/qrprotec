@@ -12,7 +12,7 @@ Fichiers concernés :
 | `database/inventory/views/passkeys.py` | Routes : connexion, passkeys de l'utilisateur, QR code de connexion au poste, connexion d'un poste par le navigateur, outil de debug des admins. |
 | `database/inventory/models.py` | `Passkey` : identifiant, clé publique COSE, compteur de signatures, appareil, dates. |
 | `database/inventory/web/app/passkey.js` | Front web : création, connexion, réglages, bouton du QR code pour le poste, page `poste?r=…` de validation pour un poste. |
-| `app/src/app/app_session.cpp` | Poste : « Se connecter avec une passkey » (navigateur), attente de la validation. |
+| `app/src/app/app_session.cpp` | Poste : « Se connecter avec une passkey » (QR code pour l'appli, bouton du navigateur), attente de la validation. |
 | `database/inventory/tests/test_passkeys.py` | Faux authentificateur (vraie clé P-256) et tous les cas de refus. |
 
 ## Règles
@@ -63,8 +63,15 @@ Fichiers concernés :
   (bouton « Se connecter avec une passkey » de la fenêtre de connexion, jamais sur une borne
   `QRPROTEC_KIOSK`) demande `POST auth/poste-browser/` (poste seulement, `is_front`) : identifiant de
   demande, secret `poll` gardé par le poste, code à 4 chiffres et lien `poste?r=…` (PUBLIC_BASE_URL),
-  valable 5 min. Il ouvre le lien (xdg-open, qui passe par le portail sous Flatpak ; `open` sous macOS ;
-  ShellExecute sous Windows) et demande `auth/poste-browser/poll/` toutes les 2 s. La page du navigateur
+  valable 5 min. Il montre d'abord ce lien en QR code, à scanner dans l'appli QRProtec du téléphone
+  (Hippolyte, 2026-12-06), et n'ouvre le navigateur de l'ordinateur (xdg-open, qui passe par le portail
+  sous Flatpak ; `open` sous macOS ; ShellExecute sous Windows) que sur le bouton « Ouvrir le
+  navigateur » (Entrée si la passkey est proposée en premier). Il demande `auth/poste-browser/poll/`
+  toutes les 2 s. QR code scanné dans l'appli (`parseCode` : `kind: 'poste'`) ou notification touchée :
+  si la session du web a vérifié sa passkey il y a moins de 12 h (session liée à l'appareil de moyen
+  `passkey` et `verified_until` à venir, ou ancien jeton passkey de 12 h : `sessions.passkey_verified`),
+  le web envoie `{"request", "user"}` à `auth/poste-browser/approve/` et la demande est validée sans
+  rien confirmer ; sinon (ou 403 `passkey_required`) la passkey est demandée comme dans le navigateur. La page du navigateur
   (`auth/poste-browser/info/`) montre le nom de l'ordinateur (clé de front) et le code ; « Valider avec
   ma passkey » envoie une assertion WebAuthn neuve à `auth/poste-browser/approve/` (une seule
   validation). Le poste reçoit alors une session normale (moyen `passkey_browser`, une seule fois) et
