@@ -121,6 +121,43 @@ void App::refresh_events() {
   });
 }
 
+void App::min_advice_action(const std::string &type, const std::string &name, const std::string &action) {
+  Json body = Json::object();
+  add_identity(body);
+  body["type"]   = Json(type);
+  body["action"] = Json(action);
+  api.post("/api/min-advice/", body, [this, name, action](const ApiResult &result) {
+    if (identity_refused(result))
+      return;
+    if (!result.ok) {
+      notify("Minimum : " + result.error, true);
+      return;
+    }
+    catalog.forecast["min_advice"] = result.data;
+    refresh_item_types();
+    refresh_tasks();
+    notify(name + (action == "ignore"     ? " : recommandation ignorée."
+                   : action == "unignore" ? " : recommandation de nouveau proposée."
+                                          : " : minimum en stock mis à jour."));
+  });
+}
+
+void App::todo_done(long long id, const std::string &title) {
+  Json body = Json::object();
+  add_identity(body);
+  api.post("/api/todos/" + std::to_string(id) + "/done/", body, [this, title](const ApiResult &result) {
+    if (identity_refused(result))
+      return;
+    if (!result.ok) {
+      notify("Rappel : " + result.error, true);
+      return;
+    }
+    catalog.tasks = result.data["tasks"];
+    refresh_events();
+    notify("« " + title + " » fait.");
+  });
+}
+
 void App::place_order(const std::string &type, const std::string &name, int quantity) {
   Json body = Json::object();
   add_identity(body);
