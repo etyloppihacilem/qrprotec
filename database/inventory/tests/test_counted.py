@@ -174,6 +174,28 @@ class CountedItemsTests(ApiTestCase):
         self.assertIn('Armoire 2', ' '.join(row['detail'] for row in tasks.todo()['tasks']
                                               if row['title'] == 'Compter les Sucres'))
 
+    def test_debug_codes_count_labels(self) -> None:
+        """Outil de debug des codes : les etiquettes de comptage d'un lot (une par emplacement) sont dans son contenu,
+        comme des items ; celle du compte du stock dans son rangement."""
+        from .. import debug_codes
+        gobelets = ItemType.objects.create(type='gobele', name='Gobelets', physical=False, counted=True)
+        LotRequirements.objects.create(lot_type=self.lot_type, item_type=gobelets, quantity=5)
+        storage_type = LotType.objects.create(type='armoir', name='Armoire', storage=True)
+        armoire = Lots(lot_type=storage_type, name='Armoire 2', created_by='test')
+        armoire.save()
+        self.sucres.count_storage = armoire
+        self.sucres.save()
+        lots = {row['id']: row for row in debug_codes.catalog()['lots']}
+        counts = lots[self.lot.id]['counts']
+        self.assertEqual(len(counts), 1)  # meme emplacement : une seule etiquette
+        self.assertEqual(counts[0]['kind'], 'count')
+        self.assertIn(counts[0]['question'], ('Combien de Sucres et de Gobelets ?', 'Combien de Gobelets et de Sucres ?'))
+        self.assertEqual(counts[0]['required'], 20)
+        self.assertEqual(counts[0]['code'], self.call('GET', self.url)[1]['count_labels'][0]['url'])
+        stock = lots[armoire.id]['counts']
+        self.assertEqual([(row['kind'], row['question']) for row in stock], [('stockcount', 'Combien de Sucres en stock ?')])
+        self.assertEqual(debug_codes.count_question(['A', 'B', 'C'], False), 'Combien de A, de B et de C ?')
+
     def test_counted_only_without_label(self) -> None:
         code, _ = self.call('PATCH', '/api/item-types/compre/', {'counted': True})
         self.assertEqual(code, 200)

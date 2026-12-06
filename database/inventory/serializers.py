@@ -874,10 +874,10 @@ def stock_count_url(item_type: ItemType) -> str:
     return public_url('count', t=item_type.type)
 
 
-def count_labels(lot: Lots) -> list[dict[str, Any]]:
+def count_labels(lot: Lots, preload: LotPreload | None = None) -> list[dict[str, Any]]:
     """Etiquettes de comptage d'un lot (« Combien de … ? ») : une par emplacement, avec tous les items comptes qui y
     sont attendus (pochette sucre : sucres + gobelets ; boite de piles : AA + AAA). La scanner a la vérif ouvre leurs
-    compteurs (<base>/count?lot=<lot>&t=<types>)."""
+    compteurs (<base>/count?lot=<lot>&t=<types>). `preload` : exigences deja lues pour tous les lots (debug_codes)."""
     if lot.lot_type.storage:
         # rangement du stock : etiquettes de comptage du stock des items comptes qui y sont ranges (une par type)
         return [{'location': '', 'stock': True,
@@ -885,7 +885,7 @@ def count_labels(lot: Lots) -> list[dict[str, Any]]:
                  'url': stock_count_url(item_type)}
                 for item_type in ItemType.objects.filter(counted=True, archived=False, count_storage=lot).order_by('name')]
     groups: dict[str, list[Any]] = {}
-    for row in lot_requirements(lot):
+    for row in lot_requirements(lot, preload):
         if row.item_type.counted:
             groups.setdefault(row.location or '', []).append(row)
     return [{

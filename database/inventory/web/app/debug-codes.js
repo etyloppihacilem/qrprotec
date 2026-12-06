@@ -13,6 +13,7 @@ const DEBUG_SPEED_KEY = 'qrprotec.debug-speed';
 const DEBUG_SEARCH_MAX = 150;           // resultats affiches d'une recherche
 const DEBUG_STATUS = { active: 'En place', ...ITEM_STATUS };
 const DEBUG_CHIPS = { public: 'Publique', key: 'Clé', seal: 'Scellé', sealopen: 'Ouverture' };
+const DEBUG_COUNT_KINDS = { count: 'Étiquette de comptage', stockcount: 'Étiquette de comptage du stock' };
 const DEBUG_STYLES = { qr: 'QR code', small: 'QR réduit', barcode: 'Code-barres' };
 
 const debug = {
@@ -126,6 +127,24 @@ function debugLotEntry(lot, code) {
   };
 }
 
+// Etiquette de comptage « Combien de … ? » collee dans un emplacement du lot (items comptes : sucres, gobelets), ou
+// dans un rangement pour le compte du stock
+function debugCountEntry(lot, count) {
+  return {
+    code: count.code,
+    kind: DEBUG_COUNT_KINDS[count.kind] || 'Étiquette de comptage',
+    title: count.question,
+    lines: [[lot.name, count.location].filter(Boolean).join(' · '),
+      count.kind === 'stockcount' ? 'Compte de tout le stock (gestion, admin)'
+        : count.required ? `Minimum attendu : ${count.required}` : 'Rien d\'exigé'],
+    alerts: lot.active ? [] : [{ level: 'off', text: 'Lot désactivé' }],
+  };
+}
+
+// Etiquettes de comptage du contenu d'un lot, a scanner comme ses items : celles du compte du stock (rangement)
+// n'appartiennent a aucune vérif, elles restent hors des suites
+const debugLotCounts = (lot) => (lot.counts || []).filter((count) => count.kind === 'count');
+
 function debugPackEntry(pack) {
   return {
     code: pack.code,
@@ -137,7 +156,8 @@ function debugPackEntry(pack) {
   };
 }
 
-// Suite d'un lot : son etiquette cle (valable partout, poste et web), puis ses items ; avec les sous-lots, chacun
+// Suite d'un lot : son etiquette cle (valable partout, poste et web), puis ses items et ses etiquettes de comptage
+// (comme des items : a la vérif, chacune ouvre le compteur de ses items comptes) ; avec les sous-lots, chacun
 // suit avec son etiquette cle et ses items, dans l'ordre de l'arbre (comme une vérif en cascade). Dans la cascade,
 // un lot scelle ne montre que l'etiquette de son scelle (c'est tout ce que la vérif demande, sans l'ouvrir) : ni
 // cle, ni contenu, ni sous-lots ; lance seul, sa cle puis son scelle. Un lot de referentiel (virtual) n'a pas
@@ -153,6 +173,7 @@ function debugLotSequence(lot, deep) {
       return;
     }
     entries.push(...(debug.byLot.get(row.id) || []).map(debugItemEntry));
+    entries.push(...debugLotCounts(row).map((count) => debugCountEntry(row, count)));
     if (deep) (debug.children.get(row.id) || []).forEach((child) => walk(child, false));
   };
   walk(lot, true);
@@ -312,6 +333,7 @@ function debugNeedle(raw) {
   const text = raw.trim();
   if (!text) return '';
   const scan = parseCode(text);
+  if (scan.kind === 'count') return (scan.lot || scan.types[0] || text).toLowerCase(); // comptage : son lot (ou type)
   return (scan.kind !== 'unknown' && scan.kind !== 'user' && scan.id ? scan.id : text).toLowerCase();
 }
 
@@ -324,6 +346,15 @@ function debugItemRow(item, title, entries) {
     ...debugAlertChips(debugItemAlerts(item)));
 }
 
+function debugCountRow(lot, count, title, entries) {
+  const entry = debugCountEntry(lot, count);
+  return el('button', { type: 'button', class: 'debug-item', onclick: () => playDebug(title, entries(), count.code) },
+    el('span', {}, count.question),
+    el('span', { class: 'hint' }, ` ${[count.kind === 'stockcount' ? 'Comptage du stock' : 'Comptage', count.location]
+      .filter(Boolean).join(' · ')}`),
+    ...debugAlertChips(entry.alerts));
+}
+
 function debugToggle(key) {
   if (debug.open.has(key)) debug.open.delete(key); else debug.open.add(key);
   renderDebugResults();
@@ -331,21 +362,27 @@ function debugToggle(key) {
 
 function debugLotRow(lot, depth = lot.depth) {
   const items = debug.byLot.get(lot.id) || [];
+  const counts = lot.counts || [];
+  const contentCount = items.length + debugLotCounts(lot).length; // etiquettes de comptage comprises, comme des items
   const deep = (debug.children.get(lot.id) || []).length ? debugLotSequence(lot, true) : [];
   const open = debug.open.has(lot.id);
   const content = () => debugLotSequence(lot, false);
+  const foldable = items.length || counts.length;
   return el('div', { class: 'debug-lot' + (lot.active ? '' : ' off'), style: `--depth: ${Math.min(depth, 6)}` },
-    el('button', { type: 'button', class: 'debug-name', onclick: items.length ? () => debugToggle(lot.id) : null },
-      items.length ? (open ? '▾ ' : '▸ ') : '', el('b', {}, lot.name),
-      el('span', { class: 'hint' }, ` ${lot.type_name} · ${nb(items.length, 'item')}${lot.sealed ? ' · scellé' : ''}`)),
+    el('button', { type: 'button', class: 'debug-name', onclick: foldable ? () => debugToggle(lot.id) : null },
+      foldable ? (open ? '▾ ' : '▸ ') : '', el('b', {}, lot.name),
+      el('span', { class: 'hint' }, ` ${lot.type_name} · ${nb(items.length, 'item')}`
+        + (counts.length ? ` · ${nb(counts.length, 'comptage', 'comptages')}` : '') + (lot.sealed ? ' · scellé' : ''))),
     el('div', { class: 'debug-chips' },
       ...lot.codes.map((code) => el('button', { type: 'button', onclick: () => playDebug(lot.name, [debugLotEntry(lot, code)]) },
         icon('qr'), code.kind === 'key' && lot.storage ? 'Rangement' : DEBUG_CHIPS[code.kind] || code.label)),
-      items.length ? el('button', { type: 'button', class: 'play', onclick: () => playDebug(`${lot.name} : contenu`, content()) },
-        `▶ Contenu (${items.length})`) : '',
+      contentCount ? el('button', { type: 'button', class: 'play', onclick: () => playDebug(`${lot.name} : contenu`, content()) },
+        `▶ Contenu (${contentCount})`) : '',
       deep.length ? el('button', { type: 'button', class: 'play', onclick: () => playDebug(`${lot.name} : avec les sous-lots`, deep) },
         `▶ Avec les sous-lots (${deep.length})`) : ''),
-    open ? el('div', { class: 'debug-items' }, ...items.map((item) => debugItemRow(item, `${lot.name} : contenu`, content))) : '');
+    open ? el('div', { class: 'debug-items' }, ...items.map((item) => debugItemRow(item, `${lot.name} : contenu`, content)),
+      ...counts.map((count) => (count.kind === 'count' ? debugCountRow(lot, count, `${lot.name} : contenu`, content)
+        : debugCountRow(lot, count, lot.name, () => [debugCountEntry(lot, count)])))) : '');
 }
 
 // Groupe d'items (stock hors rangement par type, items sortis par statut) : ▶ pour tous, depliable
@@ -626,7 +663,9 @@ function debugBrowseParts() {
 
 function debugSearchParts(needle) {
   const data = debug.data;
-  const lots = data.lots.filter((lot) => debugMatch(needle, lot.id, lot.name, lot.type_name, lot.seal_number));
+  // un lot est trouve aussi par les items comptes de ses etiquettes de comptage (« sucres »)
+  const lots = data.lots.filter((lot) => debugMatch(needle, lot.id, lot.name, lot.type_name, lot.seal_number,
+    ...(lot.counts || []).flatMap((count) => count.types)));
   const items = data.items.filter((item) => debugMatch(needle, item.iid, item.short, item.type_name, item.type));
   const packs = data.packs.filter((pack) => debugMatch(needle, pack.id, pack.type_name));
   const users = (data.users || []).filter((user) => debugMatch(needle, user.name, user.matricule));
