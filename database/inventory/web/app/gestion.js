@@ -1,4 +1,5 @@
-/* QRProtec - front web : Gestion de la TECH (taches, etat des stocks, previsions, nouvelles etiquettes). */
+/* QRProtec - front web : Gestion de la TECH, une grille de mini-applis (a faire, a venir, commandes, stock,
+   previsions, minimums, echanges, etiquettes, tableau de bord, cartes des secouristes). */
 'use strict';
 
 const HORIZONS = [{ label: 'Auj.', months: 0 }, { label: 'M+1', months: 1 }, { label: 'M+3', months: 3 },
@@ -122,38 +123,97 @@ function renderForecast(parts) {
   };
   parts.push(...shown.map(forecastRow));
   zeroExpectedFold(parts, hidden, forecastRow);
-  renderMinAdvice(parts, forecast.min_advice);
+}
+
+// Echanges a faire (page à part de la Gestion de la TECH) : ce qui perimerait sans servir la ou c'est
+function renderTransfers(parts) {
+  const forecast = state.forecast;
+  if (!forecast) {
+    parts.push(el('p', { class: 'hint' }, state.loading === 'stock' ? 'Chargement…' : 'Prévisions indisponibles.'));
+    return;
+  }
   const transfers = forecast.transfers || [];
-  if (transfers.length) {
-    parts.push(el('h3', {}, 'Échanges à faire'));
-    parts.push(el('p', { class: 'hint' }, 'Items qui périmeraient sans servir là où ils sont. On les met là où ils '
-      + 'seront utilisés avant leur date, et on reprend au même endroit un plus récent pour garder le lot complet.'));
-    for (const group of transfers) {
-      const when = (group.source.sealed ? 'scellé, ouvrir avant le ' : 'à faire avant le ') + fmtDate(group.before);
-      parts.push(el('div', { class: 'stock-row ' + (group.source.sealed ? 'bad' : 'warn') },
-        el('div', { class: 'row-head' }, el('b', {}, group.source.path), el('span', { class: 'hint' }, when)),
-        ...group.moves.map((move) => el('div', { class: 'transfer-move' },
-          el('ol', {}, ...(move.steps || []).map((step) => el('li', {}, step))),
-          el('div', { class: 'sub hint' }, move.reason || '')))));
-    }
+  parts.push(el('p', { class: 'hint' }, 'Items qui périmeraient sans servir là où ils sont. On les met là où ils '
+    + 'seront utilisés avant leur date, et on reprend au même endroit un plus récent pour garder le lot complet. Les '
+    + 'déplacements se font comme d\'habitude (vérif, scan, « Ajouter ») ; un échange fait disparaît de la liste.'));
+  if (!transfers.length) {
+    parts.push(el('div', { class: 'banner ok' }, '✔ Aucun échange à faire.'));
+    return;
+  }
+  for (const group of transfers) {
+    const when = (group.source.sealed ? 'scellé, ouvrir avant le ' : 'à faire avant le ') + fmtDate(group.before);
+    const lot = group.source.id;
+    parts.push(el('div', { class: 'stock-row ' + (group.source.sealed ? 'bad' : 'warn') },
+      el('div', { class: 'row-head' }, el(lot ? 'button' : 'b', { type: lot ? 'button' : null,
+        class: lot ? 'text-link transfer-place' : null, onclick: lot ? () => openFiche('lot', lot) : null },
+      group.source.path, lot ? ' ›' : ''), el('span', { class: 'hint' }, when)),
+      ...group.moves.map((move) => el('div', { class: 'transfer-move' },
+        el('ol', {}, ...(move.steps || []).map((step) => el('li', {}, step))),
+        el('div', { class: 'sub hint' }, move.reason || '')))));
   }
 }
 
 // Liste de taches de la gestion, par priorite : signalements, lots a sceller, lots invalides, vérifs recommandees,
-// revisions, vérifs du stock, commandes et deplacements, puis les taches de temps en temps. Toucher une tache ouvre
-// ce qui permet de la traiter (fiche du lot ou de l'item, signalements, prévisions, listes).
-const TASK_LINK_HINTS = { users: 'Au poste : Administration › Utilisateurs', inventory: 'Au poste : Items (F7)',
-  lot_admin: 'Au poste : fiche du lot (Lots, F2)', label_prints: 'Au poste : fenêtre « Impressions en attente »' };
+// revisions, rappels, vérifs du stock, commandes et deplacements, puis les taches de temps en temps. Le seul endroit
+// qui resume tout ce qu'il y a a faire. Chaque tache est une action (titre), son pourquoi (detail) et son comment
+// (how). Toucher une tache mene la ou elle se fait (fiche du lot ou de l'item, signalements, page des commandes, des
+// minimums, des echanges) ou l'ouvre en grand avec son comment (rappels, stock sans rangement, choses du poste).
+const TASK_PLACES = { users: 'Au poste : Administration › Utilisateurs', inventory: 'Au poste ou sur le web, voir ci-dessous',
+  lot_admin: 'Au poste : fiche du lot (Lots, F2)' };
 
 function openTask(row) {
   if (row.link === 'lot' && row.lot) openFiche('lot', row.lot);
   else if (row.link === 'item' && row.item) openFiche('item', row.item);
   else if (row.link === 'reports') showHome('reports');
   else if (row.link === 'depart') showHome('depart');
-  else if (row.link === 'forecast') { state.homeView = 'forecast'; renderStock(); $('#home-pages').scrollTop = 0; }
-  else if (row.link === 'stock') { state.homeView = 'stock'; renderStock(); $('#home-pages').scrollTop = 0; }
+  else if (row.link === 'orders') { if (row.explain) openOrderExplain(row); else openTech('orders'); }
+  else if (row.link === 'forecast') openTech('forecast');
+  else if (row.link === 'transfers') openTech('transfers');
+  else if (row.link === 'minimums') openTech('minimums');
   else if (row.link === 'label_prints') openLabelPrints();
   else if (row.link === 'count' && row.type) openStockCount([row.type]);
+  else openTaskDialog(row);
+}
+
+// Tache en grand : l'action, pourquoi, comment, et de quoi la faire d'ici (rappel : Fait / Modifier / Supprimer ;
+// perimes du stock : les rangements concernes)
+function openTaskDialog(row) {
+  const dialog = el('dialog', { class: 'order-explain task-dialog' });
+  const close = () => { if (dialog.open) dialog.close(); };
+  dialog.addEventListener('close', () => dialog.remove());
+  const todo = row.todo;
+  const actions = [];
+  if (todo) {
+    actions.push(el('button', { type: 'button', class: 'primary', onclick: async () => { if (await todoAction(todo, 'done')) close(); } },
+      icon('check'), todo.every ? 'Fait (revient ensuite)' : 'Fait'),
+    el('button', { type: 'button', class: 'secondary', onclick: () => { close(); openTodoForm(todo); } }, icon('pencil'), 'Modifier'),
+    el('button', { type: 'button', class: 'secondary', onclick: async () => {
+      if (await confirmDialog('Supprimer le rappel ?', `« ${todo.title} » ne sera plus proposé.`, 'Supprimer', 'danger')
+        && await todoAction(todo, 'delete')) close();
+    } }, icon('trash'), 'Supprimer'));
+  }
+  const places = (row.places || []).map((place) => el(place.lot ? 'button' : 'div', {
+    type: place.lot ? 'button' : null, class: 'task-row stock-row', onclick: place.lot ? () => { close(); openFiche('lot', place.lot); } : null },
+  el('div', { class: 'row-head' }, el('b', {}, place.name), el('span', { class: 'hint' }, `${place.count}${place.lot ? ' ›' : ''}`))));
+  dialog.append(
+    el('div', { class: 'dialog-head' }, el('h2', { tabindex: '-1' }, row.title),
+      el('button', { type: 'button', class: 'dialog-x', 'aria-label': 'Fermer', onclick: close }, '✕')),
+    row.detail ? el('p', {}, row.detail) : '',
+    row.how ? el('div', { class: 'task-how' }, el('b', {}, 'À faire : '), row.how) : '',
+    TASK_PLACES[row.link] && !places.length ? el('p', { class: 'hint' }, TASK_PLACES[row.link]) : '',
+    places.length ? el('h3', {}, 'Où sont-ils ?') : '', ...places,
+    actions.length ? el('div', { class: 'event-actions' }, ...actions) : '',
+    el('div', { class: 'dialog-buttons' }, el('button', { type: 'button', class: 'secondary', onclick: close }, 'Fermer')));
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+function taskRow(row) {
+  if (row.type && row.quantity) return orderTaskRow(row);
+  return el('button', { type: 'button', class: 'task-row stock-row' + (row.level === 'info' ? '' : ' ' + row.level),
+    onclick: () => openTask(row) },
+  el('div', { class: 'row-head' }, el('b', {}, row.title), el('span', { class: 'hint' }, '›')),
+  row.detail ? el('div', { class: 'sub' }, row.detail) : '');
 }
 
 function renderTasks(parts) {
@@ -162,40 +222,23 @@ function renderTasks(parts) {
     parts.push(el('p', { class: 'hint' }, state.loading === 'stock' ? 'Chargement…' : 'Liste de tâches indisponible.'));
     return;
   }
-  parts.push(el('p', { class: 'hint' }, 'Ce qu\'il y a à faire pour tenir le stock, le plus important en premier. '
-    + 'Touchez une tâche pour l\'ouvrir.'));
-  const placed = data.orders_placed || [];
-  if (!data.count) {
-    parts.push(el('div', { class: 'banner ok' }, '✔ Rien à faire pour l\'instant.'));
-    renderPlacedOrders(parts, placed);
-  } else data.categories.forEach((category, index) => {
-    if (category.key === 'orders' && !category.count) renderPlacedOrders(parts, placed);
+  parts.push(el('p', { class: 'hint' }, 'Tout ce qu\'il y a à faire, le plus important en premier. Touchez une tâche '
+    + 'pour la faire, ou pour savoir comment.'));
+  parts.push(el('button', { type: 'button', class: 'secondary todo-add', onclick: () => openTodoForm() }, icon('plus'),
+    'Ajouter un rappel'));
+  if (!data.count) parts.push(el('div', { class: 'banner ok' }, '✔ Rien à faire pour l\'instant.'));
+  else data.categories.forEach((category, index) => {
     if (!category.count) return;
-    const rows = data.tasks.filter((row) => row.category === category.key);
     parts.push(el('h3', { class: 'task-head' }, el('span', { class: 'task-rank' }, String(index + 1)),
       `${category.title} (${category.count})`));
     parts.push(el('p', { class: 'hint' }, category.help));
-    for (const row of rows) {
-      if (row.type && row.quantity) {
-        parts.push(orderTaskRow(row));
-        continue;
-      }
-      const clickable = ['lot', 'item', 'reports', 'depart', 'forecast', 'stock'].includes(row.link)
-        || row.link === 'label_prints' || (row.link === 'count' && !!row.type);
-      parts.push(el(clickable ? 'button' : 'div', {
-        type: clickable ? 'button' : null,
-        class: 'task-row stock-row' + (row.level === 'info' ? '' : ' ' + row.level),
-        onclick: clickable ? () => openTask(row) : null,
-      },
-      el('div', { class: 'row-head' }, el('b', {}, row.title), clickable ? el('span', { class: 'hint' }, '›') : ''),
-      row.detail ? el('div', { class: 'sub' }, row.detail) : '',
-      TASK_LINK_HINTS[row.link] ? el('div', { class: 'sub hint' }, TASK_LINK_HINTS[row.link]) : ''));
-    }
-    if (category.key === 'orders') renderPlacedOrders(parts, placed);
+    parts.push(...data.tasks.filter((row) => row.category === category.key).map(taskRow));
   });
-  parts.push(el('p', { class: 'hint' }, 'Péremptions, révisions, désinfections et commandes à venir : ',
-    el('button', { type: 'button', class: 'text-link', onclick: () => { state.homeView = 'events'; renderStock(); } },
-      'À venir ›')));
+  const placed = data.orders_placed || [];
+  if (placed.length) {
+    parts.push(el('p', { class: 'hint' }, `${nb(placed.length, 'commande passée', 'commandes passées')} en attente de livraison : `,
+      el('button', { type: 'button', class: 'text-link', onclick: () => openTech('orders') }, 'Commandes ›')));
+  }
 }
 
 // Commande suggeree : case « Commandé » (quantite modifiable) pour enregistrer qu'elle est passee. La suggestion
@@ -229,7 +272,7 @@ function orderTaskRow(row) {
     el('div', { class: 'row-head' }, el('b', {}, row.title),
       row.explain
         ? el('button', { type: 'button', class: 'text-link', onclick: () => openOrderExplain(row) }, 'Pourquoi ? ›')
-        : el('button', { type: 'button', class: 'text-link', onclick: () => openTask(row) }, 'Prévisions ›')),
+        : el('button', { type: 'button', class: 'text-link', onclick: () => openTech('orders') }, 'Commandes ›')),
     row.detail ? el('div', { class: 'sub' }, row.detail) : '',
     orderCheck(row));
 }
@@ -373,47 +416,103 @@ function openOrderExplain(row) {
     ...(x.size_why || []).map((line) => el('p', { class: 'hint' }, line)),
     el('div', { class: 'order-explain-actions' },
       orderCheck(row, () => { close(); if (state.homeView === 'events') loadEvents(); }),
-      el('button', { type: 'button', class: 'text-link', onclick: () => { close(); openTask({ link: 'forecast' }); } },
+      el('button', { type: 'button', class: 'text-link', onclick: () => { close(); openTech('forecast'); } },
         'Toutes les prévisions ›')),
     el('div', { class: 'dialog-buttons' }, el('button', { type: 'button', class: 'secondary', onclick: close }, 'Fermer')));
   document.body.append(dialog);
   dialog.showModal();
 }
 
-// Minimums en stock recommandes d'apres la consommation (serveur : min_advice.py, phrases comprises) : trop bas
-// (risque de rupture) et trop hauts d'abord, les adaptes replies. « Pourquoi ce minimum ? » detaille chaque raison.
-// Lecture seule : le minimum se change au poste (Hippolyte, 2026-12-03).
-const MIN_STATUS = { low: { tag: 'red', label: 'Trop bas' }, high: { tag: 'orange', label: 'Trop haut' },
-  ok: { tag: 'green', label: 'Adapté' } };
+// Minimums en stock recommandes d'apres la consommation (serveur : min_advice.py, phrases comprises) : a relever
+// (risque de rupture) et a baisser d'abord, les adaptes et les recommandations ignorees replies. Sur le web aussi
+// (Hippolyte, 2026-12-05) : « Mettre à N » applique la valeur recommandee, « Autre valeur » en fixe une, « Ignorer la
+// valeur recommandée » la retire des taches (une hausse revient si elle monte encore, une baisse seulement changee en
+// hausse). « Pourquoi ? » detaille chaque raison.
+const MIN_STATUS = { low: { tag: 'red', label: 'À relever' }, high: { tag: 'orange', label: 'À baisser' },
+  ok: { tag: 'green', label: 'Adapté' }, ignored: { tag: 'gray', label: 'Ignoré' } };
 
-function renderMinAdvice(parts, advice) {
-  if (!advice || !advice.types) return;
-  const rows = advice.types.filter((row) => row.status !== 'none');
-  if (!rows.length) return;
-  parts.push(el('h3', {}, 'Minimums recommandés'));
+async function minAction(x, action, value = null) {
+  try {
+    const advice = await api('min-advice/', { user: badge(), type: x.type, action, value });
+    if (state.forecast) state.forecast.min_advice = advice;
+    toast(action === 'ignore' ? `${x.name} : recommandation ignorée, le minimum reste ${x.current}.`
+      : action === 'unignore' ? `${x.name} : recommandation de nouveau proposée.`
+        : `${x.name} : minimum en stock mis à ${action === 'apply' ? x.recommended : value}${x.unit ? ' ' + x.unit : ''}.`);
+    feedback.good();
+    loadTasks();
+    return true;
+  } catch (e) {
+    toast('Minimum : ' + e.message, true);
+    return false;
+  } finally {
+    renderStock();
+  }
+}
+
+async function minSetOther(x) {
+  const text = await promptDialog({ title: `Minimum en stock de ${x.name}`, text: `Actuel ${x.current}, recommandé ${x.recommended}.`,
+    value: String(x.current), ok: 'Enregistrer', maxlength: 7 });
+  if (text == null) return false;
+  const value = parseInt(text, 10);
+  if (!(value >= 0)) { toast('Nombre invalide.', true); return false; }
+  return minAction(x, 'set', value);
+}
+
+function minButtons(x, after = null) {
+  const unit = x.unit ? ' ' + x.unit : '';
+  const done = (ok) => { if (ok && after) after(); };
+  const buttons = [];
+  if (x.status === 'ignored') {
+    buttons.push(el('button', { type: 'button', class: 'secondary', onclick: async () => done(await minAction(x, 'unignore')) },
+      'Ne plus ignorer'));
+  } else if (x.recommended !== x.current) {
+    buttons.push(el('button', { type: 'button', class: 'primary', onclick: async () => done(await minAction(x, 'apply')) },
+      `Mettre à ${x.recommended}${unit}`));
+  }
+  if (x.direction && x.status !== 'ignored') {
+    buttons.push(el('button', { type: 'button', class: 'secondary', onclick: async () => done(await minAction(x, 'ignore')) },
+      'Ignorer la valeur recommandée'));
+  }
+  buttons.push(el('button', { type: 'button', class: 'text-link', onclick: async () => done(await minSetOther(x)) }, 'Autre valeur'));
+  return el('div', { class: 'event-actions' }, ...buttons);
+}
+
+function renderMinimums(parts) {
+  const advice = state.forecast && state.forecast.min_advice;
+  if (!advice || !advice.types) {
+    parts.push(el('p', { class: 'hint' }, state.loading === 'stock' ? 'Chargement…' : 'Minimums indisponibles.'));
+    return;
+  }
   parts.push(el('p', { class: 'hint' }, 'Le minimum en stock qui évite de tomber en rade avant la livraison, avec '
-    + `une marge de secours (consommation mesurée sur ${nb(advice.weeks, 'semaine')}). Touchez une ligne pour ses raisons ; `
-    + 'le minimum se change au poste.'));
-  const rank = { low: 0, high: 1, ok: 2 };
+    + `une marge de secours (consommation mesurée sur ${nb(advice.weeks, 'semaine')}). Une commande est recommandée `
+    + 'quand le stock va passer dessous. Touchez « Pourquoi ? » pour les raisons de chaque valeur.'));
+  const rows = advice.types.filter((row) => row.status !== 'none');
+  const rank = { low: 0, high: 1, ok: 2, ignored: 3 };
   rows.sort((a, b) => rank[a.status] - rank[b.status] || a.name.localeCompare(b.name));
   const row = (x) => {
     const unit = x.unit ? ' ' + x.unit : '';
-    const status = MIN_STATUS[x.status];
-    return el('div', { class: 'stock-row min-row' + (x.status === 'low' ? ' warn' : ''), role: 'button', tabindex: '0',
-      onclick: () => openMinExplain(x) },
-    el('div', { class: 'row-head' }, el('b', {}, x.name),
-      el('span', { class: 'tag ' + status.tag }, status.label)),
-    el('div', { class: 'sub' }, `Minimum actuel ${x.current}${unit} · recommandé `, el('b', {}, `${x.recommended}${unit}`)),
-    el('div', { class: 'sub hint' }, x.summary));
+    const status = MIN_STATUS[x.status] || MIN_STATUS.ok;
+    return el('div', { class: 'stock-row min-row' + (x.status === 'low' ? ' warn' : '') },
+      el('div', { class: 'row-head' }, el('b', {}, x.action || x.name),
+        el('span', { class: 'tag ' + status.tag }, status.label)),
+      x.action ? el('div', { class: 'sub' }, x.name) : '',
+      el('div', { class: 'sub' }, `Minimum actuel ${x.current}${unit} · recommandé `, el('b', {}, `${x.recommended}${unit}`)),
+      el('div', { class: 'sub hint' }, x.advice || x.summary, ' ',
+        el('button', { type: 'button', class: 'text-link', onclick: () => openMinExplain(x) }, 'Pourquoi ? ›')),
+      x.status === 'ok' ? '' : minButtons(x));
   };
-  parts.push(...rows.filter((x) => x.status !== 'ok').map(row));
-  const ok = rows.filter((x) => x.status === 'ok');
-  if (!ok.length) return;
-  const open = !!state.minOkOpen;
-  parts.push(el('button', { type: 'button', class: 'upcoming-toggle', 'aria-expanded': open ? 'true' : 'false',
-    onclick: () => { state.minOkOpen = !open; renderStock(); } },
-  el('span', { class: 'fold-box' }, open ? '−' : '+'), `Minimums adaptés (${ok.length})`));
-  if (open) parts.push(...ok.map(row));
+  const todo = rows.filter((x) => x.status === 'low' || x.status === 'high');
+  if (!todo.length) parts.push(el('div', { class: 'banner ok' }, '✔ Tous les minimums sont adaptés à la consommation.'));
+  parts.push(...todo.map(row));
+  for (const [status, label, key] of [['ok', 'Minimums adaptés', 'minOkOpen'], ['ignored', 'Recommandations ignorées', 'minIgnoredOpen']]) {
+    const list = rows.filter((x) => x.status === status);
+    if (!list.length) continue;
+    const open = !!state[key];
+    parts.push(el('button', { type: 'button', class: 'upcoming-toggle', 'aria-expanded': open ? 'true' : 'false',
+      onclick: () => { state[key] = !open; renderStock(); } },
+    el('span', { class: 'fold-box' }, open ? '−' : '+'), `${label} (${list.length})`));
+    if (open) parts.push(...list.map(row));
+  }
 }
 
 function openMinExplain(x) {
@@ -432,17 +531,42 @@ function openMinExplain(x) {
     el('p', { class: 'hint' }, x.reasons.some((reason) => reason.key === 'refill' && reason.decides)
       ? 'Ici, c\'est le lot à refaire qui décide : la consommation demanderait moins.'
       : 'Minimum = retard de livraison + aléas + marge de secours (3 mois de consommation), jamais moins que de quoi refaire le lot qui en contient le plus.'),
-    x.recommended !== x.current ? el('p', {}, el('b', {}, 'Pour changer le minimum, passez au poste'),
-      ' (Stock > Minimums, ou le formulaire du type d\'item).') : '',
+    minButtons(x, close),
     el('div', { class: 'dialog-buttons' }, el('button', { type: 'button', class: 'secondary', onclick: close }, 'Fermer')));
   document.body.append(dialog);
   dialog.showModal();
 }
 
+// Page Commandes : commandes a passer (taches), prochaines commandes prevues (a venir), commandes passees en attente
+// de livraison
+function renderOrders(parts) {
+  const data = state.tasks;
+  if (!data) {
+    parts.push(el('p', { class: 'hint' }, state.loading === 'stock' ? 'Chargement…' : 'Commandes indisponibles.'));
+    return;
+  }
+  parts.push(el('p', { class: 'hint' }, 'Commandes à passer pour ne pas tomber sous le minimum, d\'après les prévisions. '
+    + 'Cochez « Commandé » une fois passée : elle attend sa livraison et se clôt toute seule à la réception.'));
+  const rows = data.tasks.filter((row) => row.link === 'orders');
+  parts.push(el('h3', {}, rows.length ? `À passer dans les 30 jours (${rows.length})` : 'À passer dans les 30 jours'));
+  if (!rows.length) parts.push(el('div', { class: 'banner ok' }, '✔ Aucune commande à passer.'));
+  parts.push(...rows.map(taskRow));
+  const types = new Set(rows.map((row) => row.type));
+  const later = ((state.events && state.events.events) || []).filter((row) => row.kind === 'order' && !types.has(row.type));
+  if (later.length) {
+    parts.push(el('h3', {}, `Ensuite (${later.length})`));
+    parts.push(...later.map(eventCard));
+  }
+  const placed = data.orders_placed || [];
+  parts.push(el('h3', {}, placed.length ? `Passées, en attente de livraison (${placed.length})` : 'Passées, en attente de livraison'));
+  if (!placed.length) parts.push(el('p', { class: 'hint' }, 'Aucune commande en attente.'));
+  renderPlacedOrders(parts, placed);
+  parts.push(el('p', { class: 'hint' }, 'Commandes fournisseurs (prix, réception groupée) : au poste, menu Réception.'));
+}
+
 // Commandes passees en attente de livraison : sous les commandes, hors du compte des taches (sauf en retard).
 function renderPlacedOrders(parts, placed) {
   if (!placed.length) return;
-  parts.push(el('p', { class: 'placed-head' }, `Commandes passées, en attente de livraison (${placed.length})`));
   for (const order of placed) {
     const got = order.received ? ` · reçu ${order.received}/${order.quantity}` : '';
     const uncheck = el('input', { type: 'checkbox', class: 'order-box', checked: true,
@@ -473,7 +597,7 @@ function renderPlacedOrders(parts, placed) {
 // recalé à la main) directement depuis la carte.
 const EVENT_HORIZONS = [{ days: 30, label: '30 jours' }, { days: 90, label: '3 mois' }, { days: 365, label: '1 an' }];
 const EVENT_TAGS = { revision: 'blue', disinfection: 'teal', expiry: 'orange', list: 'navy', lot_key: 'gray', badge: 'gray',
-  order: 'violet', storage_verif: 'navy', count: 'navy' };
+  order: 'violet', storage_verif: 'navy', count: 'navy', todo: 'green' };
 
 async function loadEvents() {
   if (!canSeeStock()) return;
@@ -488,6 +612,7 @@ async function loadEvents() {
 
 function openEvent(row) {
   if (row.kind === 'order') openOrderExplain(row);
+  else if (row.todo) openTodoForm(row.todo);
   else if (row.link === 'item' && row.item) openFiche('item', row.item);
   else if (row.link === 'lot' && row.lot) openFiche('lot', row.lot);
   else openTask(row);
@@ -507,7 +632,8 @@ function eventCard(row) {
   el('b', { class: 'event-title' }, row.title),
   row.iid && showIds() ? el('div', { class: 'sub hint' }, row.iid) : '',
   row.detail ? el('div', { class: 'sub' }, row.detail) : '',
-  TASK_LINK_HINTS[row.link] ? el('div', { class: 'sub hint' }, TASK_LINK_HINTS[row.link]) : '');
+  TASK_PLACES[row.link] ? el('div', { class: 'sub hint' }, TASK_PLACES[row.link]) : '');
+  const todo = row.todo;
   return el('div', { class: 'event-card ' + row.level },
     el('div', { class: 'event-date' }, row.late
       ? [el('span', { class: 'event-day' }, '!'), el('span', { class: 'event-month' }, 'retard')]
@@ -522,13 +648,92 @@ function eventCard(row) {
           'Saisir la date')) : '',
       row.kind === 'order' ? el('div', { class: 'event-actions' },
         el('button', { type: 'button', class: 'secondary', onclick: () => openOrderExplain(row) }, 'Pourquoi ?'),
-        orderCheck(row, loadEvents)) : ''));
+        orderCheck(row, loadEvents)) : '',
+      todo ? el('div', { class: 'event-actions' },
+        el('button', { type: 'button', class: 'primary', onclick: () => todoAction(todo, 'done') }, icon('check'), 'Fait'),
+        el('button', { type: 'button', class: 'text-link', onclick: () => openTodoForm(todo) }, 'Modifier')) : ''));
+}
+
+// ---- Rappels du TECH (Hippolyte, 2026-12-05 : « le contrôle des extincteurs ») : ajoutés à la main, datés ou non,
+// une seule fois ou tous les N mois. Sans date : une tâche tout de suite ; daté : une carte « À venir », puis une
+// tâche 30 jours avant.
+const TODO_EVERY = [[0, 'Une seule fois'], [1, 'Tous les mois'], [3, 'Tous les 3 mois'], [6, 'Tous les 6 mois'],
+  [12, 'Tous les ans'], [24, 'Tous les 2 ans'], [36, 'Tous les 3 ans'], [60, 'Tous les 5 ans']];
+
+async function todoAction(todo, action, fields = null) {
+  try {
+    const body = await api(`todos/${todo.id}/${action}/`, { user: badge(), ...(fields || {}) });
+    state.tasks = body.tasks;
+    toast(action === 'done' ? (todo.every ? `« ${todo.title} » fait : il revient à la prochaine échéance.` : `« ${todo.title} » fait.`)
+      : action === 'delete' ? 'Rappel supprimé.' : 'Rappel modifié.');
+    feedback.good();
+    loadEvents();
+    return true;
+  } catch (e) {
+    toast('Rappel : ' + e.message, true);
+    return false;
+  } finally {
+    renderStock();
+  }
+}
+
+function openTodoForm(todo = null) {
+  const dialog = el('dialog', { class: 'big-popup todo-form' });
+  const close = () => { if (dialog.open) dialog.close(); };
+  dialog.addEventListener('close', () => dialog.remove());
+  const title = el('input', { type: 'text', maxlength: '120', placeholder: 'Ex : contrôle des extincteurs', value: todo ? todo.title : '' });
+  const detail = el('textarea', { rows: '3', maxlength: '2000', placeholder: 'Précisions (facultatif) : qui appeler, où…' });
+  detail.value = todo ? todo.detail : '';
+  const due = el('input', { type: 'date', value: todo && todo.due ? todo.due.slice(0, 10) : '' });
+  const every = el('select', {}, ...TODO_EVERY.map(([months, label]) => el('option', { value: String(months) }, label)));
+  every.value = String(todo ? todo.every_months : 0);
+  const error = el('p', { class: 'pin-error' });
+  const submit = async (event) => {
+    event.preventDefault();
+    error.textContent = '';
+    const fields = { title: title.value.trim(), detail: detail.value.trim(), due: due.value || null,
+      every_months: parseInt(every.value, 10) || 0 };
+    if (!fields.title) { error.textContent = 'Écrivez ce qu\'il y a à faire.'; return; }
+    if (fields.every_months && !fields.due) { error.textContent = 'Un rappel qui revient a besoin d\'une date : la prochaine fois.'; return; }
+    try {
+      if (todo) {
+        if (!await todoAction(todo, 'edit', fields)) return;
+      } else {
+        const body = await api('todos/', { user: badge(), ...fields });
+        state.tasks = body.tasks;
+        toast(fields.due ? `Rappel ajouté : il apparaît dans À venir, puis dans À faire 30 jours avant.` : 'Rappel ajouté à À faire.');
+        feedback.good();
+        loadEvents();
+      }
+      close();
+    } catch (e) {
+      error.textContent = e.message;
+    } finally {
+      renderStock();
+    }
+  };
+  const form = el('form', { class: 'todo-fields' },
+    el('label', {}, 'À faire', title),
+    el('label', {}, 'Précisions', detail),
+    el('label', {}, 'Pour le (facultatif)', due),
+    el('label', {}, 'Revient', every),
+    el('p', { class: 'hint' }, 'Sans date : dans À faire tout de suite. Daté : dans À venir, puis dans À faire 30 jours avant.'),
+    error,
+    el('div', { class: 'dialog-stack' }, el('button', { type: 'submit', class: 'primary' }, todo ? 'Enregistrer' : 'Ajouter le rappel'),
+      el('button', { type: 'button', class: 'secondary', onclick: close }, 'Annuler')));
+  form.addEventListener('submit', submit);
+  dialog.append(el('h2', {}, todo ? 'Modifier le rappel' : 'Ajouter un rappel'), form);
+  document.body.append(dialog);
+  dialog.showModal();
+  title.focus();
 }
 
 function renderEvents(parts) {
   const data = state.events;
-  parts.push(el('p', { class: 'hint' }, 'Ce qui arrive, dans l\'ordre des dates : ce ne sont pas des tâches. '
+  parts.push(el('p', { class: 'hint' }, 'Ce qui arrive, dans l\'ordre des dates : ce ne sont pas encore des tâches. '
     + 'Révisions et désinfections se font ou se recalent directement depuis leur carte.'));
+  parts.push(el('button', { type: 'button', class: 'secondary todo-add', onclick: () => openTodoForm() }, icon('plus'),
+    'Ajouter un rappel'));
   const days = state.eventsDays || 90;
   parts.push(el('div', { class: 'segmented event-horizon', role: 'group', 'aria-label': 'Horizon' },
     ...EVENT_HORIZONS.map((h) => el('button', { type: 'button', class: h.days === days ? 'active' : '',
@@ -588,45 +793,103 @@ function eventGroup(parts, group, first) {
   parts.push(list);
 }
 
-// Gestion de la TECH : page de l'accueil (roles gestion et admin) : à faire, état des stocks, prévisions
+// ---- Gestion de la TECH : une grille de mini-applis (Hippolyte, 2026-12-05 : « on ne s'en sort plus avec les 4
+// pauvres onglets »). Chaque sujet a sa page (#stock/<page>) : À faire (le seul résumé de tout ce qu'il y a à faire),
+// À venir, Commandes, État des stocks, Prévisions, Minimums, Échanges, puis des raccourcis (étiquettes, tableau de
+// bord, cartes des secouristes, notifications). Le debug des codes reste caché : 5 appuis sur le titre d'État des
+// stocks.
+const TECH_VIEWS = {
+  tasks: { slug: 'a-faire', title: 'À faire', icon: '📝' },
+  events: { slug: 'a-venir', title: 'À venir', icon: '📅' },
+  orders: { slug: 'commandes', title: 'Commandes', icon: '🛒' },
+  stock: { slug: 'etat-des-stocks', title: 'État des stocks', icon: '📦' },
+  forecast: { slug: 'previsions', title: 'Prévisions', icon: '📈' },
+  minimums: { slug: 'minimums', title: 'Minimums', icon: '⚖️' },
+  transfers: { slug: 'echanges', title: 'Échanges', icon: '🔁' },
+};
+
+const techViewFromSlug = (slug) => Object.keys(TECH_VIEWS).find((key) => TECH_VIEWS[key].slug === slug) || '';
+const techHash = () => (state.homeView && TECH_VIEWS[state.homeView] ? `stock/${TECH_VIEWS[state.homeView].slug}` : 'stock');
+
+// Ouvre une page de la Gestion de la TECH ('' : la grille). push : entree d'historique (bouton retour du telephone)
+function openTech(view = '', push = true) {
+  state.homeView = TECH_VIEWS[view] ? view : '';
+  if (state.homePage !== 'stock') { showHome('stock', push); return; }
+  if (push) history.pushState(null, '', new URL('./#' + techHash(), document.baseURI).href);
+  if (state.homeView === 'events' && state.events == null) loadEvents();
+  renderStock();
+  $('#home-pages').scrollTop = 0;
+}
+
+function techTile(view, sub, opts = {}) {
+  const def = TECH_VIEWS[view] || {};
+  return el('button', { type: 'button', class: 'tile tech-tile' + (opts.cls ? ' ' + opts.cls : '') + (opts.level ? ' ' + opts.level : ''),
+    onclick: opts.onclick || (() => openTech(view)) },
+  el('span', { class: 'tile-icon' }, opts.icon || def.icon, opts.count ? el('span', { class: 'tech-count' + (opts.level ? ' ' + opts.level : '') }, String(opts.count)) : ''),
+  el('span', { class: 'tech-tile-text' }, el('b', {}, opts.title || def.title), sub ? el('small', {}, sub) : ''));
+}
+
+function techGrid() {
+  const tasks = state.tasks;
+  const events = state.events;
+  const forecast = state.forecast;
+  const level = tasks && tasks.categories.some((row) => row.level === 'bad') ? 'bad'
+    : tasks && tasks.categories.some((row) => row.level === 'warn') ? 'warn' : '';
+  // À faire en tete, en grand : les 3 premieres actions
+  const top = tasks ? tasks.tasks.slice(0, 3) : [];
+  const main = el('button', { type: 'button', class: 'tech-main', onclick: () => openTech('tasks') },
+    el('span', { class: 'tech-main-head' }, el('span', { class: 'tile-icon' }, TECH_VIEWS.tasks.icon),
+      el('span', {}, el('b', {}, 'À faire'), el('small', {}, !tasks ? (state.loading === 'stock' ? 'Chargement…' : 'Indisponible')
+        : tasks.count ? `${nb(tasks.count, 'tâche')}, la plus importante en premier` : 'Rien à faire pour l\'instant')),
+      tasks && tasks.count ? el('span', { class: 'tech-count big' + (level ? ' ' + level : '') }, String(tasks.count)) : ''),
+    top.length ? el('ul', { class: 'tech-main-list' }, ...top.map((row) => el('li', { class: 'lvl-' + row.level }, row.title))) : '');
+  const orders = tasks ? tasks.tasks.filter((row) => row.link === 'orders').length : 0;
+  const placed = tasks ? (tasks.orders_placed || []).length : 0;
+  const advice = forecast && forecast.min_advice;
+  const minTodo = advice ? advice.types.filter((row) => row.status === 'low' || row.status === 'high').length : 0;
+  const transfers = forecast ? (forecast.transfers || []).length : 0;
+  const below = state.stock ? state.stock.filter((row) => row.min_quantity > 0 && row.stock_fresh < row.min_quantity).length : 0;
+  const tiles = [
+    techTile('events', events ? (events.late ? `${nb(events.late, 'échéance dépassée', 'échéances dépassées')}` : `${events.count} dans les ${(EVENT_HORIZONS.find((h) => h.days === events.days) || {}).label || events.days + ' jours'}`) : 'Échéances et rappels',
+      { count: events && events.late, level: events && events.late ? 'bad' : '' }),
+    techTile('orders', orders ? `${nb(orders, 'commande')} à passer` : placed ? `${placed} en attente de livraison` : 'Rien à commander',
+      { count: orders, level: orders ? 'warn' : '' }),
+    techTile('stock', below ? `${nb(below, 'type')} sous le minimum` : 'Le stock aujourd\'hui', { count: below, level: below ? 'warn' : '' }),
+    techTile('forecast', 'Le stock des prochains mois'),
+    techTile('minimums', minTodo ? `${nb(minTodo, 'minimum')} à revoir` : 'Minimums en stock', { count: minTodo, level: minTodo ? 'warn' : '' }),
+    techTile('transfers', transfers ? `${nb(transfers, 'échange')} à faire` : 'Rien ne périme sans servir', { count: transfers, level: transfers ? 'warn' : '' }),
+    techTile('', 'Nouvelles étiquettes d\'items', { title: 'Étiquettes', icon: '🏷️', onclick: openLabelPrints }),
+    techTile('', 'Scores, dépenses, consommation', { title: 'Tableau de bord', icon: '📊', onclick: () => showHome('dashboard') }),
+  ];
+  if (isAdmin()) {
+    tiles.push(techTile('', 'Connexion de dépannage, cartes d\'invités', { title: 'Cartes des secouristes', icon: '🪪',
+      onclick: () => showHome('cards') }));
+  }
+  if (hasNotifications()) tiles.push(techTile('', 'Alertes sur ce téléphone', { title: 'Notifications', icon: '🔔', onclick: openNotifications }));
+  return [main, el('div', { class: 'tiles tech-tiles' }, ...tiles)];
+}
+
 function stockParts(view) {
   if (!canSeeStock()) return [el('p', {}, 'Réservé aux rôles gestion et admin : scannez votre carte de connexion.')];
-  const forecastMode = view === 'forecast';
-  const choose = (next) => () => { state.homeView = next; renderStock(); };
-  const toggle = el('div', { class: 'segmented', role: 'group', 'aria-label': 'Vue' },
-    el('button', { type: 'button', class: view === 'tasks' ? 'active' : '', onclick: choose('tasks') },
-      'À faire' + (state.tasks && state.tasks.count ? ` (${state.tasks.count})` : '')),
-    el('button', { type: 'button', class: view === 'events' ? 'active' : '', onclick: choose('events') },
-      'À venir', state.events && state.events.late ? el('span', { class: 'late-count',
-        title: nb(state.events.late, 'évènement en retard', 'évènements en retard') }, String(state.events.late)) : ''),
-    el('button', { type: 'button', class: view === 'stock' ? 'active' : '',
-      onclick: () => { choose('stock')(); debugTap(); } }, 'État des stocks'),
-    el('button', { type: 'button', class: forecastMode ? 'active' : '',
-      onclick: () => { choose('forecast')(); funTap(); } }, 'Prévisions'));
-  const head = el('div', { class: 'row-head' },
-    el('h3', {}, view === 'tasks' ? 'À faire' : view === 'events' ? 'Évènements à venir' : forecastMode ? 'Stock à venir'
-      : 'État des stocks (lecture seule)'),
-    el('div', { class: 'buttons' },
-      canSeeStock() ? el('button', { type: 'button', onclick: openLabelPrints, title: 'Nouvelles étiquettes d\'items' },
-        icon('plus'), 'Étiquettes') : null,
-      el('button', { type: 'button', onclick: loadStock }, icon('refresh'), state.loading === 'stock' ? 'Chargement…' : 'Actualiser')));
-  // tableau de bord : bien visible en haut de la page (pas caché comme les stats de l'AG)
-  const board = el('button', { type: 'button', class: 'dash-open', onclick: () => showHome('dashboard') },
-    el('span', { class: 'tile-icon' }, '📊'), el('span', {}, el('b', {}, 'Tableau de bord de la TECH'),
-      el('small', {}, 'Scores, dépenses, consommation, réassorts, signalements, listes, fun facts')));
-  const parts = [board, toggle, head];
-  if (view === 'tasks') {
-    renderTasks(parts);
-    return parts;
-  }
-  if (view === 'events') {
-    renderEvents(parts);
-    return parts;
-  }
-  if (forecastMode) {
-    renderForecast(parts);
-    return parts;
-  }
+  if (!TECH_VIEWS[view]) return techGrid();
+  // titre de la page : 5 appuis sur celui d'État des stocks ouvrent le debug des codes (admins), sur celui des
+  // Prévisions les stats de l'année
+  const tap = view === 'stock' ? debugTap : view === 'forecast' ? funTap : null;
+  const head = el('div', { class: 'row-head tech-head' },
+    el('h3', { onclick: tap }, TECH_VIEWS[view].title),
+    el('button', { type: 'button', onclick: loadStock }, icon('refresh'), state.loading === 'stock' ? 'Chargement…' : 'Actualiser'));
+  const parts = [head];
+  if (view === 'tasks') renderTasks(parts);
+  else if (view === 'events') renderEvents(parts);
+  else if (view === 'orders') renderOrders(parts);
+  else if (view === 'forecast') renderForecast(parts);
+  else if (view === 'minimums') renderMinimums(parts);
+  else if (view === 'transfers') renderTransfers(parts);
+  else renderStockState(parts);
+  return parts;
+}
+
+function renderStockState(parts) {
   if (hasNotifications()) {
     parts.push(el('p', { class: 'hint' }, 'Alertes de stock sur votre téléphone : ',
       el('button', { type: 'button', class: 'text-link', onclick: openNotifications }, 'Notifications')));
@@ -657,7 +920,6 @@ function stockParts(view) {
     parts.push(...rows.filter((row) => row.min_quantity > 0).map(stockRow));
     zeroExpectedFold(parts, rows.filter((row) => row.min_quantity <= 0), stockRow);
   }
-  return parts;
 }
 
 // Types d'items a 0 attendu (minimum 0) dans une vue du stock : replies derriere un bouton [+] en bas de la liste,
@@ -863,5 +1125,9 @@ $('#label-print-form').addEventListener('submit', sendLabelPrint);
 $('#label-print-close').addEventListener('click', () => $('#label-prints').close());
 
 function renderStock() {
-  $('#home-stock').replaceChildren(...stockParts(state.homeView || 'tasks'));
+  $('#home-stock').replaceChildren(...stockParts(state.homeView || ''));
+  if (state.homePage === 'stock' && inHome()) {
+    const view = TECH_VIEWS[state.homeView];
+    $('#home-title').textContent = view ? view.title : 'Gestion de la TECH';
+  }
 }
