@@ -44,15 +44,22 @@ let installPrompt = null;
 window.addEventListener('beforeinstallprompt', (event) => {
   installPrompt = event; // sans preventDefault : le navigateur garde aussi sa propre proposition
   if (settingsOpen()) renderInstallSettings();
+  if (typeof welcomeOpen === 'function' && welcomeOpen()) renderWelcome(); // etape « Installer » de la 1re connexion
 });
 window.addEventListener('appinstalled', () => {
   installPrompt = null;
   toast('QRprotec est installée.');
   if (settingsOpen()) renderInstallSettings();
+  if (typeof welcomeInstalled === 'function') welcomeInstalled();
 });
 
 const installedApp = () => window.matchMedia('(display-mode: standalone)').matches
   || window.matchMedia('(display-mode: fullscreen)').matches || navigator.standalone === true;
+
+// Installation possible sur cet appareil : en HTTPS, pas deja dans l'appli, pas Firefox sur ordinateur (il ne sait
+// pas installer d'applis web, voir INSTALL_STEPS.desktop)
+const installPossible = () => window.isSecureContext && !installedApp()
+  && !(deviceKind() === 'desktop' && /Firefox\//.test(navigator.userAgent));
 
 function deviceKind() {
   const ua = navigator.userAgent;

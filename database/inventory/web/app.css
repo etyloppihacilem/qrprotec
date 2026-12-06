@@ -518,6 +518,7 @@ dialog#welcome::backdrop { background: var(--panel); }
 .welcome-buttons button { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 14px; font-size: 1.05rem; }
 .welcome-buttons button.secondary { background: none; border: 1px solid var(--line); color: var(--text); }
 .welcome-pin-form { width: min(100vw - 32px, 420px); text-align: left; }
+.welcome-install-steps { box-sizing: border-box; width: min(100vw - 32px, 420px); text-align: left; font-size: 1.02rem; }
 .welcome-pin-form input.pin { display: block; box-sizing: border-box; width: 100%; font-size: 1.4rem; letter-spacing: .3em;
   text-align: center; padding: 10px; margin: 8px 0; border: 1px solid var(--line); border-radius: 10px; }
 .welcome-pin-form input.pin::placeholder { letter-spacing: normal; font-size: 1rem; }
