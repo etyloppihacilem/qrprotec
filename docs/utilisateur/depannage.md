@@ -99,11 +99,12 @@ remarchent.
 
 **Installer l'appli sur mon téléphone.**
 La première fois que vous vous connectez sur un appareil, le dernier écran propose d'installer l'appli
-QRprotec sur l'écran d'accueil : **Installer l'application** sur Android (Chrome) et sur ordinateur (Chrome,
-Edge), ou les gestes à faire sur iPhone (Safari > Partager > Sur l'écran d'accueil). Proposé une seule fois
-par appareil ; le même bouton reste dans ⚙ Réglages > **Installer l'appli**. Depuis un autre navigateur (Firefox,
-Samsung Internet, Chrome sur iPhone...), le bouton **Ouvrir dans Chrome** (Android) ou **Ouvrir dans
-Safari** (iPhone) rouvre QRprotec dans le bon navigateur, où vous êtes déjà connecté.
+QRprotec sur l'écran d'accueil : touchez **Installer l'application**. Depuis un autre navigateur
+(Firefox, Samsung Internet, Chrome sur iPhone...), le même bouton rouvre QRprotec dans Chrome (Android)
+ou Safari (iPhone), où vous êtes déjà connecté et où il ne reste qu'à toucher de nouveau **Installer
+l'application**. Si l'installation ne marche pas, l'écran affiche les gestes à faire à la main. Sur
+iPhone, Safari n'a pas de bouton : Partager > Sur l'écran d'accueil. Proposé une seule fois par
+appareil ; le même bouton reste dans ⚙ Réglages > **Installer l'appli**.
 
 **Combien de temps je reste connecté sur mon téléphone ?**
 Avec une passkey, ou la carte et le code PIN : 30 jours sans ouvrir l'appli, 90 jours au plus. Avec le nom et
