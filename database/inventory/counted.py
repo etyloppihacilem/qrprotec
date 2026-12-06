@@ -37,7 +37,7 @@ from .models import CountKind, CountMovement, ItemType, qrprotec_setting
 if TYPE_CHECKING:
     from datetime import date, datetime
 
-    from .models import Lots, Verifs
+    from .models import Lots, StockOrder, Verifs
 
 FIRST_COUNTS = 2  # premiers comptes du stock : tous les mois, le temps de connaitre la consommation
 MAX_COUNT = 100000
@@ -81,12 +81,14 @@ def record_stock_count(item_type: ItemType, count: int, identity: str, now: date
     return delta
 
 
-def record_reception(item_type: ItemType, quantity: int, identity: str, now: datetime | None = None) -> int:
-    """Reception d'items comptes dans le stock (pas d'etiquette) : le stock estime augmente. Retourne le stock estime."""
+def record_reception(item_type: ItemType, quantity: int, identity: str, now: datetime | None = None,
+                     order_line: StockOrder | None = None) -> int:
+    """Reception d'items comptes dans le stock (pas d'etiquette) : le stock estime augmente. `order_line` : ligne de
+    commande fournisseur d'ou ils viennent. Retourne le stock estime."""
     now = now or timezone.now()
     after = (estimate(item_type) or 0) + quantity
     CountMovement.objects.create(item_type=item_type, lot=None, kind=CountKind.RECEPTION, delta=quantity, count=after,
-                                 at=now, by=identity)
+                                 at=now, by=identity, order_line=order_line)
     return after
 
 

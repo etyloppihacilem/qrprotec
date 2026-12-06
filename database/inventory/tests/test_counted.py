@@ -7,7 +7,7 @@ from typing import Any
 
 from .base import *  # noqa: F401,F403
 from .. import counted, tasks
-from ..models import CountKind, CountMovement
+from ..models import CountKind, CountMovement, StockOrder
 from .base import setUpModule, tearDownModule  # noqa: F401 (PIN facultatif pendant ces tests)
 
 
@@ -103,6 +103,46 @@ class CountedItemsTests(ApiTestCase):
         self.assertGreater(row['per_month'], 0)
         self.assertIsNotNone(row['order'])
         self.assertIn('size_why', row['order'])
+
+    def test_supplier_order_and_checked_order(self) -> None:
+        """Item compte (autopiqueurs, sucres) : se commande et se receptionne sans etiquette, le stock estime augmente
+        et la ligne se remplit ; un item sans etiquette non compte n'a pas de stock : refuse."""
+        self.call('POST', '/api/counts/stock/', {'counts': {'sucres': 10}})
+        code, order = self.call('POST', '/api/purchases/orders/', {
+            'supplier': 'Medisafe', 'number': 'C1', 'ordered': self.today.isoformat(), 'shipping': '0',
+            'lines': [{'type': 'sucres', 'quantity': 100, 'unit_price': '0,02'}]})
+        self.assertEqual(code, 201, order)
+        line = order['lines'][0]
+        self.assertTrue(line['counted'])
+        code, body = self.call('POST', f"/api/purchases/orders/{order['id']}/receive/",
+                               {'receptions': [{'line': line['id'], 'count': 60}]})
+        self.assertEqual(code, 201, body)
+        self.assertEqual((body['items'], body['counted']), ([], 60))
+        self.assertEqual(counted.estimate(self.sucres), 70)
+        self.assertEqual(body['order']['lines'][0]['received'], 60)
+        self.assertEqual(body['order']['state'], 'partial')
+        movement = CountMovement.objects.get(kind=CountKind.RECEPTION)
+        self.assertEqual(movement.order_line_id, line['id'])
+        # deja recu : ni annulable, ni sous la quantite recue
+        code, body = self.call('POST', f"/api/purchases/orders/{order['id']}/cancel/")
+        self.assertEqual(code, 400)
+        code, body = self.call('POST', f"/api/purchases/orders/{order['id']}/receive/",
+                               {'receptions': [{'line': line['id'], 'count': 40}]})
+        self.assertEqual(body['order']['state'], 'received')
+        self.assertIsNotNone(StockOrder.objects.get(pk=line['id']).delivered)
+        # case « Commandé » : remplie par une reception hors commande
+        code, _ = self.call('POST', '/api/orders/', {'type': 'sucres', 'quantity': 30})
+        self.assertEqual(code, 201)
+        self.assertEqual([row['received'] for row in tasks.todo()['orders_placed']], [0])
+        self.call('POST', '/api/counts/reception/', {'type': 'sucres', 'quantity': 30})
+        self.assertEqual(tasks.todo()['orders_placed'], [])
+        # item sans etiquette non compte : pas de stock, rien a commander
+        ItemType.objects.create(type='gobele', name='Gobelets', physical=False)
+        code, body = self.call('POST', '/api/purchases/orders/', {
+            'supplier': 'Medisafe', 'number': 'C2', 'ordered': self.today.isoformat(), 'shipping': '0',
+            'lines': [{'type': 'gobele', 'quantity': 10}]})
+        self.assertEqual(code, 400)
+        self.assertIn('non compté', body['error'])
 
     def test_count_labels_grouped(self) -> None:
         self.call('POST', '/api/item-types/', {'type': 'gobele', 'name': 'Gobelets', 'physical': False,
