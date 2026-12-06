@@ -43,7 +43,8 @@ class FakeDevice:
         return {'id': session_id, 'at': at, 'sig': base64.urlsafe_b64encode(raw).decode().rstrip('=')}
 
 
-class WebSessionTests(ApiTestCase):
+class WebSessionBase(ApiTestCase):
+    """Connexions du web liees a l'appareil : telephone, carte ou nom + PIN, preuves."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -75,6 +76,10 @@ class WebSessionTests(ApiTestCase):
         manager.pin_at_login = pin_at_login
         manager.save()
         return manager
+
+
+
+class WebSessionTests(WebSessionBase):
 
     def test_card_login_keeps_no_card_key(self) -> None:
         code, body = self.card_login()
@@ -374,3 +379,68 @@ class PasskeyWebSessionTests(ApiTestCase):
         later = time.time() + 120
         code = sessions.totp(base64.urlsafe_b64decode(otp['secret'] + '=='), int(later) // 30)
         self.assertIsNone(sessions.poste_otp_check('M001', otp['id'], code, now=later))
+
+
+class HandoffTests(WebSessionBase):
+    """« Ouvrir dans Chrome / Safari » pour installer l'appli (Hippolyte, 2026-12-06) : la connexion passe a l'autre
+    navigateur du telephone par un lien a usage unique, par le meme moyen, sans finir plus tard."""
+
+    def handoff(self, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        return self.call('POST', '/api/me/handoff/', {'user': self.creds(body)}, local=False)
+
+    def take(self, token: str, device: FakeDevice, matricule: str = 'M001') -> tuple[int, dict[str, Any]]:
+        return self.call('POST', '/api/auth/handoff/', {'matricule': matricule, 'token': token,
+                                                        'device_key': device.public}, local=False)
+
+    def test_session_passed_once_with_same_limits(self) -> None:
+        _, body = self.name_login()
+        origin = WebSession.objects.get(pk=body['device_session']['id'])
+        origin.expires = timezone.now() + timedelta(days=2)
+        origin.save(update_fields=['expires'])
+        code, link = self.handoff(body)
+        self.assertEqual(code, 200, link)
+        chrome = FakeDevice()
+        code, other = self.take(link['token'], chrome)
+        self.assertEqual(code, 200, other)
+        session = WebSession.objects.get(pk=other['device_session']['id'])
+        self.assertNotEqual(session.pk, origin.pk)
+        self.assertEqual(session.method, 'name_pin')
+        self.assertEqual(session.expires, origin.expires)  # pas une session neuve de 30 jours
+        self.assertEqual(session.verified_until, origin.verified_until)  # verification pas rallongee
+        self.assertEqual(self.refresh(session.pk, device=chrome)[0], 200)
+        self.assertTrue(Operation.objects.filter(summary__contains='passée à un autre navigateur').exists())
+        # une seule fois
+        code, refused = self.take(link['token'], FakeDevice())
+        self.assertEqual(code, 403, refused)
+
+    def test_verification_not_extended(self) -> None:
+        self.manager()
+        _, body = self.card_login(pin='432100')
+        origin = WebSession.objects.get(pk=body['device_session']['id'])
+        origin.verified_until = timezone.now() + timedelta(hours=1)
+        origin.save(update_fields=['verified_until'])
+        _, link = self.handoff(body)
+        code, other = self.take(link['token'], FakeDevice())
+        self.assertEqual(code, 200, other)
+        session = WebSession.objects.get(pk=other['device_session']['id'])
+        self.assertEqual(session.method, 'card_pin')
+        self.assertEqual(session.verified_until, origin.verified_until)
+
+    def test_refused(self) -> None:
+        _, body = self.name_login()
+        _, link = self.handoff(body)
+        self.assertEqual(self.take(link['token'], FakeDevice(), matricule='M002')[0], 403)  # autre matricule
+        self.assertEqual(self.take(link['token'] + 'x', FakeDevice())[0], 403)              # jeton modifie
+        # session d'origine fermee : le lien ne vaut plus
+        WebSession.objects.all().delete()
+        self.assertEqual(self.take(link['token'], FakeDevice())[0], 403)
+        # web partage : pas de lien
+        self.phone = FakeDevice()
+        _, body = self.card_login(shared=True)
+        self.assertEqual(self.handoff(body)[0], 403)
+
+    def test_link_expires(self) -> None:
+        _, body = self.name_login()
+        _, link = self.handoff(body)
+        with mock.patch('django.core.signing.time.time', return_value=time.time() + 400):
+            self.assertEqual(self.take(link['token'], FakeDevice())[0], 403)

@@ -45,6 +45,7 @@ async function boot() {
     history.replaceState(null, '', './');
     showHome('menu', false);
     if (params.get('o') && params.get('c')) await otpLogin(params.get('m'), params.get('o'), params.get('c'));
+    else if (params.get('h')) await handoffLogin(params.get('m'), params.get('h'));
     else if (params.get('t')) await tempLogin(params.get('m'), params.get('t'));
     else await login(params.get('m'), params.get('key') || '');
   } else if (route === 'poste' && params.get('r')) {

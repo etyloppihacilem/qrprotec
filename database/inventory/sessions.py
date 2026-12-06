@@ -39,6 +39,10 @@ SESSION_MAX_AGE = 12 * 3600  # jeton de session apres verification du PIN
 # vaut 1h apres sa creation, la session qu'il ouvre sur le telephone 24h
 TEMP_LOGIN_SALT = 'qrprotec.temp-login'
 TEMP_LOGIN_MAX_AGE = 3600
+# Connexion passee a un autre navigateur du meme telephone (Hippolyte, 2026-12-06) : « Ouvrir dans Chrome / Safari »
+# pour installer l'appli. Lien a usage unique, valable 5 min, lie au badge et a la session web d'origine.
+HANDOFF_SALT = 'qrprotec.handoff'
+HANDOFF_MAX_AGE = 300
 TEMP_SESSION_SALT = 'qrprotec.temp-session'
 TEMP_SESSION_MAX_AGE = 24 * 3600
 # QR code de connexion au poste montre par le telephone d'un secouriste connecte au web avec sa passkey (Hippolyte,
@@ -131,6 +135,29 @@ def _session_data(token: str | None) -> dict[str, Any] | None:
 def temp_login_token(user: Secouristes) -> str:
     """Jeton du QR code de connexion de depannage (1h), lie au badge courant comme les sessions."""
     return signing.dumps({'m': user.matricule, 'k': user.key_hash[-8:]}, salt=TEMP_LOGIN_SALT)
+
+
+def handoff_token(user: Secouristes, session: WebSession) -> str:
+    """Jeton du lien qui passe la connexion de cette session web a un autre navigateur (5 min, une seule fois)."""
+    return signing.dumps({'m': user.matricule, 'k': user.key_hash[-8:], 's': session.pk, 'n': secrets.token_urlsafe(9)},
+                         salt=HANDOFF_SALT)
+
+
+def handoff_data(matricule: str, token: str) -> tuple[Secouristes, WebSession, str] | None:
+    """(secouriste, session web d'origine encore valable, nonce) d'un lien de passage valide, None sinon. Le nonce
+    sert a n'accepter le lien qu'une fois (cache, voir views.public.auth_handoff)."""
+    try:
+        data = signing.loads(str(token or ''), salt=HANDOFF_SALT, max_age=HANDOFF_MAX_AGE)
+    except signing.BadSignature:
+        return None
+    user = Secouristes.objects.filter(matricule=str(data.get('m', ''))[:16]).first()
+    if (user is None or user.matricule != str(matricule or '') or data.get('k') != user.key_hash[-8:]
+            or not user.access_valid() or user.pin_blocked is not None):
+        return None
+    session = web_sessions.session_of({'s': data.get('s')}, user)
+    if session is None or session.shared:
+        return None
+    return user, session, str(data.get('n') or '')
 
 
 def temp_login_data(token: str) -> dict[str, Any] | None:

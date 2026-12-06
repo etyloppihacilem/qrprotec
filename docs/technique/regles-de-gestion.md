@@ -635,5 +635,10 @@ Calculées par `inventory/forecast.py` à chaque appel (`GET /api/stock/forecast
   « Déconnecter tous les autres appareils »), poste `PATCH api/users/<m>/` `logout_web`. Un appareil
   connecté avant ces sessions passe une fois par `api/auth/bind/` (clé du badge ou jeton de 12 h),
   PIN redemandé ensuite pour la gestion.
+- Passage à un autre navigateur du même téléphone (« Ouvrir dans Chrome / Safari » pour installer
+  l'appli) : `POST api/me/handoff/` donne un jeton (5 min, une seule fois, lié au badge et à la session
+  d'origine, jamais un web partagé) ; l'autre navigateur ouvre `badge?m=…&h=…` et `POST api/auth/handoff/`
+  y ouvre une session liée à sa propre clé, par le même moyen, sans finir plus tard que l'originale ni
+  rallonger `verified_until`. Noté au journal.
 - Première installation : tant qu'aucun admin n'a de badge valide (`GET /api/setup/`), le poste
   propose de créer le premier administrateur. Sur le serveur : `manage.py createadmin`.

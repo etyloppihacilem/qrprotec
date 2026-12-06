@@ -18,6 +18,7 @@ public_patterns = [
     path('auth/', views.auth),
     path('auth/name/', views.auth_name),
     path('auth/temp/', views.auth_temp),         # QR code de connexion temporaire (outil de debug des admins)
+    path('auth/handoff/', views.auth_handoff),   # connexion passee depuis un autre navigateur du meme telephone
     # connexions du web liees a l'appareil (web_sessions.py) : jeton court, PIN ou passkey redemandes, deconnexion
     path('auth/refresh/', views.auth_refresh),
     path('auth/verify/', views.auth_verify),
@@ -32,6 +33,7 @@ public_patterns = [
     path('auth/poste-browser/poll/', views.poste_browser_poll),
     path('pin-reset/', views.pin_reset),
     path('pin-forgot/', views.pin_forgot),
+    path('me/handoff/', views.my_handoff),       # lien de connexion pour un autre navigateur (installer l'appli)
     path('me/pin/', views.my_pin),               # PIN choisi, change ou supprime dans les reglages web
     path('me/sessions/', views.my_sessions),     # appareils connectes au web (liste, deconnexion)
     path('me/passkeys/', views.my_passkeys),     # passkeys de l'utilisateur (liste, creation, suppression)

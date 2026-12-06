@@ -745,6 +745,19 @@ async function tempLogin(matricule, token) {
   }
 }
 
+// Connexion passee depuis un autre navigateur du meme telephone (« Ouvrir dans Chrome / Safari » pour installer
+// l'appli, settings.js openInBrowser) : meme session, sans carte ni code, lien valable 5 min une seule fois.
+async function handoffLogin(matricule, token) {
+  try {
+    const user = await api('auth/handoff/', { matricule, token });
+    loggedIn(await adoptDeviceSession({ ...user, loginAt: Date.now() }, user));
+  } catch (e) {
+    feedback.bad();
+    showInfo('bad', 'Lien de connexion refusé', e.message);
+    toast(e.message, true);
+  }
+}
+
 // Carte temporaire : QR code du telephone d'un secouriste connecte avec sa passkey (web/app/passkey.js), qui remplace
 // sa carte (Hippolyte, 2026-12-05). Seulement sur un web partage (tablette de l'antenne) : session de 12 h au plus,
 // finie apres 1 h sans activite. Sur un appareil personnel, la passkey elle-meme.
