@@ -850,21 +850,24 @@ function closeOpening() {
 // connexion ; sinon le cache de vérif d'abord, sans attendre le serveur
 async function loadLot(id, seal, fresh = false) {
   try {
+    // « Faire le réassort » (restock-notes.js) : le lot seul, jamais son lot global (pas de réassort en cascade). Le
+    // reassort s'envoie au serveur : pas de lot pris dans le cache de vérif hors connexion
+    const own = !!state.restockMode && state.restockMode === id;
     // L'etiquette du scelle, elle, est toujours controlee par le serveur
     const cachedRoot = seal ? '' : vcache.rootOf(id);
     let lot = null;
     let root = '';
-    if (!cachedRoot || fresh) {
+    if (!cachedRoot || fresh || own) {
       try {
         lot = await api(`lots/${encodeURIComponent(id)}/` + (seal ? `?seal=${encodeURIComponent(seal)}` : ''));
-        const verifRoot = lot.verif_root || (lot.global && lot.global.id) || id;
+        const verifRoot = own ? id : lot.verif_root || (lot.global && lot.global.id) || id;
         root = !seal && verifRoot !== id ? verifRoot : '';
         if (root) lot = await api(`lots/${encodeURIComponent(root)}/`);
         if (fresh) vcache.refresh(0);
       } catch (e) {
         // hors connexion : le cache (etiquette du scelle : controlee par le serveur a l'envoi)
         lot = e.status === 0 && seal ? cachedSealLot(id) : null;
-        if (e.status !== 0 || (!cachedRoot && !lot)) throw e;
+        if (e.status !== 0 || own || (!cachedRoot && !lot)) throw e;
       }
     }
     if (!lot) {

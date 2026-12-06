@@ -576,6 +576,32 @@ class LiveHubTests(ApiTestCase):
         for socket in (first, second, third):
             socket.push(None)
 
+    def test_restock_is_never_merged_with_a_check(self) -> None:
+        """« Faire le réassort » d'un sac pendant la vérif de son lot global : deux sessions à part, jamais fusionnées,
+        et le réassort n'est pas cité comme une autre vérif du même lot."""
+        sub = Lots(lot_type=self.lot_type, name='Sac 1', created_by='test', parent=self.lot)
+        sub.save()
+
+        def start(hello: dict[str, Any], lot: Lots, restock: bool) -> FakeSocket:
+            socket = FakeSocket(hello)
+            self.run_socket(self.hub.run_scanner, socket)
+            self.wait(lambda: socket.sent)
+            socket.push({'type': 'state', 'lot': {'id': lot.id, 'name': lot.name}, 'root': self.lot.id,
+                         'keys': [], 'restock': restock})
+            return socket
+
+        verif = start({'type': 'hello', 'user': self.badge}, self.lot, False)
+        self.wait(lambda: any(session.state for session in list(self.hub.sessions.values())))
+        verif.push({'type': 'scan', 'entries': [{'code': 'x', 'kind': 'item', 'iid': 'ABC'}]})
+        restock = start({'type': 'hello', 'name': 'Paul Martin'}, sub, True)
+        self.wait(lambda: len([session for session in list(self.hub.sessions.values()) if session.state]) == 2)
+        self.assertFalse(any(m.get('merged') for m in restock.sent + verif.sent))
+        sessions = list(self.hub.sessions.values())
+        for session in sessions:
+            self.assertEqual(self.hub._nearby(session), [])
+        for socket in (verif, restock):
+            socket.push(None)
+
     def test_abandoned_check_is_not_joined(self) -> None:
         """Étiquette scannée puis téléphone fermé, sans aucun scan : la vérif suivante du même lot ne la rejoint pas
         (plus de « Vérif commune avec Invité » fantôme), et un participant parti sans rien laisser disparaît."""

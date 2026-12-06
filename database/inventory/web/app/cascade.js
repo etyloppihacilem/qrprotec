@@ -9,7 +9,10 @@
 // il passe en vert. Les sous-lots non faits restent tels quels, sans etre comptes manquants. A plusieurs, chacun fait
 // ses sous-lots dans la meme vérif du lot global (live.py).
 
-const inCascade = () => !!state.lot && !state.extra.length && (state.lot.descendants || []).length > 0;
+// « Faire le réassort » (restock-notes.js) n'est jamais en cascade : un seul écran pour le lot et ses sous-lots, le
+// serveur range chaque objet là où il manque (restock_notes.finish)
+const inCascade = () => !!state.lot && !state.extra.length && (state.lot.descendants || []).length > 0
+  && state.restockMode !== state.lotId;
 const lotById = (id) => (id ? sessionLots().find((lot) => lot.id === id) || null : null);
 const realParentOf = (lot) => lot.parent || (lot.path && lot.path.length ? lot.path[lot.path.length - 1].id : null);
 // Lot cache dans la vérif en cascade (Lots.hidden_in_verif, ex : le B+ du VPS) : ses sous-lots apparaissent
