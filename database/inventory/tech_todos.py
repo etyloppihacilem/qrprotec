@@ -50,8 +50,10 @@ def todo_dict(todo: TechTodo, today: date | None = None) -> dict[str, Any]:
 def describe(todo: TechTodo) -> str:
     """Detail d'une tache ou d'un evenement de rappel : la note du TECH, la periodicite et la derniere fois."""
     parts = []
-    if todo.detail:
-        parts.append(todo.detail)
+    detail = todo.detail.strip()
+    if detail:
+        # la note du TECH finit par un point, sinon elle se colle a « À refaire … » (Hippolyte, 2026-12-06)
+        parts.append(detail if detail[-1] in '.!?…' else detail + '.')
     every = every_text(todo.every_months)
     if every:
         parts.append(f'À refaire {every}.')

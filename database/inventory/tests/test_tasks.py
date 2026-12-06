@@ -218,7 +218,7 @@ class TasksTests(ApiTestCase):
         events = tasks.events(days=90)['events']
         event = next(row for row in events if row['kind'] == 'todo')
         self.assertEqual(event['title'], 'Contrôle des extincteurs')
-        self.assertIn('À refaire tous les ans.', event['detail'])
+        self.assertEqual(event['detail'], 'Appeler la société. À refaire tous les ans.')  # précision séparée
         todo = models.TechTodo.objects.get(title='Contrôle des extincteurs')
         models.TechTodo.objects.filter(pk=todo.pk).update(due=self.today - timedelta(days=2))
         row = next(row for row in tasks.todo()['tasks'] if row['title'] == 'Contrôle des extincteurs')
