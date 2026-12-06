@@ -507,8 +507,13 @@ async function notesFromDepart(id) {
 }
 
 async function restockFromDepart(id) {
+  if (!depart.data) return;
+  const back = { id: depart.data.id, name: depart.data.name };
   await openFiche('lot', id);
-  if (fiche.lot && fiche.lot.id === id && !$('#fiche-restock').hidden) startRestock(fiche.lot);
+  if (!fiche.lot || fiche.lot.id !== id || $('#fiche-restock').hidden) return;
+  await startRestock(fiche.lot);
+  // reassort fait ou quitte : retour au depart (leaveRestock), pas a la fiche du lot
+  if (restockModeActive()) depart.verifBack = back;
 }
 
 function departLotRow(data, row) {

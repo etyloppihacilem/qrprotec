@@ -441,11 +441,11 @@ class LiveHub:
         continuer seul, ou trop de participants) : affichees au scanner, sans bouton pour les rejoindre, la verif d'un
         lot deja en cours se rejoint d'office (_merge). Une verif abandonnee sans rien dedans n'est pas citee."""
         state = session.state
-        if not state or session.done:
+        if not state or session.done or state.get('restock'):
             return []
         return [{'id': other.id, 'who': other.who, 'lot': other.state['lot']} for other in self.sessions.values()
                 if other is not session and not other.done and other.state and other.state['root'] == state['root']
-                and not self._abandoned(other)]
+                and not other.state.get('restock') and not self._abandoned(other)]
 
     def _team(self, session: LiveSession, me: Participant) -> dict[str, Any]:
         return {
@@ -770,14 +770,17 @@ class LiveHub:
         recoivent un nouveau hello (meme pid et jeton) marque "merged". Renvoie la verif commune, None sinon."""
         with self.lock:
             root = (session.state or {}).get('root')
-            if not root or session.done or session.solo or session.saving or self.sessions.get(session.id) is not session:
+            # « Faire le réassort » (restock) n'est pas une vérif : jamais fusionne avec une vérif du lot, ni l'inverse
+            if (not root or session.done or session.solo or session.saving or session.state.get('restock')
+                    or self.sessions.get(session.id) is not session):
                 return None
             now = time.monotonic()
             # verif abandonnee sans rien dedans (etiquette scannee puis telephone ferme) : on ne la rejoint pas, ses
             # telephones deconnectes s'afficheraient comme des participants fantomes (« Vérif commune avec Invité »)
             group = [session] + [other for other in self.sessions.values()
                                  if other is not session and not other.done and not other.solo and not other.saving
-                                 and other.state and other.state['root'] == root and not self._abandoned(other)]
+                                 and other.state and other.state['root'] == root and not other.state.get('restock')
+                                 and not self._abandoned(other)]
             if len(group) < 2:
                 return None
             group.sort(key=lambda other: other.started)

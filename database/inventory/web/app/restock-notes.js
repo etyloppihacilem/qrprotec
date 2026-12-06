@@ -385,11 +385,20 @@ const foldText = (text) => String(text || '').normalize('NFD').replace(/[\u0300-
 
 // Ouvre l'ecran de scan du lot en mode reassort : comme la vérif, en disant de scanner chaque item ajoute
 async function startRestock(lot) {
-  if (state.lot && state.lotId !== lot.id && verifInProgress()
-    && !await confirmDialog('Changer de lot ?', 'Une vérif est en cours sur un autre lot.', 'Faire le réassort')) return;
+  if (state.lot && state.lotId !== lot.id) {
+    if (verifInProgress()
+      && !await confirmDialog('Changer de lot ?', 'Une vérif est en cours sur un autre lot.', 'Faire le réassort')) return;
+    // la vérif d'avant est laissee (comme « Quitter cette vérif ») : sinon le lancement rejoindrait sa vérif en
+    // cascade (sac du VPS en cours de vérif) au lieu d'ouvrir le reassort du lot seul
+    state.waitingTeam = false;
+    if (live.inTeam()) live.leave(false);
+    state.scanned = [];
+    forgetLot();
+  }
+  // le lot seul, meme sous-lot d'un VPS (loadLot ne remonte pas au lot global) : pas de reassort en cascade
   state.restockMode = lot.id;
   await launchVerif(lot.id, fiche.keyCheck === 'valid' ? fiche.key : '', fiche.label);
-  if (!state.lot || state.lot.id !== lot.id) { state.restockMode = ''; save(); return; }
+  if (!state.lot || state.lot.id !== lot.id) { state.restockMode = ''; save(); render(); return; }
   // liste de courses (restock.js) avec le materiel note, puis le scan de chaque item remis, comme apres une vérif
   state.restock = { stage: 'list', noted: lot.id, lots: [lot.id], level: '', end: false };
   feedback.info();
@@ -462,11 +471,26 @@ function renderRestockMode() {
   button.title = 'Les objets scannés vont dans le lot, ceux notés comme utilisés en sont retirés.';
 }
 
-function quitRestockMode() {
-  state.restockMode = '';
-  if (state.restock && state.restock.noted) state.restock = null;
-  save();
-  render();
+// « Quitter le réassort » : rien n'est enregistre, on quitte l'ecran du reassort (jamais une vérif du lot a la place)
+async function quitRestockMode() {
+  const count = Object.values(restockScannedByType()).reduce((sum, n) => sum + n, 0);
+  if (count && !await confirmDialog('Quitter le réassort ?', `${nb(count, 'objet scanné')} ne ${pl(count, 'sera', 'seront')} pas `
+    + `${pl(count, 'ajouté', 'ajoutés')} au lot.`, 'Quitter', 'danger')) return;
+  leaveRestock(state.restockMode);
+}
+
+// Fin du reassort (fait ou quitte) : la vérif du lot est quittee, retour au depart d'ou il a ete lance, sinon a la
+// fiche du lot. Jamais de remontee au lot parent : le reassort n'est pas une vérif en cascade.
+function leaveRestock(lotId) {
+  state.waitingTeam = false;
+  if (live.inTeam()) live.leave(false);
+  state.scanned = [];
+  state.restock = null;
+  state.lots = null;
+  forgetLot(); // remet aussi state.restockMode
+  if (backToDepart(false)) return;
+  if (lotId) openFiche('lot', lotId);
+  else showHome('menu');
 }
 
 async function finishRestock() {
@@ -485,9 +509,6 @@ async function finishRestock() {
     const result = await api(`lots/${encodeURIComponent(lot.id)}/restock/`, {
       key: state.lotKey, labels: [...labeledIds()], ...identity(), items: entriesPayload(allScanned()).items,
     });
-    state.scanned = [];
-    state.restockMode = '';
-    state.restock = null;
     feedback.good();
     const refused = (result.refused || []).map((row) => `${iidLabel(row.iid)} (${row.reason})`);
     const lines = (result.lots || []).map((row) => `${row.name} : ${nb(row.added, 'objet ajouté', 'objets ajoutés')}`
@@ -495,8 +516,8 @@ async function finishRestock() {
     toast(`Réassort fait. ${lines.join(' · ')}.` + (refused.length ? ` Non ${pl(refused.length, 'ajouté', 'ajoutés')} : ${refused.join(', ')}.` : ''),
       refused.length > 0);
     state.busy = false;
-    state.lots = null;
-    await loadLot(lot.id, '', true);
+    leaveRestock(lot.id);
+    return;
   } catch (e) {
     state.busy = false;
     identityRefused(e);
