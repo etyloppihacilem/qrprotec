@@ -113,6 +113,14 @@ de la validation, gardée dans la file) et `sent_at` (heure de l'envoi, `verif_s
 l'heure des scans. La barre de menu affiche « Hors connexion » et le
 nombre de vérifs en attente, la fenêtre Vérif le rappelle.
 
+**Étapes de la cascade en arrière-plan** : les envois d'étapes passent un par un, dans l'ordre (`post_step`,
+`run_steps`). Un sous-lot validé (pas le lot global, ni un réassort, un rangement ou un kit à scellé obligatoire
+dont la validation termine la vérif) n'attend pas le serveur : `submit_step` applique tout de suite le compte rendu
+local (`offline_report`, marqué `pending`), remonte ou entre dans le lot scanné, et l'envoi suit. `step_sent`
+corrige ensuite `verif.done` (lot finalement incomplet) ; un refus remet le lot à faire avec ses scans, cases et
+comptes (`StepUndo`). Les lots sont relus une fois la dernière étape envoyée. Les autres validations attendent
+leur tour dans la même file (« Envoi... »).
+
 Le signal d'erreur (`Feedback`) : bip et LED orange de la douchette via le SDK, ou bip de
 l'ordinateur et clignotement rouge de l'écran en mode HID, et retour au téléphone s'il vient de là.
 

@@ -136,6 +136,61 @@ async function sendVerif(body, label) {
   return null;
 }
 
+// Etapes de la vérif en cascade envoyees en arriere-plan (sous-lot valide, validateStep) : la vérif continue tout de
+// suite dans le lot suivant, les envois suivent, un par un dans l'ordre (sendVerif : file d'attente hors connexion).
+// Gardees sur l'appareil le temps de l'envoi : page fermee avant la reponse, elles rejoignent la file d'attente au
+// chargement suivant (adoptLostSteps), comme une vérif faite hors connexion.
+const STORAGE_STEPS = 'qrprotec.steps';
+let lostSteps = [];
+try { lostSteps = JSON.parse(localStorage.getItem(STORAGE_STEPS) || '[]') || []; } catch (e) { lostSteps = []; }
+let steps = []; // [{body, label, at}] en cours d'envoi ou en attente de leur tour
+let stepsRun = null; // derniere etape de la chaine d'envoi (promesse), null au repos
+
+function saveSteps() {
+  try {
+    const kept = [...lostSteps, ...steps];
+    if (kept.length) localStorage.setItem(STORAGE_STEPS, JSON.stringify(kept)); else localStorage.removeItem(STORAGE_STEPS);
+  } catch (e) { /* stockage indisponible */ }
+}
+
+const stepsPending = () => steps.length;
+// attendre que toutes les etapes en arriere-plan soient envoyees (ou mises en file, ou refusees)
+async function stepsIdle() {
+  while (stepsRun) await stepsRun;
+}
+
+// settle(report, error) : compte rendu du serveur, null si mise en file (hors connexion), ou erreur de refus
+function sendStep(body, label, settle) {
+  const at = new Date().toISOString();
+  const entry = { body: { ...body, done_at: at }, label, at };
+  steps.push(entry);
+  saveSteps();
+  const run = (stepsRun || Promise.resolve()).then(async () => {
+    let report = null;
+    let error = null;
+    try { report = await sendVerif(entry.body, label); } catch (e) { error = e; }
+    steps = steps.filter((row) => row !== entry);
+    saveSteps();
+    try { await settle(report, error); } catch (e) { console.error(e); }
+  });
+  stepsRun = run;
+  run.then(() => { if (stepsRun === run) stepsRun = null; });
+}
+
+// Etapes d'une page fermee avant leur envoi : dans la file d'attente (envoi, bilan et refus comme hors connexion)
+function adoptLostSteps() {
+  if (!lostSteps.length) return;
+  for (const entry of lostSteps) {
+    const root = vcache.rootOf(((entry.body.lots || [])[0] || {}).id || '');
+    const previous = outbox[outbox.length - 1];
+    const group = previous && previous.root && previous.root === root ? previous.group : entry.at;
+    outbox.push({ body: entry.body, label: entry.label, at: entry.at, group, root, seen: offlineSnapshot(entry.body) });
+  }
+  lostSteps = [];
+  saveOutbox();
+  saveSteps();
+}
+
 // File d'attente renvoyee dans l'ordre. Refusee par le serveur (etiquette cle perimee, scelle brise entre-temps...) :
 // retiree de la file et signalee, a refaire.
 async function flushOutbox() {
@@ -296,7 +351,7 @@ setInterval(() => {
 window.addEventListener('online', () => { if (outbox.length) flushOutbox(); else if (offline) api('health/').catch(() => {}); });
 window.addEventListener('offline', () => setOffline(true));
 $('#offline-chip').addEventListener('click', explainOutbox);
-setTimeout(() => { showOffline(); flushOutbox(); }, 1500);
+setTimeout(() => { adoptLostSteps(); showOffline(); flushOutbox(); }, 1500);
 
 // Appel de l'API. Personne connectee avec une session liee a l'appareil (web/app/device.js) : jeton court a jour avant
 // l'appel, cle publique de l'appareil jointe a une connexion, et PIN ou passkey redemandes quand le serveur l'exige

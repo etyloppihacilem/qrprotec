@@ -28,6 +28,7 @@
 
 #include "imgui.h"
 
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -201,6 +202,9 @@ struct CascadeDone {
     // valide puis vide par un item pris pour un autre lot (validation confirmee malgre la fenetre « ne sera plus
     // complet ») : « 1 × Compresse pris pour Sac de soin : il y manque 1 × Compresse »
     std::string taken;
+    // etape envoyee en arriere-plan (submit_step) dont le compte rendu du serveur n'est pas encore arrive : son numero
+    // (App::step_token_), 0 ensuite
+    int step = 0;
 };
 
 // Vérif en cascade : valider un lot ou l'on a compte des items pris dans un autre lot de la verif qui n'aura plus son
@@ -253,6 +257,7 @@ struct VerifSession {
     BrokenPrompt                          broken_prompt;
     bool                                  broken_confirmed = false; // « Valider quand même » : envoi sans redemander
     int                                   after_entry = -1; // item scanne qui a lance la validation (popup)
+    int                                   steps_sent  = 0;  // etapes lancees par submit_step (envoyees ou en file)
     bool                      loading    = false;
     bool                      submitting = false;
     // « Faire le réassort » (restock_notes.cpp) : on remet dans le lot le materiel note en poste, en scannant chaque
@@ -930,6 +935,29 @@ class App {
     void post_verif(const Json &body, const std::string &label, Json offline, ApiClient::Callback done);
     Json offline_report(const std::set< std::string > &lots, bool partial, const std::set< std::string > &sealed) const;
     void flush_outbox();
+    // Vérif en cascade : etapes envoyees une par une, dans l'ordre (post_verif). Celle d'un sous-lot part en
+    // arriere-plan (submit_step) : on passe au lot suivant sans attendre le serveur ; les autres (lot global,
+    // reassort...) attendent leur tour. Hors de VerifSession : une vérif quittee n'arrete pas ses envois.
+    struct PendingStep {
+        Json                body;
+        std::string         label;
+        Json                offline;
+        ApiClient::Callback done;
+    };
+    // a remettre si le serveur refuse une etape envoyee en arriere-plan
+    struct StepUndo {
+        std::vector< ScanEntry >                                 entries;
+        std::vector< VerifSealed >                               sealed;
+        std::map< std::string, std::set< std::string > >        checked;
+        std::map< std::string, std::map< std::string, int > > counts;
+    };
+    void post_step(const Json &body, const std::string &label, Json offline, ApiClient::Callback done);
+    void step_sent(const ApiResult &result, const std::string &root, const std::string &name, int token,
+                   const std::set< std::string > &ids, const StepUndo &undo);
+    void run_steps();
+    std::deque< PendingStep > steps_;
+    bool                      steps_busy_ = false;
+    int                       step_token_ = 0;
     // compteur d'impressions envoye au serveur (fenetre Gestion > Impressions d'étiquettes)
     void   flush_print_counts();
     bool   print_counts_busy_     = false;

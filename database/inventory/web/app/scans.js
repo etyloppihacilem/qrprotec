@@ -723,6 +723,7 @@ async function sealDuringVerif(scan) {
     return true;
   }
   await flushSeals();
+  if (ends) await stepsIdle(); // etapes du lot encore en envoi : compte rendu de fin complet
   if (ends && state.done[lot.id]) finishCascade(null, `${lot.name} : scellé intact constaté, vérif terminée.`);
   return true;
 }
