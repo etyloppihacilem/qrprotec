@@ -154,7 +154,10 @@ void draw_new_computer(App &app, const std::function< void() > &on_created) {
 // connectes au serveur (fronts distants).
 class UsersWindow final : public AppWindow {
   public:
-    UsersWindow() : AppWindow("users", "Utilisateurs", true, true) { admin_only = true; }
+    UsersWindow() : AppWindow("users", "Utilisateurs", true, true) {
+      admin_only  = true;
+      saved_form_ = form_body(); // formulaire vide de l'ouverture (Secouriste, droits normaux) : rien de modifie
+    }
 
     void on_open(App &app) override {
       app.refresh_users();

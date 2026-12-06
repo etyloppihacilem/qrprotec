@@ -121,7 +121,13 @@ bool location_order_editor(std::vector< std::string > &places) {
 // Creation et agrement des lots, types de lots et edition des etiquettes publique / privee.
 class LotAdminWindow final : public AppWindow {
   public:
-    LotAdminWindow() : AppWindow("lot_admin", "Gestion des lots", true, true) {}
+    LotAdminWindow() : AppWindow("lot_admin", "Gestion des lots", true, true) {
+      // formulaire « nouveau type » vide affiche a l'ouverture : ses valeurs par defaut (« Au départ » normal…) ne
+      // sont pas des modifications
+      type_info_saved_    = type_info_body();
+      requirements_saved_ = requirements_body();
+      slots_saved_        = slots_body();
+    }
 
     void on_open(App &app) override {
       app.refresh_lots();
