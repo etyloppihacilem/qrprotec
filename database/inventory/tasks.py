@@ -236,6 +236,10 @@ def _recommended_reason(row: dict[str, Any]) -> tuple[str, str | None]:
 
 def _lot_tasks(rows: list[dict[str, Any]], today: date) -> list[dict[str, Any]]:
     tasks = []
+    # verifs seules (rien d'autre a faire que la vérif) : regroupees par lot global en fin de boucle (_group_verifs)
+    verifs: list[tuple[dict[str, Any], dict[str, Any], str]] = []
+    # lot -> sa tache qui demande deja une vérif complete (scellé ouvert, lot à compléter) : ses sous-lots y passent
+    full_verif: dict[str, dict[str, Any]] = {}
     routine_days = qrprotec_setting('ROUTINE_VERIF_DAYS')
     has_children = {row['parent'] for row in rows if row['parent']}
     for row in rows:
@@ -254,6 +258,8 @@ def _lot_tasks(rows: list[dict[str, Any]], today: date) -> list[dict[str, Any]]:
                    if opened else 'Posez un scellé sur le lot et scannez son étiquette de scellé.')
             tasks.append(task('seal', 'bad', f'Vérifier puis resceller {where}' if opened else f'Sceller {where}',
                               detail, row['unsealed'] or row['last_verif'], **common, sort=SEAL_ORDER[code], how=how))
+            if opened:
+                full_verif[row['id']] = tasks[-1]
         elif state['kind'] == 'bad':
             parts = []
             title = f'Compléter {where}'
@@ -281,20 +287,91 @@ def _lot_tasks(rows: list[dict[str, Any]], today: date) -> list[dict[str, Any]]:
                 parts.append(missing)
             if row['expired_count']:
                 parts.append(_replace_text(row))
-            tasks.append(task('invalid', 'bad', title, sentences(parts) or state['label'], row['last_verif'],
-                              **common, sort=INVALID_ORDER.get(code, 3), how=how))
+            row_task = task('invalid', 'bad', title, sentences(parts) or state['label'], row['last_verif'],
+                            **common, sort=INVALID_ORDER.get(code, 3), how=how)
+            if code in ('never', 'required') and len(parts) == 1:
+                verifs.append((row, row_task, parts[0]))
+            else:
+                tasks.append(row_task)
+                full_verif[row['id']] = row_task
         elif state['kind'] == 'warn':
             reason, when = _recommended_reason(row)
-            tasks.append(task('recommended', 'warn', f'Faire la vérif de {where}', sentences([reason]), when, **common,
-                              sort=-(row['item_count']),
-                              how='Scannez l\'étiquette du lot et faites une vérif complète : il repasse au vert.'))
+            verifs.append((row, task('recommended', 'warn', f'Faire la vérif de {where}', sentences([reason]), when,
+                                     **common, sort=-(row['item_count']),
+                                     how='Scannez l\'étiquette du lot et faites une vérif complète : il repasse au '
+                                         'vert.'), reason))
         elif code == 'verified' and routine_days and row['last_verif']:
             last = datetime.fromisoformat(row['last_verif']).date()
             if (today - last).days >= routine_days:
-                tasks.append(task('periodic', 'info', f'Faire une vérif de routine de {where}',
-                                  f'Il est valide, mais sa dernière vérif date de {(today - last).days} jours.',
-                                  row['last_verif'], **common, sort=(3, last.toordinal()),
-                                  how='Scannez l\'étiquette du lot et faites une vérif complète.'))
+                days = (today - last).days
+                verifs.append((row, task('periodic', 'info', f'Faire une vérif de routine de {where}',
+                                         f'Il est valide, mais sa dernière vérif date de {days} jours.',
+                                         row['last_verif'], **common, sort=(3, last.toordinal()),
+                                         how='Scannez l\'étiquette du lot et faites une vérif complète.'),
+                               f'dernière vérif il y a {days} jours'))
+    return tasks + _group_verifs(verifs, full_verif)
+
+
+VERIF_CATEGORIES = ('invalid', 'recommended', 'periodic')  # du plus au moins urgent
+
+
+def _lot_chain(row: dict[str, Any]) -> list[tuple[str, str]]:
+    """(id, nom) du lot global jusqu'au lot lui-meme."""
+    return [(part['id'], part['name']) for part in row.get('path', [])] + [(row['id'], row['name'])]
+
+
+def _group_verifs(verifs: list[tuple[dict[str, Any], dict[str, Any], str]],
+                  full_verif: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """Une seule tache de vérif par lot global (Hippolyte, 2026-12-06 : « le VPS est à vérifier, pas besoin de
+    décomposer en chaque sous-lot ») : les sous-lots qui ne demandent qu'une vérif sont regroupes sous leur plus
+    proche lot commun, dont la vérif en cascade passe par chacun. Un sous-lot dont un lot parent demande deja une
+    vérif complete (scellé ouvert, lot à compléter) est seulement cite dans la tache du parent."""
+    groups: dict[str, list[tuple[dict[str, Any], dict[str, Any], str]]] = defaultdict(list)
+    absorbed: dict[str, list[str]] = defaultdict(list)
+    for entry in verifs:
+        row = entry[0]
+        chain = _lot_chain(row)
+        parent = next((lot_id for lot_id, _ in chain[:-1] if lot_id in full_verif), None)
+        if parent:
+            names = [name for _, name in chain[[lot_id for lot_id, _ in chain].index(parent) + 1:]]
+            absorbed[parent].append(' › '.join(names))
+        else:
+            groups[chain[0][0]].append(entry)
+    for parent, names in absorbed.items():
+        parent_task = full_verif[parent]
+        parent_task['detail'] += (' ' if parent_task['detail'] else '') + sentences(
+            [('sous-lots à revérifier dans la même vérif : ' if len(names) > 1
+              else 'sous-lot à revérifier dans la même vérif : ') + ', '.join(names)])
+    tasks = []
+    for entries in groups.values():
+        if len(entries) == 1:
+            tasks.append(entries[0][1])
+            continue
+        chains = [_lot_chain(row) for row, _, _ in entries]
+        common = 0
+        while all(len(chain) > common and chain[common] == chains[0][common] for chain in chains):
+            common += 1
+        lot_id = chains[0][common - 1][0]
+        where = ' › '.join(name for _, name in chains[0][:common])
+        category = min((row_task['category'] for _, row_task, _ in entries), key=VERIF_CATEGORIES.index)
+        same = [row_task for _, row_task, _ in entries if row_task['category'] == category]
+        if category == 'invalid':
+            title = (f'Faire la première vérif de {where}' if all(r['title'].startswith('Faire la première') for r in same)
+                     else f'Vérifier {where}')
+        elif category == 'recommended':
+            title = f'Faire la vérif de {where}'
+        else:
+            title = f'Faire une vérif de routine de {where}'
+        parts = []
+        for chain, (_, _, reason) in zip(chains, entries):
+            # le lot commun lui-meme : sa raison telle quelle ; un sous-lot : son nom sous le lot commun d'abord
+            names = [name for _, name in chain[common:]]
+            parts.append(f"{' › '.join(names)} : {reason}" if names else reason)
+        dates = [row_task['date'] for _, row_task, _ in entries if row_task['date']]
+        tasks.append(task(category, same[0]['level'], title, sentences(parts), min(dates) if dates else None, 'lot',
+                          lot=lot_id, sort=min(row_task['_sort'] for row_task in same),
+                          how=f"Scannez l'étiquette de {chains[0][common - 1][1]} et faites la vérif en cascade : "
+                              'chaque sous-lot se valide à part et repasse au vert.'))
     return tasks
 
 
