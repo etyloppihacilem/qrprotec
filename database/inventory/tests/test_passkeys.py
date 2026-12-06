@@ -379,14 +379,14 @@ class PasskeyTests(ApiTestCase):
         code, _ = self.otp_scan(user['poste_otp'], (int(time.time()) // 30 + 1) * 30 + 15.0)
         self.assertEqual(code, 200)
         # aucun rappel : ni tache du TECH, ni « À venir », ni notification
-        self.assertFalse([row for row in tasks._periodic_tasks(today) if row['title'].startswith('Badge')])
+        self.assertFalse([row for row in tasks._periodic_tasks(today) if row['title'].startswith('Renouveler la carte')])
         self.assertFalse([row for row in tasks._expiry_key_events(today, 60) if row.get('kind') == 'badge'])
         self.assertEqual(notifications.check_key_expirations(today)['badge_expiring'], [])
         # sans passkey : de nouveau carte expiree, rappels revenus
         self.user.passkeys.all().delete()
         self.user.refresh_from_db()
         self.assertFalse(self.user.access_valid())
-        self.assertTrue([row for row in tasks._periodic_tasks(today) if row['title'].startswith('Badge')])
+        self.assertTrue([row for row in tasks._periodic_tasks(today) if row['title'].startswith('Renouveler la carte')])
 
     def browser_approve(self, request_id: str, **kwargs: Any) -> tuple[int, dict[str, Any]]:
         _, body = self.call('POST', '/api/auth/passkey/options/', {}, local=False)

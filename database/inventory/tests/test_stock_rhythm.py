@@ -84,16 +84,16 @@ class StorageRhythmTests(ApiTestCase):
                                         to_lot=self.lot, at=timezone.now() - timedelta(days=40))
         self.assertNotIn(None, [row.lot for row in storage_checks.schedule()])
         todo = tasks.todo()['tasks']
-        self.assertNotIn('Vérifier le stock', [row['title'] for row in todo])
+        self.assertNotIn('Vérifier le stock sans rangement', [row['title'] for row in todo])
         unsorted = [row for row in todo if row['category'] == 'unsorted']
         self.assertEqual(len(unsorted), 1)
         self.assertEqual(unsorted[0]['title'], 'Ranger 6 items posés dans le stock hors rangement')
-        self.assertIn('scannez l’étiquette du rangement', unsorted[0]['detail'])
+        self.assertIn('Scannez l’étiquette du rangement', unsorted[0]['how'])
         self.assertNotIn('Stock sans rangement', [row['title'] for row in tasks.events(days=400)['events']])
         # tout range : Stock vide, ni verif ni tache
         Items.objects.filter(iid__in=[item.iid for item in loose]).update(location=self.shelf)
         todo = tasks.todo()['tasks']
-        self.assertNotIn('Vérifier le stock', [row['title'] for row in todo])
+        self.assertNotIn('Vérifier le stock sans rangement', [row['title'] for row in todo])
         self.assertNotIn('unsorted', [row['category'] for row in todo])
 
     def test_loose_stock_without_storages_still_verified(self) -> None:
@@ -103,7 +103,7 @@ class StorageRhythmTests(ApiTestCase):
         Items.objects.filter(location__isnull=True).update(added=timezone.now() - timedelta(days=400))
         place = next(row for row in storage_checks.schedule() if row.lot is None)
         self.assertEqual(place.content, 3)
-        self.assertIn('Vérifier le stock', [row['title'] for row in tasks.todo()['tasks']])
+        self.assertIn('Vérifier le stock sans rangement', [row['title'] for row in tasks.todo()['tasks']])
 
 
 class MinAdviceTests(ApiTestCase):
