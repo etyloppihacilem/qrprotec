@@ -21,6 +21,8 @@ const debug = {
   loading: false,
   error: '',
   query: '',          // recherche de l'onglet Étiquettes
+  guestComment: null, // carte dont le commentaire est en cours de modification (matricule)
+  guestNewComment: '', // commentaire de la prochaine carte creee
   cardQuery: '',      // recherche des secouristes de l'onglet Cartes (connexion de depannage)
   tab: 'cards',       // onglet affiche : 'cards' (cartes, en premier), 'codes' (etiquettes des lots, items...) ou 'ux'
   open: new Set(),    // lots et groupes deplies (liste de leurs items)
@@ -525,11 +527,12 @@ function guestCardLine(card) {
   // carte jamais activee : son numero se reprend (nouveau QR code) ; invite deja venu : nouvelle periode
   if (!card.activated && card.state !== 'unused') actions.push(button('Reprendre le numéro', 'secondary', () => showGuestCard('reuse', card)));
   if (card.activated && card.state !== 'active') actions.push(button('Réactiver…', 'secondary', () => reactivateGuestCard(card)));
-  actions.push(button(card.comment ? 'Commentaire…' : 'Ajouter un commentaire', 'secondary', () => commentGuestCard(card)));
+  const editing = debug.guestComment === card.matricule;
+  if (!editing) actions.push(button(card.comment ? 'Commentaire…' : 'Ajouter un commentaire', 'secondary', () => { debug.guestComment = card.matricule; renderDebugResults(); }));
   if (['active', 'unused'].includes(card.state)) actions.push(button('Désactiver', 'danger', () => guestCardAction('disable', card)));
   return el('div', { class: `guest-card ${GUEST_STATE_CLASS[card.state] || ''}` },
     el('div', {}, el('b', {}, name), ' ', el('span', { class: 'hint' }, `· carte ${card.matricule}`),
-      card.comment ? el('div', { class: 'guest-comment' }, `💬 ${card.comment}`) : '',
+      editing ? guestCommentEditor(card) : card.comment ? el('div', { class: 'guest-comment' }, `💬 ${card.comment}`) : '',
       card.antenna ? el('div', { class: 'hint' }, `Antenne ${card.antenna}`) : '',
       el('div', { class: 'hint' }, card.state_label + (when ? `, ${when}` : '')),
       el('div', { class: 'hint' }, `Créée ${fmtDateTime(card.created, { on: true })}${card.created_by ? ' par ' + card.created_by : ''}`)),
@@ -539,8 +542,14 @@ function guestCardLine(card) {
 const debugLiveGuests = () => (debug.guests || []).filter((card) => ['active', 'unused'].includes(card.state));
 
 function debugGuestParts() {
+  const comment = el('input', { type: 'text', class: 'guest-comment-input', id: 'guest-new-comment', maxlength: '120',
+    autocomplete: 'off', placeholder: 'Commentaire (facultatif), ex. rangée dans le VPS', value: debug.guestNewComment || '' });
+  comment.addEventListener('input', () => { debug.guestNewComment = comment.value; });
+  comment.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); createGuestCard(); } });
   const parts = [el('div', { class: 'row-head' }, el('h3', {}, "Cartes d'invités"),
     el('button', { type: 'button', class: 'primary', onclick: createGuestCard }, icon('badge'), 'Créer une carte')),
+  comment,
+  el('p', { class: 'hint' }, "Le commentaire est pour vous (où la carte est rangée, pour qui…), l'invité ne le voit pas."),
   el('p', { class: 'hint' }, "Pour un secouriste d'une autre antenne sans compte : il scanne le QR code avec son "
     + 'téléphone et donne son nom, son prénom et son antenne. La carte est à activer dans les 24h, puis vaut 48h. '
     + "Le numéro d'une carte jamais activée se reprend ; un invité qui revient se réactive.")];
@@ -559,27 +568,36 @@ function debugGuestParts() {
   return parts;
 }
 
-// Commentaire des admins sur une carte (« rangée dans le VPS au cas où »), jamais montre a l'invite
-const GUEST_COMMENT_TEXT = 'Pour vous y retrouver, par exemple « rangée dans le VPS au cas où ». '
-  + "L'invité ne le voit pas.";
-
-async function createGuestCard() {
-  const comment = await promptDialog({ title: "Nouvelle carte d'invité", ok: 'Créer la carte',
-    text: `Commentaire (facultatif). ${GUEST_COMMENT_TEXT}`, placeholder: 'Rangée dans le VPS', maxlength: 120 });
-  if (comment == null) return;
-  showGuestCard('create', null, null, comment.trim());
+// Commentaire des admins sur une carte (« rangée dans le VPS au cas où »), jamais montre a l'invite : saisi sous
+// « Créer une carte », modifie en place sur la ligne de la carte (pas de popup)
+function createGuestCard() {
+  const comment = (debug.guestNewComment || '').trim();
+  debug.guestNewComment = '';
+  showGuestCard('create', null, null, comment);
 }
 
-async function commentGuestCard(card) {
-  const comment = await promptDialog({ title: `Commentaire de ${card.name || `la carte ${card.matricule}`}`,
-    ok: 'Enregistrer', text: `${GUEST_COMMENT_TEXT} Videz le champ pour l'effacer.`, value: card.comment || '',
-    placeholder: 'Rangée dans le VPS', maxlength: 120 });
-  if (comment == null) return;
+function guestCommentEditor(card) {
+  const input = el('input', { type: 'text', class: 'guest-comment-input', maxlength: '120', autocomplete: 'off',
+    value: card.comment || '', placeholder: 'ex. rangée dans le VPS au cas où' });
+  const save = () => saveGuestComment(card, input.value.trim());
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') { event.preventDefault(); save(); }
+    if (event.key === 'Escape') { event.preventDefault(); debug.guestComment = null; renderDebugResults(); }
+  });
+  setTimeout(() => input.focus(), 0);
+  return el('div', { class: 'guest-comment-edit' }, input,
+    el('div', { class: 'hint' }, "Pour vous y retrouver ; l'invité ne le voit pas. Vide : effacé."),
+    el('div', { class: 'guest-comment-buttons' },
+      el('button', { type: 'button', class: 'primary', onclick: save }, 'Enregistrer'),
+      el('button', { type: 'button', class: 'secondary', onclick: () => { debug.guestComment = null; renderDebugResults(); } }, 'Annuler')));
+}
+
+async function saveGuestComment(card, comment) {
   try {
-    const data = await api('debug/guest-cards/', { user: badge(), action: 'comment', matricule: card.matricule,
-      comment: comment.trim() });
+    const data = await api('debug/guest-cards/', { user: badge(), action: 'comment', matricule: card.matricule, comment });
     debug.guests = data.cards;
-    toast(comment.trim() ? 'Commentaire enregistré.' : 'Commentaire effacé.');
+    debug.guestComment = null;
+    toast(comment ? 'Commentaire enregistré.' : 'Commentaire effacé.');
   } catch (e) {
     toast(e.message, true);
   }
