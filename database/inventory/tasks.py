@@ -113,11 +113,26 @@ def _day(value: datetime | date) -> str:
 
 def task(category: str, level: str, title: str, detail: str = '', date: str | datetime | date | None = None,
          link: str = '', lot: str | None = None, item: str | None = None, report: int | None = None,
-         sort: int | tuple[int, int] | tuple[int, float] = 0, how: str = '') -> dict[str, Any]:
+         sort: int | tuple[int, int] | tuple[int, float] = 0, how: str = '', subtitle: str = '') -> dict[str, Any]:
     """Une tache : `title` est l'action a faire (un verbe, Hippolyte 2026-12-05 : « une action à réaliser clairement
-    indiquée »), `detail` dit pourquoi en phrases, `how` comment la faire (vue agrandie du web)."""
-    return {'category': category, 'level': level, 'title': title, 'detail': detail, 'date': _iso(date), 'link': link,
-            'lot': lot, 'item': item, 'report': report, 'how': how, '_sort': sort}
+    indiquée »), `subtitle` une ligne courte sous le titre (par defaut la 1re phrase du detail), `detail` dit pourquoi
+    en phrases, `how` comment la faire (les deux dans la vue agrandie du web, 2026-12-06)."""
+    return {'category': category, 'level': level, 'title': title, 'subtitle': subtitle or first_sentence(detail),
+            'detail': detail, 'date': _iso(date), 'link': link, 'lot': lot, 'item': item, 'report': report, 'how': how,
+            '_sort': sort}
+
+
+SUBTITLE_MAX = 90
+
+
+def first_sentence(text: str) -> str:
+    """Premiere phrase d'un detail, coupee a SUBTITLE_MAX caracteres (sous-titre d'une tache)."""
+    text = text.strip()
+    end = text.find('. ')
+    sentence = text[:end + 1] if end >= 0 else text
+    if len(sentence) > SUBTITLE_MAX:
+        sentence = sentence[:SUBTITLE_MAX - 1].rsplit(' ', 1)[0].rstrip(' ,:;(') + '…'
+    return sentence.removesuffix('.')  # une ligne, pas une phrase : sans point final comme les sous-titres explicites
 
 
 def sentences(parts: list[str]) -> str:
@@ -146,9 +161,11 @@ def _report_tasks() -> list[dict[str, Any]]:
         how = ('Ouvrez le signalement et répondez « en cours » pour dire que vous vous en occupez, puis résolvez-le '
                'une fois le matériel réparé, remplacé ou retiré.' if fresh else
                'Une fois le matériel réparé, remplacé ou retiré, ouvrez le signalement et résolvez-le.')
+        subtitle = (f"{'Nouveau' if fresh else 'En cours'} · {'utilisable' if report.usable else 'inutilisable'} · "
+                    f'signalé par {identity_name(report.by)} le {_day(report.created)}')
         tasks.append(task('reports', level, title, detail, report.created, 'reports', lot=report.lot_id,
                           item=report.item_id, report=report.id, sort=(0 if fresh else 1, report.created.timestamp()),
-                          how=how))
+                          how=how, subtitle=subtitle))
     return tasks
 
 
@@ -345,10 +362,12 @@ def _stock_verif_tasks(today: date) -> list[dict[str, Any]]:
                'manques et ce qui n\'est pas à sa place apparaissent en fin de vérif.' if lot else
                'Le stock sans rangement n\'a pas d\'étiquette : scannez ses items depuis le scanner du poste, ou '
                'rangez-les dans un rangement du stock.')
+        subtitle = (f'Dernière vérif le {_day(check.last)}' if check.last else 'Jamais vérifié') + (
+            f" · {plural(sum(counts.values()), 'item sorti', 'items sortis')} depuis" if counts else '')
         tasks.append(task('stock_verif', 'warn' if late > 30 else 'info',
                           f'Vérifier le rangement {lot.name}' if lot else 'Vérifier le stock sans rangement',
                           ' '.join(parts), check.due, 'lot' if lot else 'stock', lot=lot.id if lot else None,
-                          sort=(-late, 0), how=how))
+                          sort=(-late, 0), how=how, subtitle=subtitle))
     return tasks
 
 
@@ -456,7 +475,8 @@ def _min_tasks(today: date) -> list[dict[str, Any]]:
             title = f"{verb} les minimums en stock ({len(rows)} types)"
             detail = f"Minimums actuels {why} : {listed}."
         tasks.append(task(category, 'info', title, detail, None, 'minimums',
-                          sort=today.toordinal() + 10000 if status == 'low' else (2, 0), how=MIN_HOW))
+                          sort=today.toordinal() + 10000 if status == 'low' else (2, 0), how=MIN_HOW,
+                          subtitle=first_sentence(listed[:1].upper() + listed[1:])))
     return tasks
 
 
@@ -484,8 +504,10 @@ def _forecast_tasks(today: date, orders: dict[str, list[StockOrder]]) -> list[di
         detail += f" {row['name']} : stock {row['stock_now']}{unit}, minimum {row['min_quantity']}{unit}." \
             if row.get('is_group') \
             else f" Stock {row['stock_now']}, minimum {row['min_quantity']}."
+        subtitle = (f"Stock {row['stock_now']}{unit}, minimum {row['min_quantity']}{unit} · "
+                    + ('dès que possible' if order['urgent'] else f"avant le {_day(order['before'])}"))
         row_task = task('orders', 'warn' if order['urgent'] else 'info', f"Commander {order['quantity']} × {ordered_name}",
-                        detail, order['before'], 'orders', sort=order['before'].toordinal(),
+                        detail, order['before'], 'orders', sort=order['before'].toordinal(), subtitle=subtitle,
                         how='Passez la commande chez le fournisseur, puis cochez « Commandé » : elle attend sa '
                             'livraison et se clôt toute seule à la réception.')
         row_task.update(type=ordered_type, name=ordered_name, quantity=order['quantity'],  # case « Commandé »
@@ -645,11 +667,15 @@ def _todo_tasks(today: date) -> list[dict[str, Any]]:
     tasks = []
     for todo, days in tech_todos.due_tasks(today):
         level = 'warn' if days is not None and days < 0 else 'info'
+        when = tech_todos.when_text(days, todo.due)
+        every = tech_todos.every_text(todo.every_months)
+        subtitle = ' · '.join(part for part in [when[:1].upper() + when[1:] if when else 'Sans date',
+                                                f'à refaire {every}' if every else ''] if part)
         row = task('manual', level, todo.title, sentences([tech_todos.when_text(days, todo.due),
                                                            tech_todos.describe(todo)]),
                    todo.due, 'todo', sort=(days if days is not None else 10 ** 6, todo.created.timestamp()),
                    how='Touchez « Fait » une fois fait' + (' : il revient à la prochaine échéance.'
-                                                          if todo.every_months else '.'))
+                                                          if todo.every_months else '.'), subtitle=subtitle)
         row['todo'] = tech_todos.todo_dict(todo, today)
         tasks.append(row)
     return tasks

@@ -161,12 +161,20 @@ function renderTransfers(parts) {
 const TASK_PLACES = { users: 'Au poste : Administration › Utilisateurs', inventory: 'Au poste ou sur le web, voir ci-dessous',
   lot_admin: 'Au poste : fiche du lot (Lots, F2)' };
 
+// Bouton principal de la tache en grand : son libelle, puis ce qu'il ouvre (la ou la tache se fait)
+const TASK_GO = {
+  lot: 'Ouvrir la fiche du lot', item: 'Ouvrir la fiche de l\'item', reports: 'Voir les signalements',
+  depart: 'Ouvrir les départs', orders: 'Voir toutes les commandes', forecast: 'Ouvrir les prévisions',
+  transfers: 'Ouvrir les échanges', minimums: 'Ouvrir les minimums', label_prints: 'Ouvrir les étiquettes à imprimer',
+  count: 'Compter maintenant',
+};
+
 function openTask(row) {
   if (row.link === 'lot' && row.lot) openFiche('lot', row.lot);
   else if (row.link === 'item' && row.item) openFiche('item', row.item);
   else if (row.link === 'reports') showHome('reports');
   else if (row.link === 'depart') showHome('depart');
-  else if (row.link === 'orders') { if (row.explain) openOrderExplain(row); else openTech('orders'); }
+  else if (row.link === 'orders') openTech('orders');
   else if (row.link === 'forecast') openTech('forecast');
   else if (row.link === 'transfers') openTech('transfers');
   else if (row.link === 'minimums') openTech('minimums');
@@ -175,14 +183,28 @@ function openTask(row) {
   else openTaskDialog(row);
 }
 
-// Tache en grand : l'action, pourquoi, comment, et de quoi la faire d'ici (rappel : Fait / Modifier / Supprimer ;
-// perimes du stock : les rangements concernes)
+function taskGo(row) {
+  if ((row.link === 'lot' && !row.lot) || (row.link === 'item' && !row.item) || (row.link === 'count' && !row.type)) return '';
+  return TASK_GO[row.link] || '';
+}
+
+// Tache en grand, la meme pour toutes (Hippolyte 2026-12-06 : « que ce soit un peu unifié ») : le titre, pourquoi
+// (detail), comment (« À faire »), puis de quoi la faire d'ici : bouton vers l'endroit ou elle se fait, case
+// « Commandé » et « Pourquoi cette commande ? », rappel (Fait / Modifier / Supprimer), rangements des perimes.
 function openTaskDialog(row) {
   const dialog = el('dialog', { class: 'order-explain task-dialog' });
   const close = () => { if (dialog.open) dialog.close(); };
   dialog.addEventListener('close', () => dialog.remove());
   const todo = row.todo;
   const actions = [];
+  const go = taskGo(row);
+  const ordered = row.type && row.quantity && row.link === 'orders';
+  // bouton principal : aller la ou la tache se fait (une commande se coche ici : le lien reste secondaire)
+  if (go) actions.push(el('button', { type: 'button', class: ordered ? 'secondary' : 'primary', onclick: () => { close(); openTask(row); } }, go, ' ›'));
+  if (row.explain) {
+    actions.push(el('button', { type: 'button', class: 'secondary', onclick: () => { close(); openOrderExplain(row); } },
+      'Pourquoi cette commande ?'));
+  }
   if (todo) {
     actions.push(el('button', { type: 'button', class: 'primary', onclick: async () => { if (await todoAction(todo, 'done')) close(); } },
       icon('check'), todo.every ? 'Fait (revient ensuite)' : 'Fait'),
@@ -202,18 +224,20 @@ function openTaskDialog(row) {
     row.how ? el('div', { class: 'task-how' }, el('b', {}, 'À faire : '), row.how) : '',
     TASK_PLACES[row.link] && !places.length ? el('p', { class: 'hint' }, TASK_PLACES[row.link]) : '',
     places.length ? el('h3', {}, 'Où sont-ils ?') : '', ...places,
-    actions.length ? el('div', { class: 'event-actions' }, ...actions) : '',
+    ordered ? orderCheck(row, close) : '',
+    actions.length ? el('div', { class: 'event-actions task-actions' }, ...actions) : '',
     el('div', { class: 'dialog-buttons' }, el('button', { type: 'button', class: 'secondary', onclick: close }, 'Fermer')));
   document.body.append(dialog);
   dialog.showModal();
 }
 
+// Une tache dans une liste : toujours la meme forme, titre (l'action), sous-titre d'une ligne, chevron ; la couleur
+// dit l'urgence. Toucher ouvre la tache en grand.
 function taskRow(row) {
-  if (row.type && row.quantity) return orderTaskRow(row);
-  return el('button', { type: 'button', class: 'task-row stock-row' + (row.level === 'info' ? '' : ' ' + row.level),
-    onclick: () => openTask(row) },
-  el('div', { class: 'row-head' }, el('b', {}, row.title), el('span', { class: 'hint' }, '›')),
-  row.detail ? el('div', { class: 'sub' }, row.detail) : '');
+  return el('button', { type: 'button', class: 'task-card lvl-' + (row.level || 'info'), onclick: () => openTaskDialog(row) },
+    el('span', { class: 'task-text' }, el('b', { class: 'task-title' }, row.title),
+      row.subtitle ? el('span', { class: 'task-sub' }, row.subtitle) : ''),
+    el('span', { class: 'task-chevron', 'aria-hidden': 'true' }, '›'));
 }
 
 function renderTasks(parts) {
@@ -222,17 +246,14 @@ function renderTasks(parts) {
     parts.push(el('p', { class: 'hint' }, state.loading === 'stock' ? 'Chargement…' : 'Liste de tâches indisponible.'));
     return;
   }
-  parts.push(el('p', { class: 'hint' }, 'Tout ce qu\'il y a à faire, le plus important en premier. Touchez une tâche '
-    + 'pour la faire, ou pour savoir comment.'));
+  parts.push(el('p', { class: 'hint' }, 'Le plus important en premier. Touchez une tâche pour voir le détail et la faire.'));
   parts.push(el('button', { type: 'button', class: 'secondary todo-add', onclick: () => openTodoForm() }, icon('plus'),
     'Ajouter un rappel'));
   if (!data.count) parts.push(el('div', { class: 'banner ok' }, '✔ Rien à faire pour l\'instant.'));
-  else data.categories.forEach((category, index) => {
+  else data.categories.forEach((category) => {
     if (!category.count) return;
-    parts.push(el('h3', { class: 'task-head' }, el('span', { class: 'task-rank' }, String(index + 1)),
-      `${category.title} (${category.count})`));
-    parts.push(el('p', { class: 'hint' }, category.help));
-    parts.push(...data.tasks.filter((row) => row.category === category.key).map(taskRow));
+    parts.push(el('h3', { class: 'task-head', title: category.help || '' }, category.title));
+    parts.push(el('div', { class: 'task-list' }, ...data.tasks.filter((row) => row.category === category.key).map(taskRow)));
   });
   const placed = data.orders_placed || [];
   if (placed.length) {
@@ -265,16 +286,6 @@ function orderCheck(row, after) {
     }
   });
   return el('label', { class: 'order-check' }, box, 'Commandé :', quantity);
-}
-
-function orderTaskRow(row) {
-  return el('div', { class: 'task-row stock-row order-row' + (row.level === 'info' ? '' : ' ' + row.level) },
-    el('div', { class: 'row-head' }, el('b', {}, row.title),
-      row.explain
-        ? el('button', { type: 'button', class: 'text-link', onclick: () => openOrderExplain(row) }, 'Pourquoi ? ›')
-        : el('button', { type: 'button', class: 'text-link', onclick: () => openTech('orders') }, 'Commandes ›')),
-    row.detail ? el('div', { class: 'sub' }, row.detail) : '',
-    orderCheck(row));
 }
 
 // ---- « Pourquoi cette commande ? » : ce qui a provoque la recommandation et pourquoi elle serait une bonne idee.
@@ -396,7 +407,7 @@ function orderUseChart(x) {
 
 function openOrderExplain(row) {
   const x = row.explain;
-  if (!x) { openTask(row); return; }
+  if (!x) { openTaskDialog(row); return; }
   const dialog = el('dialog', { class: 'order-explain' });
   const close = () => { if (dialog.open) dialog.close(); };
   dialog.addEventListener('close', () => dialog.remove());
@@ -550,7 +561,7 @@ function renderOrders(parts) {
   const rows = data.tasks.filter((row) => row.link === 'orders');
   parts.push(el('h3', {}, rows.length ? `À passer dans les 30 jours (${rows.length})` : 'À passer dans les 30 jours'));
   if (!rows.length) parts.push(el('div', { class: 'banner ok' }, '✔ Aucune commande à passer.'));
-  parts.push(...rows.map(taskRow));
+  if (rows.length) parts.push(el('div', { class: 'task-list' }, ...rows.map(taskRow)));
   const types = new Set(rows.map((row) => row.type));
   const later = ((state.events && state.events.events) || []).filter((row) => row.kind === 'order' && !types.has(row.type));
   if (later.length) {
