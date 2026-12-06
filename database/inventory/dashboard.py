@@ -16,7 +16,10 @@ Tout est calcule et ecrit ici (phrases comprises), les deux fronts affichent la 
 generique. Chaque section : {key, emoji, title, help, link, tiles, lines, charts, tables} avec
 - tiles : [{value, label, detail, level}] (chiffres en grand) ;
 - lines : [{text, level}] (phrases) ;
-- charts : [{title, unit, labels, series: [{name, values, color}], stacked}] (barres par mois) ;
+- charts : [{title, unit, labels, months, series: [{name, values, color}], stacked, key, optional, note}] :
+  barres par mois sur history_months() mois (« AAAA-MM » dans months), les fronts en tirent l'echelle choisie (12 derniers mois, par annee,
+  annees comparees mois par mois) ; optional : graphe affiche seulement si l'option du tableau de bord est cochee ;
+  note : phrase sous le graphe (ex : pourquoi il est vide) ;
 - tables : [{title, columns, rows: [{cells, level, lot}]}].
 level : 'bad' (rouge), 'warn' (orange), 'ok' (vert) ou '' (neutre). En tete, `alerts` reprend les phrases rouges et
 oranges de toutes les sections : ce qui merite l'attention d'abord.
@@ -55,6 +58,7 @@ if TYPE_CHECKING:
     from datetime import date
 
 MONTHS = 12
+HISTORY_YEARS = 5  # graphes : historique envoye aux fronts pour comparer les annees (purge auto de l'historique a 5 ans)
 TOP = 8  # lignes des tableaux
 RESTOCK_WARN = 70  # score de réassort (%) : orange en dessous
 RESTOCK_BAD = 50   # rouge en dessous
@@ -173,9 +177,19 @@ def by_month(keys: list[str], moments: Iterable[datetime | date]) -> list[int]:
     return [counts.get(key, 0) for key in keys]
 
 
+def history_months() -> int:
+    """Mois d'historique des graphes : la duree de conservation de l'historique (QRPROTEC_HISTORY_YEARS, purge
+    automatique), HISTORY_YEARS si elle est desactivee (0) ou demesuree."""
+    years = qrprotec_setting('HISTORY_YEARS') or 0
+    return 12 * (years if 0 < years <= 10 else HISTORY_YEARS)
+
+
 def chart(title: str, keys: list[str], series: list[tuple[str, list[int] | list[float], str]], unit: str = '',
-          stacked: bool = False) -> dict[str, Any]:
-    return {'title': title, 'unit': unit, 'labels': [month_label(key) for key in keys], 'stacked': stacked,
+          stacked: bool = False, key: str = '', optional: bool = False) -> dict[str, Any]:
+    """keys : mois de l'historique (« AAAA-MM », du plus ancien au mois en cours), une valeur par mois et par serie.
+    key : nom du graphe (option du tableau de bord) ; optional : affiche seulement si l'option est cochee."""
+    return {'title': title, 'unit': unit, 'labels': [month_label(month) for month in keys], 'months': keys,
+            'stacked': stacked, 'key': key, 'optional': optional, 'note': '',
             'series': [{'name': name, 'values': values, 'color': color} for name, values, color in series]}
 
 
@@ -211,8 +225,9 @@ def _lot_rows(today: date) -> list[dict[str, Any]]:
             and not (not row['requirements'] and not row['item_count'] and row['id'] in has_children)]
 
 
-def _lots_section(rows: list[dict[str, Any]], sessions: list[dict[str, Any]], keys: list[str],
-                  today: date) -> dict[str, Any]:
+def _lots_section(rows: list[dict[str, Any]], sessions: list[dict[str, Any]], history: list[dict[str, Any]],
+                  keys: list[str], today: date) -> dict[str, Any]:
+    """sessions : vérifs des 12 derniers mois ; history : celles de tout l'historique des graphes (keys)."""
     part = section('lots', '🚑', 'Lots et vérifs', 'État des lots aujourd\'hui, vérifs faites et lots qui attendent '
                    'leur vérif depuis longtemps.', 'lots')
     counted = [row for row in rows if not (row.get('optional') and not row['last_verif'])]
@@ -274,33 +289,38 @@ def _lots_section(rows: list[dict[str, Any]], sessions: list[dict[str, Any]], ke
            f"{covered} % des lots vérifiés (ou scellés) dans les {routine} jours" if covered is not None else '',
            f"{complete} % des vérifs complètes (12 mois)" if complete is not None else 'pas encore de vérif'])
     part['score']['parts'] = [text for text in part['score']['parts'] if text]
-    per_month = by_month(keys, [session['at'] for session in sessions if not session['stock']])
+    per_month = by_month(keys, [session['at'] for session in history if not session['stock']])
     part['charts'].append(chart('Vérifs par mois (une vérif en cascade compte pour une)', keys,
                                 [('Vérifs', per_month, BLUE)]))
     return part
 
 
-def _restock_section(rows: list[dict[str, Any]], start: datetime, keys: list[str]) -> dict[str, Any]:
+def _restock_section(rows: list[dict[str, Any]], start: datetime, since: datetime, keys: list[str]) -> dict[str, Any]:
+    """Chiffres sur les 12 derniers mois (start), graphe sur tout l'historique (since, keys)."""
     part = section('restock', '🔁', 'Réassorts', 'Un réassort est utile si la vérif suivante du lot le trouve complet. '
                    'Sinon il manquait encore du matériel, ou le mauvais a été mis. Les items en plus qui restent dans '
                    'les lots montrent des réassorts trop généreux.', 'lots')
-    operations = list(Operation.objects.filter(kind=OperationKind.RESTOCK, at__gte=start, cancelled_by__isnull=True,
+    all_operations = list(Operation.objects.filter(kind=OperationKind.RESTOCK, at__gte=since, cancelled_by__isnull=True,
                                                lot__isnull=False, lot__lot_type__storage=False)
                       .order_by('at').values('id', 'at', 'lot_id', 'lot_name', 'details'))
     # fin d'un reassort note : les items consommes retires du lot sont sur une ligne a part (rien de range)
-    operations = [row for row in operations if row['details'].get('count', 1) or not row['details'].get('consumed')]
-    lot_ids = {row['lot_id'] for row in operations}
+    all_operations = [row for row in all_operations
+                      if row['details'].get('count', 1) or not row['details'].get('consumed')]
     verifs: defaultdict[str, list[Verifs]] = defaultdict(list)
-    for verif in Verifs.objects.filter(lot_id__in=lot_ids, datetime__gte=start).order_by('datetime', 'id'):
+    for verif in Verifs.objects.filter(lot_id__in={row['lot_id'] for row in all_operations},
+                                       datetime__gte=since).order_by('datetime', 'id'):
         verifs[verif.lot_id].append(verif)
+    all_results: list[tuple[dict[str, Any], Verifs]] = []
     pending = 0
-    results: list[tuple[dict[str, Any], Verifs]] = []
-    for operation in operations:
+    for operation in all_operations:
         following = next((verif for verif in verifs[operation['lot_id']] if verif.datetime > operation['at']), None)
-        if following is None:
+        if following is not None:
+            all_results.append((operation, following))
+        elif operation['at'] >= start:
             pending += 1
-        else:
-            results.append((operation, following))
+    operations = [row for row in all_operations if row['at'] >= start]
+    lot_ids = {row['lot_id'] for row in operations}
+    results = [(operation, following) for operation, following in all_results if operation['at'] >= start]
     # items reassortis introuvables a la vérif suivante
     lost: Counter[int] = Counter()
     wanted = {(following.id, iid) for operation, following in results for iid in operation['details'].get('items', [])}
@@ -373,8 +393,8 @@ def _restock_section(rows: list[dict[str, Any]], start: datetime, keys: list[str
                                   f"à la vérif suivante : rangés dans un autre lot, ou utilisés entre-temps.", 'warn'))
 
     # par mois : utiles / incomplets, du mois du reassort
-    ok_month = by_month(keys, [operation['at'] for operation in useful])
-    all_month = by_month(keys, [operation['at'] for operation, _ in results])
+    ok_month = by_month(keys, [operation['at'] for operation, following in all_results if following.complete])
+    all_month = by_month(keys, [operation['at'] for operation, _ in all_results])
     part['charts'].append(chart('Réassorts contrôlés par la vérif suivante, par mois', keys, [
         ('Complets ensuite', ok_month, GREEN),
         ('Incomplets ensuite', [total - ok for total, ok in zip(all_month, ok_month)], ORANGE)], stacked=True))
@@ -459,13 +479,16 @@ def _present_trend(lot_ids: list[str]) -> dict[str, str]:
     return {lot_id: f"{first[lot_id]} → {last[lot_id]}" for lot_id in first if first[lot_id] != last[lot_id]}
 
 
-def _consumption_section(start: datetime, keys: list[str], today: date, stock: dict[str, Any] | None
-                         ) -> dict[str, Any]:
+def _consumption_section(start: datetime, since: datetime, keys: list[str], today: date,
+                         stock: dict[str, Any] | None, waste_months: list[dict[str, Any]] | None) -> dict[str, Any]:
+    """Chiffres sur les 12 derniers mois (start), graphes sur tout l'historique (since, keys). waste_months : cout des
+    perimes jetes par mois (purchases.waste_by_month), None sans commande saisie."""
     part = section('consumption', '📦', 'Consommation et péremptions', 'Ce qui sort des lots (utilisé) et ce qui est '
                    'jeté périmé : l\'objectif est de ne rien jeter.', 'forecast')
-    moves = list(ItemMovement.objects.filter(at__gte=start, cancelled__isnull=True, kind__in=(
+    all_moves = list(ItemMovement.objects.filter(at__gte=since, cancelled__isnull=True, kind__in=(
         MovementKind.USED, MovementKind.DISCARDED, MovementKind.REPLACED))
         .values_list('kind', 'at', 'item_type_id', 'item_type__name'))
+    moves = [row for row in all_moves if row[1] >= start]
     used = [row for row in moves if row[0] == MovementKind.USED]
     thrown = [row for row in moves if row[0] != MovementKind.USED]
     waste = percent(len(thrown), len(moves))
@@ -494,8 +517,27 @@ def _consumption_section(start: datetime, keys: list[str], today: date, stock: d
                                   f"en 12 mois : les Prévisions proposent des échanges entre lots pour utiliser plus tôt "
                                   f"ce qui va périmer.", 'warn'))
     part['charts'].append(chart('Sorties par mois', keys, [
-        ('Utilisés', by_month(keys, [row[1] for row in used]), BLUE),
-        ('Jetés périmés', by_month(keys, [row[1] for row in thrown]), RED)], stacked=True))
+        ('Utilisés', by_month(keys, [row[1] for row in all_moves if row[0] == MovementKind.USED]), BLUE),
+        ('Jetés périmés', by_month(keys, [row[1] for row in all_moves if row[0] != MovementKind.USED]), RED)],
+        stacked=True))
+    # cout des perimes jetes : graphe en option (case du tableau de bord), au prix des commandes fournisseurs
+    # (toujours envoye, une note dit pourquoi il est vide)
+    priced = waste_months if waste_months is not None and len(waste_months) == len(keys) else None
+    cost = chart('Coût des périmés jetés par mois (prix d\'achat)', keys, [
+        ('Jetés périmés', [row['cost'] or 0 for row in priced] if priced else [0] * len(keys), RED)], unit='€',
+        key='expired_cost', optional=True)
+    unpriced = sum(row['unpriced'] for row in priced) if priced else 0
+    if priced is None:
+        cost['note'] = ('Pas encore de prix : saisissez les commandes fournisseurs au poste (Réception > Commandes '
+                        'fournisseurs) pour connaître le coût des périmés.')
+    elif not any(row['count'] for row in priced):
+        cost['note'] = 'Aucun périmé jeté avec un prix connu : rien de perdu.' + (
+            f" ({plural(unpriced, 'item jeté', 'items jetés')} sans prix connu.)" if unpriced else '')
+    elif unpriced:
+        counted_text = pl(unpriced, "n'est pas compté", 'ne sont pas comptés')
+        cost['note'] = (f"{plural(unpriced, 'item jeté', 'items jetés')} sans prix connu (types jamais achetés avec "
+                        f"une commande) {counted_text}.")
+    part['charts'].append(cost)
     per_type: defaultdict[str, list[Any]] = defaultdict(lambda: ['', 0, 0])
     for kind, _, code, name in moves:
         per_type[code][0] = name
@@ -509,15 +551,18 @@ def _consumption_section(start: datetime, keys: list[str], today: date, stock: d
     return part
 
 
-def _spending_section(today: date) -> tuple[dict[str, Any], dict[str, Any] | None]:
+def _spending_section(today: date, keys: list[str]) -> tuple[dict[str, Any], dict[str, Any] | None,
+                                                            list[dict[str, Any]] | None]:
+    """Section, valeur du stock (purchases._stock_value) et cout des perimes jetes par mois de keys (None sans
+    commande saisie : pas de prix connu)."""
     part = section('spending', '💶', 'Dépenses et commandes', 'Commandes fournisseurs saisies au poste (Réception > '
                    'Commandes fournisseurs) : dépenses, livraisons, fournisseurs, valeur du matériel.', 'purchases')
-    stats = purchases.stats(today)
+    stats = purchases.stats(today, history=keys)
     year = stats['year']
     if not year['orders'] and not stats['suppliers']:
         part['lines'].append(line('Pas encore de commande saisie : saisissez-les au poste (Réception > Commandes '
                                   'fournisseurs) pour suivre les dépenses et les délais ici.'))
-        return part, stats['stock']
+        return part, stats['stock'], None
     part['tiles'].append(tile(euros(year['spent']), 'dépensés sur 12 mois',
                               f"≈ {euros(year['monthly_average'])} / mois, {plural(year['orders'], 'commande')}"))
     if year['shipping']:
@@ -554,10 +599,10 @@ def _spending_section(today: date) -> tuple[dict[str, Any], dict[str, Any] | Non
             {'cells': [row['name'], euros(row['spent_year']), row['orders_year'],
                        plural(row['delay_median'], 'jour') if row['delay_median'] is not None else '–'],
              'level': '', 'lot': ''} for row in stats['suppliers'][:TOP]]})
-    return part, stock
+    return part, stock, stats['waste_months']
 
 
-def _reports_section(start: datetime, keys: list[str]) -> dict[str, Any]:
+def _reports_section(start: datetime, since: datetime, keys: list[str]) -> dict[str, Any]:
     part = section('reports', '⚠️', 'Signalements', 'Problèmes signalés par les secouristes : combien, et en combien '
                    'de temps ils sont réglés.', 'reports')
     now = timezone.now()
@@ -566,7 +611,8 @@ def _reports_section(start: datetime, keys: list[str]) -> dict[str, Any]:
     part['tiles'].append(tile(len(open_reports), pl(len(open_reports), 'signalement ouvert', 'signalements ouverts'),
                               f"{plural(new, 'nouveau', 'nouveaux')} à prendre en charge" if new else 'tous pris en charge',
                               'bad' if new else 'warn' if open_reports else 'ok'))
-    year = list(ProblemReport.objects.select_related('item_type').filter(created__gte=start))
+    history = list(ProblemReport.objects.select_related('item_type').filter(created__gte=since))
+    year = [report for report in history if report.created >= start]
     resolved = [report for report in year if report.resolved]
     part['tiles'].append(tile(len(year), pl(len(year), 'signalement') + ' sur 12 mois',
                               plural(len(resolved), 'résolu', 'résolus')))
@@ -592,8 +638,8 @@ def _reports_section(start: datetime, keys: list[str]) -> dict[str, Any]:
         part['lines'].append(line(f"Le plus ancien ouvert : {target_name(oldest)}, depuis {duration_text(age)}.",
                                   'bad' if age > timedelta(days=30) else 'warn'))
     part['charts'].append(chart('Signalements par mois', keys, [
-        ('Signalés', by_month(keys, [report.created for report in year]), ORANGE),
-        ('Résolus', by_month(keys, [report.resolved for report in resolved if report.resolved]), GREEN)]))
+        ('Signalés', by_month(keys, [report.created for report in history]), ORANGE),
+        ('Résolus', by_month(keys, [report.resolved for report in history if report.resolved]), GREEN)]))
     # conclusion des signalements resolus : remis en service, desactive, retire de l'inventaire, ou sans suite (lot)
     if resolved:
         outcomes = Counter(report.resolution for report in resolved)
@@ -623,9 +669,10 @@ def _reports_section(start: datetime, keys: list[str]) -> dict[str, Any]:
     return part
 
 
-def _lists_section(start: datetime, keys: list[str]) -> dict[str, Any]:
+def _lists_section(start: datetime, since: datetime, keys: list[str]) -> dict[str, Any]:
     part = section('lists', '🎒', 'Départs en poste', 'Départs en poste de secours, lots marqués utilisés.', 'depart')
-    departs = list(Depart.objects.filter(left__gte=start).values_list('left', 'closed', 'urgent'))
+    history = list(Depart.objects.filter(left__gte=since).values_list('left', 'closed', 'urgent'))
+    departs = [row for row in history if row[0] >= start]
     part['tiles'].append(tile(len(departs), pl(len(departs), 'départ', 'départs'), 'sur 12 mois'))
     urgent = sum(1 for row in departs if row[2])
     if urgent:
@@ -642,8 +689,9 @@ def _lists_section(start: datetime, keys: list[str]) -> dict[str, Any]:
     if unverified:
         part['tiles'].append(tile(unverified, pl(unverified, 'départ sans toutes ses vérifs',
                                                  'départs sans toutes leurs vérifs'), 'sur 12 mois', 'warn'))
-    used = list(Operation.objects.filter(kind=OperationKind.LOT_USED, at__gte=start, cancelled_by__isnull=True)
-                .values_list('at', flat=True))
+    used_history = list(Operation.objects.filter(kind=OperationKind.LOT_USED, at__gte=since, cancelled_by__isnull=True)
+                        .values_list('at', flat=True))
+    used = [at for at in used_history if at >= start]
     if used:
         part['tiles'].append(tile(len(used), pl(len(used), 'lot marqué utilisé', 'lots marqués utilisés'),
                                   'bouton de la fiche'))
@@ -654,8 +702,8 @@ def _lists_section(start: datetime, keys: list[str]) -> dict[str, Any]:
           [f"{back} sur {len(due)} {pl(len(due), 'départ')} {pl(back, 'clos', 'clos')} à temps"] if due
           else ['pas encore de départ'])
     part['charts'].append(chart('Départs par mois', keys, [
-        ('Départs', by_month(keys, [row[0] for row in departs]), BLUE),
-        ('Lots marqués utilisés', by_month(keys, used), ORANGE)]))
+        ('Départs', by_month(keys, [row[0] for row in history]), BLUE),
+        ('Lots marqués utilisés', by_month(keys, used_history), ORANGE)]))
     return part
 
 
@@ -688,7 +736,8 @@ def _labels_section(today: date) -> dict[str, Any]:
     return part
 
 
-def _software_section(start: datetime, sessions: list[dict[str, Any]], keys: list[str]) -> dict[str, Any]:
+def _software_section(start: datetime, since: datetime, sessions: list[dict[str, Any]], keys: list[str]
+                      ) -> dict[str, Any]:
     part = section('software', '💻', 'Utilisation du logiciel', 'Qui se sert de QRProtec, et comment : connexions, vérifs '
                    'hors connexion, annulations.')
     now = timezone.now()
@@ -728,7 +777,7 @@ def _software_section(start: datetime, sessions: list[dict[str, Any]], keys: lis
                                          'help': OPERATION_HELP.get(kind, '')}
                                         for kind, count in kinds.most_common(TOP)]})
     part['charts'].append(chart('Opérations par mois (journal)', keys, [
-        ('Opérations', by_month(keys, Operation.objects.filter(at__gte=start).exclude(
+        ('Opérations', by_month(keys, Operation.objects.filter(at__gte=since).exclude(
             kind__in=(OperationKind.CANCEL, OperationKind.LOGIN)).values_list('at', flat=True)), GREY)]))
     return part
 
@@ -760,26 +809,28 @@ def _fun_section() -> dict[str, Any]:
 
 
 def compute(today: date | None = None) -> dict[str, Any]:
-    """Tableau de bord complet (12 derniers mois)."""
+    """Tableau de bord complet : chiffres des 12 derniers mois, graphes sur tout l'historique (history_months())."""
     today = today or timezone.localdate()
     tz = timezone.get_current_timezone()
     start = datetime.combine(today - timedelta(days=364), time(), tzinfo=tz)
-    keys = month_keys(today)
-    start = min(start, datetime.combine(datetime.fromisoformat(keys[0] + '-01').date(), time(), tzinfo=tz))
+    start = min(start, datetime.combine(datetime.fromisoformat(month_keys(today)[0] + '-01').date(), time(), tzinfo=tz))
+    keys = month_keys(today, history_months())
+    since = datetime.combine(datetime.fromisoformat(keys[0] + '-01').date(), time(), tzinfo=tz)
     parents = dict(Lots.objects.values_list('id', 'parent_id'))
-    verifs = list(Verifs.objects.select_related('lot').filter(datetime__gte=start).order_by('datetime', 'id'))
-    sessions = fun_stats._sessions(verifs, parents)
+    verifs = list(Verifs.objects.select_related('lot').filter(datetime__gte=since).order_by('datetime', 'id'))
+    history = fun_stats._sessions(verifs, parents)
+    sessions = [session for session in history if session['at'] >= start]
     rows = _lot_rows(today)
-    spending, stock = _spending_section(today)
+    spending, stock, waste_months = _spending_section(today, keys)
     sections = [
-        _lots_section(rows, sessions, keys, today),
-        _restock_section(rows, start, keys),
-        _consumption_section(start, keys, today, stock),
+        _lots_section(rows, sessions, history, keys, today),
+        _restock_section(rows, start, since, keys),
+        _consumption_section(start, since, keys, today, stock, waste_months),
         spending,
-        _reports_section(start, keys),
-        _lists_section(start, keys),
+        _reports_section(start, since, keys),
+        _lists_section(start, since, keys),
         _labels_section(today),
-        _software_section(start, sessions, keys),
+        _software_section(start, since, sessions, keys),
         _fun_section(),
     ]
     rank = {'bad': 0, 'warn': 1}

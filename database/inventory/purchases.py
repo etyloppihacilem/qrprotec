@@ -34,7 +34,7 @@ import math
 import statistics
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any
 
@@ -61,6 +61,8 @@ DELAY_SAMPLES = 10  # dernieres commandes recues d'un fournisseur pour son delai
 SUGGEST_WINDOW_DAYS = 30  # commandes recommandees a passer dans les 30 jours (comme les taches du TECH)
 GROUP_HORIZON_DAYS = 90  # commandes plus lointaines du meme fournisseur ajoutees pour grouper la livraison
 STATS_MONTHS = 12
+# mouvements d'un perime jete : absent perime a une verif, ou sorti a la verif et remplace par un frais
+THROWN_KINDS = (MovementKind.DISCARDED, MovementKind.REPLACED)
 BEST_PRICE_DAYS = 365  # meilleur prix : parmi les achats de l'annee ecoulee
 MAX_LINES = 200
 MAX_QUANTITY = 100000
@@ -708,8 +710,10 @@ def _months(today: date, count: int) -> list[str]:
     return list(reversed(keys))
 
 
-def stats(today: date | None = None) -> dict[str, Any]:
-    """Statistiques des achats (poste, onglet Statistiques des Commandes)."""
+def stats(today: date | None = None, history: list[str] | None = None) -> dict[str, Any]:
+    """Statistiques des achats (poste, onglet Statistiques des Commandes). history : mois (« AAAA-MM ») des
+    depenses par mois a la place des STATS_MONTHS derniers (tableau de bord, comparaison des annees) ; ajoute alors
+    `waste_months`, le cout des perimes jetes par mois sur ces memes mois."""
     today = today or timezone.localdate()
     year_ago = today - timedelta(days=365)
     orders = load_orders()
@@ -720,7 +724,7 @@ def stats(today: date | None = None) -> dict[str, Any]:
     per_month = {row['type']: row['per_month'] for row in data['types']}
 
     # depenses par mois (date de commande) et totaux de l'annee ecoulee
-    month_keys = _months(today, STATS_MONTHS)
+    month_keys = history or _months(today, STATS_MONTHS)
     months = {key: {'month': key, 'items': Decimal(0), 'shipping': Decimal(0), 'orders': 0} for key in month_keys}
     for order in live:
         month = months.get(_month_key(order.row.ordered))
@@ -797,7 +801,9 @@ def stats(today: date | None = None) -> dict[str, Any]:
     stock = _stock_value(prices, today, year_ago)
     upcoming = suggestions(today, data, orders)
     measured_all = [days for rows in measured.values() for days in rows]
+    extra = {'waste_months': waste_by_month(prices, history)} if history else {}
     return {
+        **extra,
         'today': today.isoformat(),
         'months': [{'month': row['month'], 'items': _money(row['items']), 'shipping': _money(row['shipping']),
                     'orders': row['orders']} for row in months.values()],
@@ -833,6 +839,29 @@ def stats(today: date | None = None) -> dict[str, Any]:
     }
 
 
+def waste_by_month(prices: dict[str, TypePrices], keys: list[str]) -> list[dict[str, Any]]:
+    """Cout des perimes jetes (absents perimes a une verif, ou sortis et remplaces par un frais), par mois de keys
+    (« AAAA-MM ») : [{month, cost, count, unpriced}]. Prix d'achat de l'item s'il vient d'une commande, sinon le
+    dernier prix connu de son type ; unpriced : jetes sans prix connu (pas comptes dans cost)."""
+    last = {code: known.last[1] for code, known in prices.items()}
+    months = {key: {'cost': Decimal(0), 'count': 0, 'unpriced': 0} for key in keys}
+    first = datetime.combine(date.fromisoformat(keys[0] + '-01'), time(), tzinfo=timezone.get_current_timezone())
+    moves = (ItemMovement.objects.filter(kind__in=THROWN_KINDS, cancelled__isnull=True, at__gte=first)
+             .values_list('at', 'item_type_id', 'item__order_line__unit_price'))
+    for at, code, own in moves:
+        month = months.get(_month_key(timezone.localtime(at).date()))
+        if month is None:
+            continue
+        price = own if own is not None else last.get(code)
+        if price is None:
+            month['unpriced'] += 1
+            continue
+        month['cost'] += price
+        month['count'] += 1
+    return [{'month': key, 'cost': _money(row['cost']), 'count': row['count'], 'unpriced': row['unpriced']}
+            for key, row in months.items()]
+
+
 def _stock_value(prices: dict[str, TypePrices], today: date, year_ago: date) -> dict[str, Any]:
     """Valeur du materiel present (prix d'achat de l'item s'il vient d'une commande, sinon dernier prix de son
     type), du materiel utilise et jete perime sur l'annee ecoulee."""
@@ -855,14 +884,14 @@ def _stock_value(prices: dict[str, TypePrices], today: date, year_ago: date) -> 
             value_lots += price
     used = discarded = Decimal(0)
     used_count = discarded_count = 0
-    moves = (ItemMovement.objects.filter(kind__in=(MovementKind.USED, MovementKind.DISCARDED), cancelled__isnull=True,
+    moves = (ItemMovement.objects.filter(kind__in=(MovementKind.USED,) + THROWN_KINDS, cancelled__isnull=True,
                                          at__date__gt=year_ago)
              .values_list('kind', 'item_type_id', 'item__order_line__unit_price'))
     for kind, code, own in moves:
         price = own if own is not None else last.get(code)
         if price is None:
             continue
-        if kind == MovementKind.DISCARDED:
+        if kind in THROWN_KINDS:
             discarded += price
             discarded_count += 1
         else:
