@@ -118,18 +118,31 @@ $('#home-user').addEventListener('click', async () => {
   else openReader();
 });
 
-// La fleche du haut ramene toujours a l'accueil, jamais a la page precedente (Hippolyte, 2026-11-10) : l'historique
-// repasserait par chaque liste ouverte (meme supprimee). Pour revenir en arriere, « ← Toutes les listes » et autres.
-// Exception : dans la Gestion de la TECH (pages, ecrans comme la tache en grand, cartes des secouristes, tableau de
-// bord), la fleche fait le retour du navigateur (Hippolyte, 2026-12-06 : comme le bouton retour d'Android)
-$('#home-back').addEventListener('click', () => {
-  // retour du navigateur (comme le bouton retour d'Android), la grille si l'on est arrive sans historique de l'appli
-  if ((state.homePage === 'stock' && state.homeView) || ['cards', 'dashboard'].includes(state.homePage)) {
-    appBack(() => techUp(''));
-    return;
+// La fleche du haut fait le retour du navigateur, comme le bouton retour d'Android (Hippolyte, 2026-12-06 ; avant :
+// toujours l'accueil, a cause des listes de materiel supprimees depuis). Arrive sans historique de l'appli (lien
+// direct, page rechargee) : la page parente remplace l'entree courante, on ne sort pas de l'appli.
+// Gestion de la TECH (pages, ecrans, cartes des secouristes, tableau de bord) : parent = sa grille ; debug des codes
+// et stats de l'annee (caches dans État des stocks et Prévisions) : leur page ; un départ : la liste des départs ;
+// le reste : l'accueil.
+function homeUp() {
+  const page = state.homePage;
+  if ((page === 'stock' && state.homeView) || ['cards', 'dashboard'].includes(page)) { techUp(''); return; }
+  let url = './';
+  if (page === 'debug' || page === 'stats') {
+    state.homeView = page === 'debug' ? 'stock' : 'forecast';
+    showHome('stock', false);
+    url = './#' + techHash();
+  } else if (page === 'depart' && (depart.id || depart.form)) {
+    depart.form = null;
+    openDepartIndex(false);
+    url = './#depart';
+  } else {
+    depart.id = ''; depart.data = null; depart.form = null;
+    showHome('menu', false);
   }
-  depart.id = ''; depart.data = null; depart.form = null; showHome('menu');
-});
+  history.replaceState(null, '', new URL(url, document.baseURI).href);
+}
+$('#home-back').addEventListener('click', () => appBack(homeUp));
 $('#go-home').addEventListener('click', (event) => { event.stopPropagation(); showHome('menu'); });
 document.querySelectorAll('.tile').forEach((tile) => tile.addEventListener('click', () => {
   const page = tile.dataset.go;
@@ -146,6 +159,11 @@ document.querySelectorAll('.tile').forEach((tile) => tile.addEventListener('clic
 }));
 // bouton retour du telephone : l'adresse dit quoi afficher (fiche d'un lot ou d'un item, lecteur, page de l'accueil)
 window.addEventListener('popstate', () => {
+  const entry = history.state || {};
+  // ecran deja ferme par un de ses boutons (liste de courses du reassort) : son entree est sautee
+  if (entry.skip) { history.back(); return; }
+  // liste de courses du reassort ouverte : le retour la ferme (comme « ← Continuer la vérif »)
+  if (restockListOpen() && !entry.restock) closeRestock();
   const route = location.pathname.replace(/\/+$/, '').split('/').pop();
   const { params } = labelParams(route, location.search);  // ids sans le code de l'antenne
   if (route === 'verif' && params.get('lot')) { openFiche('lot', params.get('lot'), { push: false }); return; }

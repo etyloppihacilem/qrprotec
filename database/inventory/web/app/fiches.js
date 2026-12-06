@@ -48,7 +48,7 @@ async function openFiche(kind, id, { key = '', seal = '', push = true, label = f
   }
   const token = fiche.token + 1;
   Object.assign(fiche, { kind, id, key, seal, label, lot: null, item: null, pack: null, busy: false, error: '', keyCheck: '', keyError: '', token, folds: new Set(), subFolds: new Map(), contentOpen: null, offline: false });
-  if (push) history.pushState({ inApp: true }, '', ficheUrl(kind, id, seal));
+  if (push) pushApp(ficheUrl(kind, id, seal));
   $('#fiche').hidden = false;
   document.body.classList.add('fiche-open');
   document.body.classList.remove('home-mode', 'login-reader');
@@ -131,7 +131,7 @@ async function launchVerif(id, key, label = false, resume = false) {
   startCamera(); // pendant le clic : le navigateur peut exiger un geste de l'utilisateur
   vcache.refresh(55000); // tout pour la vérif, charge en arriere-plan (vérif possible hors connexion)
   closeFiche();
-  if (!resume) history.pushState({ inApp: true }, '', 'verif');
+  if (!resume) pushApp('verif');
   // etiquette privee d'un autre lot du meme lot global pendant une vérif : elle rejoint la vérif en cours (vérif en
   // cascade : on entre dans ce lot)
   if (!resume && state.lot && state.lotId !== id && (key || inCascade())
@@ -188,7 +188,7 @@ function addFicheItem() {
     const packScan = { kind: 'pack', code: fiche.key ? `pack?id=${fiche.id}&o=${fiche.key}` : `pack?id=${fiche.id}`, id: fiche.id, key: fiche.key };
     startCamera();
     closeFiche();
-    history.pushState({ inApp: true }, '', 'verif');
+    pushApp('verif');
     switchTab('todo');
     scanPack(packScan);
     return;
@@ -197,7 +197,7 @@ function addFicheItem() {
   if (scan.kind !== 'item') return;
   startCamera();
   closeFiche();
-  history.pushState({ inApp: true }, '', 'verif');
+  pushApp('verif');
   switchTab('todo');
   scanItem(scan);
 }
@@ -205,11 +205,13 @@ function addFicheItem() {
 $('#opening-close').addEventListener('click', closeOpening);
 $('#fiche-launch').addEventListener('click', launchFromFiche);
 $('#fiche-add').addEventListener('click', addFicheItem);
-$('#fiche-back').addEventListener('click', () => {
-  if (history.state && history.state.inApp) history.back();
-  else if (state.lot) { closeFiche(); enterScanner(true); switchTab('todo'); }
-  else { closeFiche(); showHome('menu'); }
-});
+// « ← Retour » = retour du navigateur (comme le bouton retour d'Android) ; fiche ouverte directement (etiquette lue
+// avec l'appareil photo, page rechargee) : le lecteur de la vérif en cours ou l'accueil remplace la fiche
+$('#fiche-back').addEventListener('click', () => appBack(() => {
+  closeFiche();
+  if (state.lot) { history.replaceState(null, '', 'verif'); enterScanner(true, false); switchTab('todo'); }
+  else { history.replaceState(null, '', new URL('./', document.baseURI).href); showHome('menu', false); }
+}));
 $('#fiche-home').addEventListener('click', () => {
   closeFiche();
   showHome('menu');

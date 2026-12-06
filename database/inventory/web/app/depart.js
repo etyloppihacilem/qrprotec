@@ -40,7 +40,7 @@ function openDepart(id, push = true) {
   depart.data = null;
   depart.form = null;
   depart.message = null;
-  if (onDepartPage()) { if (push) history.pushState(null, '', departUrl(id)); departShown(); } else showHome('depart', push);
+  if (onDepartPage()) { if (push) pushApp(departUrl(id)); departShown(); } else showHome('depart', push);
 }
 
 function openDepartIndex(push = true) {
@@ -48,7 +48,7 @@ function openDepartIndex(push = true) {
   depart.id = '';
   depart.data = null;
   depart.form = null;
-  if (push) history.pushState(null, '', new URL('./#depart', document.baseURI).href);
+  if (push) pushApp(new URL('./#depart', document.baseURI).href);
   departShown();
 }
 
@@ -262,6 +262,7 @@ function pickType(type, wanted = 0) {
 function newDepartForm(planned = false) {
   depart.form = { id: '', planned, urgent: false, name: '', note: '', date: '', members: [], plans: [] };
   if (planned && !depart.options) loadDepartOptions();
+  pushDepartForm();
   renderDepartPage(true);
 }
 
@@ -271,7 +272,16 @@ function editDepartForm() {
     date: data.date || '', members: data.members.map((m) => ({ ...m })), before: data.members.map((m) => m.matricule),
     plans: data.plans.map((p) => ({ kind: p.kind, id: p.kind === 'lot' ? p.lot_type : p.type, name: p.name, quantity: p.quantity })) };
   if (!depart.options) loadDepartOptions();
+  pushDepartForm();
   renderDepartPage(true);
+}
+
+// formulaire = un ecran : entree d'historique (meme adresse), « ← Retour » et le bouton retour d'Android le ferment
+function pushDepartForm() {
+  pushApp(location.href, { departForm: true });
+}
+function closeDepartForm() {
+  appBack(() => { depart.form = null; renderDepartPage(true); });
 }
 
 async function saveDepartForm() {
@@ -301,7 +311,11 @@ async function saveDepartForm() {
     depart.busy = false;
     toast(form.id ? 'Départ modifié.' : form.planned ? `Départ prévu ${fmtListDate(result.date).replace('📅 ', '')}.` : 'Départ créé : scannez ce que vous prenez.');
     depart.data = result;
-    openDepart(result.id);
+    // l'entree du formulaire disparait : modification, retour au départ (rechargé) ; creation, le départ la remplace
+    if (history.state && history.state.departForm) {
+      if (form.id) history.back();
+      else { history.replaceState({ inApp: true }, '', departUrl(result.id)); openDepart(result.id, false); }
+    } else openDepart(result.id);
     if (!form.id && !form.planned) startDepartScan();
   } catch (e) {
     depart.busy = false;
@@ -338,7 +352,7 @@ function departForm() {
   const redraw = () => renderDepartPage(true);
   const field = (label, input) => el('label', { class: 'field' }, label, input);
   const parts = [
-    el('button', { type: 'button', class: 'text-link', onclick: () => { depart.form = null; redraw(); } }, '← Retour'),
+    el('button', { type: 'button', class: 'text-link', onclick: closeDepartForm }, '← Retour'),
     el('h3', {}, form.id ? 'Modifier le départ' : form.planned ? 'Prévoir un départ' : 'Créer un départ'),
     field('Nom (facultatif)', el('input', { type: 'text', value: form.name, maxlength: '80', placeholder: 'ex : Poste du marathon',
       oninput: (event) => { form.name = event.target.value; } })),
@@ -721,7 +735,10 @@ function departDetail() {
   const data = depart.data;
   if (!data) return [el('p', { class: 'hint' }, depart.error || 'Chargement du départ…')];
   const parts = [
-    el('button', { type: 'button', class: 'text-link', onclick: () => openDepartIndex() }, '← Tous les départs'),
+    el('button', { type: 'button', class: 'text-link', onclick: () => appBack(() => {
+      openDepartIndex(false);
+      history.replaceState(null, '', new URL('./#depart', document.baseURI).href);
+    }) }, '← Tous les départs'),
     el('h3', { class: 'depart-title' }, data.urgent ? '🚨 ' : '', data.name, el('span', { class: 'tag ' + (DEPART_TAGS[data.stage] || 'blue') }, data.stage_label)),
   ];
   if (data.stage !== 'planned') parts.push(departStepper(data));
