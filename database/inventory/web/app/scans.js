@@ -24,7 +24,7 @@ async function handleCode(raw) {
   if (/^\s*qrprotec:poste\//i.test(raw)) return;
   const scan = parseCode(raw);
   // grande fenetre de connexion : seulement la carte (ou le lien de deblocage du PIN)
-  if (gateOpen() && scan.kind !== 'user' && scan.kind !== 'pinreset') {
+  if (gateOpen() && scan.kind !== 'user' && scan.kind !== 'pinreset' && scan.kind !== 'poste') {
     feedback.bad();
     toast("Scannez d'abord votre carte de secouriste (le QR code de votre carte).", true);
     return;
@@ -66,7 +66,7 @@ async function handleCode(raw) {
     return;
   }
   // petit lecteur de l'accueil : un badge connecte et l'on reste sur l'accueil, tout autre code ouvre le scanner
-  if (readerOpen() && scan.kind !== 'user' && scan.kind !== 'sealopen') enterScanner(false);
+  if (readerOpen() && scan.kind !== 'user' && scan.kind !== 'sealopen' && scan.kind !== 'poste') enterScanner(false);
   switch (scan.kind) {
     case 'item': return scanItem(scan);
     case 'lot': return scanLot(scan);
@@ -78,6 +78,11 @@ async function handleCode(raw) {
     case 'sealopen': return openSeal(scan);
     case 'count': return scanCount(scan);
     case 'pinreset': return startPinReset(scan.id, scan.key);
+    case 'poste':
+      // QR code de l'application d'un poste (connexion par passkey) : validee aussitot si la passkey de l'appli a ete
+      // verifiee il y a moins de 12 h, sinon la passkey est demandee (Hippolyte, 2026-12-06)
+      if (readerOpen()) closeReader();
+      return openPosteBrowserLogin(scan.id, { direct: true });
     case 'foreign': return showForeign(scan.prefix);
     case 'remote':
       // QR code affiche par le poste : ce telephone devient sa douchette

@@ -264,12 +264,19 @@ def poste_browser_info(request: Request) -> Response:
 @handle_errors
 def poste_browser_approve(request: Request) -> Response:
     """Navigateur : {"request", "credential"} (navigator.credentials.get() avec les options de auth/passkey/options/)
-    -> {"prenom"}. La passkey est verifiee maintenant, comme pour une connexion au web ; une seule validation."""
+    -> {"prenom"}. La passkey est verifiee maintenant, comme pour une connexion au web ; une seule validation.
+
+    Ou {"request", "user"} (identifiants de la session du web) : QR code du poste scanne dans l'appli, dont la passkey a
+    ete verifiee il y a moins de 12 h (Hippolyte, 2026-12-06) : pas de nouvelle confirmation. Sinon 403
+    `passkey_required` : le web demande alors la passkey."""
     key = poste_browser_key(request.data.get('request'))
     data = poste_browser_request(request.data.get('request'))
     if data['matricule']:
         raise ApiError("Cette demande de connexion a déjà été validée", status.HTTP_409_CONFLICT)
-    user = passkey_user(request, request.data.get('credential'))
+    if request.data.get('credential') is None:
+        user = poste_browser_session_user(request.data.get('user'))
+    else:
+        user = passkey_user(request, request.data.get('credential'))
     if not cache.add(key + '.approved', user.matricule, POSTE_BROWSER_MAX_AGE + 60):
         raise ApiError("Cette demande de connexion a déjà été validée", status.HTTP_409_CONFLICT)
     left = poste_browser_left(data)
@@ -278,6 +285,14 @@ def poste_browser_approve(request: Request) -> Response:
                        status.HTTP_404_NOT_FOUND)
     cache.set(key, {**data, 'matricule': user.matricule}, left + 60)
     return Response({'prenom': user.prenom})
+
+
+def poste_browser_session_user(credentials: Any) -> Secouristes:
+    """Secouriste d'une session du web dont la passkey a ete verifiee il y a moins de 12 h (passkey_verified)."""
+    user = credentials_user(credentials) if isinstance(credentials, dict) and credentials.get('session') else None
+    if user is None or user.guest or not user.access_valid() or not passkey_verified(user, credentials.get('session')):
+        raise ApiError("Confirmez avec votre passkey", status.HTTP_403_FORBIDDEN, passkey_required=True)
+    return user
 
 
 @api_view(['POST'])
