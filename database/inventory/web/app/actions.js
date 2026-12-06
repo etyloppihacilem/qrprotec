@@ -154,7 +154,7 @@ async function validate(partial = false, auto = false, forced = false) {
     }
     const expected = lots.reduce((sum, lot) => sum + expectedGroups(lot, plan).remaining, 0);
     const what = isMulti() ? 'les lots seront incomplets' : 'le lot sera incomplet';
-    // il ne manque que des items hors definition du lot (pas de reassort) : question d'avant
+    // rien a prendre au stock (cases, comptes) : question d'avant. Les items en plus (hors definition) n'y comptent pas
     return !expected || forced || confirmDialog('Valider quand même ?',
       `${nb(expected, 'objet attendu', 'objets attendus')} ${pl(expected, 'manque', 'manquent')} : ${what}.`, 'Valider incomplet', 'warning');
   };

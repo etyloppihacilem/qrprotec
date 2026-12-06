@@ -128,7 +128,8 @@ function expectedGroups(lot, plan) {
   });
   groups.push(...addedGroups(row, plan, groups));
   const others = Object.values(known).flat();
-  remaining += others.filter((item) => !itemOptional(item)).length; // sous-lot facultatif : son materiel ne retient rien
+  // items du lot hors definition (en plus) : listes a part, jamais attendus (ni « manquent » a la validation, ni
+  // « encore N a scanner ») ; non scannes, ils passent non vus comme les autres
   return { groups, others, remaining, complete: row ? row.complete : false };
 }
 
