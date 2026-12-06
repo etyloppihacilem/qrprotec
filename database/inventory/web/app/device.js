@@ -14,7 +14,7 @@
 // carte, ou jeton de 12 h).
 
 const DEVICE_REFRESH_MS = 10 * 60 * 1000;  // jeton court (15 min cote serveur) redemande toutes les 10 min
-const DEVICE_LOGIN_PATHS = ['auth/', 'auth/name/', 'auth/temp/', 'auth/passkey/'];
+const DEVICE_LOGIN_PATHS = ['auth/', 'auth/name/', 'auth/temp/', 'auth/passkey/', 'auth/handoff/'];
 
 const deviceSupported = () => !!(window.isSecureContext && window.crypto && crypto.subtle && window.indexedDB);
 

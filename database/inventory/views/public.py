@@ -456,6 +456,56 @@ def auth_temp(request: Request) -> Response:
     return Response(login_response(request, user, temporary=True, method='temp_qr'))
 
 
+@api_view(['POST'])
+@handle_errors
+def my_handoff(request: Request) -> Response:
+    """Lien qui passe la connexion a un autre navigateur du meme telephone (Hippolyte, 2026-12-06) : le bouton « Ouvrir
+    dans Chrome / Safari » de l'installation de l'appli. {"user"} -> {"token"} valable 5 min, une seule fois, lie a la
+    session web liee a l'appareil d'ou il part (jamais un web partage). Le front ajoute badge?m=...&h=TOKEN a l'adresse
+    qu'il ouvre dans l'autre navigateur."""
+    user = badge_user(request)
+    credentials = request.data.get('user') or {}
+    session = web_session(user, credentials.get('session') if isinstance(credentials, dict) else None)
+    if session is None or session.shared:
+        raise ApiError("Connexion impossible à passer à un autre navigateur depuis cet appareil",
+                       status.HTTP_403_FORBIDDEN)
+    return Response({'matricule': user.matricule, 'token': handoff_token(user, session),
+                     'expires_in': HANDOFF_MAX_AGE})
+
+
+@api_view(['POST'])
+@handle_errors
+def auth_handoff(request: Request) -> Response:
+    """Connexion passee depuis un autre navigateur du meme telephone : {"matricule", "token", "device_key"}. Nouvelle
+    session liee a la cle de ce navigateur, par le meme moyen que celle d'origine, sans finir plus tard qu'elle ni
+    rallonger la verification du PIN ou de la passkey. Un lien ne sert qu'une fois."""
+    check_login_address(request)
+    checked = handoff_data(request.data.get('matricule'), str(request.data.get('token') or ''))
+    if checked is not None and not cache.add(f'qrprotec.handoff.{checked[2]}', 1, HANDOFF_MAX_AGE + 60):
+        checked = None
+    if checked is None or not request.data.get('device_key') or is_front(request):
+        reserve_login_attempt(login_address_key(request))
+        raise ApiError("Lien de connexion expiré ou déjà utilisé : connectez-vous dans ce navigateur",
+                       status.HTTP_403_FORBIDDEN)
+    user, origin, _ = checked
+    journal.record(OperationKind.USER, f'{SOURCE_VERIFIED}:{user.matricule}',
+                   f'connexion de {user} ({user.matricule}) passée à un autre navigateur du même appareil',
+                   matricule=user.matricule)
+    data = login_response(request, user, method=origin.method)
+    created = data.get('device_session') or {}
+    session = WebSession.objects.filter(pk=created.get('id'), user=user).first()
+    if session is None:
+        return Response(data)
+    if origin.expires is not None and (session.expires is None or origin.expires < session.expires):
+        session.expires = origin.expires
+    if origin.verified_until is None or (session.verified_until is not None
+                                         and origin.verified_until < session.verified_until):
+        session.verified_until = origin.verified_until
+    session.save(update_fields=['expires', 'verified_until'])
+    data.update(web_sessions.state(session))
+    return Response(data)
+
+
 def otp_login(request: Request, key_id: str, code: str) -> Response:
     """QR code du telephone (cle OTP d'une connexion passkey) scanne a un poste ou sur un web partage. Un code ne sert
     qu'une fois, et apres une connexion, plus aucun code de la meme periode ou d'avant."""

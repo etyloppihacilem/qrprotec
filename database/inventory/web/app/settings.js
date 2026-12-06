@@ -104,12 +104,65 @@ const INSTALL_STEPS = {
   },
 };
 
-function installGuide(kind) {
+// Autre navigateur que celui qui sait installer (Hippolyte, 2026-12-06) : Firefox, Samsung Internet, Edge... sur
+// Android, Chrome, Firefox, Edge ou un navigateur integre (Facebook, Instagram...) sur iPhone. Un bouton rouvre la page
+// dans Chrome (lien intent:// d'Android) ou dans Safari (lien x-safari-https://, iOS 17 et plus).
+function otherBrowser(kind) {
+  const ua = navigator.userAgent;
+  if (kind === 'android') return !/Chrome\//.test(ua) || /SamsungBrowser|EdgA|OPR\/|YaBrowser|Firefox|; wv\)/.test(ua);
+  if (kind === 'ios') return /CriOS|FxiOS|EdgiOS|OPiOS|GSA\/|FBAN|FBAV|Instagram|Line\//.test(ua);
+  return false;
+}
+
+const OPEN_IN = { android: 'Chrome', ios: 'Safari' };
+
+function openInBrowserUrl(kind, url) {
+  const target = new URL(url, document.baseURI);
+  const rest = `${target.host}${target.pathname}${target.search}${target.hash}`;
+  if (kind === 'ios') return `x-safari-https://${rest}`;
+  return `intent://${rest}#Intent;scheme=https;package=com.android.chrome;end`;
+}
+
+// Connecte (Hippolyte, 2026-12-06 : « il faudrait que cet user soit aussi connecte sur l'autre navigateur ») : lien a
+// usage unique de 5 min (POST me/handoff/, badge?m=...&h=...) qui ouvre la meme session dans l'autre navigateur, sans
+// carte ni code. Sinon (pas connecte, web partage, refus) : la page en cours, il faudra se connecter la-bas.
+async function openInBrowser(kind) {
+  let url = window.location.href;
+  if (state.user && !state.user.guest && !sharedWeb()) {
+    try {
+      const data = await api('me/handoff/', { user: badge() });
+      url = `badge?m=${encodeURIComponent(data.matricule)}&h=${encodeURIComponent(data.token)}`;
+    } catch (e) { /* la page seule : connexion a refaire dans l'autre navigateur */ }
+  }
+  window.location.href = openInBrowserUrl(kind, url);
+}
+
+// bouton « Ouvrir dans Chrome / Safari », ou null si ce navigateur est deja le bon (ou sur ordinateur)
+function openInBrowserButton(kind, primary = false) {
+  if (!OPEN_IN[kind] || !otherBrowser(kind)) return null;
+  return el('button', { type: 'button', class: `open-in-browser${primary ? ' primary' : ''}`,
+    onclick: () => openInBrowser(kind) }, `Ouvrir dans ${OPEN_IN[kind]}`);
+}
+
+// current : l'appareil de l'utilisateur. La 1re etape (« Ouvrez cette page dans Chrome / Safari ») devient le bouton
+// si le navigateur n'est pas le bon, et disparait s'il l'est deja.
+function installGuide(kind, current = false) {
   const guide = INSTALL_STEPS[kind];
-  return [
-    el('ol', { class: 'install-steps' }, guide.steps.map((step) => el('li', {}, step))),
-    el('p', { class: 'hint' }, guide.note),
-  ];
+  let steps = guide.steps;
+  const parts = [];
+  if (current && OPEN_IN[kind]) {
+    steps = steps.slice(1);
+    const button = openInBrowserButton(kind, true);
+    if (button) {
+      parts.push(el('p', {}, `Ce navigateur ne sait pas installer l'appli : ouvrez cette page dans ${OPEN_IN[kind]}`
+        + (state.user && !sharedWeb() ? ' (vous y serez déjà connecté).' : '.')),
+        el('div', { class: 'push-buttons' }, button),
+        el('p', { class: 'hint' }, `Puis, dans ${OPEN_IN[kind]} :`));
+    }
+  }
+  parts.push(el('ol', { class: 'install-steps' }, steps.map((step) => el('li', {}, step))),
+    el('p', { class: 'hint' }, guide.note));
+  return parts;
 }
 
 // tuto replie derriere le bouton « Installer l'application » ; replie a chaque ouverture des reglages
@@ -149,7 +202,7 @@ function renderInstallSettings() {
     if (!window.isSecureContext) {
       parts.push(el('p', { class: 'error' }, 'L\'installation exige une connexion HTTPS (adresse en https://).'));
     }
-    parts.push(el('p', { class: 'install-device' }, INSTALL_STEPS[kind].title), ...installGuide(kind));
+    parts.push(el('p', { class: 'install-device' }, INSTALL_STEPS[kind].title), ...installGuide(kind, true));
   }
   // les autres appareils, replies : pour aider quelqu'un d'autre ou installer sur un autre poste
   const others = Object.keys(INSTALL_STEPS).filter((other) => installed || other !== kind);

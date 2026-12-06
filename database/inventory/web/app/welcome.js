@@ -205,14 +205,23 @@ function welcomeInstallStep() {
       el('button', { type: 'button', class: 'secondary', onclick: () => nextWelcomeStep() }, 'Plus tard')));
     return parts;
   }
-  parts.push(el('ol', { class: 'install-steps welcome-install-steps' },
-    INSTALL_STEPS[kind].steps.map((step) => el('li', {}, step))));
+  // autre navigateur (Firefox, Samsung Internet, Chrome sur iPhone...) : d'abord rouvrir la page dans Chrome / Safari
+  const openIn = openInBrowserButton(kind, true);
+  if (openIn) {
+    parts.push(el('p', { class: 'hint' }, `Ce navigateur ne sait pas installer l'appli : ouvrez QRprotec dans `
+      + `${OPEN_IN[kind]} (vous y serez déjà connecté), puis suivez les étapes.`),
+    el('div', { class: 'welcome-buttons' }, openIn));
+  }
+  const steps = OPEN_IN[kind] ? INSTALL_STEPS[kind].steps.slice(1) : INSTALL_STEPS[kind].steps;
+  if (openIn) parts.push(el('p', { class: 'hint' }, `Puis, dans ${OPEN_IN[kind]} :`));
+  parts.push(el('ol', { class: 'install-steps welcome-install-steps' }, steps.map((step) => el('li', {}, step))));
   if (kind === 'ios') {
     parts.push(el('p', { class: 'hint' }, 'L\'appli installée a sa propre session : connectez-vous une fois dedans.'));
   }
   parts.push(el('p', { class: 'hint' }, 'Vous retrouverez ces explications dans ⚙ Réglages > Installer l\'appli.'),
     el('div', { class: 'welcome-buttons' },
-      el('button', { type: 'button', class: 'primary', onclick: () => nextWelcomeStep() }, 'Terminer')));
+      el('button', { type: 'button', class: openIn ? 'secondary' : 'primary', onclick: () => nextWelcomeStep() },
+        openIn ? 'Plus tard' : 'Terminer')));
   return parts;
 }
 
