@@ -6,7 +6,36 @@
 // scores de fonctionnement de chaque activité, alertes (ce qui mérite l'attention d'abord), puis une section par
 // sujet avec ses chiffres, ses phrases, ses graphes par mois et ses tableaux. Prénoms seulement (API publique).
 
-const dash = { data: null, loading: false, error: '', open: {} };
+const dash = { data: null, loading: false, error: '', open: {}, pick: {} };
+// Échelle de temps des graphes (le serveur envoie 5 ans de mois) : 12 derniers mois, par année, ou années comparées
+// mois par mois (les péremptions se comptent en années). Graphes en option (coût des périmés). Gardés sur ce téléphone.
+const DASH_SCALES = [
+  { key: 'months', label: '12 mois', hint: 'Graphes : les 12 derniers mois.' },
+  { key: 'years', label: 'Par année', hint: 'Graphes : total de chaque année civile, depuis les premières données.' },
+  { key: 'compare', label: 'Comparer', hint: 'Graphes : chaque année de janvier à décembre, l\'année en cours en couleur, '
+    + 'les précédentes en gris.' }];
+const DASH_SCALE_KEY = 'qrprotec-dash-scale';
+const DASH_OPTIONS_KEY = 'qrprotec-dash-options';
+const DASH_OPTIONS = [{ key: 'expired_cost', label: 'Coût des périmés jetés (€ par mois)' }];
+const DASH_YEAR_GREYS = ['#4b5563', '#8a94a6', '#b3bac6', '#d0d5dd'];  // années passées, de la plus récente
+const DASH_MONTHS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+try {
+  const scale = localStorage.getItem(DASH_SCALE_KEY);
+  dash.scale = DASH_SCALES.some((row) => row.key === scale) ? scale : 'months';
+  dash.options = JSON.parse(localStorage.getItem(DASH_OPTIONS_KEY) || '{}') || {};
+} catch (e) { dash.scale = 'months'; dash.options = {}; }
+
+function dashSetScale(scale) {
+  dash.scale = scale;
+  try { localStorage.setItem(DASH_SCALE_KEY, scale); } catch (e) { /* stockage bloque */ }
+  renderDashboard();
+}
+
+function dashSetOption(key, on) {
+  dash.options = { ...dash.options, [key]: on };
+  try { localStorage.setItem(DASH_OPTIONS_KEY, JSON.stringify(dash.options)); } catch (e) { /* stockage bloque */ }
+  renderDashboard();
+}
 const DASH_LINKS = { lots: 'État des lots', reports: 'Signalements', depart: 'Départs', forecast: 'Prévisions',
   stats: 'Stats de l\'année', purchases: 'Au poste : Réception > Commandes fournisseurs',
   consumables: 'Au poste : Étiquettes > Consommables' };
@@ -69,12 +98,58 @@ function dashTiles(tiles) {
       tile.detail ? el('small', {}, tile.detail) : null)));
 }
 
-// Barres par mois (empilées ou côte à côte), détail du mois au survol ou à l'appui
+// Graphe vu à l'échelle choisie, à partir des mois envoyés par le serveur (chart.months « AAAA-MM ») :
+// { kind: 'bars' | 'lines', labels (sous les barres), names (détail), series, stacked }. Par année et années comparées :
+// à partir de la première année qui a des données (le logiciel n'a pas 5 ans d'historique partout).
+function dashScaled(chart, scale) {
+  const months = chart.months || [];
+  const n = months.length;
+  if (scale === 'months' || !n) {
+    const from = Math.max(0, chart.labels.length - 12);
+    const labels = chart.labels.slice(from);
+    return { kind: 'bars', labels: labels.map((label) => label.split(' ')[0]), names: labels, stacked: chart.stacked,
+      series: chart.series.map((s) => ({ ...s, values: s.values.slice(from) })) };
+  }
+  const first = months.findIndex((_, i) => chart.series.some((s) => (s.values[i] || 0) > 0));
+  const year = (i) => Number(months[i].slice(0, 4));
+  const current = year(n - 1);
+  const years = [];
+  for (let y = year(first < 0 ? n - 1 : first); y <= current; y++) years.push(y);
+  if (scale === 'years') {
+    const sum = (s, y) => months.reduce((total, month, i) => total + (year(i) === y ? s.values[i] || 0 : 0), 0);
+    const last = Number(months[n - 1].slice(5, 7));
+    const begin = first < 0 ? 1 : Number(months[first].slice(5, 7));
+    const name = (y) => {
+      const from = y === years[0] && begin > 1 ? `depuis ${DASH_MONTHS[begin - 1]}` : '';
+      const to = y === current && last < 12 ? `jusqu'à ${DASH_MONTHS[last - 1]}` : '';
+      return from || to ? `${y} (${[from, to].filter(Boolean).join(', ')})` : String(y);
+    };
+    return { kind: 'bars', labels: years.map(String), stacked: chart.stacked, names: years.map(name),
+      series: chart.series.map((s) => ({ ...s, values: years.map((y) => sum(s, y)) })) };
+  }
+  // années comparées : une ligne par année (la série choisie), janvier à décembre, l'année en cours de sa couleur
+  const picked = chart.series[Math.min(dash.pick[chart.title] || 0, chart.series.length - 1)];
+  const shown = years.slice(-1 - DASH_YEAR_GREYS.length);
+  return { kind: 'lines', labels: DASH_MONTHS.map((m) => m.replace('.', '')), names: DASH_MONTHS, stacked: false,
+    series: shown.slice().reverse().map((y, k) => ({
+      name: String(y), color: k === 0 ? picked.color : DASH_YEAR_GREYS[k - 1],
+      values: DASH_MONTHS.map((_, m) => {
+        const i = months.indexOf(`${y}-${String(m + 1).padStart(2, '0')}`);
+        return i < 0 || i < first ? null : picked.values[i] || 0;  // avant les premières données : pas de point
+      }),
+    })).reverse() };
+}
+
+// Barres (empilées ou côte à côte) ou lignes (années comparées), détail au survol ou à l'appui
 function dashChart(chart) {
-  const n = chart.labels.length;
-  if (!n || !chart.series.some((s) => s.values.some((v) => v > 0))) return null;
-  const sums = chart.labels.map((_, i) => chart.series.reduce((sum, s) => sum + (s.values[i] || 0), 0));
-  const top = Math.max(1, ...(chart.stacked ? sums : chart.series.flatMap((s) => s.values)));
+  const view = dashScaled(chart, dash.scale);
+  const n = view.labels.length;
+  const empty = !n || !view.series.some((s) => s.values.some((v) => v > 0));
+  const note = chart.note ? el('p', { class: 'hint' }, chart.note) : null;
+  if (empty) return note ? el('div', { class: 'chart-box' }, el('h5', {}, chart.title), note) : null;
+  const values = view.series.flatMap((s) => s.values.filter((v) => v != null));
+  const sums = view.labels.map((_, i) => view.series.reduce((sum, s) => sum + (s.values[i] || 0), 0));
+  const top = Math.max(1, ...(view.stacked ? sums : values));
   const W = 320, H = 130, left = 30, bottom = 16, plot = H - bottom - 6, step = (W - left) / n;
   const y = (v) => 6 + plot - (v / top) * plot;
   const unit = chart.unit ? ' ' + chart.unit : '';
@@ -84,37 +159,71 @@ function dashChart(chart) {
     svg.append(svgNode('line', { x1: left, x2: W, y1: y(v), y2: y(v), class: 'grid' }));
     svg.append(svgNode('text', { x: left - 4, y: y(v) + 3, 'text-anchor': 'end' }, Math.round(v)));
   }
+  if (view.kind === 'lines') {
+    view.series.forEach((s, k) => {
+      const points = s.values.map((v, i) => (v == null ? null : `${left + (i + 0.5) * step},${y(v)}`)).filter(Boolean);
+      const last = k === view.series.length - 1;
+      svg.append(svgNode('polyline', { points: points.join(' '), class: 'dash-line', stroke: s.color,
+        'stroke-width': last ? 2.5 : 1.5 }));
+      s.values.forEach((v, i) => {
+        if (v != null) svg.append(svgNode('circle', { cx: left + (i + 0.5) * step, cy: y(v), r: last ? 2.4 : 1.6, fill: s.color }));
+      });
+    });
+  }
   const detail = el('p', { class: 'hint chart-detail' }, '');
-  chart.labels.forEach((label, i) => {
+  view.labels.forEach((label, i) => {
     const x = left + i * step + step * 0.15, w = step * 0.7;
     let base = 0;
-    chart.series.forEach((s, k) => {
-      const v = s.values[i] || 0;
-      if (!v) return;
-      if (chart.stacked) {
-        svg.append(svgNode('rect', { x, y: y(base + v), width: w, height: y(base) - y(base + v), fill: s.color }));
-        base += v;
-      } else {
-        const bw = w / chart.series.length;
-        svg.append(svgNode('rect', { x: x + k * bw, y: y(v), width: bw, height: y(0) - y(v), fill: s.color }));
-      }
-    });
+    if (view.kind === 'bars') {
+      view.series.forEach((s, k) => {
+        const v = s.values[i] || 0;
+        if (!v) return;
+        if (view.stacked) {
+          svg.append(svgNode('rect', { x, y: y(base + v), width: w, height: y(base) - y(base + v), fill: s.color }));
+          base += v;
+        } else {
+          const bw = w / view.series.length;
+          svg.append(svgNode('rect', { x: x + k * bw, y: y(v), width: bw, height: y(0) - y(v), fill: s.color }));
+        }
+      });
+    }
     if (n <= 12 || i % 2 === 0) {
-      svg.append(svgNode('text', { x: x + w / 2, y: H - 4, 'text-anchor': 'middle' }, label.split(' ')[0]));
+      svg.append(svgNode('text', { x: x + w / 2, y: H - 4, 'text-anchor': 'middle' }, label));
     }
     const hit = svgNode('rect', { x: left + i * step, y: 0, width: step, height: H - bottom, class: 'hit' });
     const show = () => {
       svg.querySelectorAll('.hit.active').forEach((node) => node.classList.remove('active'));
       hit.classList.add('active');
-      detail.textContent = `${label} : ` + chart.series.map((s) => `${s.name} ${round(s.values[i] || 0)}${unit}`).join(', ');
+      detail.textContent = `${view.names[i]} : ` + view.series.filter((s) => s.values[i] != null)
+        .map((s) => `${s.name} ${round(s.values[i] || 0)}${unit}`).join(', ');
     };
     hit.addEventListener('mouseenter', show);
     hit.addEventListener('click', show);
     svg.append(hit);
   });
-  const legend = el('div', { class: 'dash-legend' }, ...chart.series.map((s) =>
+  const legend = el('div', { class: 'dash-legend' }, ...view.series.map((s) =>
     el('span', {}, el('i', { style: `background:${s.color}` }), s.name)));
-  return el('div', { class: 'chart-box' }, el('h5', {}, chart.title), svg, legend, detail);
+  // années comparées d'un graphe à plusieurs séries : la série comparée se choisit sous le titre
+  const pick = view.kind === 'lines' && chart.series.length > 1 ? el('div', { class: 'dash-pick' },
+    ...chart.series.map((s, k) => el('button', { type: 'button',
+      class: k === Math.min(dash.pick[chart.title] || 0, chart.series.length - 1) ? 'active' : '',
+      onclick: () => { dash.pick[chart.title] = k; renderDashboard(); } }, s.name))) : null;
+  const title = dash.scale === 'years' ? chart.title.replace('par mois', 'par année') : chart.title;
+  return el('div', { class: 'chart-box' }, el('h5', {}, title), pick, svg, legend, detail, note);
+}
+
+// Échelle de temps de tous les graphes et graphes en option, en tête du tableau de bord
+function dashChartControls() {
+  return el('section', { class: 'dash-controls' },
+    el('div', { class: 'segmented', role: 'group', 'aria-label': 'Échelle des graphes' },
+      ...DASH_SCALES.map((row) => el('button', { type: 'button', class: row.key === dash.scale ? 'active' : '',
+        'aria-pressed': String(row.key === dash.scale), onclick: () => dashSetScale(row.key) }, row.label))),
+    el('p', { class: 'hint' }, (DASH_SCALES.find((row) => row.key === dash.scale) || DASH_SCALES[0]).hint),
+    ...DASH_OPTIONS.map((row) => {
+      const input = el('input', { type: 'checkbox', onchange: (e) => dashSetOption(row.key, e.target.checked) });
+      input.checked = !!dash.options[row.key];
+      return el('label', { class: 'check' }, input, row.label);
+    }));
 }
 
 // Tableau : une ligne d'un lot ouvre sa fiche ; une ligne avec une explication (help, ex : genres d'opérations)
@@ -144,7 +253,11 @@ function dashSection(part) {
   if (part.lines.length) {
     body.push(el('ul', { class: 'dash-lines' }, ...part.lines.map((row) => el('li', { class: row.level || '' }, row.emoji ? `${row.emoji} ${row.text}` : row.text))));
   }
-  for (const chart of part.charts) { const node = dashChart(chart); if (node) body.push(node); }
+  for (const chart of part.charts) {
+    if (chart.optional && !dash.options[chart.key]) continue;  // graphe en option, case en tête du tableau de bord
+    const node = dashChart(chart);
+    if (node) body.push(node);
+  }
   body.push(...part.tables.map(dashTable));
   const link = DASH_LINKS[part.link];
   if (link) {
@@ -178,14 +291,15 @@ function renderDashboard() {
     view.replaceChildren(...parts);
     return;
   }
-  parts.push(el('p', { class: 'hint' }, `Sur les 12 derniers mois (depuis le ${fmtDate(data.start)}). Scores sur 100 : `
-    + 'vert à partir de 75, orange de 50 à 75, rouge en dessous.'));
+  parts.push(el('p', { class: 'hint' }, `Chiffres sur les 12 derniers mois (depuis le ${fmtDate(data.start)}), graphes `
+    + 'à l\'échelle choisie ci-dessous. Scores sur 100 : vert à partir de 75, orange de 50 à 75, rouge en dessous.'));
   const scores = dashScores(data);
   if (scores) parts.push(scores);
   if (data.alerts.length) {
     parts.push(el('section', { class: 'dash-alerts' }, el('h4', {}, 'À surveiller'),
       el('ul', { class: 'dash-lines' }, ...data.alerts.map((row) => el('li', { class: row.level }, `${row.emoji} ${row.text}`)))));
   }
+  parts.push(dashChartControls());
   parts.push(...data.sections.map(dashSection));
   view.replaceChildren(...parts);
 }
