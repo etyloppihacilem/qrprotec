@@ -226,6 +226,24 @@ function posteQrUrl(otp, code) {
   return `${location.origin}/badge?${params}`;
 }
 
+// Cle OTP perimee (passkey confirmee il y a plus de 12 h) : seule la demande de passkey du navigateur s'affiche, puis
+// le QR code (Hippolyte, 2026-12-06 : plus de fenetre de l'application puis de « Confirmez votre identite » avant).
+const otpNow = (otp) => Date.now() + (otp.server_time && otp.received_at ? otp.server_time - otp.received_at : 0);
+const posteOtpExpired = (otp) => !!(otp && otp.expires && otpNow(otp) >= otp.expires);
+let posteQrConfirming = false;
+
+async function openPosteQr() {
+  const otp = state.user && state.user.poste_otp;
+  if (posteQrConfirming) return;
+  if (posteOtpExpired(otp) && state.user.device && passkeySupported()) {
+    posteQrConfirming = true;
+    const result = await confirmPasskeyDirectly().finally(() => { posteQrConfirming = false; });
+    if (result.ended) return;
+    if (!result.ok) { if (result.error) toast(result.error, true); return; } // annule : on reste sur l'accueil
+  }
+  showPosteQr();
+}
+
 function showPosteQr() {
   const dialog = $('#poste-qr');
   const body = $('#poste-qr-body');
@@ -236,21 +254,26 @@ function showPosteQr() {
     body.replaceChildren(el('h2', {}, 'Carte temporaire'), el('p', { class: 'pin-error' }, 'QR code indisponible sur ce navigateur.'));
     return;
   }
-  // ecart d'horloge du telephone, mesure a la connexion : le serveur compte en temps serveur
-  const skew = otp.server_time && otp.received_at ? otp.server_time - otp.received_at : 0;
   const left = el('p', { class: 'hint' });
   let shown = -1;
   const tick = async () => {
-    const now = Date.now() + skew;
-    if (otp.expires && now >= otp.expires) {
+    const now = otpNow(otp); // ecart d'horloge du telephone, mesure a la connexion : le serveur compte en temps serveur
+    if (posteOtpExpired(otp)) {
       clearInterval(posteQrTimer);
-      // connexion liee a l'appareil : la passkey redonnee (12 h de plus) suffit, sans se reconnecter
-      const again = state.user && state.user.device
-        ? el('button', { type: 'button', class: 'primary', onclick: async () => { if (await askDeviceVerification()) showPosteQr(); } },
-          'Confirmer avec ma passkey') : '';
+      // connexion liee a l'appareil : la passkey redonnee (12 h de plus) suffit, sans se reconnecter. Directement la
+      // demande du navigateur, pas la fenetre « Confirmez votre identite » par-dessus celle-ci.
+      const error = el('p', { class: 'pin-error' });
+      const again = state.user && state.user.device && passkeySupported()
+        ? el('button', { type: 'button', class: 'primary', onclick: async () => {
+          error.textContent = '';
+          const result = await confirmPasskeyDirectly();
+          if (result.ok) showPosteQr();
+          else if (result.ended) dialog.close();
+          else error.textContent = result.error;
+        } }, 'Confirmer avec ma passkey') : '';
       body.replaceChildren(el('h2', {}, 'Carte temporaire'),
         el('p', {}, again ? 'Passkey confirmée il y a plus de 12 h : confirmez-la pour une nouvelle carte temporaire.'
-          : 'Session passkey expirée : reconnectez-vous avec votre passkey pour une nouvelle carte temporaire.'), again);
+          : 'Session passkey expirée : reconnectez-vous avec votre passkey pour une nouvelle carte temporaire.'), error, again);
       return;
     }
     const step = Math.floor(now / 1000 / otp.step);
@@ -268,7 +291,7 @@ function showPosteQr() {
 }
 $('#poste-qr-close').addEventListener('click', () => $('#poste-qr').close());
 $('#poste-qr').addEventListener('close', () => clearInterval(posteQrTimer));
-$('#home-poste-qr').addEventListener('click', showPosteQr);
+$('#home-poste-qr').addEventListener('click', openPosteQr);
 
 $('#login-gate-passkey').addEventListener('click', () => passkeyLogin());
 $('#name-login-passkey').addEventListener('click', () => passkeyLogin());

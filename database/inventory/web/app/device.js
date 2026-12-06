@@ -192,6 +192,33 @@ function askDeviceVerification(message) {
   return verifyAsking;
 }
 
+// Passkey redonnee pour la connexion de cet appareil (auth/verify/) : reponse du serveur, a passer a applyDeviceState.
+async function passkeyVerification() {
+  const { publicKey } = await api('auth/passkey/options/', {});
+  publicKey.challenge = b64urlToBuffer(publicKey.challenge);
+  const credential = await navigator.credentials.get({ publicKey });
+  return api('auth/verify/', { user: credentials(), credential: assertionJson(credential) });
+}
+
+// Meme chose sans fenetre « Confirmez votre identite », quand le geste de la personne demande deja sa passkey (carte
+// temporaire perimee) : seule la demande du navigateur s'affiche. Renvoie { ok } ; sinon { error } (vide si la personne a
+// annule) ou { ended } (connexion de l'appareil finie, deja deconnectee).
+async function confirmPasskeyDirectly() {
+  const user = state.user;
+  try {
+    const data = await passkeyVerification();
+    if (state.user !== user) return { ended: true };
+    applyDeviceState(user, data);
+    save();
+    return { ok: true };
+  } catch (e) {
+    if (e && e.data && e.data.session_ended) { endDeviceSession(user, e.message); return { ended: true }; }
+    const error = e && e.status !== undefined ? e.message : passkeyBrowserError(e);
+    if (error) feedback.bad();
+    return { error: error || '' };
+  }
+}
+
 function openVerifyDialog(message) {
   const user = state.user;
   return new Promise((resolve) => {
@@ -217,10 +244,7 @@ function openVerifyDialog(message) {
     const passkeyButton = el('button', { type: 'button', class: usePasskey ? 'primary' : 'secondary', onclick: async () => {
       error.textContent = '';
       try {
-        const { publicKey } = await api('auth/passkey/options/', {});
-        publicKey.challenge = b64urlToBuffer(publicKey.challenge);
-        const credential = await navigator.credentials.get({ publicKey });
-        verified(await api('auth/verify/', { user: credentials(), credential: assertionJson(credential) }));
+        verified(await passkeyVerification());
       } catch (e) {
         if (e && e.data && e.data.session_ended) { close(false); endDeviceSession(user, e.message); return; }
         const text = e && e.status !== undefined ? e.message : passkeyBrowserError(e);
