@@ -1103,6 +1103,7 @@ PIN_RE = re.compile(r'^\d{4,64}$')
 # sans troncature) ; 64 chiffres au plus seulement pour ne pas hacher n'importe quoi.
 PIN_MIN_LENGTH = 6
 PIN_MAX_LENGTH = 64
+GUEST_COMMENT_LENGTH = 120        # commentaire d'une carte d'invite
 NEW_PIN_RE = re.compile(r'^\d{%d,%d}$' % (PIN_MIN_LENGTH, PIN_MAX_LENGTH))
 NEW_PIN_ERROR = f'Le PIN doit comporter au moins {PIN_MIN_LENGTH} chiffres'
 PIN_MAX_FAILURES = 5              # essais faux consecutifs avant blocage
@@ -1239,6 +1240,9 @@ class Secouristes(models.Model):
     guest_antenna = models.CharField(max_length=64, blank=True, default='')  # antenne d'origine de l'invite
     guest_activate_before = models.DateTimeField(blank=True, null=True)
     guest_created_by = models.ForeignKey('self', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    # note des admins sur la carte (« rangée dans le VPS au cas où »), modifiable a tout moment, jamais montree a
+    # l'invite
+    guest_comment = models.CharField(max_length=GUEST_COMMENT_LENGTH, blank=True, default='')
 
     @property
     def guest_expires(self) -> datetime | None:

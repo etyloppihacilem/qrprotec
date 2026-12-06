@@ -694,6 +694,44 @@ class GuestCardTests(ApiTestCase):
         self.assertEqual(self.auth(matricule, key)[0], 403)
 
 
+class GuestCardCommentTests(ApiTestCase):
+    """Commentaire des admins sur une carte d'invite (« rangée dans le VPS au cas où ») : a la creation, puis modifie a
+    tout moment, au poste comme depuis l'outil de debug du web."""
+
+    def admin(self) -> dict[str, str]:
+        return {'matricule': 'P001', 'key': self.operator.new_key, 'session': self.operator_session}
+
+    def test_comment_at_creation_and_edit(self) -> None:
+        code, body = self.call('POST', '/api/users/guests/', {'count': 2, 'comment': '  Rangée dans\nle VPS  '})
+        self.assertEqual(code, 201)
+        self.assertEqual([row['comment'] for row in body['cards']], ['Rangée dans le VPS'] * 2)
+        matricule = body['cards'][0]['matricule']
+        self.assertIn('« Rangée dans le VPS »', Operation.objects.get(details__matricule=matricule).summary)
+        code, row = self.call('PATCH', f'/api/users/{matricule}/', {'comment': 'Sac du VPS 2'})
+        self.assertEqual(code, 200)
+        self.assertEqual(row['comment'], 'Sac du VPS 2')
+        code, row = self.call('PATCH', f'/api/users/{matricule}/', {'comment': 'x' * 300})
+        self.assertEqual(len(row['comment']), 120)
+        code, row = self.call('PATCH', f'/api/users/{matricule}/', {'comment': ''})
+        self.assertEqual(row['comment'], '')
+        code, body = self.call('POST', '/api/users/guests/', {'count': 1})
+        self.assertEqual(body['cards'][0]['comment'], '')
+
+    def test_web_debug_comment(self) -> None:
+        code, body = self.call('POST', '/api/debug/guest-cards/',
+                               {'user': self.admin(), 'action': 'create', 'comment': 'Pour Lyon 3'}, local=False)
+        self.assertEqual(code, 200)
+        self.assertEqual(body['card']['comment'], 'Pour Lyon 3')
+        matricule = body['card']['matricule']
+        code, body = self.call('POST', '/api/debug/guest-cards/',
+                               {'user': self.admin(), 'action': 'comment', 'matricule': matricule,
+                                'comment': 'Rangée dans le VPS'}, local=False)
+        self.assertEqual(code, 200)
+        self.assertEqual(next(row for row in body['cards'] if row['matricule'] == matricule)['comment'],
+                         'Rangée dans le VPS')
+        self.assertEqual(Secouristes.objects.get(matricule=matricule).guest_comment, 'Rangée dans le VPS')
+
+
 class GuestCardReuseTests(ApiTestCase):
     """Numero d'une carte jamais activee repris, invite qui revient (reactivation), cartes jamais dans « À venir »,
     antenne dans le rapport d'etat."""

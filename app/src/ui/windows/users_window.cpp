@@ -199,6 +199,8 @@ class UsersWindow final : public AppWindow {
     std::string guest_edit_;    // carte dont on change la duree, ou qu'on reactive
     int  guest_edit_hours_ = 48;
     bool guest_new_card_   = true; // reactivation : carte a son nom a imprimer
+    std::string guest_comment_;      // commentaire des prochaines cartes (« rangées dans le VPS au cas où »)
+    std::string guest_edit_comment_; // commentaire de la carte guest_edit_ en cours de modification
 
     // Reprise du numero d'une carte jamais activee, ou nouvelle periode pour un invite qui revient : la carte a
     // imprimer (nouvelle cle) s'affiche en apercu
@@ -261,11 +263,16 @@ class UsersWindow final : public AppWindow {
       guest_hours_ = std::clamp(guest_hours_, 1, 720);
       help_marker("Durée de validité après la première connexion. Par défaut, celle de Réglages > Règles du serveur "
                   "(48h) ; elle se change aussi carte par carte ci-dessous.");
+      ImGui::SetNextItemWidth(360.0f);
+      input_limited("Commentaire", guest_comment_, 120, "facultatif, ex. rangées dans le VPS au cas où");
+      help_marker("Note pour les admins, la même pour toutes les cartes créées ici : où elles sont rangées, pour qui... "
+                  "L'invité ne la voit pas. Elle se change aussi carte par carte ci-dessous.");
       ImGui::BeginDisabled(guests_creating_);
       if (primary_button("Créer et voir les cartes")) {
         Json body;
         body["count"]       = guest_count_;
         body["guest_hours"] = guest_hours_;
+        body["comment"]     = guest_comment_;
         guests_creating_    = true;
         app.api.post("/api/users/guests/", body, [this, &app](const ApiResult &result) {
           guests_creating_ = false;
@@ -279,6 +286,7 @@ class UsersWindow final : public AppWindow {
           app.notify(labels.size() > 1 ? std::to_string(labels.size()) + " cartes d'invités créées."
                                        : "Carte d'invité créée.");
           app.preview_labels(TemplateCategory::GuestCard, labels, "Cartes d'invités");
+          guest_comment_.clear();
           load_guests(app);
         });
       }
@@ -299,7 +307,7 @@ class UsersWindow final : public AppWindow {
       if (!ImGui::BeginTable("guests", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_ScrollY))
         return;
       ImGui::TableSetupScrollFreeze(0, 1);
-      ImGui::TableSetupColumn("Carte", ImGuiTableColumnFlags_WidthFixed, 90.0f);
+      ImGui::TableSetupColumn("Carte", ImGuiTableColumnFlags_WidthStretch, 1.2f);
       ImGui::TableSetupColumn("Invité", ImGuiTableColumnFlags_WidthStretch, 1.2f);
       ImGui::TableSetupColumn("État", ImGuiTableColumnFlags_WidthStretch, 1.4f);
       ImGui::TableSetupColumn("Créée par", ImGuiTableColumnFlags_WidthStretch, 1.2f);
@@ -316,6 +324,11 @@ class UsersWindow final : public AppWindow {
           row_color(colors::grey, 0.35f);
         ImGui::TableNextColumn();
         ImGui::TextUnformatted(matricule.c_str());
+        if (const std::string comment = card["comment"].str(); !comment.empty()) {
+          ImGui::PushTextWrapPos(0.0f);
+          ImGui::TextDisabled("%s", comment.c_str());
+          ImGui::PopTextWrapPos();
+        }
         ImGui::TableNextColumn();
         if (card["name"].str().empty())
           ImGui::TextDisabled("(nom à la 1re connexion)");
@@ -386,6 +399,29 @@ class UsersWindow final : public AppWindow {
             guest_edit_hours_ = static_cast< int >(card["hours"].integer(48));
             ImGui::OpenPopup("guest_hours");
           }
+        }
+        if (small_button(card["comment"].str().empty() ? "Commentaire…" : "Modifier le commentaire…")) {
+          guest_edit_         = matricule;
+          guest_edit_comment_ = card["comment"].str();
+          ImGui::OpenPopup("guest_comment");
+        }
+        if (ImGui::BeginPopup("guest_comment")) {
+          ImGui::TextUnformatted("Commentaire de la carte (vide : effacé)");
+          ImGui::SetNextItemWidth(360.0f);
+          if (ImGui::IsWindowAppearing())
+            ImGui::SetKeyboardFocusHere();
+          input_limited("##guest_comment", guest_edit_comment_, 120, "ex. rangée dans le VPS au cas où");
+          if (primary_button("Enregistrer")) {
+            Json body;
+            body["comment"] = guest_edit_comment_;
+            patch_guest(app, guest_edit_, body,
+                        guest_edit_comment_.empty() ? "Commentaire effacé." : "Commentaire enregistré.");
+            ImGui::CloseCurrentPopup();
+          }
+          ImGui::SameLine();
+          if (button("Annuler"))
+            ImGui::CloseCurrentPopup();
+          ImGui::EndPopup();
         }
         if (ImGui::BeginPopup("guest_hours")) {
           ImGui::SetNextItemWidth(120.0f);

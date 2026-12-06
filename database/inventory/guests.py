@@ -19,7 +19,7 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
-from .models import PinMode, Role, Secouristes, ServerSettings
+from .models import GUEST_COMMENT_LENGTH, PinMode, Role, Secouristes, ServerSettings
 
 if TYPE_CHECKING:
     from datetime import date
@@ -59,13 +59,20 @@ def new_guest_matricule() -> str:
     raise RuntimeError("Impossible de tirer un numéro de carte libre")
 
 
-def create_guest_card(created_by: Secouristes, hours: int | None = None, activate_within_hours: int | None = None
-                     ) -> Secouristes:
+def clean_comment(value: Any) -> str:
+    """Commentaire d'une carte d'invite (note des admins : « rangée dans le VPS au cas où ») : une ligne, 120
+    caracteres au plus, vide pour l'effacer."""
+    return _clean(None if value is None else str(value), GUEST_COMMENT_LENGTH)
+
+
+def create_guest_card(created_by: Secouristes, hours: int | None = None, activate_within_hours: int | None = None,
+                      comment: str = '') -> Secouristes:
     """Nouvelle carte d'invite (non enregistree dans le journal : a l'appelant). Sa cle en clair est dans
     `new_key` (renew_key) le temps de la reponse, pour l'imprimer ou l'afficher."""
     card = Secouristes(matricule=new_guest_matricule(), nom='', prenom='', role=Role.NORMAL, fonction='Invité',
                        guest=True, pin_mode=PinMode.DISABLED, pin_at_login=False,
-                       guest_hours=hours or ServerSettings.get().guest_hours, guest_created_by=created_by)
+                       guest_hours=hours or ServerSettings.get().guest_hours, guest_created_by=created_by,
+                       guest_comment=clean_comment(comment))
     card.renew_key()  # imprimee a l'avance : utilisable jusqu'a l'expiration normale d'un badge (un an)
     if activate_within_hours:
         card.guest_activate_before = timezone.now() + timedelta(hours=activate_within_hours)
@@ -140,6 +147,7 @@ def card_row(card: Secouristes, public: bool = False) -> dict[str, Any]:
     return {
         'matricule': card.matricule,
         'antenna': card.guest_antenna,
+        'comment': card.guest_comment,
         'prenom': card.prenom,
         'nom': '' if public else card.nom,
         'name': (short_name(card.matricule) if public else f'{card.prenom} {card.nom}') if named else '',

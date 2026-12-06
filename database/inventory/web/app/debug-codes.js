@@ -525,9 +525,11 @@ function guestCardLine(card) {
   // carte jamais activee : son numero se reprend (nouveau QR code) ; invite deja venu : nouvelle periode
   if (!card.activated && card.state !== 'unused') actions.push(button('Reprendre le numéro', 'secondary', () => showGuestCard('reuse', card)));
   if (card.activated && card.state !== 'active') actions.push(button('Réactiver…', 'secondary', () => reactivateGuestCard(card)));
+  actions.push(button(card.comment ? 'Commentaire…' : 'Ajouter un commentaire', 'secondary', () => commentGuestCard(card)));
   if (['active', 'unused'].includes(card.state)) actions.push(button('Désactiver', 'danger', () => guestCardAction('disable', card)));
   return el('div', { class: `guest-card ${GUEST_STATE_CLASS[card.state] || ''}` },
     el('div', {}, el('b', {}, name), ' ', el('span', { class: 'hint' }, `· carte ${card.matricule}`),
+      card.comment ? el('div', { class: 'guest-comment' }, `💬 ${card.comment}`) : '',
       card.antenna ? el('div', { class: 'hint' }, `Antenne ${card.antenna}`) : '',
       el('div', { class: 'hint' }, card.state_label + (when ? `, ${when}` : '')),
       el('div', { class: 'hint' }, `Créée ${fmtDateTime(card.created, { on: true })}${card.created_by ? ' par ' + card.created_by : ''}`)),
@@ -557,7 +559,32 @@ function debugGuestParts() {
   return parts;
 }
 
-const createGuestCard = () => showGuestCard('create');
+// Commentaire des admins sur une carte (« rangée dans le VPS au cas où »), jamais montre a l'invite
+const GUEST_COMMENT_TEXT = 'Pour vous y retrouver, par exemple « rangée dans le VPS au cas où ». '
+  + "L'invité ne le voit pas.";
+
+async function createGuestCard() {
+  const comment = await promptDialog({ title: "Nouvelle carte d'invité", ok: 'Créer la carte',
+    text: `Commentaire (facultatif). ${GUEST_COMMENT_TEXT}`, placeholder: 'Rangée dans le VPS', maxlength: 120 });
+  if (comment == null) return;
+  showGuestCard('create', null, null, comment.trim());
+}
+
+async function commentGuestCard(card) {
+  const comment = await promptDialog({ title: `Commentaire de ${card.name || `la carte ${card.matricule}`}`,
+    ok: 'Enregistrer', text: `${GUEST_COMMENT_TEXT} Videz le champ pour l'effacer.`, value: card.comment || '',
+    placeholder: 'Rangée dans le VPS', maxlength: 120 });
+  if (comment == null) return;
+  try {
+    const data = await api('debug/guest-cards/', { user: badge(), action: 'comment', matricule: card.matricule,
+      comment: comment.trim() });
+    debug.guests = data.cards;
+    toast(comment.trim() ? 'Commentaire enregistré.' : 'Commentaire effacé.');
+  } catch (e) {
+    toast(e.message, true);
+  }
+  debugCardsChanged();
+}
 
 // Invite qui revient : nouvelle periode (duree a choisir), nouvelle carte a l'ecran, son historique garde
 async function reactivateGuestCard(card) {
@@ -571,19 +598,21 @@ async function reactivateGuestCard(card) {
 }
 
 // Carte creee, numero repris ou carte reactivee : son QR code a scanner avec le telephone de l'invite
-async function showGuestCard(action, target = null, hours = null) {
+async function showGuestCard(action, target = null, hours = null, comment = '') {
   const dialog = $('#temp-login');
   const body = $('#temp-login-body');
   body.replaceChildren(el('h2', {}, "Carte d'invité"), el('p', { class: 'hint' }, 'Création de la carte…'));
   if (!dialog.open) dialog.showModal();
   try {
     const data = await api('debug/guest-cards/', { user: badge(), action,
-      ...(target ? { matricule: target.matricule } : {}), ...(hours ? { guest_hours: hours } : {}) });
+      ...(target ? { matricule: target.matricule } : {}), ...(hours ? { guest_hours: hours } : {}),
+      ...(comment ? { comment } : {}) });
     debug.guests = data.cards;
     const card = data.card;
     const back = card.state === 'active';
     body.replaceChildren(
       el('h2', {}, back ? `Carte de ${card.name}` : `Carte d'invité ${card.matricule}`),
+      card.comment ? el('p', { class: 'guest-comment' }, `💬 ${card.comment}`) : '',
       debugQr(card.url),
       el('p', {}, el('b', {}, "Scannez ce QR code avec le téléphone de l'invité"),
         ' (dans QRprotec, ou avec l\'appareil photo)', back ? '.' : ' : il donne son nom, son prénom et son antenne.'),
