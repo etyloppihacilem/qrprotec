@@ -62,6 +62,10 @@ struct AppSettings {
     int   expiring_soon_days    = 30;
     int   order_lead_days       = 15; // previsions : delai de livraison d'une commande
     int   forecast_history_months = 6; // previsions : mois d'historique pour mesurer la consommation
+    // Tableau de bord de la TECH : echelle des graphes (0 : 12 derniers mois, 1 : par annee, 2 : annees comparees mois
+    // par mois) et graphe en option du cout des perimes jetes
+    int   dashboard_scale        = 0;
+    bool  dashboard_expired_cost = false;
 
     // Impression
     PrintSettings                        print;
