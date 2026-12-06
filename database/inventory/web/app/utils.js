@@ -120,3 +120,16 @@ function stateBadge(kind, title = '') {
 function setLabel(button, name, text) {
   button.replaceChildren(...(name ? [icon(name)] : []), text);
 }
+
+// Historique du web (Hippolyte, 2026-12-06 : les fleches de retour = le retour du navigateur, comme le bouton retour
+// d'Android). Une entree poussee par l'appli porte { inApp: true } (avec d'autres champs au besoin) ; une fleche de
+// retour appelle appBack : history.back() si l'entree courante vient de l'appli (l'entree d'avant est donc a elle),
+// sinon fallback() (page ouverte directement par un lien ou rechargee : on reste dans l'appli au lieu d'en sortir).
+function pushApp(url, extra = {}) {
+  history.pushState({ inApp: true, ...extra }, '', url);
+}
+
+function appBack(fallback) {
+  if (history.state && history.state.inApp) history.back();
+  else fallback();
+}

@@ -1635,3 +1635,9 @@ button.task-card.lvl-bad { background: var(--red-bg); border-color: var(--red-li
 .task-chevron { flex: none; font-size: 1.4rem; color: var(--muted); }
 .task-dialog .order-check { margin: 12px 0 4px; }
 .task-actions { flex-wrap: wrap; }
+/* ecrans de la Gestion de la TECH a la place des popups (2026-12-06) */
+.tech-screen-title { margin: 4px 0 4px; font-size: 1.3rem; line-height: 1.25; text-wrap: balance; }
+.task-screen-sub { margin: 0 0 10px; color: var(--muted); }
+#home-stock .task-how { margin: 10px 0; padding: 10px 12px; border-radius: 6px; background: var(--navy-bg); line-height: 1.4; }
+#home-stock .task-actions { margin-top: 14px; }
+#home-stock .order-check { margin: 12px 0 4px; }
