@@ -693,10 +693,15 @@ function debugSearchEnter(input) {
 // Trois onglets : « Cartes » (connexion de depannage des secouristes, cartes d'invites), ouvert par defaut,
 // « Étiquettes » (codes des lots, items, paquets, a passer a la douchette) et « UX » (suivi de l'ergonomie du
 // web, ux-report.js) : la gestion des cartes ne se perd plus entre les lots.
+// Page « Cartes des secouristes » de la Gestion de la TECH (admins, Hippolyte 2026-12-05) : le meme outil reduit a
+// l'onglet Cartes, sans les codes des etiquettes, qui restent caches derriere les 5 appuis.
 function renderDebugPage() {
-  const view = $('#home-debug');
+  const cardsOnly = state.homePage === 'cards';
+  const view = $(cardsOnly ? '#home-cards' : '#home-debug');
+  $(cardsOnly ? '#home-debug' : '#home-cards').replaceChildren(); // un seul #debug-results
+  if (cardsOnly) debug.tab = 'cards';
   const live = debugLiveGuests().length;
-  const built = `${isAdmin()}|${debug.loading}|${debug.error}|${!!debug.data}|${debug.tab}|${live}`;
+  const built = `${cardsOnly}|${isAdmin()}|${debug.loading}|${debug.error}|${!!debug.data}|${debug.tab}|${live}`;
   if (debug.built === built && view.childElementCount) return;
   debug.built = built;
   if (!isAdmin()) {
@@ -708,7 +713,7 @@ function renderDebugPage() {
     class: debug.tab === name ? 'active' : '', onclick: () => { if (debug.tab !== name) debugTabSet(name); } }, ...label);
   const parts = [
     el('div', { class: 'debug-top' },
-      el('div', { class: 'segmented debug-tabs', role: 'tablist', 'aria-label': 'Outil de debug' },
+      cardsOnly ? el('span', {}) : el('div', { class: 'segmented debug-tabs', role: 'tablist', 'aria-label': 'Outil de debug' },
         tab('cards', icon('badge'), 'Cartes', live ? el('span', { class: 'debug-count' }, String(live)) : ''),
         tab('codes', icon('qr'), 'Étiquettes'),
         tab('ux', icon('wrench'), 'UX')),

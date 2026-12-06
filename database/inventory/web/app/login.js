@@ -120,7 +120,12 @@ $('#home-user').addEventListener('click', async () => {
 
 // La fleche du haut ramene toujours a l'accueil, jamais a la page precedente (Hippolyte, 2026-11-10) : l'historique
 // repasserait par chaque liste ouverte (meme supprimee). Pour revenir en arriere, « ← Toutes les listes » et autres.
-$('#home-back').addEventListener('click', () => { depart.id = ''; depart.data = null; depart.form = null; showHome('menu'); });
+// Exception : une page de la Gestion de la TECH (cartes des secouristes, tableau de bord compris) revient a sa grille
+// (mini-applis), la grille a l'accueil
+$('#home-back').addEventListener('click', () => {
+  if ((state.homePage === 'stock' && state.homeView) || ['cards', 'dashboard'].includes(state.homePage)) { openTech(''); return; }
+  depart.id = ''; depart.data = null; depart.form = null; showHome('menu');
+});
 $('#go-home').addEventListener('click', (event) => { event.stopPropagation(); showHome('menu'); });
 document.querySelectorAll('.tile').forEach((tile) => tile.addEventListener('click', () => {
   const page = tile.dataset.go;
@@ -130,6 +135,7 @@ document.querySelectorAll('.tile').forEach((tile) => tile.addEventListener('clic
   if (page === 'stock' && !state.user) { openReader('stock'); toast('Scannez votre carte de connexion pour voir les stocks.'); return; }
   if (page === 'reports' && !state.user) { openReader('reports'); toast('Scannez votre carte de connexion pour suivre les signalements.'); return; }
   if (page === 'depart') { depart.id = ''; depart.data = null; depart.form = null; }
+  if (page === 'stock') state.homeView = ''; // la grille de la Gestion de la TECH
   if (page === 'depart' && !state.user) { openReader('depart'); toast('Scannez votre carte de connexion pour voir les départs.'); return; }
   if (page === 'stock' && !canSeeStock()) { toast("La gestion de la TECH est réservée aux rôles gestion et admin.", true); return; }
   showHome(page);
@@ -289,7 +295,7 @@ function renderHomePage() {
   if (page === 'live') renderLive();
   if (page === 'reports') renderReports();
   if (page === 'depart') renderDepartPage();
-  if (page === 'debug') renderDebugPage();
+  if (page === 'debug' || page === 'cards') renderDebugPage();
   if (page === 'stats') renderFunStats();
   if (page === 'dashboard') renderDashboard();
 }

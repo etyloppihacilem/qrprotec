@@ -114,7 +114,7 @@ const state = {
   events: null,      // evenements a venir de la gestion (onglet « À venir », separe des taches)
   eventsDays: 90,    // horizon des evenements a venir (30, 90 ou 365 jours)
   eventsKind: '',    // filtre des evenements a venir par genre ('' : tout)
-  homeView: 'tasks', // page « Gestion de la TECH » : 'tasks' (à faire), 'events' (à venir), 'stock' (etat actuel) ou 'forecast'
+  homeView: '',      // page de la « Gestion de la TECH » : '' (grille des mini-applis) ou une cle de TECH_VIEWS (gestion.js)
   reports: null,     // signalements : {counts, reports, can_manage}
   reportsShow: 'open', // 'open' (en cours) ou 'all'
   reportsBusy: false,

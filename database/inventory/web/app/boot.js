@@ -100,7 +100,7 @@ async function boot() {
     if (page === 'depart') depart.id = new URLSearchParams(location.search).get('depart') || ''; // depart ouvert
     if (page === 'scan') enterScanner(false, false);
     else showHome((page === 'stock' && !canSeeStock()) || (page === 'reports' && !state.user)
-      || (page === 'debug' && !isAdmin()) || (['stats', 'dashboard'].includes(page) && !canSeeStock()) ? 'menu' : page, false);
+      || (['debug', 'cards'].includes(page) && !isAdmin()) || (['stats', 'dashboard'].includes(page) && !canSeeStock()) ? 'menu' : page, false);
   }
   if (state.expiredSession && !state.lot) toast('Vérif précédente oubliée : plus de 20 minutes sans activité.');
   render();

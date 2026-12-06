@@ -7,9 +7,10 @@
 
 const badge = credentials;
 const HOME_PAGES = { menu: '', lots: 'lots', live: 'suivi', stock: 'stock', reports: 'signalements',
-  depart: 'depart', debug: 'debug', stats: 'stats', dashboard: 'tableau-de-bord', settings: 'reglages', help: 'aide' };
+  depart: 'depart', debug: 'debug', cards: 'cartes', stats: 'stats', dashboard: 'tableau-de-bord', settings: 'reglages',
+  help: 'aide' };
 const HOME_TITLES = { menu: 'QRProtec', lots: 'État des lots', live: 'Suivi des vérifs', stock: 'Gestion de la TECH',
-  reports: 'Signalements', depart: 'Départ en poste', debug: 'Debug des codes',
+  reports: 'Signalements', depart: 'Départ en poste', debug: 'Debug des codes', cards: 'Cartes des secouristes',
   stats: 'Stats de l\'année', dashboard: 'Tableau de bord', settings: 'Réglages', help: 'Aide' };
 // reglages des notifications : seulement pour les utilisateurs qui peuvent en recevoir (gestion et admin)
 const hasNotifications = () => !!state.user && (state.user.notifications !== undefined ? !!state.user.notifications : canSeeStock());
@@ -25,6 +26,11 @@ const readerOpen = () => (inHome() || ficheOpen()) && document.body.classList.co
 function pageFromHash(hash) {
   const name = (hash || '').replace(/^#/, '');
   if (name === 'scan') return 'scan';
+  // Gestion de la TECH : #stock (la grille) ou #stock/<page> (gestion.js, TECH_VIEWS)
+  if (name === 'stock' || name.startsWith('stock/')) {
+    state.homeView = techViewFromSlug(name.slice(6));
+    return 'stock';
+  }
   return Object.keys(HOME_PAGES).find((page) => HOME_PAGES[page] === name) || 'menu';
 }
 
@@ -32,7 +38,7 @@ function pageFromHash(hash) {
 function showHome(page = 'menu', push = true) {
   if (push) {
     history.pushState(null, '', page === 'depart' && depart.id ? departUrl(depart.id)
-      : new URL(HOME_PAGES[page] ? './#' + HOME_PAGES[page] : './', document.baseURI).href);
+      : new URL(page === 'stock' ? './#' + techHash() : HOME_PAGES[page] ? './#' + HOME_PAGES[page] : './', document.baseURI).href);
   }
   if (ficheOpen()) closeFiche();
   state.verifEntry = false;
@@ -41,7 +47,7 @@ function showHome(page = 'menu', push = true) {
   if (!readerOpen()) { cameraWanted = false; syncCamera(); }
   document.body.classList.add('home-mode');
   refreshHome(page);
-  if (page === 'debug' && isAdmin() && !debug.data) loadDebug();
+  if ((page === 'debug' || page === 'cards') && isAdmin() && !debug.data) loadDebug();
   if (page === 'stats' && canSeeStock() && !fun.data) loadFunStats();
   if (page === 'dashboard' && canSeeStock()) loadDashboard();
   if (page === 'live') watchStart(); else watchStop();

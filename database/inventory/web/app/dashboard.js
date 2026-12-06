@@ -32,7 +32,7 @@ function dashGo(link) {
   else if (link === 'reports') showHome('reports');
   else if (link === 'depart') showHome('depart');
   else if (link === 'stats') showHome('stats');
-  else if (link === 'forecast') { state.homeView = 'forecast'; showHome('stock'); }
+  else if (link === 'forecast') openTech('forecast');
 }
 
 // Score de 0 à 100 dans un anneau de la couleur de son niveau (gris : pas encore assez de données)
