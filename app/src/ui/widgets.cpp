@@ -476,6 +476,8 @@ struct SearchState {
     bool        popup_hovered = false;
     bool        accept        = false; // Tab presse (callback de completion)
     int         move          = 0;     // fleches haut / bas (callback d'historique)
+    bool        keep          = false; // rien tape ni choisi aux fleches depuis l'entree dans le champ : Tab /
+                                       // Entree gardent la selection courante
 };
 std::unordered_map< ImGuiID, SearchState > search_states;
 
@@ -537,8 +539,10 @@ bool search_select(const char *id, const Json &list, const char *key_field, cons
   const bool   now_active = ImGui::IsItemActive();
   const ImVec2 min        = ImGui::GetItemRectMin();
   const ImVec2 max        = ImGui::GetItemRectMax();
-  if (ImGui::IsItemActivated())
+  if (ImGui::IsItemActivated()) {
     state.highlighted = 0;
+    state.keep        = true;
+  }
 
   // resultats : texte tape (ou tout si le champ montre encore la selection), tries par pertinence
   const std::string query = state.query == selected_label ? std::string() : state.query;
@@ -569,6 +573,26 @@ bool search_select(const char *id, const Json &list, const char *key_field, cons
     matches.resize(15);
   state.highlighted = matches.empty() ? 0 : std::clamp(state.highlighted, 0, static_cast< int >(matches.size()) - 1);
 
+  // en entrant dans un champ deja rempli (Tab), la selection courante reste choisie : Tab ou Entree sans rien taper
+  // la garde au lieu de prendre le premier resultat. Les fleches partent d'elle, taper repart du meilleur resultat.
+  int selected_index = -1;
+  if (query.empty())
+    for (std::size_t index = 0; index < matches.size(); ++index)
+      if (matches[index].key == selected) {
+        selected_index = static_cast< int >(index);
+        break;
+      }
+  if (now_active && state.keep && !query.empty()) {
+    state.keep        = false;
+    state.highlighted = 0;
+  }
+  // selection hors des resultats montres (au-dela des 15 premiers) : aucun resultat surligne, elle est gardee
+  const bool keep_current = state.keep && selected_index < 0 && !selected_label.empty();
+  if (now_active && state.keep)
+    state.highlighted = selected_index >= 0 ? selected_index : (keep_current ? -1 : state.highlighted);
+  if (state.move != 0)
+    state.keep = false;
+
   bool changed = false;
   const auto accept = [&](const Match &match) {
     changed     = match.key != selected;
@@ -582,8 +606,11 @@ bool search_select(const char *id, const Json &list, const char *key_field, cons
   }
   if (entered)
     consume_enter(); // Entree choisit le resultat, elle ne valide pas le dialogue
-  if ((entered || state.accept) && !matches.empty())
-    accept(matches[static_cast< std::size_t >(state.highlighted)]);
+  if ((entered || state.accept) && keep_current && state.keep) {
+    state.query = selected_label;
+    ImGui::ClearActiveID();
+  } else if ((entered || state.accept) && !matches.empty())
+    accept(matches[static_cast< std::size_t >(std::max(state.highlighted, 0))]);
   state.accept = false;
   state.move   = 0;
 
