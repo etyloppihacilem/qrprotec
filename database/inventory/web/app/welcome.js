@@ -1,4 +1,4 @@
-/* QRProtec - front web : ecran de premiere connexion (passkey d'abord, puis le code PIN obligatoire). */
+/* QRProtec - front web : ecran de premiere connexion (passkey, code PIN obligatoire, notifications, installer l'appli). */
 'use strict';
 
 // Premiere connexion au web (Hippolyte, 2026-11-21) : un ecran en grand, par etapes, au lieu de deux popups (code PIN
@@ -11,11 +11,20 @@
 //   s'il est obligatoire et pas encore choisi (POST me/pin/).
 // La passkey n'est proposee qu'une fois par compte (reglage web passkey_offered), jamais sur un web partage ni a une
 // carte d'invite, ni si le navigateur ne la gere pas : il ne reste alors que la fenetre du code, comme avant.
+// Derniere etape (Hippolyte, 2026-12-06) : installer l'appli sur l'ecran d'accueil (PWA), une fois par appareil
+// (localStorage), jamais dans l'appli deja installee, sur un web partage, sans HTTPS ni sur Firefox ordinateur. Seule
+// a l'ecran si la passkey n'est plus a proposer. Le meme bouton reste dans ⚙ Reglages > Installer l'appli.
 
 const welcome = { open: false };
 
 const welcomeOpen = () => welcome.open && $('#welcome').open;
 const passkeyCanOffer = () => passkeySupported() && !sharedWeb();
+
+const STORAGE_INSTALL_OFFERED = 'qrprotec.install-offered';
+function installOffered() {
+  try { return localStorage.getItem(STORAGE_INSTALL_OFFERED) === '1'; } catch (e) { return true; }
+}
+const installCanOffer = () => installPossible() && !sharedWeb() && !installOffered();
 
 // Carte scannee, code obligatoire a choisir : true si l'ecran s'ouvre (sinon la fenetre du code, askPin)
 function openWelcomeBeforeLogin(matricule, key, data) {
@@ -23,7 +32,7 @@ function openWelcomeBeforeLogin(matricule, key, data) {
   openWelcome({
     before: { matricule, key },
     prenom: data.prenom || '',
-    steps: ['passkey', 'pin', ...(pushSupported() ? ['notify'] : [])],
+    steps: ['passkey', 'pin', ...(pushSupported() ? ['notify'] : []), ...(installCanOffer() ? ['install'] : [])],
     pinAtLoginDefault: data.pin_at_login_default !== false || !!data.pin_at_login_locked,
     pinAtLoginLocked: !!data.pin_at_login_locked,
   });
@@ -34,18 +43,21 @@ function openWelcomeBeforeLogin(matricule, key, data) {
 // connexion sans code. Remplace l'ancienne proposition de passkey en popup.
 function welcomeAfterLogin(user) {
   if (welcomeOpen() && welcome.before) {
-    // connecte avec le code choisi : reste l'etape des notifications, si la passkey a ete creee
+    // connecte avec le code choisi : restent les notifications (si la passkey a ete creee) et l'installation
     welcome.before = null;
     welcome.busy = false;
-    if (welcome.steps[welcome.step + 1] === 'notify' && welcome.created) nextWelcomeStep();
-    else finishWelcome();
+    nextWelcomeStep();
     return;
   }
   if (!user || user.guest || user !== state.user || verifInProgress()) return;
-  if (!passkeyCanOffer() || user.has_passkey || user.passkey_session || webPref('passkey_offered')) return;
-  const steps = ['passkey'];
-  if (user.pin_mandatory && !user.has_pin) steps.push('pin');
-  if (pushSupported()) steps.push('notify');
+  const steps = [];
+  if (passkeyCanOffer() && !user.has_passkey && !user.passkey_session && !webPref('passkey_offered')) {
+    steps.push('passkey');
+    if (user.pin_mandatory && !user.has_pin) steps.push('pin');
+    if (pushSupported()) steps.push('notify');
+  }
+  if (installCanOffer()) steps.push('install');
+  if (!steps.length) return;
   openWelcome({
     before: null,
     prenom: user.prenom || '',
@@ -69,24 +81,33 @@ function closeWelcome() {
   if ($('#welcome').open) $('#welcome').close();
 }
 
-// Fin de l'ecran (connecte) : passkey notee comme proposee, quelle que soit la reponse
+// Fin de l'ecran (connecte) : passkey et installation notees comme proposees, quelle que soit la reponse
 function finishWelcome() {
+  const steps = welcome.steps || [];
   closeWelcome();
-  if (state.user) setWebPrefs({ passkey_offered: true }).catch(() => {});
+  if (steps.includes('install')) {
+    try { localStorage.setItem(STORAGE_INSTALL_OFFERED, '1'); } catch (e) { /* stockage indisponible */ }
+  }
+  if (state.user && steps.includes('passkey')) setWebPrefs({ passkey_offered: true }).catch(() => {});
 }
 
 function nextWelcomeStep() {
   welcome.error = '';
+  const next = welcome.step + 1;
+  // avant la connexion, seule l'etape du code suit la passkey : c'est elle qui connecte, voir welcomeAfterLogin
+  if (welcome.before && welcome.steps[next] !== 'pin') return;
   // notifications des demandes de connexion : seulement avec une passkey (c'est elle qui valide)
-  if (welcome.steps[welcome.step + 1] === 'notify' && !welcome.created && !welcome.before) { finishWelcome(); return; }
-  if (welcome.steps[welcome.step + 1] === 'notify' && welcome.before) return; // la connexion (code) passe d'abord
-  if (welcome.step + 1 >= welcome.steps.length) {
-    // apres la connexion, plus rien a faire ; avant, la derniere etape (le code) connecte, voir welcomeAfterLogin
-    if (!welcome.before) finishWelcome();
-    return;
-  }
-  welcome.step += 1;
+  // (retiree de la liste des etapes, comme l'installation si l'appli a ete installee entre-temps)
+  if (welcome.steps[next] === 'notify' && !welcome.created) welcome.steps.splice(next, 1);
+  if (welcome.steps[next] === 'install' && !installPossible()) welcome.steps.splice(next, 1);
+  if (next >= welcome.steps.length) { finishWelcome(); return; }
+  welcome.step = next;
   renderWelcome();
+}
+
+// appinstalled (settings.js) : l'etape d'installation est faite
+function welcomeInstalled() {
+  if (welcomeOpen() && welcome.steps[welcome.step] === 'install') nextWelcomeStep();
 }
 
 // Code refuse par le serveur (trop court, deja demande…) : message sur l'etape du code
@@ -95,6 +116,8 @@ function welcomePinError(message) {
   welcome.error = message || '';
   renderWelcome();
 }
+
+const WELCOME_STEP_NAMES = { passkey: 'Passkey', pin: 'Code PIN', notify: 'Notifications', install: 'Appli' };
 
 function renderWelcome() {
   const body = $('#welcome-body');
@@ -107,10 +130,11 @@ function renderWelcome() {
       ...welcome.steps.map((name, index) => el('li', {
         class: index < welcome.step ? 'done' : index === welcome.step ? 'current' : '',
       }, el('span', {}, index < welcome.step ? '✓' : String(index + 1)),
-      name === 'passkey' ? 'Passkey' : name === 'pin' ? 'Code PIN' : 'Notifications'))));
+      WELCOME_STEP_NAMES[name]))));
   }
   if (step === 'passkey') parts.push(...welcomePasskeyStep());
   else if (step === 'notify') parts.push(...welcomeNotifyStep());
+  else if (step === 'install') parts.push(...welcomeInstallStep());
   else parts.push(...welcomePinStep());
   body.replaceChildren(...parts);
   if (step === 'pin') setTimeout(() => { if ($('#welcome-pin')) $('#welcome-pin').focus(); }, 50);
@@ -156,8 +180,50 @@ function welcomeNotifyStep() {
       el('button', { type: 'button', class: 'primary', disabled: welcome.busy || null, onclick: welcomeEnableNotify },
         icon('bell'), welcome.busy ? 'Activation…' : 'Activer les notifications'),
       el('button', { type: 'button', class: 'secondary', disabled: welcome.busy || null,
-        onclick: () => finishWelcome() }, 'Plus tard')),
+        onclick: () => nextWelcomeStep() }, 'Plus tard')),
   ];
+}
+
+// Installer l'appli (guide MDN « Making PWAs installable ») : Chrome et Edge ont leur fenetre d'installation
+// (beforeinstallprompt, gardee par settings.js) ; sinon (Safari, Firefox Android, fenetre pas encore prete) les gestes
+// de cet appareil, les memes que dans ⚙ Reglages.
+function welcomeInstallStep() {
+  const done = welcome.created && welcome.steps[welcome.step - 1] === 'passkey'
+    ? el('p', { class: 'welcome-done' }, '✔ Passkey créée') : '';
+  const kind = deviceKind();
+  const parts = [
+    done,
+    el('div', { class: 'welcome-icon' }, icon('install')),
+    el('h2', { id: 'welcome-title' }, 'Installez l\'appli QRprotec'),
+    el('p', {}, kind === 'desktop' ? 'Elle s\'ouvre dans sa propre fenêtre, sans passer par le navigateur.'
+      : 'Son icône rejoint vos autres applis : QRprotec s\'ouvre en plein écran, même sans réseau.'),
+  ];
+  if (installPrompt) {
+    parts.push(el('div', { class: 'welcome-buttons' },
+      el('button', { type: 'button', class: 'primary', onclick: welcomeStartInstall }, icon('install'),
+        'Installer l\'application'),
+      el('button', { type: 'button', class: 'secondary', onclick: () => nextWelcomeStep() }, 'Plus tard')));
+    return parts;
+  }
+  parts.push(el('ol', { class: 'install-steps welcome-install-steps' },
+    INSTALL_STEPS[kind].steps.map((step) => el('li', {}, step))));
+  if (kind === 'ios') {
+    parts.push(el('p', { class: 'hint' }, 'L\'appli installée a sa propre session : connectez-vous une fois dedans.'));
+  }
+  parts.push(el('p', { class: 'hint' }, 'Vous retrouverez ces explications dans ⚙ Réglages > Installer l\'appli.'),
+    el('div', { class: 'welcome-buttons' },
+      el('button', { type: 'button', class: 'primary', onclick: () => nextWelcomeStep() }, 'Terminer')));
+  return parts;
+}
+
+async function welcomeStartInstall() {
+  const prompt = installPrompt;
+  installPrompt = null; // la fenetre ne s'affiche qu'une fois par evenement
+  try {
+    await prompt.prompt();
+    if ((await prompt.userChoice).outcome === 'accepted') return; // appinstalled -> welcomeInstalled
+  } catch (e) { /* fenetre refusee par le navigateur : les gestes a la place */ }
+  if (welcomeOpen()) renderWelcome();
 }
 
 function welcomeEnableNotify() {
@@ -173,7 +239,7 @@ function welcomeEnableNotify() {
     if (!welcomeOpen()) return;
     if (state.pushError) { welcome.error = state.pushError; renderWelcome(); return; }
     if (state.user) state.user.notifications = true; // ⚙ Reglages > Notifications s'affiche desormais
-    finishWelcome();
+    nextWelcomeStep();
   });
 }
 
@@ -229,8 +295,7 @@ async function welcomeSavePin(pinInput, confirmInput, atLoginInput) {
     save();
     toast('Code PIN enregistré.');
     welcome.busy = false;
-    if (welcome.steps[welcome.step + 1] === 'notify' && welcome.created) nextWelcomeStep();
-    else finishWelcome();
+    nextWelcomeStep();
   } catch (e) {
     feedback.bad();
     welcomePinError(e.message);
@@ -245,12 +310,14 @@ function welcomeCancelPin() {
     if (welcome.created) toast('Passkey créée : connectez-vous avec elle, ou avec votre carte et le code à choisir.');
     return;
   }
-  finishWelcome();
+  nextWelcomeStep();
 }
 
 // Echap : comme le bouton secondaire de l'etape (jamais une fermeture sans rien dire)
 $('#welcome').addEventListener('cancel', (event) => {
   event.preventDefault();
   if (welcome.busy) return;
-  if (welcome.steps[welcome.step] === 'passkey') { welcome.skipped = true; nextWelcomeStep(); } else welcomeCancelPin();
+  const step = welcome.steps[welcome.step];
+  if (step === 'passkey') { welcome.skipped = true; nextWelcomeStep(); } else if (step === 'pin') welcomeCancelPin();
+  else nextWelcomeStep();
 });

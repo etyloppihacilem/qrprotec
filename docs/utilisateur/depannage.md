@@ -97,6 +97,12 @@ Au poste, le nom et le code PIN marchent toujours.
 Téléphone perdu ou changé : le TECH supprime la passkey (poste, Utilisateurs), le nom et le PIN
 remarchent.
 
+**Installer l'appli sur mon téléphone.**
+La première fois que vous vous connectez sur un appareil, le dernier écran propose d'installer l'appli
+QRprotec sur l'écran d'accueil : **Installer l'application** sur Android (Chrome) et sur ordinateur (Chrome,
+Edge), ou les gestes à faire sur iPhone (Safari > Partager > Sur l'écran d'accueil). Proposé une seule fois
+par appareil ; le même bouton reste dans ⚙ Réglages > **Installer l'appli**.
+
 **Combien de temps je reste connecté sur mon téléphone ?**
 Avec une passkey, ou la carte et le code PIN : 30 jours sans ouvrir l'appli, 90 jours au plus. Avec le nom et
 le code PIN : 7 jours sans ouvrir l'appli, 30 jours au plus. Avec la carte seule : tant qu'elle est valable.
