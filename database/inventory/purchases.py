@@ -444,8 +444,38 @@ def _lines(data: dict[str, Any]) -> list[dict[str, Any]]:
         item_type = _orderable(line.get('type'))
         parsed.append({'id': line.get('id'), 'type': item_type,
                        'quantity': _parse_quantity(line.get('quantity'), item_type.name),
-                       'unit_price': _parse_price(line.get('unit_price'), f'Prix de {item_type.name}')})
+                       'unit_price': _parse_price(line.get('unit_price'), f'Prix de {item_type.name}'),
+                       'checked': line.get('checked')})
+    checked = [line['checked'] for line in parsed if line['checked'] not in (None, '', 0)]
+    if len(checked) != len(set(map(str, checked))):
+        raise PurchaseError('Une même commande cochée est complétée par deux lignes')
     return parsed
+
+
+def _new_line(order: SupplierOrder, line: dict[str, Any], identity: str) -> StockOrder:
+    """Nouvelle ligne d'une commande fournisseur. Avec "checked" : la case « Commandé » cochee (web ou poste, sans
+    fournisseur ni prix) que cette ligne complete au poste devient la ligne (Hippolyte, 2026-12-06 : les infos d'une
+    commande cochee sur le web se saisissent au poste) ; elle garde sa date et qui l'a cochee."""
+    if line['checked'] in (None, '', 0):
+        return StockOrder.objects.create(item_type=line['type'], quantity=line['quantity'],
+                                         unit_price=line['unit_price'], supplier_order=order, placed_by=identity,
+                                         cancelled=order.closed, cancelled_by=order.closed_by)
+    try:
+        checked_id = int(line['checked'])
+    except (TypeError, ValueError):
+        raise PurchaseError('Commande cochée invalide')
+    row = (StockOrder.objects.select_for_update().select_related('item_type')
+           .filter(pk=checked_id, supplier_order__isnull=True).first())
+    if row is None or row.delivered is not None or row.cancelled is not None:
+        raise PurchaseError('La commande cochée a déjà été complétée, livrée ou décochée : rechargez la liste')
+    row.supplier_order = order
+    row.item_type = line['type']
+    row.quantity = line['quantity']
+    row.unit_price = line['unit_price']
+    if order.closed is not None:  # ajoutee a une commande deja close : le reste ne viendra pas non plus
+        row.cancelled, row.cancelled_by = order.closed, order.closed_by
+    row.save(update_fields=['supplier_order', 'item_type', 'quantity', 'unit_price', 'cancelled', 'cancelled_by'])
+    return row
 
 
 def _summary(order: SupplierOrder, lines: list[StockOrder]) -> str:
@@ -460,10 +490,10 @@ def create_order(data: dict[str, Any], identity: str) -> SupplierOrder:
         _check_unique(supplier, number, ordered)
         order = SupplierOrder.objects.create(supplier=supplier, number=number, ordered=ordered, shipping=shipping,
                                              note=note, created_by=identity)
-        created = [StockOrder.objects.create(item_type=line['type'], quantity=line['quantity'],
-                                             unit_price=line['unit_price'], supplier_order=order, placed_by=identity)
-                   for line in lines]
-        journal.record(OperationKind.ORDER, identity, 'Commande fournisseur enregistrée : ' + _summary(order, created),
+        created = [_new_line(order, line, identity) for line in lines]
+        completed = sum(1 for line in lines if line['checked'] not in (None, '', 0))
+        journal.record(OperationKind.ORDER, identity, 'Commande fournisseur enregistrée : ' + _summary(order, created)
+                       + (f" (complète {plural(completed, 'commande cochée', 'commandes cochées')})" if completed else ''),
                        supplier_order=order.id, supplier=supplier.name, number=number, total=_money(
                            sum(((line.unit_price or Decimal(0)) * line.quantity for line in created), shipping)))
     return order
@@ -483,9 +513,7 @@ def update_order(order: SupplierOrder, data: dict[str, Any], identity: str) -> S
         for line in lines:
             row = existing.get(line['id']) if line['id'] is not None else None
             if row is None:
-                StockOrder.objects.create(item_type=line['type'], quantity=line['quantity'],
-                                          unit_price=line['unit_price'], supplier_order=order, placed_by=identity,
-                                          cancelled=order.closed, cancelled_by=order.closed_by)
+                kept.add(_new_line(order, line, identity).id)
                 continue
             kept.add(row.id)
             if row.got and row.item_type_id != line['type'].type:

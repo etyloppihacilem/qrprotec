@@ -158,10 +158,11 @@ class TasksTests(ApiTestCase):
         self.assertEqual(code, 403)
         code, body = self.call('POST', '/api/orders/', {'type': 'compre', 'quantity': quantity})
         self.assertEqual(code, 201)
-        self.assertFalse([row for row in orders(body) if row.get('type') == 'compre'])
+        # la suggestion part ; a la place, la tache de completer la commande au poste (fournisseur, prix)
+        self.assertEqual([row['link'] for row in orders(body) if row.get('type') == 'compre'], ['complete_order'])
         count = body['count']
-        self.assertEqual([(row['type'], row['quantity'], row['received']) for row in body['orders_placed']],
-                         [('compre', quantity, 0)])
+        self.assertEqual([(row['type'], row['quantity'], row['received'], row['incomplete'])
+                          for row in body['orders_placed']], [('compre', quantity, 0, True)])
         # livraison partielle puis complete : la commande se clot toute seule
         self.create(self.compresses, self.today + timedelta(days=300), quantity - 1)
         code, body = self.call('GET', '/api/tasks/')
@@ -178,7 +179,7 @@ class TasksTests(ApiTestCase):
         # pas livree au bout de 30 jours : de nouveau une tache
         models.StockOrder.objects.filter(pk=order).update(placed=timezone.now() - timedelta(days=31))
         code, body = self.call('GET', '/api/tasks/')
-        late = [row for row in body['tasks'] if row.get('order') == order]
+        late = [row for row in body['tasks'] if row.get('order') == order and row['link'] != 'complete_order']
         self.assertEqual(len(late), 1)
         self.assertIn('Relancer la commande', late[0]['title'])
         self.assertTrue(body['orders_placed'][0]['late'])
