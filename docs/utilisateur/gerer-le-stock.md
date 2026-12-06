@@ -372,6 +372,13 @@ même chose, sur les 12 derniers mois :
   (commandes saisies au poste), signalements, listes et départs, étiquettes et consommables, utilisation du
   logiciel, et les fun facts de l'année (la page complète reste sur le web, 5 appuis sur « Prévisions »).
 
+**Échelle des graphes** (en tête du tableau de bord, gardée sur le téléphone ou le poste) : *12 mois* (les 12
+derniers mois), *Par année* (total de chaque année civile) ou *Comparer les années* (une courbe par année de janvier
+à décembre, l'année en cours en couleur, les précédentes en gris ; sur un graphe à plusieurs séries, choisissez
+celle à comparer). Les graphes remontent jusqu'à 5 ans, la durée de conservation de l'historique. La case **Coût
+des périmés jetés** ajoute aux péremptions le coût par mois de ce qui a été jeté périmé, au prix d'achat de l'item
+(ou au dernier prix de son type) d'après les commandes fournisseurs saisies au poste.
+
 ## Évènements à venir
 
 La Gestion de la TECH a une partie à part des tâches : **À venir** (vue du téléphone, onglet du poste). Elle

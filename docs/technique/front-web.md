@@ -182,6 +182,11 @@ Deux règles :
   (phrases rouges et orange de toutes les sections), puis une section par sujet (lots et vérifs, réassorts,
   consommation, dépenses, signalements, listes, étiquettes et consommables, utilisation du logiciel, fun facts)
   avec des tuiles, des phrases, des graphes par mois et des tableaux. Le front ne fait que le rendu générique.
+  Chaque graphe porte tout l'historique conservé (`months`, 5 ans, `QRPROTEC_HISTORY_YEARS`) : le front choisit
+  l'échelle (12 derniers mois, total par année civile, années comparées mois par mois), réglage gardé en
+  `localStorage` (poste : `AppSettings::dashboard_scale`). Un graphe `optional` (coût des périmés jetés, `key`
+  `expired_cost`, prix de `purchases.waste_by_month`) n'est montré que si sa case est cochée ; `note` explique un
+  graphe vide.
   Score de réassort : part des réassorts dont la vérif suivante du lot est complète, moins la part d'items
   réassortis introuvables à cette vérif ; les items en plus (au-delà de l'attendu, ou types non attendus) restés
   dans les lots sont listés avec les items présents à la première et à la dernière vérif complète de l'année.

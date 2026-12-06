@@ -166,6 +166,10 @@ void AppSettings::load() {
       forecast_history_months = std::clamp(to_int(value, forecast_history_months), 1, 36);
     else if (key == "shared_machine")
       shared_machine = to_int(value, 1) != 0;
+    else if (key == "dashboard_scale")
+      dashboard_scale = std::clamp(to_int(value, 0), 0, 2);
+    else if (key == "dashboard_expired_cost")
+      dashboard_expired_cost = to_int(value, 0) != 0;
     else if (key == "scan_stack_display") {
       // -1 (ancien defaut « selon la machine », ecrit dans le fichier de chaque poste) : affichee des qu'elle contient
       // un scan, le nouveau defaut de tous les postes, kiosk partage compris
@@ -289,6 +293,8 @@ std::vector< std::pair< std::string, std::string > > AppSettings::values() const
   add("font_size", font_size);
   add("inactivity_minutes", inactivity_minutes);
   add("shared_machine", (shared_machine ? 1 : 0));
+  add("dashboard_scale", dashboard_scale);
+  add("dashboard_expired_cost", (dashboard_expired_cost ? 1 : 0));
   add("scan_stack_display", scan_stack_display);
   add("scan_stack_level", scan_stack_level);
   add("scan_stack_auto_filter", (scan_stack_auto_filter ? 1 : 0));
