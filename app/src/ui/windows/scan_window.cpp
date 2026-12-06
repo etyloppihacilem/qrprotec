@@ -87,14 +87,12 @@ class ScanWindow final : public AppWindow {
         ImGui::BeginDisabled(settings.scan_stack_level < 2);
         changed |= ImGui::Checkbox("Filtre « Pile » automatique au premier scan", &settings.scan_stack_auto_filter);
         ImGui::EndDisabled();
-        const std::string automatic = std::string("Selon la machine (")
-                                    + (settings.shared_machine ? "toujours affichée" : "dès qu'elle contient un scan") + ")";
-        const char *const displays[] = { automatic.c_str(), "Toujours affichée", "Affichée dès qu'elle contient un scan",
+        const char *const displays[] = { "Toujours affichée", "Affichée dès qu'elle contient un scan",
                                          "Masquée (F1 ou la pastille de la barre l'ouvre)" };
-        int display = settings.scan_stack_display + 1;
+        int display = app.pile_display();
         ImGui::SetNextItemWidth(340.0f);
         if (ImGui::Combo("Affichage de la pile", &display, displays, IM_ARRAYSIZE(displays))) {
-          settings.scan_stack_display = display - 1;
+          settings.scan_stack_display = display;
           changed                     = true;
         }
         ImGui::TextDisabled("Enregistré pour ce poste (aussi dans Réglages › Pile de scans).");

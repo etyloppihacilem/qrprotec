@@ -166,8 +166,12 @@ void AppSettings::load() {
       forecast_history_months = std::clamp(to_int(value, forecast_history_months), 1, 36);
     else if (key == "shared_machine")
       shared_machine = to_int(value, 1) != 0;
-    else if (key == "scan_stack_display")
-      scan_stack_display = std::clamp(to_int(value, -1), -1, 2);
+    else if (key == "scan_stack_display") {
+      // -1 (ancien defaut « selon la machine », ecrit dans le fichier de chaque poste) : affichee des qu'elle contient
+      // un scan, le nouveau defaut de tous les postes, kiosk partage compris
+      const int display  = to_int(value, 1);
+      scan_stack_display = display < 0 ? 1 : std::min(display, 2);
+    }
     else if (key == "scan_stack_level")
       scan_stack_level = std::clamp(to_int(value, 3), 0, 3);
     else if (key == "scan_stack_auto_filter")

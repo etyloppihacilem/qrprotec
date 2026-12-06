@@ -21,9 +21,7 @@
 namespace qrprotec {
 
 int App::pile_display() const {
-  if (settings.scan_stack_display >= 0)
-    return settings.scan_stack_display;
-  return settings.shared_machine ? 0 : 1; // poste personnel : affichee des qu'elle contient un scan
+  return std::clamp(settings.scan_stack_display, 0, 2);
 }
 
 int App::pile_level() const {

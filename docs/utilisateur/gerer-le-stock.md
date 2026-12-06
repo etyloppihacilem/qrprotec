@@ -59,8 +59,8 @@ opérations peut ne montrer que les opérations sur les items de la pile, et l'�
 avec les valeurs du dernier item scanné.
 
 **Afficher ou masquer la pile** (Réglages, **Affichage de la pile**) : **Toujours**, **Dès qu'elle contient un scan**
-ou **Masquée**. Sans choix, elle est toujours affichée sur une machine partagée et affichée dès le premier scan sur un
-poste personnel. Masquée, les fenêtres collées à sa colonne prennent sa place ; elle revient au premier scan (ou
+ou **Masquée**. Par défaut, sur tous les postes (kiosk partagé compris), elle est affichée dès qu'elle contient un
+scan. Masquée, les fenêtres collées à sa colonne prennent sa place ; elle revient au premier scan (ou
 avec `F1`) et les fenêtres se resserrent, puis elle se masque de nouveau quand elle est vidée. Tant qu'elle est
 masquée, la barre de menus rappelle son contenu (**Pile 3 · filtre**, un clic l'affiche) et montre le bouton de
 connexion par nom et PIN.
