@@ -287,7 +287,7 @@ def after_verif(lot: Lots, requirements: list[dict[str, Any]], identity: str, no
     missing: dict[str, int] = {}
     for row in requirements:
         if row.get('check') or row.get('optional'):
-            continue  # items a cocher : pas de reassort a scanner ; le facultatif ne manque jamais
+            continue  # items sans etiquette : pas de reassort a scanner ; le facultatif ne manque jamais
         lacking = row['required'] - row['present']
         if lacking <= 0:
             continue

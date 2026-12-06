@@ -89,7 +89,7 @@ function expectedGroups(lot, plan) {
         extra: 0, fromStock: 0 };
     }
     if (requirement.check) {
-      // item a cocher : coche (tout est la) ou non (il manque), compte a la main
+      // item sans etiquette : coche (tout est la) ou non (il manque), compte a la main
       const quantity = requirement.expected || requirement.required;
       const ticked = !!checkEntry(lot.id, requirement.type);
       const missing = ticked || requirement.optional ? 0 : quantity;

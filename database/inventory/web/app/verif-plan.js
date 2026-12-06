@@ -6,7 +6,7 @@
  */
 'use strict';
 
-// Items a cocher (ItemType.physical faux : gobelets, sucres, « piles vérifiées ») : pas d'etiquette, la vérif les
+// Items sans etiquette (ItemType.physical faux : gobelets, sucres, « piles vérifiées ») : pas d'etiquette, la vérif les
 // coche a la main. Une case cochee est un « scan » de type 'check' (iid : le lot, info.type : le type d'item), partage
 // avec les autres participants comme les autres scans. checked d'une verif : {lot: [types]} (services.perform_verif).
 function checkedMap(entries) {
@@ -77,7 +77,7 @@ function planVerif(lots, entries, { cascade = false, full = false } = {}) {
     }
   }
   const required = {};
-  const checks = {}; // items a cocher qui retiennent le lot (gobelets...) : coches a la main, jamais scannes
+  const checks = {}; // items sans etiquette qui retiennent le lot (gobelets...) : coches a la main, jamais scannes
   for (const lot of lots) {
     required[lot.id] = {};
     checks[lot.id] = [];
@@ -87,7 +87,7 @@ function planVerif(lots, entries, { cascade = false, full = false } = {}) {
   }
   const ticked = checkedMap(entries);
   const counted = countsMap(entries);
-  // item a cocher : coche ; item compte : compte au moins au minimum
+  // item sans etiquette : coche ; item compte : compte au moins au minimum
   const checkDone = (id, check) => (check.counted ? ((counted[id] || {})[check.type] || 0) >= check.need
     : (ticked[id] || []).includes(check.type));
   const deficit = Object.fromEntries(lots.map((lot) => [lot.id, { ...required[lot.id] }]));

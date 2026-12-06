@@ -357,7 +357,7 @@ def forecast(months: int = 6, lead_days: int | None = None, history_months: floa
                                            costs.get(item_type.type)))
             continue
         if not item_type.physical:
-            continue  # item a cocher : ni stock ni commande
+            continue  # item sans etiquette : ni stock ni commande
         by_place: dict[str, list[tuple[float, Items]]] = units.get(item_type.type, {})
         for held in by_place.values():
             held.sort(key=lambda unit: (unit[0], unit[1].iid))

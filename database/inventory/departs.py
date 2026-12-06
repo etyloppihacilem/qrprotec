@@ -34,7 +34,7 @@ Depart prevu (chefs, gestion, admins) : date, secouristes associes, materiel pre
 ses secouristes le commence le jour venu.
 
 « Au départ » (DepartShow) : lots et types mis en avant (boutons), normaux (recherche) ou masques ; certains sont
-toujours masques (rangements du stock, places fixes, sacs ranges dans leur lot, types a unites, items a cocher).
+toujours masques (rangements du stock, places fixes, sacs ranges dans leur lot, types a unites, items sans etiquette).
 """
 
 from __future__ import annotations
@@ -208,7 +208,7 @@ def lot_show(lot: Lots) -> str:
 
 
 def type_show(item_type: ItemType) -> str:
-    """« Au départ » d'un type d'item : masque d'office (archive, type a unites, item a cocher ou compte, masque des
+    """« Au départ » d'un type d'item : masque d'office (archive, type a unites, item sans etiquette ou compte, masque des
     recherches du web), sinon son reglage."""
     if (item_type.archived or item_type.is_unit_group or not item_type.physical or item_type.counted
             or item_type.web_search_hidden):
@@ -760,7 +760,7 @@ def _shopping(tree: list[Lots], cores: dict[str, dict[str, Any]], notes: dict[st
             cases.setdefault(case['type'], []).append(f"{case['count']} {singular if case['count'] == 1 else plural}")
         for requirement in core['requirements']:
             if requirement.get('check'):
-                continue  # items a cocher ou comptes : la vérif s'en charge
+                continue  # items sans etiquette ou comptes : la vérif s'en charge
             lacking = requirement['required'] - requirement['present']
             if lacking > 0:
                 reason = ', '.join(cases.get(requirement['type'], [])) or 'manquant'

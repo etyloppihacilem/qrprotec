@@ -249,7 +249,7 @@ class ItemsPacksManager(models.Manager):
         if count <= 0:
             raise ValueError("La quantite doit etre positive")
         if not item_type.physical:
-            raise ValueError(f"{item_type.name} est un item à cocher : il n'a pas d'étiquette, rien à réceptionner")
+            raise ValueError(f"{item_type.name} est un item sans étiquette : rien à réceptionner")
         if item_type.is_unit_group:
             raise ValueError(f"{item_type.name} est rempli par ses sous-types : réceptionnez un de ses sous-types "
                              "(sachet, flacon, taille…), c'est lui qui a une étiquette")
@@ -349,7 +349,7 @@ class ItemType(models.Model):
     disinfection_tasks = models.JSONField(default=list, blank=True)
     disinfection_usable = models.BooleanField(default=True)
     archived = models.BooleanField(default=False) # plus propose (reception, contenu des lots), desarchivable
-    # Item physique (par defaut), avec une etiquette. Faux : item « a cocher » (ex : 5 gobelets, 15 sucres, « piles
+    # Item physique (par defaut), avec une etiquette. Faux : item « sans etiquette » (ex : 5 gobelets, 15 sucres, « piles
     # verifiees ») : pas d'etiquette, pas de stock, pas de peremption ; dans un lot, la vérif le coche a la main.
     physical = models.BooleanField(default=True)
     # Item compte (Hippolyte, 2026-12-03) : un item sans etiquette (physical faux) qu'on compte au lieu de le cocher
@@ -828,7 +828,7 @@ class Lots(models.Model):
     optional_periodic = models.BooleanField(default=False)
     content_checked = models.DateTimeField(blank=True, null=True)
     optional_due = models.DateField(blank=True, null=True)  # prochaine ouverture (None : jamais ouvert, a ouvrir)
-    # Items a cocher (ItemType.physical faux) laisses non coches a la derniere vérif de ce lot : ils manquent jusqu'a
+    # Items sans etiquette (ItemType.physical faux) laisses non coches a la derniere vérif de ce lot : ils manquent jusqu'a
     # la prochaine. Vide : tout est la (on fait confiance aux secouristes entre deux vérifs).
     unchecked = models.JSONField(default=list, blank=True)
     # Items comptes (ItemType.counted) : {type: nombre} du dernier compte a la vérif de ce lot. Absent : jamais

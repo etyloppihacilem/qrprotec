@@ -298,7 +298,7 @@ lot incomplet : un écran de réassort s'ouvre.
    au fur et à mesure en prenant le matériel : ce n'est qu'un aide-mémoire, rien n'est enregistré
    au stock. À plusieurs sur la même vérif, tout le monde voit les mêmes cases cochées.
 2. **J'ai tout le réassort** (même si tout n'est pas coché) : retour au lecteur. Scannez chaque
-   objet en le mettant dans le lot. Les objets à cocher (gobelets…) se cochent dans la liste en les
+   objet en le mettant dans le lot. Les objets sans étiquette (gobelets…) se cochent dans la liste en les
    sortant du stock, puis à nouveau dans le lot en les y rangeant. Les objets comptés (sucres…) se
    recomptent avec leur étiquette « Combien de … ? » une fois rangés.
 3. **Valider la vérif** : s'il ne manque plus rien, le lot est **complet**. Sinon la liste se rouvre

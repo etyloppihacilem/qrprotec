@@ -885,7 +885,7 @@ class InventoryWindow final : public AppWindow {
                                                  "Le type d'item");
       ImGui::TextUnformatted("Description");
       ImGui::InputTextMultiline("##description", &form_description_, ImVec2(-FLT_MIN, 60));
-      ImGui::Checkbox("Item à cocher (sans étiquette : gobelets, sucres…)", &form_to_check_);
+      ImGui::Checkbox("Item sans étiquette (gobelets, sucres…)", &form_to_check_);
       help_marker("Pour ce qu'on ne va pas étiqueter un par un (ex : 5 gobelets, 15 sucres) ou une simple "
                   "vérification (ex : « Piles de la lampe vérifiées ») : pas d'étiquette, pas de stock, pas de "
                   "péremption. Dans un lot, la vérif affiche une case à cocher : on compte à la main, puis on coche. "
@@ -914,7 +914,7 @@ class InventoryWindow final : public AppWindow {
         ImGui::Unindent();
       }
       draw_unit_fields(app);
-      // item a cocher : rien de ce qui suit ne le concerne (sauf les taches, affichees sous la case) ; type a unites :
+      // item sans etiquette : rien de ce qui suit ne le concerne (sauf les taches, affichees sous la case) ; type a unites :
       // seulement son minimum (en unites)
       ImGui::BeginDisabled(form_to_check_);
       ImGui::SetNextItemWidth(150.0f);
@@ -1333,7 +1333,7 @@ class InventoryWindow final : public AppWindow {
       list.json(type_saved_, body,
                 { { "name", "Nom" }, { "description", "Description" }, { "min_quantity", "Quantité minimale en stock" },
                   { "perissable", "Périssable" }, { "default_pack_size", "Items par paquet" },
-                  { "tear_off", "Étiquette à déchirer" }, { "physical", "Item à cocher (sans étiquette)" },
+                  { "tear_off", "Étiquette à déchirer" }, { "physical", "Item sans étiquette" },
                   { "counted", "Item compté" }, { "count_storage", "Rangé au stock dans" },
                   { "label_style", "Style d'étiquette" }, { "consumable", "Consommable" },
                   { "lost_object", "Message objet perdu sur sa fiche" },
@@ -2509,7 +2509,7 @@ class InventoryWindow final : public AppWindow {
     bool        form_lost_object_    = false; // message « objet perdu » sur la fiche (ItemType.lost_object)
     bool        form_web_search_hidden_ = false; // masque des recherches du web (ItemType.web_search_hidden)
     std::string form_depart_show_       = "normal"; // « Au départ » (ItemType.depart_show)
-    bool        form_to_check_       = false; // item a cocher (ItemType.physical faux)
+    bool        form_to_check_       = false; // item sans etiquette (ItemType.physical faux)
     bool        form_counted_        = false; // item compte (ItemType.counted) : compteur a la vérif
     std::string form_count_storage_;           // rangement du stock de l'item compte (son etiquette de comptage)
     int         reception_count_     = 0;     // reception d'un item compte dans le stock (pas d'etiquette)

@@ -366,7 +366,7 @@ class SheetWriter:
         width = CONTENT_WIDTH - (CORNER_WIDTH + 12 if corner else 0)
         if corner and page is not None:
             self.corner(page, lot, top)
-        # items a cocher sur la fiche (un attendu en unites, ex : 200 mL de serum phy, n'est pas un nombre d'items ;
+        # items sans etiquette sur la fiche (un attendu en unites, ex : 200 mL de serum phy, n'est pas un nombre d'items ;
         # un type parent sans unite, ex : 4 bandes, si)
         groups = self.groups(lot)
         count = sum(requirement.quantity for _, rows in groups for requirement in rows if not requirement.unit)

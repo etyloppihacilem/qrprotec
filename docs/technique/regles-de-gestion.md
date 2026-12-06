@@ -154,9 +154,9 @@ logique sur les items hors lots : un item scanné revient en stock, sauf s'il es
 (il y reste). Les items rangés dans un rangement ne sont pas signalés manquants : on vérifie un
 tiroir comme un lot.
 
-### Items à cocher et items comptés
+### Items sans étiquette et items comptés
 
-Un type `physical=False` n'a pas d'étiquette. **À cocher** : la vérif envoie `checked` ({lot: [types]}) ;
+Un type `physical=False` (**item sans étiquette**) n'a pas d'étiquette. **Coché** (non compté) : la vérif envoie `checked` ({lot: [types]}) ;
 un type attendu non coché est gardé dans `Lots.unchecked` et manque jusqu'à la vérif suivante.
 **Compté** (`counted=True`, sucres, gobelets) : la vérif envoie `counts` ({lot: {type: nombre}}, scans
 `check` avec `info.counted` et `info.count` côté web et WebSocket). `counted.apply_verif_counts` garde le
@@ -298,7 +298,7 @@ matériel prévu par type (`DepartPlan`) et ses secouristes (`members`). Les lis
 - **Au départ** (`depart_show` : `featured`, `normal`, `hidden`) sur `LotType`, `ItemType` et `Lots`
   (`''` : comme son type). `GET options` propose les mis en avant d'abord (les plus pris des 90
   derniers jours en tête), sans les masqués ; sont masqués d'office les lots archivés, rangements,
-  sous-lots à place fixe, sacs d'un lot, et les types archivés, à cocher, comptés ou masqués des
+  sous-lots à place fixe, sacs d'un lot, et les types archivés, sans étiquette, comptés ou masqués des
   recherches du web. Un scan prend quand même un lot ou un item masqué.
 - **Vérifs avant de partir** : pour chaque lot pris, ses lots (lui ou ses sous-lots) dont l'état
   demande une vérif (`VERIF_STATES`, plus `never` / `incomplete` pour un lot sans sous-lot). Le

@@ -9,7 +9,7 @@
 //     (rangements du stock, loupe : chemin et « où le trouver » du rangement) ;
 //  2. « J'ai tout le réassort » (que la liste soit cochee ou non) : retour au lecteur (stage 'scan'), on scanne chaque
 //     item mis dans le lot. Vérif en cascade : un item venu du stock va d'office dans le lot du reassort qui en manque,
-//     l'ecran dit lequel (restockDispatch) ; on peut aussi scanner l'etiquette du lot avant. Les items a cocher
+//     l'ecran dit lequel (restockDispatch) ; on peut aussi scanner l'etiquette du lot avant. Les items sans etiquette
 //     (gobelets) se cochent dans la liste en les sortant du stock, puis dans le lot en les y rangeant ;
 //  3. « Valider la vérif » : complete si tout est la, sinon retour a la liste. Le petit bouton rouge « Valider la vérif
 //     incomplète » force la validation a tout moment.
@@ -42,7 +42,7 @@ function restockLots() {
 }
 
 // Ce qui manque a chaque lot : [{lot, rows: [{type, row, check, units, lacking}]}]. lacking : items qui manquent (en
-// unites pour un type a unites, quantite pour un item a cocher). Le facultatif ne manque jamais ; un rangement du stock
+// unites pour un type a unites, quantite pour un item sans etiquette). Le facultatif ne manque jamais ; un rangement du stock
 // n'a pas de reassort (ses items sont ses attendus).
 function restockNeeds(ids) {
   if (state.restock && state.restock.noted) return notedNeeds(); // reassort note en poste : la liste notee
@@ -182,7 +182,7 @@ const placeName = (place) => (place.type_name ? `${place.name} (${place.type_nam
   + (place.reserve ? ' · réserve' : '');
 
 function whereLines(need) {
-  if (need.check) return [el('div', { class: 'restock-where' }, 'À cocher, sans étiquette : prenez-en au stock')];
+  if (need.check) return [el('div', { class: 'restock-where' }, 'Sans étiquette : prenez-en au stock')];
   const { places, unknown } = wherePlaces(need.row);
   if (!places.length) {
     return [el('div', { class: 'restock-where none' }, unknown === 'loading' ? 'Recherche dans le stock…'

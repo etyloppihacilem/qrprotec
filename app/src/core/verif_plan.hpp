@@ -53,7 +53,7 @@ struct VerifPlanScan {
 // attendus (sans les scelles intacts ni les lots deja valides de la vérif en cascade) et les scans, les tests la
 // jouent sur les scenarios communs au serveur et au front web (tests/verif-scenarios/). Meme regle que
 // services.assign_items / _complete_lots et planVerif (web/app/verif-plan.js).
-// checked : items a cocher coches, {lot: {types}} ; cascade : un item scanne dans un lot qui ne le contient pas y a
+// checked : items sans etiquette coches, {lot: {types}} ; cascade : un item scanne dans un lot qui ne le contient pas y a
 // ete trouve ; counts : items comptes (sucres, gobelets : attendu "counted"), {lot: {type: nombre}}, complets au
 // minimum.
 std::vector< VerifPlanLot > plan_verif(const std::vector< const Json * > &lots, const std::vector< VerifPlanScan > &scanned,

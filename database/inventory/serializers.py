@@ -69,7 +69,7 @@ def item_type_dict(item_type: ItemType) -> dict[str, Any]:
         'tear_off': item_type.tear_off,
         'label_style': item_type.label_style,
         'consumable': item_type.consumable,
-        'physical': item_type.physical,  # faux : item a cocher, sans etiquette
+        'physical': item_type.physical,  # faux : item sans etiquette
         'counted': item_type.counted,  # item compte (sans etiquette) : compteur a la vérif, stock compte a la main
         'stock_count': item_type.stock_count,
         'stock_counted_at': item_type.stock_counted_at,

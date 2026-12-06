@@ -170,7 +170,7 @@ def create(by: str, type_code: str, count: int, peremption: date | None) -> Labe
     if item_type.archived:
         raise PrintError(f"Le type « {item_type.name} » est archivé")
     if not item_type.physical:
-        raise PrintError(f"« {item_type.name} » est un item à cocher : il n'a pas d'étiquette")
+        raise PrintError(f"« {item_type.name} » est un item sans étiquette : rien à imprimer")
     if not 1 <= count <= MAX_COUNT:
         raise PrintError(f"Entre 1 et {MAX_COUNT} étiquettes par demande")
     if item_type.perissable and peremption is None:

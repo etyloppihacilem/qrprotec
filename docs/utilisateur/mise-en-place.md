@@ -222,17 +222,17 @@ liste** recopie tout ce que contient un lot (ses sacs compris) dans la liste, à
 document du ministère avant **Enregistrer le contenu**. Quand tous les lots d'un type sont des
 sous-lots de lots d'un même type, le formulaire le propose comme rangement (**Suggestion**).
 
-**Items à cocher** : ce qui ne porte pas d'étiquette (gobelets, sucres) ou ce qui est une
-vérification à faire (« Vérifier les piles ») se crée comme un type d'item, case **Item à cocher
-(sans étiquette : gobelets, sucres…)** cochée. Il n'a ni stock, ni étiquette, ni péremption, et
+**Items sans étiquette** : ce qui ne porte pas d'étiquette (gobelets, sucres) ou ce qui est une
+vérification à faire (« Vérifier les piles ») se crée comme un type d'item, case **Item sans étiquette
+(gobelets, sucres…)** cochée. Il n'a ni stock, ni étiquette, ni péremption, et
 s'ajoute au contenu d'un type de lot comme les autres (« 10 Gobelets »). En vérif, il s'affiche
 avec une case : le secouriste compte à la main puis coche. Tant qu'il n'est pas coché, le lot n'est
 pas complet ; un item laissé décoché à la fin d'une vérif reste manquant jusqu'à la vérif suivante.
 Dans une vérif à plusieurs, la case cochée par l'un est cochée pour tous. Un type d'item qui a déjà
-des items étiquetés ne peut pas devenir « à cocher ».
+des items étiquetés ne peut pas devenir « sans étiquette ».
 
-**Items comptés** (sucres, gobelets, piles AA) : un item à cocher dont on veut connaître le nombre. Cochez en
-plus **Item compté (« Combien de … ? »)** sous la case **Item à cocher**. Il n'a pas d'étiquette par item, mais
+**Items comptés** (sucres, gobelets, piles AA) : un item sans étiquette dont on veut connaître le nombre. Cochez en
+plus **Item compté (« Combien de … ? »)** sous la case **Item sans étiquette**. Il n'a pas d'étiquette par item, mais
 des **étiquettes de comptage** « Combien de … ? » :
 
 - **dans les lots**, une par emplacement : elle regroupe tous les items comptés de cet emplacement (la pochette
@@ -246,7 +246,7 @@ des **étiquettes de comptage** « Combien de … ? » :
 boutons − et +, ou le nombre au clavier. La valeur proposée est le compte de la vérif d'avant (jamais compté : 0),
 et le **minimum attendu** est affiché en gros, en rouge tant qu'il n'est pas atteint. Le lot est
 complet avec au moins le minimum. Moins qu'à la vérif d'avant, c'est de la **consommation** ; plus, c'est pris
-dans le stock (le stock estimé baisse d'autant). Non compté, l'item manque comme un item à cocher non coché.
+dans le stock (le stock estimé baisse d'autant). Non compté, l'item manque comme un item sans étiquette non coché.
 Un lot dont les items comptés n'ont **jamais été comptés** en a 0 : les 5 gobelets mis dans une trousse ne
 comptent qu'à sa première vérif (ils sont alors pris dans le stock estimé).
 

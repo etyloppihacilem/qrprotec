@@ -44,14 +44,14 @@ puis on corrige les trois jusqu'à ce qu'il passe partout.
 ```
 
 - **types** : types d'items, codes de 6 caractères. Options : `perissable` (vrai par défaut), `consumable`
-  (vrai), `tear_off` (étiquette à déchirer, faux), `physical` (faux : item à cocher, sans étiquette),
+  (vrai), `tear_off` (étiquette à déchirer, faux), `physical` (faux : item sans étiquette),
   `counted` (vrai avec `physical` faux : item compté, sucres ou gobelets, compté à la vérif).
 - **lots** : le premier est le lot vérifié, les suivants sont ses sous-lots dans l'ordre de la vérif
   (`parent`). `requirements` donne le contenu attendu par type, `items` les items rangés dedans, et
   `"expired": true` marque un item périmé. `storage` désigne un rangement du stock.
 - **elsewhere** : items hors des lots de la vérif (stock).
 - **scans** : dans l'ordre. `place` est le lot dont l'étiquette a été scannée en dernier avant l'item.
-  `check` est un item à cocher, coché dans `lot`. `count` est un item compté dans `lot`, `n` le nombre compté
+  `check` est un item sans étiquette, coché dans `lot`. `count` est un item compté dans `lot`, `n` le nombre compté
   (le lot n'est complet qu'avec au moins le minimum de chaque item compté).
 - **expected** : `target` donne le lot qui reçoit chaque item scanné, `complete` les lots complets avec ces
   scans (vérif partielle possible), `discard` les périmés à jeter (le lot a son compte sans eux, ou ils n'y

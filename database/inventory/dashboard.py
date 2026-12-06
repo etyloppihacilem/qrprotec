@@ -444,7 +444,7 @@ def _extras(rows: list[dict[str, Any]]) -> list[tuple[int, dict[str, Any], str]]
             expected_types[row['id']].update(requirement.get('fills', {}))
             names[requirement['type']] = requirement['type_name']
             if requirement.get('check') or requirement.get('is_group') or requirement.get('within'):
-                continue  # items a cocher, quantites en unites : pas comptes en items
+                continue  # items sans etiquette, quantites en unites : pas comptes en items
             extra = requirement['present'] + requirement['expired'] - requirement['expected']
             if extra > 0:
                 over[row['id']][requirement['type']] += extra
