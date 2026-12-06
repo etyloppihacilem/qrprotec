@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 from .common import *  # noqa: F401,F403
 from .local import receive_items, reception_response
-from .. import purchases
+from .. import counted, purchases
 from ..models import SupplierOrder
 
 if TYPE_CHECKING:
@@ -99,8 +99,10 @@ def purchase_order_close(request: Request, order_id: int) -> Response:
 def purchase_order_receive(request: Request, order_id: int) -> Response:
     """Reception d'une commande, toutes les lignes d'un coup : {"user", "receptions": [{"line", "count",
     "peremption", "location", "sealed_pack", "packs"}]} (une meme ligne peut revenir avec plusieurs dates de
-    peremption). Cree les items rattaches a leur ligne et renvoie {"items", "sealed_packs", "receptions": [items et
-    paquets de chaque reception, dans l'ordre], "order"} : le poste imprime toutes les etiquettes ensemble."""
+    peremption ; un item compte, sans etiquette, n'a que "line" et "count" : son stock estime augmente). Cree les
+    items rattaches a leur ligne et renvoie {"items", "sealed_packs", "receptions": [items et paquets de chaque
+    reception, dans l'ordre], "counted": quantite d'items comptes recue, "order"} : le poste imprime toutes les
+    etiquettes ensemble."""
     require_front(request, GESTION)
     order = _order(order_id)
     if order.cancelled is not None:
@@ -124,6 +126,15 @@ def purchase_order_receive(request: Request, order_id: int) -> Response:
             line = lines.get(parse_int(row.get('line'), 'line'))
             if line is None:
                 raise ApiError("Cette ligne n'est pas dans la commande")
+            if line.item_type.counted:
+                # item compte (sans etiquette) : le stock estime augmente, pas d'items ni d'etiquettes
+                count = parse_int(row.get('count'), 'count', 1, counted.MAX_COUNT)
+                after = counted.record_reception(line.item_type, count, identity, now, order_line=line)
+                journal.record(OperationKind.RECEPTION, identity,
+                               f'{count} × {line.item_type.name} (stock estimé {after}), commande {label}',
+                               type=line.item_type.type, quantity=count, order_line=line.id)
+                receptions.append({'items': [], 'counted': count, 'type': line.item_type.type})
+                continue
             created, sealed_packs = receive_items(line.item_type, row, identity, now, order_line=line,
                                                   order_label=label)
             created_all += created
@@ -134,6 +145,7 @@ def purchase_order_receive(request: Request, order_id: int) -> Response:
         notifications.check_stock_levels(sorted({line.item_type_id for line in lines.values()}))
     response = reception_response(created_all, packs_all)
     response['receptions'] = receptions
+    response['counted'] = sum(reception.get('counted', 0) for reception in receptions)
     response['order'] = purchases.order_detail(order.id)
     return Response(response, status=status.HTTP_201_CREATED)
 

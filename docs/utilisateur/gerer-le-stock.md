@@ -83,6 +83,8 @@ de livraison et les statistiques.
 4. Une ligne par article : **type d'item**, **quantité** (en items, comme à la réception ; la taille de paquet du type
    est proposée) et **prix unitaire**, ou le **total de la ligne** si la facture le donne (le prix unitaire est alors
    calculé). Le dernier prix connu et le meilleur prix de l'année s'affichent sous le type. Virgule ou point.
+   Un **item compté** (autopiqueurs, sucres : sans étiquette, avec un stock estimé) se commande comme les autres ; un
+   item sans étiquette non compté n'a pas de stock et ne se commande pas.
 5. **Enregistrer la commande**.
 
 Tant qu'une commande attend sa livraison, la commande recommandée de ces types ne revient plus dans les tâches du
@@ -124,7 +126,9 @@ avec ce qui reste attendu :
   vient du nombre d'items par paquet enregistré pour le type (sinon un seul paquet) ; si les paquets ne sont pas tous
   pareils, une répartition est proposée en dizaines quand c'est possible (50 items en 3 paquets → 20, 20, 10) et se
   corrige case par case ;
-- le **rangement du stock**, proposé comme pour une réception ordinaire.
+- le **rangement du stock**, proposé comme pour une réception ordinaire ;
+- pour un **item compté** (sans étiquette), seulement la quantité : elle s'ajoute au stock estimé, sans étiquette à
+  imprimer.
 
 **Créer N items et voir toutes les étiquettes** crée tout d'un coup et ouvre l'aperçu de **toutes** les étiquettes
 (paquets fermés et items), à imprimer en une fois. Les items gardent leur ligne de commande, donc leur prix d'achat.

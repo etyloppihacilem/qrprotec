@@ -155,12 +155,13 @@ void grey_wrapped(const std::string &text) {
   ImGui::PopStyleColor();
 }
 
-// types que l'on peut commander et receptionner : actifs, avec une etiquette, pas remplis par des sous-types
+// types que l'on peut commander et receptionner : actifs, avec une etiquette ou comptes (sans etiquette, avec un stock
+// estime : autopiqueurs, sucres), pas remplis par des sous-types
 Json orderable_types(const App &app) {
   Json       result = Json::array();
   const Json types  = without_archived(app.catalog.item_types);
   for (const Json &item_type : types.items())
-    if (!item_type["is_group"].boolean() && item_type["physical"].boolean(true))
+    if (!item_type["is_group"].boolean() && (item_type["physical"].boolean(true) || item_type["counted"].boolean()))
       result.push_back(item_type);
   return result;
 }
@@ -1485,6 +1486,7 @@ struct ReceptionLine {
     std::string                type;
     std::string                name;
     bool                       perishable = false;
+    bool                       counted    = false; // item compte, sans etiquette : seulement une quantite
     int                        remaining  = 0;
     std::string                place;     // rangement du stock (vide : en vrac)
     std::string                suggested; // dernier rangement de ce type
@@ -1571,10 +1573,13 @@ class OrderReceptionPanel final : public OrderReception {
         row.type       = line["type"].str();
         row.name       = line["name"].str();
         row.perishable = line["perishable"].boolean();
+        row.counted    = line["counted"].boolean();
         row.remaining  = line["remaining"].integer();
         row.per_pack   = std::max(1, line["pack_size"].integer(1));
         row.rows.push_back(ReceptionRow{ row.remaining, std::string() });
         lines_.push_back(row);
+        if (row.counted)
+          continue; // pas d'items, pas de rangement : le stock estime augmente
         // rangement propose : le dernier ou ce type a ete range
         const int         id   = row.line;
         const std::string type = row.type;
@@ -1601,7 +1606,7 @@ class OrderReceptionPanel final : public OrderReception {
       grey_wrapped("Indiquez ce qui est arrivé (quantité, et date de péremption s'il y a lieu ; « + Autre date » si le "
                    "colis mélange plusieurs dates). Tous les items sont créés d'un coup et toutes les étiquettes "
                    "sont prêtes à imprimer. Mettez 0 pour ce qui n'est pas encore arrivé.");
-      int  total   = 0;
+      int  total   = 0, labeled = 0;
       bool invalid = false, past = false;
       const Date today = app.today();
       for (std::size_t index = 0; index < lines_.size(); ++index) {
@@ -1611,7 +1616,12 @@ class OrderReceptionPanel final : public OrderReception {
         ImGui::TextUnformatted(line.name.c_str());
         ImGui::SameLine();
         ImGui::TextDisabled("· %s", nb(line.remaining, "item attendu", "items attendus").c_str());
-        if (!line.perishable) {
+        if (line.counted) {
+          ImGui::SameLine();
+          ImGui::TextDisabled("(item compté, sans étiquette)");
+          help_marker("Pas d'étiquette par item : la quantité reçue s'ajoute au stock estimé, comme une réception "
+                      "d'items comptés.");
+        } else if (!line.perishable) {
           ImGui::SameLine();
           ImGui::TextDisabled("(non périssable)");
         }
@@ -1624,7 +1634,7 @@ class OrderReceptionPanel final : public OrderReception {
           ImGui::InputInt("items", &row.count);
           row.count = std::clamp(row.count, 0, 10000);
           line_sum += row.count;
-          if (line.perishable) {
+          if (line.perishable && !line.counted) {
             ImGui::SameLine();
             ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.0f);
             ImGui::InputTextWithHint("##peremption", "Péremption", &row.peremption);
@@ -1656,6 +1666,15 @@ class OrderReceptionPanel final : public OrderReception {
         }
         if (remove >= 0)
           line.rows.erase(line.rows.begin() + remove);
+        if (line.counted) {
+          if (line_sum > line.remaining)
+            ImGui::TextColored(colors::blue, "%s de plus que prévu.", nb(line_sum - line.remaining, "item").c_str());
+          else if (line_sum > 0 && line_sum < line.remaining)
+            ImGui::TextDisabled("Le reste (%d) restera attendu.", line.remaining - line_sum);
+          total += line_sum;
+          ImGui::PopID();
+          continue;
+        }
         if (line.perishable && small_button("+ Autre date")) {
           const int left = std::max(0, line.remaining - line_sum);
           line.rows.push_back(ReceptionRow{ left, std::string() });
@@ -1680,6 +1699,7 @@ class OrderReceptionPanel final : public OrderReception {
         else if (line_sum > 0 && line_sum < line.remaining)
           ImGui::TextDisabled("Le reste (%d) restera attendu.", line.remaining - line_sum);
         total += line_sum;
+        labeled += line_sum;
         ImGui::PopID();
       }
       ImGui::Separator();
@@ -1688,7 +1708,9 @@ class OrderReceptionPanel final : public OrderReception {
       if (!error_.empty())
         ImGui::TextColored(colors::red, "%s", error_.c_str());
       ImGui::BeginDisabled(total == 0 || invalid || sending_);
-      const std::string label = "Créer " + nb(total, "item") + " et voir toutes les étiquettes";
+      // items comptes seuls : pas d'etiquette a imprimer
+      const std::string label = labeled > 0 ? "Créer " + nb(labeled, "item") + " et voir toutes les étiquettes"
+                                            : "Réceptionner " + nb(total, "item");
       if (primary_button(label.c_str(), ImVec2(ImGui::GetContentRegionAvail().x * 0.7f, ImGui::GetFrameHeight() * 1.5f)))
         send(app);
       ImGui::EndDisabled();
@@ -1757,7 +1779,12 @@ class OrderReceptionPanel final : public OrderReception {
           if (row.count <= 0)
             continue;
           Json item;
-          item["line"]     = line.line;
+          item["line"] = line.line;
+          if (line.counted) { // item compte : la quantite seulement
+            item["count"] = row.count;
+            body["receptions"].push_back(item);
+            continue;
+          }
           const auto date  = parse_user_date(row.peremption);
           item["peremption"] = line.perishable && date ? Json(date->iso()) : Json();
           item["location"] = line.place.empty() ? Json() : Json(line.place);
@@ -1789,8 +1816,9 @@ class OrderReceptionPanel final : public OrderReception {
           return;
         }
         last_ = result.data;
-        app.notify(nb(result.data["items"].size(), "item créé", "items créés") + " : " + result.data["order"]["label"].str());
-        preview(app);
+        app.notify(reception_text(result.data) + " : " + result.data["order"]["label"].str());
+        if (result.data["items"].size() > 0) // items comptes seuls : rien a imprimer
+          preview(app);
         ++app.catalog.packs_version;
         ++app.catalog.purchases_version;
         app.refresh_tasks();
@@ -1824,13 +1852,24 @@ class OrderReceptionPanel final : public OrderReception {
       app.preview_jobs(std::move(jobs), "Réception de la commande");
     }
 
+    // « 12 items créés », « 50 items comptés reçus », ou les deux
+    static std::string reception_text(const Json &data) {
+      const int   items    = static_cast< int >(data["items"].size());
+      const int   counted  = data["counted"].integer();
+      std::string text     = items > 0 || counted == 0 ? nb(items, "item créé", "items créés") : "";
+      if (counted > 0)
+        text += (text.empty() ? "" : ", ") + nb(counted, "item compté reçu", "items comptés reçus");
+      return text;
+    }
+
     void draw_last(App &app) {
       ImGui::SeparatorText("Dernière réception de commande");
-      ImGui::TextColored(colors::green, "%s créés : %s", nb(last_["items"].size(), "item", "items").c_str(),
-                         last_["order"]["label"].str().c_str());
-      ImGui::SameLine();
-      if (small_button("Revoir les étiquettes"))
-        preview(app);
+      ImGui::TextColored(colors::green, "%s : %s", reception_text(last_).c_str(), last_["order"]["label"].str().c_str());
+      if (last_["items"].size() > 0) {
+        ImGui::SameLine();
+        if (small_button("Revoir les étiquettes"))
+          preview(app);
+      }
       ImGui::SameLine();
       if (small_button("✕##last"))
         last_ = Json();

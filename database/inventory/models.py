@@ -1619,6 +1619,9 @@ class CountMovement(models.Model):
     at = models.DateTimeField(default=timezone.now, db_index=True)
     by = models.CharField(max_length=64, blank=True, default='')
     verif = models.ForeignKey('Verifs', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    # reception d'une commande fournisseur (ligne d'ou vient la quantite recue, comme Items.order_line)
+    order_line = models.ForeignKey('StockOrder', on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name='count_receptions')
 
 
 class Supplier(models.Model):
@@ -1659,7 +1662,9 @@ class StockOrder(models.Model):
     Tant qu'elle est en cours, la suggestion de commande de ce type ne revient pas dans les taches : la commande
     attend sa livraison. Elle se clot toute seule (`delivered`) des que `quantity` items lui ont ete receptionnes : les
     items de ce type recus depuis `placed` hors commande fournisseur pour une case cochee, les items recus pour elle
-    (Items.order_line) pour une ligne de commande fournisseur. Ou a la main (`cancelled` : decochee, livraison
+    (Items.order_line) pour une ligne de commande fournisseur. Un item compte (ItemType.counted, sans etiquette) se
+    commande aussi : ses receptions (CountMovement RECEPTION, order_line pour une ligne de commande fournisseur)
+    remplissent la commande comme des items. Ou a la main (`cancelled` : decochee, livraison
     abandonnee, commande fournisseur close ou annulee).
     """
     item_type = models.ForeignKey(ItemType, on_delete=models.CASCADE, related_name='orders')

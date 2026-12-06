@@ -37,7 +37,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from django.db.models import Max
+from django.db.models import Max, Sum
 from django.utils import timezone
 
 from . import consumables
@@ -53,7 +53,7 @@ from . import tech_todos
 from .idendity import format_identity_verified, identity_name
 from .journal import plural
 from .models import (
-    MAINTENANCE, Depart, DepartStage, ItemMovement, Items, ItemStatus, Lots, MovementKind, ProblemReport,
+    MAINTENANCE, CountKind, CountMovement, Depart, DepartStage, ItemMovement, Items, ItemStatus, Lots, MovementKind, ProblemReport,
     ReportStatus,
     STOCK_LOT_TYPE, Secouristes, ServerSettings, StockOrder, Verifs, lot_keys_expire, qrprotec_setting,
 )
@@ -452,6 +452,7 @@ def _stock_verif_tasks(today: date) -> list[dict[str, Any]]:
 def open_orders() -> dict[str, list[StockOrder]]:
     """Commandes passees en cours (case « Commandé »), par type d'item. Clot au passage celles qui sont livrees : les
     items de ce type receptionnes depuis la commande la remplissent, les plus anciennes commandes d'abord."""
+    from . import purchases  # purchases lit open_orders
     by_type = defaultdict(list)
     for order in StockOrder.objects.select_related('item_type', 'supplier_order__supplier').filter(delivered__isnull=True,
                                                                                          cancelled__isnull=True):
@@ -460,14 +461,21 @@ def open_orders() -> dict[str, list[StockOrder]]:
     for type_id, orders in list(by_type.items()):
         orders.sort(key=lambda order: order.placed)
         # case « Commandé » : remplie par les items de ce type recus hors commande fournisseur ; ligne de commande
-        # fournisseur : par les items recus pour elle (page de reception, Items.order_line)
+        # fournisseur : par les items recus pour elle (page de reception, Items.order_line). Item compte (sans
+        # etiquette) : par ses receptions (CountMovement RECEPTION), de la meme facon.
         plain = [order for order in orders if order.supplier_order_id is None]
-        received = Items.objects.filter(pack__item_type_id=type_id, added__gt=plain[0].placed,
-                                        order_line__isnull=True).count() if plain else 0
+        received = 0
+        if plain and orders[0].item_type.counted:
+            received = CountMovement.objects.filter(
+                item_type_id=type_id, kind=CountKind.RECEPTION, at__gt=plain[0].placed, order_line__isnull=True,
+            ).aggregate(total=Sum('delta'))['total'] or 0
+        elif plain:
+            received = Items.objects.filter(pack__item_type_id=type_id, added__gt=plain[0].placed,
+                                            order_line__isnull=True).count()
         still = []
         for order in orders:
             if order.supplier_order_id is not None:
-                order.received = min(order.items.count(), order.quantity)
+                order.received = min(purchases.line_received(order), order.quantity)
             else:
                 order.received = min(received, order.quantity)
                 received -= order.received

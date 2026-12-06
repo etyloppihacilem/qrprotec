@@ -39,7 +39,7 @@ from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any
 
 from django.db import transaction
-from django.db.models import Count, Max, Min
+from django.db.models import Count, Max, Min, Sum
 from django.utils import timezone
 
 from . import forecast as stock_forecast
@@ -48,7 +48,7 @@ from .holidays_fr import add_business_days, business_days_between, holidays
 from .idendity import identity_name
 from .journal import plural
 from .models import (
-    ItemMovement, Items, ItemStatus, ItemType, MovementKind, OperationKind, StockOrder, Supplier, SupplierOrder,
+    CountKind, CountMovement, ItemMovement, Items, ItemStatus, ItemType, MovementKind, OperationKind, StockOrder, Supplier, SupplierOrder,
     name_key,
 )
 from .print_counts import parse_decimal
@@ -188,15 +188,36 @@ def load_orders(queryset: Iterable[SupplierOrder] | None = None) -> list[Order]:
     """Commandes avec leurs lignes et ce qui a ete recu pour chacune (une requete pour les lignes)."""
     rows = list(SupplierOrder.objects.select_related('supplier') if queryset is None else queryset)
     by_id = {row.id: Order(row) for row in rows}
-    lines = (StockOrder.objects.select_related('item_type').filter(supplier_order_id__in=list(by_id))
-             .annotate(got=Count('items'), first_at=Min('items__added'), last_at=Max('items__added')).order_by('id'))
+    lines = list(StockOrder.objects.select_related('item_type').filter(supplier_order_id__in=list(by_id))
+                 .annotate(got=Count('items'), first_at=Min('items__added'), last_at=Max('items__added')).order_by('id'))
+    counted = counted_receptions([line.id for line in lines if line.item_type.counted])
     for line in lines:
         line.supplier_order = by_id[line.supplier_order_id].row
+        got, first_at, last_at = line.got, line.first_at, line.last_at
+        if line.id in counted:  # item compte : receptions sans etiquette (CountMovement)
+            got, first_at, last_at = counted[line.id]
         by_id[line.supplier_order_id].lines.append(Line(
-            line, line.got,
-            timezone.localtime(line.first_at).date() if line.first_at else None,
-            timezone.localtime(line.last_at).date() if line.last_at else None))
+            line, got,
+            timezone.localtime(first_at).date() if first_at else None,
+            timezone.localtime(last_at).date() if last_at else None))
     return [by_id[row.id] for row in rows]
+
+
+def counted_receptions(line_ids: list[int]) -> dict[int, tuple[int, datetime | None, datetime | None]]:
+    """{ligne de commande: (quantite recue, premiere et derniere reception)} des items comptes (sans etiquette) :
+    leurs receptions sont des CountMovement, pas des items."""
+    if not line_ids:
+        return {}
+    rows = (CountMovement.objects.filter(order_line_id__in=line_ids, kind=CountKind.RECEPTION)
+            .values('order_line_id').annotate(total=Sum('delta'), first=Min('at'), last=Max('at')))
+    return {row['order_line_id']: (row['total'] or 0, row['first'], row['last']) for row in rows}
+
+
+def line_received(line: StockOrder) -> int:
+    """Quantite recue pour une ligne de commande : ses items, ou ses receptions d'item compte."""
+    if line.item_type.counted:
+        return counted_receptions([line.id]).get(line.id, (0, None, None))[0]
+    return line.items.count()
 
 
 @dataclass
@@ -264,7 +285,7 @@ def line_dict(line: Line) -> dict[str, Any]:
     item_type = row.item_type
     return {
         'id': row.id, 'type': item_type.type, 'name': item_type.name, 'perishable': item_type.perissable,
-        'pack_size': item_type.default_pack_size, 'quantity': row.quantity, 'received': line.received,
+        'pack_size': item_type.default_pack_size, 'counted': item_type.counted, 'quantity': row.quantity, 'received': line.received,
         'remaining': max(0, row.quantity - line.received) if row.cancelled is None else 0,
         'cancelled': row.cancelled is not None, 'unit_price': _price(row.unit_price),
         'total': _money((row.unit_price or Decimal(0)) * row.quantity) if row.unit_price is not None else None,
@@ -397,8 +418,10 @@ def _orderable(code: Any) -> ItemType:
     item_type = ItemType.objects.filter(type=str(code or '')).first()
     if item_type is None:
         raise PurchaseError(f"Type d'item inconnu : {code}")
-    if not item_type.physical:
-        raise PurchaseError(f"{item_type.name} est un item sans étiquette : rien à commander ni à réceptionner")
+    if not item_type.physical and not item_type.counted:
+        # item compte (autopiqueurs, sucres) : il a un stock estime, il se commande et se receptionne sans etiquette
+        raise PurchaseError(f"{item_type.name} est un item sans étiquette non compté : il n'a pas de stock, rien à "
+                            "commander ni à réceptionner (cochez « Item compté » pour suivre son stock)")
     if item_type.is_unit_group:
         raise PurchaseError(f"{item_type.name} est rempli par ses sous-types : commandez un de ses sous-types")
     return item_type
@@ -510,7 +533,10 @@ def update_order(order: SupplierOrder, data: dict[str, Any], identity: str) -> S
         supplier, number, ordered, shipping, note = _header(data)
         lines = _lines(data)
         _check_unique(supplier, number, ordered, skip=order.pk)
-        existing = {line.id: line for line in order.lines.annotate(got=Count('items'))}
+        existing = {line.id: line for line in order.lines.select_related('item_type').annotate(got=Count('items'))}
+        for line_id, (got, _, _) in counted_receptions([line.id for line in existing.values()
+                                                         if line.item_type.counted]).items():
+            existing[line_id].got = got
         kept = set()
         for line in lines:
             row = existing.get(line['id']) if line['id'] is not None else None
@@ -547,7 +573,8 @@ def cancel_order(order: SupplierOrder, identity: str) -> None:
     """Annuler une commande saisie par erreur ou jamais passee : seulement si rien n'a ete recu."""
     if order.cancelled is not None:
         return
-    if Items.objects.filter(order_line__supplier_order=order).exists():
+    if (Items.objects.filter(order_line__supplier_order=order).exists()
+            or CountMovement.objects.filter(order_line__supplier_order=order).exists()):
         raise PurchaseError('Des items de cette commande ont déjà été reçus : clore la commande à la place')
     now = timezone.now()
     with transaction.atomic():
@@ -584,7 +611,7 @@ def close_order(order: SupplierOrder, identity: str, reopen: bool = False) -> No
 
 def mark_delivered(line: StockOrder) -> None:
     """Ligne entierement recue : elle n'attend plus rien (la suggestion de ce type peut revenir)."""
-    if line.delivered is None and line.items.count() >= line.quantity:
+    if line.delivered is None and line_received(line) >= line.quantity:
         line.delivered = timezone.now()
         line.save(update_fields=['delivered'])
 
