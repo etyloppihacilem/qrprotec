@@ -1512,19 +1512,21 @@ def lot_restock(request: Request, lot_id: str) -> Response:
 @handle_errors
 def lot_required(request: Request, lot_id: str) -> Response:
     """Bouton « Vérif nécessaire » de la fiche (gestion et admin) : {"on": bool}. Le lot et ses sous-lots passent en
-    rouge jusqu'a leur prochaine vérif."""
+    rouge jusqu'a leur prochaine vérif, sauf les sous-lots scelles (leur demande se fait sur leur
+    propre fiche) : {"marked": [noms], "sealed": [noms des sous-lots scelles laisses de cote]}."""
     user = connected_user(request, GESTION)
     lot = get_object_or_404(Lots.objects.select_related('lot_type'), id=lot_id)
     if not request.data.get('on', True):
         raise ApiError("Seule une vérif complète retire « Vérif nécessaire », même pour un admin")
     try:
         with transaction.atomic():
-            marked = services.mark_required(lot, f'{SOURCE_VERIFIED}:{user.matricule}')
+            marked, sealed = services.mark_required(lot, f'{SOURCE_VERIFIED}:{user.matricule}')
     except ValueError as exc:
         raise ApiError(str(exc))
     lot.refresh_from_db()
     data = ser.lot_dict(lot, local=is_privileged(request), with_items=True)
     data['marked'] = [target.name for target in marked]
+    data['sealed'] = [target.name for target in sealed]
     return Response(data)
 
 

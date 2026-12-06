@@ -146,6 +146,25 @@ class RestockNotesTests(ApiTestCase):
         self.call('POST', f'/api/lots/{self.lot.id}/verif/', {'items': [item.iid for item in self.inside]})
         self.assertFalse(Lots.objects.get(id=self.lot.id).verif_required)
 
+    def test_verif_required_skips_sealed_sub_lots(self) -> None:
+        # un sous-lot scelle (et ce qu'il contient) n'est pas marque par la demande sur son parent
+        sealed = Lots.objects.create(lot_type=self.lot_type, name='Sac scellé', created_by='test', is_sealed=True,
+                                     parent=self.lot)
+        inside = Lots.objects.create(lot_type=self.lot_type, name='Trousse', created_by='test', parent=sealed)
+        open_sub = Lots.objects.create(lot_type=self.lot_type, name='Sac ouvert', created_by='test', parent=self.lot)
+        code, body = self.call('POST', f'/api/lots/{self.lot.id}/required/', {'on': True})
+        self.assertEqual(code, 200, body)
+        self.assertEqual(sorted(body['marked']), sorted([self.lot.name, 'Sac ouvert']))
+        self.assertEqual(body['sealed'], ['Sac scellé'])
+        required = dict(Lots.objects.filter(id__in=[sealed.id, inside.id, open_sub.id])
+                        .values_list('name', 'verif_required'))
+        self.assertEqual(required, {'Sac scellé': False, 'Trousse': False, 'Sac ouvert': True})
+        # demande faite sur la fiche du lot scelle : il est marque, avec ce qu'il contient
+        code, body = self.call('POST', f'/api/lots/{sealed.id}/required/', {'on': True})
+        self.assertEqual(code, 200, body)
+        self.assertEqual(sorted(body['marked']), ['Sac scellé', 'Trousse'])
+        self.assertEqual(body['sealed'], [])
+
     def test_reliability_items_credit(self) -> None:
         code, body = self.call('PATCH', '/api/server-settings/', {'restock_verif_recommended': False,
                                                                  'restock_credit_items': 2,

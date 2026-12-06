@@ -736,10 +736,21 @@ class LotsWindow final : public AppWindow {
         app.report_problem({ details_["id"].str(), details_["name"].str(), "", "", details_["name"].str() });
       // gestion et admins : « Vérif nécessaire » (rouge jusqu'a une vérif complete, seule a pouvoir la retirer, meme
       // pour un admin)
+      // pour un admin). Un lot scelle n'est demande que depuis sa propre fiche (jamais par un lot parent) : remarque.
       if (app.privileged() && details_["active"].boolean(true) && !details_["storage"].boolean()
           && !details_["verif_required"].boolean()) {
-        if (button("Vérif nécessaire (le lot passe en rouge)", ImVec2(-1, 0)))
+        const bool sealed = details_["is_sealed"].boolean();
+        if (button(sealed ? "Vérif nécessaire (lot scellé, il passe en rouge)" : "Vérif nécessaire (le lot passe en rouge)",
+                   ImVec2(-1, 0)))
           app.mark_lot_required(details_["id"].str(), details_["name"].str(), true);
+        if (sealed)
+          ImGui::SetItemTooltip("Ce lot est scellé%s : il passe en rouge, avec son contenu, jusqu'à sa prochaine vérif "
+                                "complète. La demande sur un lot parent laisse les scellés de côté.",
+                                details_["seal_number"].str().empty()
+                                    ? ""
+                                    : (" (n°" + details_["seal_number"].str() + ")").c_str());
+        else
+          ImGui::SetItemTooltip("Les sous-lots scellés ne sont pas concernés : leur demande se fait sur leur fiche.");
       }
       // vérif recommandee pour les suivants (pas pour un lot scelle : etiquette d'ouverture) : plus pour les
       // secouristes, qui notent le reassort ; gestion et admins si le reglage du serveur est coche
