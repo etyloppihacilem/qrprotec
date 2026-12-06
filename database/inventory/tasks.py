@@ -76,7 +76,8 @@ CATEGORIES = [
                                        'il en sort beaucoup. Une vérif contrôle que chaque item est bien à sa place. Le '
                                        'stock lui-même ne se vérifie pas : ce qui y est posé hors rangement est à ranger.'),
     ('orders', 'Commandes', 'Commandes à passer dans les 30 jours pour ne pas passer sous le minimum (prévisions). '
-                            'Cochez « Commandé » une fois passée : elle attend sa livraison et se clôt à la réception.'),
+                            'Cochez « Commandé » une fois passée : elle attend sa livraison et se clôt à la réception. '
+                            'Une commande cochée se complète au poste (fournisseur, quantité, prix).'),
     ('transfers', 'Déplacements', 'Échanges qui évitent de laisser périmer du matériel dans les 30 jours (prévisions).'),
     ('periodic', 'De temps en temps', 'Étiquettes à imprimer au poste, étiquettes et badges qui expirent, '
                                       'périmés du stock, listes pas rentrées, matériel hors lot, vérifs de routine.'),
@@ -422,7 +423,9 @@ def order_dict(order: StockOrder, today: date, expected: dict[int, date] | None 
         late = due is not None and today > due
     return {'id': order.id, 'type': order.item_type_id, 'name': order.item_type.name, 'quantity': order.quantity,
             'received': order.received, 'placed': _iso(order.placed), 'placed_by': identity_name(order.placed_by),
-            'days': days, 'late': late, 'supplier': supplier}
+            'days': days, 'late': late, 'supplier': supplier,
+            # case « Commandé » sans commande fournisseur : fournisseur, quantite et prix a saisir au poste
+            'incomplete': order.supplier_order_id is None}
 
 
 def _count_tasks(today: date) -> list[dict[str, Any]]:
@@ -531,6 +534,7 @@ def _forecast_tasks(today: date, orders: dict[str, list[StockOrder]]) -> list[di
                             detail, order.placed, 'orders', sort=order.placed.toordinal() - 10 ** 6)
             row_task.update(type=order.item_type_id, order=order.id)
             tasks.append(row_task)
+    tasks += _complete_order_tasks(orders)
     for group in data['transfers']:
         if group['before'] > limit:
             continue
@@ -545,6 +549,36 @@ def _forecast_tasks(today: date, orders: dict[str, list[StockOrder]]) -> list[di
                           group['before'], 'transfers', lot=source['id'], sort=group['before'].toordinal(),
                           how='Ouvrez Prévisions > Échanges à faire : chaque échange dit quoi sortir et quoi reprendre. '
                               'Un échange fait disparaît de la liste.'))
+    return tasks
+
+
+COMPLETE_ORDER_HOW = ('Au poste seulement : Gestion de la TECH > À faire, « Compléter la commande » (ou Commandes '
+                      'fournisseurs > Nouvelle commande). Entrez le fournisseur, la quantité commandée et les prix. '
+                      'Sur le web, demandez au TECH de le faire au poste.')
+
+
+def _complete_order_tasks(orders: dict[str, list[StockOrder]]) -> list[dict[str, Any]]:
+    """Cases « Commandé » cochees sans commande fournisseur (sur le web le plus souvent) : le TECH complete la commande
+    au poste avec le fournisseur, la quantite reellement commandee et les prix (Hippolyte, 2026-12-06 : « je ne veux
+    pas que ce soit faisable sur le web »). Les delais de livraison, les statistiques d'achats et la reception par
+    commande en ont besoin. Une tache par case cochee ; `poste_only` : le web n'a pas de quoi la faire."""
+    tasks = []
+    for type_orders in orders.values():
+        for order in type_orders:
+            if order.supplier_order_id is not None:
+                continue
+            who = identity_name(order.placed_by)
+            detail = (f"Cochée « Commandé » le {_day(order.placed)}" + (f" par {who}" if who else '')
+                      + '. Il manque le fournisseur, la quantité commandée et le prix : ils servent à prévoir la '
+                        'livraison, aux statistiques d\'achats et à la réception de la commande.')
+            row_task = task('orders', 'info', f'Compléter au poste la commande de {order.quantity} × '
+                            f'{order.item_type.name}', detail, order.placed, 'complete_order',
+                            sort=order.placed.toordinal() - 5 * 10 ** 5, how=COMPLETE_ORDER_HOW,
+                            subtitle=f"Cochée le {_day(order.placed)}" + (f" par {who}" if who else '')
+                            + ' · fournisseur et prix à saisir au poste')
+            row_task.update(type=order.item_type_id, name=order.item_type.name, order=order.id,
+                            quantity=order.quantity, poste_only=True)
+            tasks.append(row_task)
     return tasks
 
 

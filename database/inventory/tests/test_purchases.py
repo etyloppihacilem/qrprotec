@@ -19,6 +19,7 @@ from django.test import SimpleTestCase
 from django.utils import timezone
 
 from .base import ApiTestCase
+from .base import setUpModule, tearDownModule  # noqa: F401 (PIN facultatif pendant ces tests)
 from .. import holidays_fr
 from ..models import Items, ItemType, StockOrder, Supplier, SupplierOrder
 
@@ -106,6 +107,41 @@ class PurchaseTests(ApiTestCase):
         self.assertIsNotNone(StockOrder.objects.get(pk=order['lines'][0]['id']).delivered)
         code, body = self.call('GET', '/api/tasks/')
         self.assertEqual(body['orders_placed'], [])
+
+    def test_complete_checked_order_on_poste(self) -> None:
+        """Case « Commandé » cochee sur le web : tache « Compléter la commande » faisable au poste seulement, la ligne de
+        la commande fournisseur reprend la case cochee (sa date, qui l'a cochee)."""
+        self.user.role = 'gestion'
+        self.user.save()
+        badge = {'matricule': self.user.matricule, 'key': self.user.new_key}
+        code, body = self.call('POST', '/api/orders/', {'user': badge, 'type': 'compre',
+                                                        'quantity': 30}, local=False)
+        self.assertEqual(code, 201)
+        checked = body['orders_placed'][0]['id']
+        task = next(row for row in body['tasks'] if row['link'] == 'complete_order')
+        self.assertEqual((task['order'], task['type'], task['quantity'], task['poste_only']), (checked, 'compre', 30, True))
+        self.assertTrue(task['title'].startswith('Compléter au poste la commande de 30 ×'))
+        self.assertIn('au poste', task['how'])
+        # le web ne saisit pas de commande fournisseur
+        code, _ = self.call('POST', '/api/purchases/orders/', {'user': badge, 'supplier': 'X',
+                                                               'lines': [{'type': 'compre', 'quantity': 1,
+                                                                          'checked': checked}]}, local=False)
+        self.assertEqual(code, 404)  # route du poste : absente pour le web
+        # au poste : quantite reellement commandee, prix, fournisseur
+        code, order = self.order(lines=[{'type': 'compre', 'quantity': 40, 'unit_price': '0,1', 'checked': checked},
+                                        {'type': 'garrot', 'quantity': 2, 'unit_price': 9}])
+        self.assertEqual(code, 201)
+        line = StockOrder.objects.get(pk=checked)
+        self.assertEqual((line.supplier_order_id, line.quantity, float(line.unit_price or 0)), (order['id'], 40, 0.1))
+        self.assertEqual(StockOrder.objects.count(), 2)
+        self.assertIn(checked, [row['id'] for row in order['lines']])
+        code, body = self.call('GET', '/api/tasks/')
+        self.assertFalse([row for row in body['tasks'] if row['link'] == 'complete_order'])
+        self.assertEqual({row['incomplete'] for row in body['orders_placed']}, {False})
+        # deja completee : refusee
+        code, body = self.order(number='A2', lines=[{'type': 'compre', 'quantity': 1, 'checked': checked}])
+        self.assertEqual(code, 400)
+        self.assertIn('déjà été complétée', body['error'])
 
     def test_states_and_attention_first(self) -> None:
         old = self.today - timedelta(days=40)
