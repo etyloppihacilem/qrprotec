@@ -188,47 +188,87 @@ function taskGo(row) {
   return TASK_GO[row.link] || '';
 }
 
-// Tache en grand, la meme pour toutes (Hippolyte 2026-12-06 : « que ce soit un peu unifié ») : le titre, pourquoi
-// (detail), comment (« À faire »), puis de quoi la faire d'ici : bouton vers l'endroit ou elle se fait, case
-// « Commandé » et « Pourquoi cette commande ? », rappel (Fait / Modifier / Supprimer), rangements des perimes.
+// Ecrans de la Gestion de la TECH a la place des popups (Hippolyte 2026-12-06 : « évite les pop ups, fais un nouvel
+// écran ») : tache en grand, ajout/modification d'un rappel, « Pourquoi cette commande ? », « Pourquoi ce minimum ? ».
+// Chaque ecran est une entree d'historique (#stock/detail, history.state.sub = son rang dans techScreens) : le retour
+// du telephone et la fleche du haut ramenent a l'ecran d'avant. Le contenu est construit une fois (champs gardes si
+// la page se redessine). depth : ecrans empiles depuis la page de la grille, pour y revenir d'un coup (techDone).
+const techScreens = [];
+const currentScreen = () => (state.homeView === 'screen' ? techScreens[(history.state || {}).sub] || null : null);
+
+function openTechScreen(head, title, build, replace = false) {
+  const prev = currentScreen();
+  const screen = { head, title, build, nodes: null, depth: prev ? prev.depth + (replace ? 0 : 1) : 1 };
+  techScreens.push(screen);
+  const url = new URL('./#stock/' + TECH_VIEWS.screen.slug, document.baseURI).href;
+  const entry = { inApp: true, sub: techScreens.length - 1 };
+  if (state.homePage !== 'stock') showHome('stock', true);
+  if (replace) history.replaceState(entry, '', url); else pushApp(url, entry);
+  state.homeView = 'screen';
+  renderStock();
+  $('#home-pages').scrollTop = 0;
+}
+
+// retour a l'ecran d'avant (retour du navigateur, utils.js appBack) ; techDone : la tache est faite, retour a la page
+// d'ou l'on est parti
+const techBack = () => appBack(() => techUp(''));
+
+// sans historique de l'appli (lien direct, page rechargee) : la page parente remplace l'entree courante
+function techUp(view) {
+  openTech(view, false);
+  history.replaceState(null, '', new URL('./#' + techHash(), document.baseURI).href);
+}
+function techDone() {
+  const screen = currentScreen();
+  if (screen) history.go(-screen.depth);
+}
+
+function screenParts() {
+  const screen = currentScreen();
+  if (!screen) return null;
+  if (!screen.nodes) screen.nodes = [el('h2', { class: 'tech-screen-title', tabindex: '-1' }, screen.title), ...screen.build()];
+  return screen.nodes;
+}
+
+// Tache en grand, la meme pour toutes (« que ce soit un peu unifié ») : le titre, pourquoi (detail), comment
+// (« À faire »), puis de quoi la faire d'ici : bouton vers l'endroit ou elle se fait, case « Commandé » et « Pourquoi
+// cette commande ? », rappel (Fait / Modifier / Supprimer), rangements des perimes.
 function openTaskDialog(row) {
-  const dialog = el('dialog', { class: 'order-explain task-dialog' });
-  const close = () => { if (dialog.open) dialog.close(); };
-  dialog.addEventListener('close', () => dialog.remove());
-  const todo = row.todo;
-  const actions = [];
-  const go = taskGo(row);
-  const ordered = row.type && row.quantity && row.link === 'orders';
-  // bouton principal : aller la ou la tache se fait (une commande se coche ici : le lien reste secondaire)
-  if (go) actions.push(el('button', { type: 'button', class: ordered ? 'secondary' : 'primary', onclick: () => { close(); openTask(row); } }, go, ' ›'));
-  if (row.explain) {
-    actions.push(el('button', { type: 'button', class: 'secondary', onclick: () => { close(); openOrderExplain(row); } },
-      'Pourquoi cette commande ?'));
-  }
-  if (todo) {
-    actions.push(el('button', { type: 'button', class: 'primary', onclick: async () => { if (await todoAction(todo, 'done')) close(); } },
-      icon('check'), todo.every ? 'Fait (revient ensuite)' : 'Fait'),
-    el('button', { type: 'button', class: 'secondary', onclick: () => { close(); openTodoForm(todo); } }, icon('pencil'), 'Modifier'),
-    el('button', { type: 'button', class: 'secondary', onclick: async () => {
-      if (await confirmDialog('Supprimer le rappel ?', `« ${todo.title} » ne sera plus proposé.`, 'Supprimer', 'danger')
-        && await todoAction(todo, 'delete')) close();
-    } }, icon('trash'), 'Supprimer'));
-  }
-  const places = (row.places || []).map((place) => el(place.lot ? 'button' : 'div', {
-    type: place.lot ? 'button' : null, class: 'task-row stock-row', onclick: place.lot ? () => { close(); openFiche('lot', place.lot); } : null },
-  el('div', { class: 'row-head' }, el('b', {}, place.name), el('span', { class: 'hint' }, `${place.count}${place.lot ? ' ›' : ''}`))));
-  dialog.append(
-    el('div', { class: 'dialog-head' }, el('h2', { tabindex: '-1' }, row.title),
-      el('button', { type: 'button', class: 'dialog-x', 'aria-label': 'Fermer', onclick: close }, '✕')),
-    row.detail ? el('p', {}, row.detail) : '',
-    row.how ? el('div', { class: 'task-how' }, el('b', {}, 'À faire : '), row.how) : '',
-    TASK_PLACES[row.link] && !places.length ? el('p', { class: 'hint' }, TASK_PLACES[row.link]) : '',
-    places.length ? el('h3', {}, 'Où sont-ils ?') : '', ...places,
-    ordered ? orderCheck(row, close) : '',
-    actions.length ? el('div', { class: 'event-actions task-actions' }, ...actions) : '',
-    el('div', { class: 'dialog-buttons' }, el('button', { type: 'button', class: 'secondary', onclick: close }, 'Fermer')));
-  document.body.append(dialog);
-  dialog.showModal();
+  openTechScreen('Tâche', row.title, () => {
+    const todo = row.todo;
+    const actions = [];
+    const go = taskGo(row);
+    const ordered = row.type && row.quantity && row.link === 'orders';
+    // bouton principal : aller la ou la tache se fait (une commande se coche ici : le lien reste secondaire)
+    if (go) actions.push(el('button', { type: 'button', class: ordered ? 'secondary' : 'primary', onclick: () => openTask(row) }, go, ' ›'));
+    if (row.explain) {
+      actions.push(el('button', { type: 'button', class: 'secondary', onclick: () => openOrderExplain(row) },
+        'Pourquoi cette commande ? ›'));
+    }
+    if (todo) {
+      actions.push(el('button', { type: 'button', class: 'primary', onclick: async () => { if (await todoAction(todo, 'done')) techDone(); } },
+        icon('check'), todo.every ? 'Fait (revient ensuite)' : 'Fait'),
+      el('button', { type: 'button', class: 'secondary', onclick: () => openTodoForm(todo, true) }, icon('pencil'), 'Modifier'),
+      el('button', { type: 'button', class: 'secondary', onclick: async () => {
+        if (await confirmDialog('Supprimer le rappel ?', `« ${todo.title} » ne sera plus proposé.`, 'Supprimer', 'danger')
+          && await todoAction(todo, 'delete')) techDone();
+      } }, icon('trash'), 'Supprimer'));
+    }
+    const places = (row.places || []).map((place) => el(place.lot ? 'button' : 'div', {
+      type: place.lot ? 'button' : null, class: 'task-card lvl-info', onclick: place.lot ? () => openFiche('lot', place.lot) : null },
+    el('span', { class: 'task-text' }, el('b', { class: 'task-title' }, place.name),
+      el('span', { class: 'task-sub' }, nb(place.count, 'item'))),
+    place.lot ? el('span', { class: 'task-chevron', 'aria-hidden': 'true' }, '›') : ''));
+    return [
+      row.subtitle ? el('p', { class: 'task-screen-sub' }, row.subtitle) : '',
+      row.detail ? el('p', {}, row.detail) : '',
+      row.how ? el('div', { class: 'task-how' }, el('b', {}, 'À faire : '), row.how) : '',
+      TASK_PLACES[row.link] && !places.length ? el('p', { class: 'hint' }, TASK_PLACES[row.link]) : '',
+      places.length ? el('h3', { class: 'task-head' }, 'Où sont-ils ?') : '',
+      places.length ? el('div', { class: 'task-list' }, ...places) : '',
+      ordered ? orderCheck(row, techDone) : '',
+      actions.length ? el('div', { class: 'dialog-stack task-actions' }, ...actions) : ''];
+  });
 }
 
 // Une tache dans une liste : toujours la meme forme, titre (l'action), sous-titre d'une ligne, chevron ; la couleur
@@ -408,13 +448,8 @@ function orderUseChart(x) {
 function openOrderExplain(row) {
   const x = row.explain;
   if (!x) { openTaskDialog(row); return; }
-  const dialog = el('dialog', { class: 'order-explain' });
-  const close = () => { if (dialog.open) dialog.close(); };
-  dialog.addEventListener('close', () => dialog.remove());
   const when = x.urgent ? 'dès que possible' : `avant le ${fmtDate(x.before)}`;
-  dialog.append(
-    el('div', { class: 'dialog-head' }, el('h2', { tabindex: '-1' }, 'Pourquoi cette commande ?'),
-      el('button', { type: 'button', class: 'dialog-x', 'aria-label': 'Fermer', onclick: close }, '✕')),
+  openTechScreen('Commande', 'Pourquoi cette commande ?', () => [
     el('p', { class: 'order-explain-title' }, el('b', {}, `Commander ${x.quantity} × ${x.ordered_name}`), ` ${when}`),
     el('p', {}, el('span', { class: 'tag ' + (x.trigger === 'below' ? 'red' : x.trigger === 'expiry' ? 'orange' : 'violet') },
       x.trigger_label)),
@@ -426,12 +461,8 @@ function openOrderExplain(row) {
     el('p', { class: 'hint' }, x.quantity_text),
     ...(x.size_why || []).map((line) => el('p', { class: 'hint' }, line)),
     el('div', { class: 'order-explain-actions' },
-      orderCheck(row, () => { close(); if (state.homeView === 'events') loadEvents(); }),
-      el('button', { type: 'button', class: 'text-link', onclick: () => { close(); openTech('forecast'); } },
-        'Toutes les prévisions ›')),
-    el('div', { class: 'dialog-buttons' }, el('button', { type: 'button', class: 'secondary', onclick: close }, 'Fermer')));
-  document.body.append(dialog);
-  dialog.showModal();
+      orderCheck(row, () => { techDone(); loadEvents(); }),
+      el('button', { type: 'button', class: 'text-link', onclick: () => openTech('forecast') }, 'Toutes les prévisions ›'))]);
 }
 
 // Minimums en stock recommandes d'apres la consommation (serveur : min_advice.py, phrases comprises) : a relever
@@ -528,12 +559,7 @@ function renderMinimums(parts) {
 
 function openMinExplain(x) {
   const unit = x.unit ? ' ' + x.unit : '';
-  const dialog = el('dialog', { class: 'order-explain' });
-  const close = () => { if (dialog.open) dialog.close(); };
-  dialog.addEventListener('close', () => dialog.remove());
-  dialog.append(
-    el('div', { class: 'dialog-head' }, el('h2', { tabindex: '-1' }, 'Pourquoi ce minimum ?'),
-      el('button', { type: 'button', class: 'dialog-x', 'aria-label': 'Fermer', onclick: close }, '✕')),
+  openTechScreen('Minimum', 'Pourquoi ce minimum ?', () => [
     el('p', { class: 'order-explain-title' }, el('b', {}, `${x.name} : ${x.recommended}${unit} recommandé`),
       ` (actuel ${x.current}${unit})`),
     x.advice ? el('p', {}, x.advice) : '',
@@ -542,10 +568,7 @@ function openMinExplain(x) {
     el('p', { class: 'hint' }, x.reasons.some((reason) => reason.key === 'refill' && reason.decides)
       ? 'Ici, c\'est le lot à refaire qui décide : la consommation demanderait moins.'
       : 'Minimum = retard de livraison + aléas + marge de secours (3 mois de consommation), jamais moins que de quoi refaire le lot qui en contient le plus.'),
-    minButtons(x, close),
-    el('div', { class: 'dialog-buttons' }, el('button', { type: 'button', class: 'secondary', onclick: close }, 'Fermer')));
-  document.body.append(dialog);
-  dialog.showModal();
+    minButtons(x, techDone)]);
 }
 
 // Page Commandes : commandes a passer (taches), prochaines commandes prevues (a venir), commandes passees en attente
@@ -688,10 +711,14 @@ async function todoAction(todo, action, fields = null) {
   }
 }
 
-function openTodoForm(todo = null) {
-  const dialog = el('dialog', { class: 'big-popup todo-form' });
-  const close = () => { if (dialog.open) dialog.close(); };
-  dialog.addEventListener('close', () => dialog.remove());
+// replace : depuis la tache en grand (Modifier), l'ecran du formulaire prend sa place
+function openTodoForm(todo = null, replace = false) {
+  openTechScreen('Rappel', todo ? 'Modifier le rappel' : 'Ajouter un rappel', () => todoFormParts(todo), replace);
+  const input = $('.todo-fields input');
+  if (input && !todo) input.focus();
+}
+
+function todoFormParts(todo) {
   const title = el('input', { type: 'text', maxlength: '120', placeholder: 'Ex : contrôle des extincteurs', value: todo ? todo.title : '' });
   const detail = el('textarea', { rows: '3', maxlength: '2000', placeholder: 'Précisions (facultatif) : qui appeler, où…' });
   detail.value = todo ? todo.detail : '';
@@ -716,7 +743,7 @@ function openTodoForm(todo = null) {
         feedback.good();
         loadEvents();
       }
-      close();
+      techDone();
     } catch (e) {
       error.textContent = e.message;
     } finally {
@@ -731,12 +758,9 @@ function openTodoForm(todo = null) {
     el('p', { class: 'hint' }, 'Sans date : dans À faire tout de suite. Daté : dans À venir, puis dans À faire 30 jours avant.'),
     error,
     el('div', { class: 'dialog-stack' }, el('button', { type: 'submit', class: 'primary' }, todo ? 'Enregistrer' : 'Ajouter le rappel'),
-      el('button', { type: 'button', class: 'secondary', onclick: close }, 'Annuler')));
+      el('button', { type: 'button', class: 'secondary', onclick: techBack }, 'Annuler')));
   form.addEventListener('submit', submit);
-  dialog.append(el('h2', {}, todo ? 'Modifier le rappel' : 'Ajouter un rappel'), form);
-  document.body.append(dialog);
-  dialog.showModal();
-  title.focus();
+  return [form];
 }
 
 function renderEvents(parts) {
@@ -817,6 +841,7 @@ const TECH_VIEWS = {
   forecast: { slug: 'previsions', title: 'Prévisions', icon: '📈' },
   minimums: { slug: 'minimums', title: 'Minimums', icon: '⚖️' },
   transfers: { slug: 'echanges', title: 'Échanges', icon: '🔁' },
+  screen: { slug: 'detail', title: 'Détail', icon: '' },  // ecran a la place d'une popup (openTechScreen)
 };
 
 const techViewFromSlug = (slug) => Object.keys(TECH_VIEWS).find((key) => TECH_VIEWS[key].slug === slug) || '';
@@ -826,7 +851,7 @@ const techHash = () => (state.homeView && TECH_VIEWS[state.homeView] ? `stock/${
 function openTech(view = '', push = true) {
   state.homeView = TECH_VIEWS[view] ? view : '';
   if (state.homePage !== 'stock') { showHome('stock', push); return; }
-  if (push) history.pushState(null, '', new URL('./#' + techHash(), document.baseURI).href);
+  if (push) pushApp(new URL('./#' + techHash(), document.baseURI).href);
   if (state.homeView === 'events' && state.events == null) loadEvents();
   renderStock();
   $('#home-pages').scrollTop = 0;
@@ -883,6 +908,13 @@ function techGrid() {
 function stockParts(view) {
   if (!canSeeStock()) return [el('p', {}, 'Réservé aux rôles gestion et admin : scannez votre carte de connexion.')];
   if (!TECH_VIEWS[view]) return techGrid();
+  if (view === 'screen') {
+    const nodes = screenParts();
+    if (nodes) return nodes;
+    // ecran perdu (page rechargee) : retour a À faire
+    state.homeView = view = 'tasks';
+    history.replaceState(null, '', new URL('./#' + techHash(), document.baseURI).href);
+  }
   // titre de la page : 5 appuis sur celui d'État des stocks ouvrent le debug des codes (admins), sur celui des
   // Prévisions les stats de l'année
   const tap = view === 'stock' ? debugTap : view === 'forecast' ? funTap : null;
@@ -1139,6 +1171,7 @@ function renderStock() {
   $('#home-stock').replaceChildren(...stockParts(state.homeView || ''));
   if (state.homePage === 'stock' && inHome()) {
     const view = TECH_VIEWS[state.homeView];
-    $('#home-title').textContent = view ? view.title : 'Gestion de la TECH';
+    const screen = currentScreen();
+    $('#home-title').textContent = screen ? screen.head : view ? view.title : 'Gestion de la TECH';
   }
 }

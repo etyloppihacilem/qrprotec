@@ -37,7 +37,7 @@ function pageFromHash(hash) {
 // Ouvre une page de l'accueil. push : nouvelle entree d'historique (le bouton retour y ramene)
 function showHome(page = 'menu', push = true) {
   if (push) {
-    history.pushState(null, '', page === 'depart' && depart.id ? departUrl(depart.id)
+    pushApp(page === 'depart' && depart.id ? departUrl(depart.id)
       : new URL(page === 'stock' ? './#' + techHash() : HOME_PAGES[page] ? './#' + HOME_PAGES[page] : './', document.baseURI).href);
   }
   if (ficheOpen()) closeFiche();
