@@ -12,7 +12,7 @@
 imprimer, pour les reafficher a l'ecran et les scanner a la douchette.
 
 Items (QR de l'URL, QR reduit ou code-barres de l'iid court, version taches), lots (etiquette publique, etiquette
-cle, scelle et etiquette d'ouverture du scelle en cours), paquets scelles. Jamais les badges
+cle, scelle et etiquette d'ouverture du scelle en cours, etiquettes de comptage des items comptes), paquets scelles. Jamais les badges
 ni les liens de deblocage de PIN : ce sont des identifiants de personnes. Les secouristes sont listes (nom court)
 pour leur creer a la demande un QR code de connexion temporaire (views.debug_temp_login), jamais leur badge.
 """
@@ -20,7 +20,7 @@ pour leur creer a la demande un QR code de connexion temporaire (views.debug_tem
 from __future__ import annotations
 
 from datetime import date
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from django.db.models import Q
 from django.utils import timezone
@@ -30,6 +30,9 @@ from . import services
 from .idendity import short_names
 from .models import MAINTENANCE, Items, LabelStyle, Lots, Role, SealedPacks, Secouristes, lot_code, pack_code
 from .models import item_code as printed_iid
+
+if TYPE_CHECKING:
+    from .services import LotPreload
 
 
 def item_code(item: Items) -> str:
@@ -108,6 +111,26 @@ def lot_codes(lot: Lots, virtual: bool = False) -> list[dict[str, str]]:
     return codes
 
 
+def count_question(names: list[str], stock: bool) -> str:
+    """Question imprimee sur l'etiquette de comptage, comme au poste (labels.cpp count_question) : « Combien de Sucres
+    et de Gobelets ? », « Combien de Piles AA en stock ? »."""
+    text = names[0] if len(names) == 1 else ', de '.join(names[:-1]) + ' et de ' + names[-1]
+    return f"Combien de {text}{' en stock' if stock else ''} ?"
+
+
+def count_codes(lot: Lots, preload: LotPreload | None = None) -> list[dict[str, Any]]:
+    """Etiquettes de comptage collees dans le lot (serializers.count_labels) : une par emplacement pour un lot (scannee
+    a la vérif comme un item, elle ouvre le compteur), une par type pour un rangement du stock (compte du stock)."""
+    return [{
+        'kind': 'stockcount' if label['stock'] else 'count',
+        'question': count_question([row['name'] for row in label['types']], label['stock']),
+        'location': label['location'],
+        'types': [row['name'] for row in label['types']],
+        'required': sum(row['required'] for row in label['types']),
+        'code': label['url'],
+    } for label in ser.count_labels(lot, preload) if label['types']]
+
+
 def lot_tree() -> list[tuple[Lots, int]]:
     """Tous les lots, actifs d'abord, en arbre (profondeur d'abord, freres par nom) : chaque lot suit son parent."""
     lots = list(Lots.objects.select_related('lot_type').all())
@@ -146,7 +169,7 @@ def rescuers() -> list[dict[str, Any]]:
     return sorted(rows, key=lambda row: row['name'].lower())
 
 
-def lot_row(lot: Lots, depth: int) -> dict[str, Any]:
+def lot_row(lot: Lots, depth: int, preload: LotPreload | None = None) -> dict[str, Any]:
     virtual = services.virtual_lot(lot)
     return {
         'id': lot.id,
@@ -162,6 +185,7 @@ def lot_row(lot: Lots, depth: int) -> dict[str, Any]:
         'virtual': virtual,  # referentiel sans etiquette, verifie par ses sacs
         'hidden': services.hidden_in_verif(lot),  # absent de la vérif en cascade, ses sous-lots sont dans son parent
         'codes': lot_codes(lot, virtual),
+        'counts': count_codes(lot, preload),
     }
 
 
@@ -169,8 +193,10 @@ def catalog() -> dict[str, Any]:
     items = list(Items.objects.select_related('pack__item_type')
                  .order_by('pack__item_type__name', 'pack__peremption', 'iid'))
     today = timezone.localdate()
+    tree = lot_tree()
+    preload = services.LotPreload([lot for lot, _depth in tree])  # exigences de tous les lots en quelques requetes
     return {
-        'lots': [lot_row(lot, depth) for lot, depth in lot_tree()],
+        'lots': [lot_row(lot, depth, preload) for lot, depth in tree],
         'items': [item_row(item, today) for item in items],
         'packs': [{
             'id': pack.id,
