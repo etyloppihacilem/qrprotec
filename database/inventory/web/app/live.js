@@ -401,9 +401,9 @@ function cascadeProgress() {
       return;
     }
     if (lot.storage || ownContent(lot)) {
-      const { groups, others, remaining } = expectedGroups(lot, plan);
-      const count = groups.reduce((sum, group) => sum + (group.optional ? 0 : group.check ? 1 : rowItems(group.row)), 0)
-        + others.filter((item) => !itemOptional(item)).length;
+      const { groups, remaining } = expectedGroups(lot, plan);
+      // items en plus (hors definition) : pas attendus, pas comptes dans l'avancement
+      const count = groups.reduce((sum, group) => sum + (group.optional ? 0 : group.check ? 1 : rowItems(group.row)), 0);
       total += count;
       done += Math.max(0, count - remaining);
     }

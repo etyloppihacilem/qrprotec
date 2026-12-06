@@ -393,14 +393,15 @@ class VerifWindow final : public AppWindow {
                                   unit });
           };
           // types ajoutes au lot pendant la verif sans y etre attendus : une ligne « + x » chacun (ses items connus
-          // non scannes restent a scanner, ils sont listes sous cette ligne)
+          // non scannes sont listes sous cette ligne, sans etre attendus)
           const auto add_added = [&](bool storage) {
             for (const auto &[type, count] : plan_row.added) {
               if (required_types.count(type))
                 continue;
               const auto name = type_names.find(type);
               add_type(type, name == type_names.end() ? type : name->second, "", 0, 0, storage, count);
-              remaining += static_cast< int >(known_by_type[type].size());
+              if (storage) // rangement : chaque item range est attendu ; lot ordinaire : items en plus, pas attendus
+                remaining += static_cast< int >(known_by_type[type].size());
             }
           };
           const auto added_of = [&](const std::string &type) {
@@ -571,10 +572,9 @@ class VerifWindow final : public AppWindow {
                 ImGui::TextDisabled("Autres items du lot (hors définition du type de lot)");
                 header = true;
               }
-              for (const Json *item : items) {
+              // items en plus (hors definition) : listes, jamais comptes « encore attendus » (non scannes, non vus)
+              for (const Json *item : items)
                 item_row(*item);
-                remaining += (*item)["optional"].boolean() ? 0 : 1; // sous-lot facultatif : rien ne le retient
-              }
             }
           };
           if (!placed) {
