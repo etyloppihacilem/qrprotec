@@ -1178,6 +1178,8 @@ DEFAULT_FONCTION = 'Secouriste'
 WEB_PREFS = {
     # popup explicative de la vérif (3 points) plus affichee apres la connexion : « ne plus afficher ce message »
     'verif_help_hidden': ("Explication de la vérif masquée", False),
+    # popup explicative de « Faire le réassort » (3 points), masquable a part de celle de la vérif
+    'restock_help_hidden': ("Explication du réassort masquée", False),
     # bouton ↘ de l'ecran de scan : camera reduite dans un coin (sinon la camera reste en haut)
     'scan_bubble': ('Bulle de scan', False),
     # passkey deja proposee a la premiere connexion au web : plus de proposition, elle reste dans ⚙ Reglages. Decocher

@@ -38,47 +38,59 @@ $('#label-needed-ok').addEventListener('click', () => $('#label-needed').close()
 // (reglage verif_help_hidden, remis par un admin au poste). Attend que les autres popups soient fermees. Le fait
 // qu'elle a ete montree est garde avec la vérif (state.helpShown, dans la session) : un rechargement de la page au
 // milieu de la vérif (autorisation de la camera changee, onglet decharge) ne la remontre pas.
+// « Faire le réassort » (restock-notes.js) a la sienne, qui se comporte pareil et se masque a part
+// (restock_help_hidden) : jamais celle de la vérif pendant un reassort.
+const HELPS = {
+  verif: { dialog: 'verif-help', pref: 'verif_help_hidden' },
+  restock: { dialog: 'restock-help', pref: 'restock_help_hidden' },
+};
 function maybeVerifHelp() {
-  if (!state.user || !state.lot || webPref('verif_help_hidden') || inHome() || ficheOpen()) return;
+  if (!state.user || !state.lot || inHome() || ficheOpen()) return;
+  const kind = restockModeActive() ? 'restock' : 'verif';
+  const help = HELPS[kind];
+  if (webPref(help.pref)) return;
   // lot scelle : rien a scanner dans le lot, seulement l'etiquette du scelle (rappel montre si l'on ouvre le contenu)
-  if (sealWaiting(inCascade() ? levelLot() : state.lot)) return;
-  const key = state.user.matricule + ':' + state.lotId;
+  if (kind === 'verif' && sealWaiting(inCascade() ? levelLot() : state.lot)) return;
+  const key = (kind === 'restock' ? 'restock:' : '') + state.user.matricule + ':' + state.lotId;
   if (state.helpShown === key || document.querySelector('dialog[open]')) return;
   state.helpShown = key;
   save();
-  $('#verif-help-hide').checked = false;
-  helpSlide(0);
-  $('#verif-help').showModal();
+  $(`#${help.dialog}-hide`).checked = false;
+  helpSlide(kind, 0);
+  $(`#${help.dialog}`).showModal();
 }
 // nouvelle vérif (vérif quittee ou enregistree, « Lancer une vérif ») : le rappel s'affiche de nouveau, meme lot compris
 function resetVerifHelp() {
   state.helpShown = '';
 }
 // Pages de l'explication : une seule visible, les points du bas suivent, le bouton dit « Suivant » puis « C'est parti »
-let helpPage = 0;
-function helpSlide(index) {
-  helpPage = index;
-  const slides = [...document.querySelectorAll('#verif-help .slide')];
+const helpPage = { verif: 0, restock: 0 };
+function helpSlide(kind, index) {
+  const id = HELPS[kind].dialog;
+  helpPage[kind] = index;
+  const slides = [...document.querySelectorAll(`#${id} .slide`)];
   slides.forEach((slide, i) => { slide.hidden = i !== index; });
-  document.querySelectorAll('#verif-help .slides-dots span').forEach((dot, i) => dot.classList.toggle('on', i === index));
-  $('#verif-help-ok').textContent = index < slides.length - 1 ? 'Suivant' : "C'est parti";
-  $('#verif-help .slides-track').scrollTop = 0;
+  document.querySelectorAll(`#${id} .slides-dots span`).forEach((dot, i) => dot.classList.toggle('on', i === index));
+  $(`#${id}-ok`).textContent = index < slides.length - 1 ? 'Suivant' : "C'est parti";
+  $(`#${id} .slides-track`).scrollTop = 0;
 }
-$('#verif-help-ok').addEventListener('click', async () => {
-  if (helpPage < document.querySelectorAll('#verif-help .slide').length - 1) { helpSlide(helpPage + 1); return; }
-  $('#verif-help').close();
-  if (!$('#verif-help-hide').checked || !state.user) return;
-  try {
-    await setWebPrefs({ verif_help_hidden: true });
-  } catch (e) { toast(e.message, true); }
-});
-// « Tester le son » : les deux bips de la vérif (compté, puis probleme), sans l'ecran rouge
-setLabel($('#verif-help-sound'), 'volume', 'Tester le son');
-$('#verif-help-sound').addEventListener('click', () => {
-  tone(1320, 0, 0.08, 'sine', 0.2);
-  tone(880, 0.6, 0.18);
-  tone(440, 0.82, 0.3);
-});
+for (const [kind, help] of Object.entries(HELPS)) {
+  $(`#${help.dialog}-ok`).addEventListener('click', async () => {
+    if (helpPage[kind] < document.querySelectorAll(`#${help.dialog} .slide`).length - 1) { helpSlide(kind, helpPage[kind] + 1); return; }
+    $(`#${help.dialog}`).close();
+    if (!$(`#${help.dialog}-hide`).checked || !state.user) return;
+    try {
+      await setWebPrefs({ [help.pref]: true });
+    } catch (e) { toast(e.message, true); }
+  });
+  // « Tester le son » : les deux bips de la vérif (compté, puis probleme), sans l'ecran rouge
+  setLabel($(`#${help.dialog}-sound`), 'volume', 'Tester le son');
+  $(`#${help.dialog}-sound`).addEventListener('click', () => {
+    tone(1320, 0, 0.08, 'sine', 0.2);
+    tone(880, 0.6, 0.18);
+    tone(440, 0.82, 0.3);
+  });
+}
 
 // partial : verif partielle, seuls les lots rendus complets par les scans sont verifies (les autres items
 // scannes sont ajoutes a leur lot comme un reassort)

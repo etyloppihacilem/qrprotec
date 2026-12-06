@@ -341,6 +341,13 @@ les téléphones et au poste.
   l'inventaire, les nouveaux comptés dans le lot. Un objet scanné qui n'était pas noté est ajouté
   normalement. Ce qui n'a pas pu être remis reste sur la liste (le lot passe rouge s'il lui manque
   quelque chose).
+- Le réassort n'est jamais une vérif en cascade : celui d'un sac du VPS ou d'un B+ s'ouvre sur ce lot
+  seul, sans passer par le lot global, et chaque objet scanné va de lui-même dans le sac où il
+  manque. Une fois le réassort validé (ou **← Quitter le réassort**), le téléphone quitte la vérif et
+  revient à la fiche du lot (ou au départ d'où il a été lancé), jamais au lot parent.
+- Au début du réassort, une explication en 3 pages (son, liste de courses, scan) remplace celle de la
+  vérif. **Ne plus afficher ces explications** la masque sans toucher à celle de la vérif ; les deux
+  se réaffichent dans ⚙ Réglages (**Explication de la vérif**, **Explication du réassort**).
 - Un réassort ne demande jamais de vérif complète : en urgence, le lot repart. Qu'il redevienne vert
   ou passe en vérif recommandée dépend du réglage **Réassort : vérif recommandée pour les suivants**
   et du crédit de confiance (plus on a réassorti d'objets depuis la dernière vérif complète, moins le
