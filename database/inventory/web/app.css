@@ -1021,6 +1021,10 @@ button.debug-to-cards { display: flex; align-items: center; gap: 8px; width: 100
 .guest-card button { padding: 6px 10px; font-size: .85rem; flex: none; }
 .guest-card-actions { display: flex; flex-direction: column; gap: 6px; flex: none; }
 .guest-comment { margin: 2px 0; font-style: italic; overflow-wrap: anywhere; }
+.guest-comment-input { display: block; width: 100%; box-sizing: border-box; font: inherit; padding: 9px 12px; margin: 6px 0;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.guest-comment-edit { margin: 6px 0; }
+.guest-comment-buttons { display: flex; gap: 6px; margin-top: 4px; }
 button.debug-name { display: block; width: 100%; text-align: left; background: none; padding: 2px 0; color: inherit; }
 .page h3 button.debug-name { font-weight: 700; }
 .debug-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
