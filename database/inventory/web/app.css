@@ -1061,6 +1061,7 @@ button.debug-item { text-align: left; background: var(--panel); border-radius: 0
 .debug-nav { display: flex; gap: 8px; }
 .debug-nav button { flex: 1; white-space: nowrap; padding-left: 6px; padding-right: 6px; }
 .debug-nav button.active, .debug-speeds button.active { background: var(--blue); color: #fff; }
+.debug-paused { color: var(--blue); }
 .debug-speeds { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center; }
 .debug-speeds button { padding: 4px 10px; font-size: .85rem; }
 #debug-player > .debug-seq { flex: 1 1 0; min-height: 5em; overflow-y: auto; position: relative; margin: 0; padding: 0 0 0 2.2em;
