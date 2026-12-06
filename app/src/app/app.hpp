@@ -939,6 +939,7 @@ class App {
     // Passkey par le navigateur (pas sur une borne : ni navigateur ni bureau)
     bool passkey_browser_available() const;
     void start_passkey_browser();
+    void open_passkey_browser(); // navigateur de l'ordinateur sur la page de validation (bouton du QR code)
     void poll_passkey_browser();
     void draw_passkey_browser();
     void send_auth(const std::string &matricule, const std::string &key, const std::string &pin,

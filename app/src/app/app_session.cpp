@@ -74,7 +74,9 @@ void App::draw_login_modal() {
     login_prompt_opened_ = true;
   }
   const ImGuiViewport *viewport = ImGui::GetMainViewport();
-  ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+  // QR code de la passkey affiche : la fenetre grandit, elle reste centree pour ne pas deborder en bas de l'ecran
+  ImGui::SetNextWindowPos(viewport->GetCenter(), passkey_.active ? ImGuiCond_Always : ImGuiCond_Appearing,
+                          ImVec2(0.5f, 0.5f));
   if (ImGui::BeginPopupModal("Connexion requise", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.5f);
     ImGui::TextUnformatted("Scannez votre badge");
@@ -92,6 +94,8 @@ void App::draw_login_modal() {
                                  ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_Password)) {
       if (login_manual_.empty() && passkey_first && !passkey_.active && !passkey_.busy)
         start_passkey_browser();
+      else if (login_manual_.empty() && passkey_first && passkey_.active)
+        open_passkey_browser(); // QR code affiche : Entree ouvre le navigateur
       else
         handle_scan(login_manual_, ScanSource::Manual);
       login_manual_.clear();
@@ -420,12 +424,18 @@ void App::start_passkey_browser() {
     passkey_.expires   = ImGui::GetTime() + static_cast< double >(result.data["seconds"].integer());
     passkey_.next_poll = ImGui::GetTime() + 2.0;
     passkey_.active    = true;
-    std::string error;
-    if (!open_url(passkey_.url, error))
-      passkey_.error = passkey_.url.rfind("http", 0) == 0
-                         ? "Navigateur non ouvert (" + error + ") : copiez l'adresse et ouvrez-la vous-même."
-                         : "Adresse publique du serveur non réglée (PUBLIC_BASE_URL) : voyez le TECH.";
+    // QR code d'abord (Hippolyte, 2026-12-06) : le navigateur ne s'ouvre que sur le bouton « Ouvrir le navigateur »
+    if (passkey_.url.rfind("http", 0) != 0)
+      passkey_.error = "Adresse publique du serveur non réglée (PUBLIC_BASE_URL) : voyez le TECH.";
   });
+}
+
+void App::open_passkey_browser() {
+  std::string error;
+  if (!open_url(passkey_.url, error))
+    passkey_.error = passkey_.url.rfind("http", 0) == 0
+                       ? "Navigateur non ouvert (" + error + ") : copiez l'adresse et ouvrez-la vous-même."
+                       : "Adresse publique du serveur non réglée (PUBLIC_BASE_URL) : voyez le TECH.";
 }
 
 void App::poll_passkey_browser() {
@@ -475,7 +485,8 @@ void App::draw_passkey_browser() {
       start_passkey_browser();
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-      ImGui::SetTooltip("Ouvre le navigateur : clé USB, gestionnaire de mots de passe, trousseau ou téléphone.");
+      ImGui::SetTooltip("QR code à scanner avec l'appli QRProtec du téléphone, ou passkey dans le navigateur (clé USB, "
+                        "gestionnaire de mots de passe, trousseau).");
     if (!passkey_.error.empty()) {
       ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 360.0f);
       ImGui::TextColored(colors::red, "%s", passkey_.error.c_str());
@@ -483,26 +494,34 @@ void App::draw_passkey_browser() {
     }
     return;
   }
+  // QR code d'abord, a scanner dans l'appli QRProtec du telephone (Hippolyte, 2026-12-06) : la passkey de l'appli,
+  // verifiee il y a moins de 12 h, suffit sans rien confirmer ; le navigateur de l'ordinateur ne s'ouvre que sur le
+  // bouton
   ImGui::SeparatorText("Passkey");
-  ImGui::TextUnformatted("Validez avec votre passkey et ce code :");
-  ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 2.0f);
+  ImGui::TextUnformatted("Scannez ce QR code avec l'appli QRProtec :");
+  if (passkey_.url.rfind("http", 0) == 0)
+    draw_qr(passkey_.url, 200.0f);
+  ImGui::TextUnformatted("Code de la demande :");
+  ImGui::SameLine();
+  ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.6f);
   ImGui::TextUnformatted(passkey_.code.c_str());
   ImGui::PopFont();
-  const int left = std::max(0, static_cast< int >(passkey_.expires - ImGui::GetTime()));
   if (passkey_.notified > 0)
     ImGui::TextUnformatted("Ou touchez la notification reçue sur votre téléphone.");
+  ImGui::Spacing();
+  ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 360.0f);
+  ImGui::TextDisabled("Ou avec une passkey de cet ordinateur (clé USB, gestionnaire, trousseau) :");
+  ImGui::PopTextWrapPos();
+  if (last_login_.by_passkey() ? primary_button("Ouvrir le navigateur (Entrée)", ImVec2(360, 0))
+                               : button("Ouvrir le navigateur", ImVec2(360, 0)))
+    open_passkey_browser();
+  const int left = std::max(0, static_cast< int >(passkey_.expires - ImGui::GetTime()));
   ImGui::TextDisabled("En attente de la validation... (encore %d min %02d s)", left / 60, left % 60);
   if (!passkey_.error.empty()) {
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 360.0f);
     ImGui::TextColored(colors::red, "%s", passkey_.error.c_str());
     ImGui::PopTextWrapPos();
   }
-  if (ImGui::TextLink("Rouvrir le navigateur")) {
-    std::string error;
-    if (!open_url(passkey_.url, error))
-      passkey_.error = "Navigateur non ouvert (" + error + ") : copiez l'adresse et ouvrez-la vous-même.";
-  }
-  ImGui::SameLine();
   if (ImGui::TextLink("Copier l'adresse"))
     ImGui::SetClipboardText(passkey_.url.c_str());
   ImGui::SameLine();
