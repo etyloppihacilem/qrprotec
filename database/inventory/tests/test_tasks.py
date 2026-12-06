@@ -89,6 +89,33 @@ class TasksTests(ApiTestCase):
         code, body = self.call('GET', '/api/tasks/')
         self.assertNotIn('stock_verif', self.categories(body))
 
+    def test_sub_lot_verifs_grouped(self) -> None:
+        # le VPS est à vérifier : une seule tache pour le lot global, pas une par sous-lot (Hippolyte, 2026-12-06)
+        vps = Lots(lot_type=LotType.objects.create(type='vps', name='VPS'), name='VPS 1', created_by='test')
+        vps.save()
+        subs = []
+        for name in ('Sac 1', 'Sac 2'):
+            sub = Lots(lot_type=self.lot_type, name=name, created_by='test', parent=vps)
+            sub.save()
+            items = self.create(self.compresses, self.today + timedelta(days=200), 2)
+            self.call('POST', f'/api/lots/{sub.id}/verif/', {'items': [item.iid for item in items], 'user': 'M001'})
+            subs.append((sub, items))
+        code, _ = self.call('POST', f'/api/lots/{vps.id}/used/', {'user': self.badge(self.user)}, local=False)
+        self.assertEqual(code, 200)
+        code, body = self.call('GET', '/api/tasks/')
+        recommended = [row for row in body['tasks'] if row['category'] == 'recommended']
+        self.assertEqual([row['title'] for row in recommended], ['Faire la vérif de VPS 1'])
+        self.assertEqual(recommended[0]['lot'], vps.id)
+        self.assertIn('Sac 1 : marqué utilisé', recommended[0]['detail'])
+        self.assertIn('Sac 2 : marqué utilisé', recommended[0]['detail'])
+        # un seul sous-lot encore a verifier : sa tache a lui, comme avant
+        sub, items = subs[0]
+        self.call('POST', f'/api/lots/{sub.id}/verif/', {'items': [item.iid for item in items], 'user': 'M001'})
+        code, body = self.call('GET', '/api/tasks/')
+        recommended = [row for row in body['tasks'] if row['category'] == 'recommended']
+        self.assertEqual([row['title'] for row in recommended], ['Faire la vérif de VPS 1 › Sac 2'])
+        self.assertEqual(recommended[0]['lot'], subs[1][0].id)
+
     def test_unsorted_last_priority(self) -> None:
         """Items du stock sans rangement : a ranger, en toute derniere priorite, seulement s'il y a des rangements."""
         self.create(self.compresses, self.today + timedelta(days=200), 2)
