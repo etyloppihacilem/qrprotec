@@ -1,5 +1,5 @@
 {
-  "description": "Gobelets a cocher pas coches : le sac reste incomplet malgre ses compresses.",
+  "description": "Gobelets (item sans etiquette) pas coches : le sac reste incomplet malgre ses compresses.",
   "types": {
     "compre": {},
     "gobele": {

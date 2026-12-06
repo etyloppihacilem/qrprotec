@@ -369,7 +369,7 @@ class VerifWindow final : public AppWindow {
               int         order = 0; // tri : rank, mais un facultatif commence (casques 1/4) monte avec ceux en cours
               int         extra; // items en trop : « + x »
               bool        optional = false; // facultatif (casques du VPS) : rien ne manque, required = nombre prevu
-              bool        check    = false; // item a cocher (gobelets) : une case, comptee a la main
+              bool        check    = false; // item sans etiquette (gobelets) : une case, comptee a la main
               const Json *row      = nullptr; // type a unites (unit_row) : required, done, missing en unites
               bool        counted  = false; // item compte (sucres) : un compteur, done = le compte
           };
@@ -438,7 +438,7 @@ class VerifWindow final : public AppWindow {
                 continue;
               }
               if (row["check"].boolean()) {
-                // item a cocher : tout est la une fois coche
+                // item sans etiquette : tout est la une fois coche
                 const int  expected = static_cast< int >(row["expected"].integer(row["required"].integer()));
                 const bool ticked   = app.verif_checked(lot["id"].str(), type);
                 add_type(type, row["type_name"].str(), row["location"].str(), expected, ticked ? expected : 0, false, 0,
@@ -488,7 +488,7 @@ class VerifWindow final : public AppWindow {
               bool ticked = entry.missing == 0 && entry.done > 0;
               if (ImGui::Checkbox("##check", &ticked))
                 app.toggle_verif_check(lot["id"].str(), type);
-              ImGui::SetItemTooltip("Item à cocher : comptez-les à la main, puis cochez.");
+              ImGui::SetItemTooltip("Item sans étiquette : comptez-les à la main, puis cochez.");
               ImGui::SameLine();
             }
             ImGui::PopID();

@@ -133,7 +133,7 @@ def item_type_detail(request: Request, type_code: str) -> Response:
         check_tear_off_tasks(item_type.tear_off, item_type.tasks)
         if 'physical' in data and bool(data['physical']) != item_type.physical:
             if not data['physical'] and ItemsPacks.objects.filter(item_type=item_type).exists():
-                raise ApiError("Des items de ce type ont déjà des étiquettes : il ne peut pas devenir un item à cocher")
+                raise ApiError("Des items de ce type ont déjà des étiquettes : il ne peut pas devenir un item sans étiquette")
             item_type.physical = bool(data['physical'])
         if 'counted' in data:
             item_type.counted = bool(data['counted'])
@@ -192,7 +192,7 @@ ITEM_TYPE_FIELDS = {
     'name': 'nom', 'description': 'description', 'min_quantity': 'stock minimum',
     'default_pack_size': 'taille de paquet', 'perissable': 'périssable', 'tear_off': 'étiquette à déchirer',
     'label_style': "style d'étiquette",
-    'consumable': 'consommable', 'physical': 'à cocher', 'counted': 'compté', 'count_storage': 'rangement du stock compté', 'tasks': 'tâches', 'revision_months': 'périodicité de révision',
+    'consumable': 'consommable', 'physical': 'sans étiquette', 'counted': 'compté', 'count_storage': 'rangement du stock compté', 'tasks': 'tâches', 'revision_months': 'périodicité de révision',
     'revision_tasks': 'tâches de révision', 'revision_usable': 'utilisable en retard de révision',
     'disinfection_months': 'périodicité de désinfection', 'disinfection_tasks': 'tâches de désinfection',
     'disinfection_usable': 'utilisable en retard de désinfection',

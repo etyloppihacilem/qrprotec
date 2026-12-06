@@ -489,7 +489,7 @@ def state_at(root: Lots, at: datetime) -> list[LotState]:
                 good[row.item.pack.item_type_id] += 1
         state.lacking = []
         for requirement in state.requirements:
-            # item a cocher : sans etiquette ni historique, il n'est pas suivi dans le rapport
+            # item sans etiquette : ni etiquette ni historique, il n'est pas suivi dans le rapport
             if not requirement.item_type.physical:
                 continue
             # type a unites (200 mL de serum phy) : ses sous-types comptent leurs unites

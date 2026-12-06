@@ -266,10 +266,10 @@ def check_tear_off_tasks(tear_off: bool, tasks: list[str]) -> None:
 
 
 def check_physical(physical: bool, perissable: bool, tear_off: bool, revision_months: int) -> None:
-    """Un item a cocher (sans etiquette) n'a ni date de peremption, ni etiquette a dechirer, ni revision ou
+    """Un item sans etiquette n'a ni date de peremption, ni etiquette a dechirer, ni revision ou
     desinfection (revision_months : somme des deux periodicites)."""
     if not physical and (perissable or tear_off or revision_months):
-        raise ApiError("Un item à cocher n'a pas d'étiquette : ni péremption, ni étiquette à déchirer, ni révision "
+        raise ApiError("Un item sans étiquette n'a ni péremption, ni étiquette à déchirer, ni révision "
                        "ou désinfection")
 
 
@@ -323,12 +323,12 @@ def apply_units(item_type: ItemType, data: dict[str, Any]) -> None:
         if item_type.group_id:
             raise ApiError("Un type parent ne peut pas être lui-même un sous-type (un seul niveau)")
         if not item_type.physical or item_type.tear_off or item_type.tasks or item_type.perissable:
-            raise ApiError("Un type parent n'a pas d'étiquette : ni item à cocher, ni péremption, ni étiquette à "
+            raise ApiError("Un type parent ne peut pas être un item sans étiquette, et n'a ni péremption, ni étiquette à "
                            "déchirer, ni tâches (réglez-les sur ses sous-types)")
     else:
         item_type.default_subtype_id = None
     if item_type.group_id and not item_type.physical:
-        raise ApiError("Un item à cocher ne peut pas être le sous-type d'un type parent")
+        raise ApiError("Un item sans étiquette ne peut pas être le sous-type d'un type parent")
 
 
 def parse_tasks(value: str | list[str] | None) -> list[str]:
@@ -366,7 +366,7 @@ def iid_list(data: dict[str, Any]) -> list[str]:
 
 
 def checked_map(data: dict[str, Any]) -> dict[str, list[str]] | None:
-    """"checked" d'une verif : {lot id: [types d'items a cocher coches]}, None si absent (ancien front)."""
+    """"checked" d'une verif : {lot id: [types d'items sans etiquette coches]}, None si absent (ancien front)."""
     value = data.get('checked')
     if value is None:
         return None

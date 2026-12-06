@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 class VerifTests(ApiTestCase):
     def test_items_to_check(self) -> None:
-        """Item a cocher (gobelets) : sans etiquette ni stock, la vérif le coche a la main ; non coche, il manque
+        """Item sans etiquette (gobelets) : sans etiquette ni stock, la vérif le coche a la main ; non coche, il manque
         jusqu'a la prochaine vérif. Sans "checked" (ancien front), rien ne change."""
         code, body = self.call('POST', '/api/item-types/', {'type': 'gobele', 'name': 'Gobelets', 'physical': False})
         self.assertEqual(code, 201)
@@ -38,18 +38,18 @@ class VerifTests(ApiTestCase):
         self.assertEqual(Lots.objects.get(id=self.lot.id).unchecked, ['gobele'])
         row = next(row for row in report['requirements'] if row['type'] == 'gobele')
         self.assertEqual(row['present'], 0)
-        # verif partielle : le lot n'est complet qu'avec ses items a cocher
+        # verif partielle : le lot n'est complet qu'avec ses items sans etiquette
         report = self.call('POST', f'{url}verif/', {'items': fresh, 'checked': {}, 'partial': True})[1]
         self.assertFalse(report['lots'][0]['verified'])
         report = self.call('POST', f'{url}verif/', {'items': fresh, 'checked': {self.lot.id: ['gobele']},
                                                     'partial': True})[1]
         self.assertTrue(report['complete'])
         self.assertEqual(Lots.objects.get(id=self.lot.id).unchecked, [])
-        # ancien front : les items a cocher gardent leur etat
+        # ancien front : les items sans etiquette gardent leur etat
         Lots.objects.filter(id=self.lot.id).update(unchecked=['gobele'])
         self.call('POST', f'{url}verif/', {'items': fresh})
         self.assertEqual(Lots.objects.get(id=self.lot.id).unchecked, ['gobele'])
-        # pas dans l'etat des stocks ; un type qui a deja des etiquettes ne devient pas un item a cocher
+        # pas dans l'etat des stocks ; un type qui a deja des etiquettes ne devient pas un item sans etiquette
         self.assertNotIn('gobele', [row['type'] for row in services.stock_status()])
         code, _ = self.call('PATCH', '/api/item-types/compre/', {'physical': False})
         self.assertEqual(code, 400)

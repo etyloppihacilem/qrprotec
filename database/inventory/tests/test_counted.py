@@ -42,7 +42,7 @@ class CountedItemsTests(ApiTestCase):
         self.assertFalse(report['complete'])
         self.assertEqual(Lots.objects.get(id=self.lot.id).counts, {'sucres': 9})
         self.assertEqual(self.row(report)['present'], 9)
-        # pas compte : manque comme un item a cocher
+        # pas compte : manque comme un item sans etiquette
         report = self.verif(None)
         self.assertEqual(self.row(report)['present'], 0)
         self.assertEqual(Lots.objects.get(id=self.lot.id).unchecked, ['sucres'])

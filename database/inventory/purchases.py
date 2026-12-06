@@ -398,7 +398,7 @@ def _orderable(code: Any) -> ItemType:
     if item_type is None:
         raise PurchaseError(f"Type d'item inconnu : {code}")
     if not item_type.physical:
-        raise PurchaseError(f"{item_type.name} est un item à cocher : rien à commander ni à réceptionner")
+        raise PurchaseError(f"{item_type.name} est un item sans étiquette : rien à commander ni à réceptionner")
     if item_type.is_unit_group:
         raise PurchaseError(f"{item_type.name} est rempli par ses sous-types : commandez un de ses sous-types")
     return item_type

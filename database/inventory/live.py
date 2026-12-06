@@ -212,7 +212,7 @@ def clean_entries(value: Any) -> list[dict[str, Any]]:
     entries = []
     for entry in (value if isinstance(value, list) else [])[:MAX_ENTRIES]:
         # 'seal' : etiquette du scelle d'un lot (iid : id du lot, key : code du scelle), scelle intact ; 'check' : item
-        # a cocher coche a la main (iid : id du lot, info.type : son type d'item)
+        # sans etiquette coche a la main (iid : id du lot, info.type : son type d'item)
         if not isinstance(entry, dict) or entry.get('kind') not in ('item', 'pack', 'seal', 'check'):
             continue
         info = entry.get('info') if isinstance(entry.get('info'), dict) else None
@@ -237,7 +237,7 @@ def clean_entries(value: Any) -> list[dict[str, Any]]:
 
 
 def checked_entries(entries: list[dict[str, Any]]) -> dict[Any, Any]:
-    """{lot id: [types]} des items a cocher coches (scans 'check') : le "checked" d'une verif."""
+    """{lot id: [types]} des items sans etiquette coches (scans 'check') : le "checked" d'une verif."""
     checked: dict[str, list[str]] = {}
     for entry in entries:
         if entry['kind'] == 'check' and entry['info'] and entry['info']['type']:

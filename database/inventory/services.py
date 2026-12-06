@@ -888,7 +888,7 @@ def requirements_status(lot: Lots, today: date | None = None, items: list[Items]
     for requirement in requirements:
         type_id = requirement.item_type_id
         if not requirement.item_type.physical:
-            # item a cocher : la a moins d'avoir ete laisse non coche a la derniere vérif ; item compte : le compte de
+            # item sans etiquette : la a moins d'avoir ete laisse non coche a la derniere vérif ; item compte : le compte de
             # la derniere vérif, 0 s'il n'a jamais ete compte (mise en place : rien avant la premiere vérif) ou s'il
             # ne l'a pas ete a la derniere
             is_counted = requirement.item_type.counted
@@ -973,7 +973,7 @@ def counted_needs(group: list[Lots], strict: bool = False) -> dict[str, dict[str
 
 
 def checks_by_lot(group: list[Lots], strict: bool = False) -> dict[str, list[str]]:
-    """{lot id: [types d'items a cocher qui retiennent le lot]} (attendus non physiques, hors facultatifs)."""
+    """{lot id: [types d'items sans etiquette qui retiennent le lot]} (attendus non physiques, hors facultatifs)."""
     return {lot.id: [row.item_type_id for row in lot_requirements(lot, strict=strict)
                      if not row.item_type.physical and row.required > 0] for lot in group}
 
@@ -1092,10 +1092,10 @@ def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str,
       laisse tel quel. Ouvert (a son echeance, ou un item scanne dedans), sa prochaine echeance est recalculee
       (storage_checks.optional_interval). None (ancien front) : comme avant ;
     - item_counts : {lot id: {type: nombre}} items comptes (ItemType.counted) pendant la vérif : le compte du lot
-      (counted.apply_verif_counts). Un type compte qui ne l'est pas manque comme un item a cocher non coche ;
-    - checked : {lot id: [types]} items a cocher (ItemType.physical faux) coches pendant la vérif. Ceux d'un lot
+      (counted.apply_verif_counts). Un type compte qui ne l'est pas manque comme un item sans etiquette non coche ;
+    - checked : {lot id: [types]} items sans etiquette (ItemType.physical faux) coches pendant la vérif. Ceux d'un lot
       verifie qui ne le sont pas manquent jusqu'a sa prochaine vérif (Lots.unchecked). None (ancien front) : rien ne
-      change ; en verif partielle, un lot n'est complet que si ses items a cocher le sont ;
+      change ; en verif partielle, un lot n'est complet que si ses items sans etiquette le sont ;
     - now : heure de la verif, celle des scans pour une verif faite hors connexion et envoyee plus tard
       (views.verif_time) : verifs, journal, passages et mouvements y sont dates, les peremptions jugees ce jour-la.
       L'heure de reception reste sur la verif (Verifs.received).
@@ -1566,7 +1566,7 @@ def _complete_lots(group: list[Lots], scanned: list[Items], not_seen: list[Items
             continue
         lot_counts = (counts or {}).get(lot.id, {})
         if tracked and not set(checks[lot.id]) <= set((checked or {}).get(lot.id, ())) | set(lot_counts):
-            continue  # un item a cocher ne l'est pas, ou un item compte ne l'est pas
+            continue  # un item sans etiquette ne l'est pas, ou un item compte ne l'est pas
         if any(lot_counts.get(type_id, 0) < need for type_id, need in needs.get(lot.id, {}).items()
                if type_id in lot_counts):
             continue  # compte sous le minimum

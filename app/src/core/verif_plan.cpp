@@ -41,7 +41,7 @@ std::vector< VerifPlanLot > plan_verif(const std::vector< const Json * > &lots, 
   std::map< std::string, std::string > location_of;    // iid connu -> lot
   std::map< std::string, std::map< std::string, int > > required, deficit;
   std::set< std::string >              holding;        // lots dont des items connus n'ont pas ete scannes
-  std::set< std::string >              unticked;       // lots dont un item a cocher ne l'est pas
+  std::set< std::string >              unticked;       // lots dont un item sans etiquette ne l'est pas
   std::set< std::string >              done;
   for (const VerifPlanScan &scan : scanned)
     done.insert(scan.iid);
@@ -63,7 +63,7 @@ std::vector< VerifPlanLot > plan_verif(const std::vector< const Json * > &lots, 
           holding.insert(id);
       }
     for (const Json &row : (*lot)["requirements"].items()) {
-      if (row["check"].boolean()) { // item a cocher : jamais scanne, coche a la main
+      if (row["check"].boolean()) { // item sans etiquette : jamais scanne, coche a la main
         const std::string type = row["type"].str();
         const int         need = static_cast< int >(row["required"].integer());
         if (row["counted"].boolean()) { // item compte : compte au moins au minimum

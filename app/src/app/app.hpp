@@ -241,7 +241,7 @@ struct VerifSession {
     // pour sa duree (rapport d'etat, statistiques)
     std::string                           started_at;
     std::set< std::string >               open_seals; // lots scelles dont on a choisi de verifier le contenu
-    // items a cocher (gobelets, sucres : sans etiquette) coches a la main, par lot (services.perform_verif checked)
+    // items sans etiquette (gobelets, sucres : sans etiquette) coches a la main, par lot (services.perform_verif checked)
     std::map< std::string, std::set< std::string > > checked;
     // items comptes (sucres, gobelets) comptes a la main, {lot: {type: nombre}} (services.perform_verif counts)
     std::map< std::string, std::map< std::string, int > > counts;
@@ -554,7 +554,7 @@ class App {
     bool                          verif_covers(const std::string &lot_id) const;
     std::string                   verif_title() const; // ex : "Sac de soin + Sac O2"
     std::vector< VerifPlanLot >   plan_verif() const;
-    // Items a cocher de la verif : coche ou non dans un lot, et "checked" envoye (lots de scope, tous si nullptr)
+    // Items sans etiquette de la verif : coche ou non dans un lot, et "checked" envoye (lots de scope, tous si nullptr)
     bool verif_checked(const std::string &lot, const std::string &type) const;
     void toggle_verif_check(const std::string &lot, const std::string &type);
     Json verif_checked_body(const std::set< std::string > *scope = nullptr) const;

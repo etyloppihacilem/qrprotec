@@ -67,7 +67,7 @@ Deux règles :
 | `camera.js` | Caméra, lecture dans le viseur, vignette |
 | `scans.js` | `handleCode` et le traitement de chaque scan (items, paquets, étiquettes, scellés) |
 | `verif-plan.js` | `planVerif` : répartition des items entre les lots, fonction pure jouée aussi sous node par les scénarios communs (`tests/verif-scenarios/`) |
-| `cascade.js` | Vérif en cascade, items à cocher, `planSession`, `lotStatus` |
+| `cascade.js` | Vérif en cascade, items sans étiquette, `planSession`, `lotStatus` |
 | `pin-reset.js` | Déblocage d'un PIN par un admin |
 | `actions.js` | `validate`, `partialLots`, réassort, menus de la vérif |
 | `restock.js` | écran de réassort d'une vérif incomplète : liste de courses partagée (`askRestock`, `shoppingList`, `POST stock/where/`), scan du réassort et dispatch vers les lots (`restockDispatch`), réassort de fin de vérif en cascade (`restockLater`, `validateLater`) |

@@ -380,7 +380,7 @@ function sealRows(lot) {
   ];
 }
 
-// Scannes (ou coches, pour un item a cocher) d'un attendu pendant la vérif
+// Scannes (ou coches, pour un item sans etiquette) d'un attendu pendant la vérif
 // (type a unites : ses sous-types comptent leurs unites, sauf si fresh compte deja par attendu, planSession)
 const scannedOf = (lot, row, fresh, byRow = false) => (row.check ? (row.counted ? countOf(lot.id, row.type) || 0
   : checkEntry(lot.id, row.type) ? row.expected || row.required : 0)
