@@ -91,9 +91,11 @@ function debugIndex() {
   }
 }
 
-// ---- Codes a afficher : {code, kind, title, lines, barcode, alerts}
+// ---- Codes a afficher : {code, kind, title, lines, barcode, alerts, pause}
 // alerts : mentions en couleur de ce qui est scanne ({level, text}, level bad = rouge, invalide ; warn = orange ;
 // off = gris, hors service), pour savoir pendant un test ce que la vérif doit en dire
+// pause : code qui attend une réponse à la douchette (tâches à cocher, nombre à saisir) : la suite automatique
+// s'y arrête, Suivant la relance
 
 function debugItemAlerts(item) {
   const alerts = [...(item.alerts || [])];
@@ -112,6 +114,7 @@ function debugItemEntry(item) {
     title: item.type_name,
     lines: [item.short, item.peremption ? `Périme le ${fmtDate(item.peremption)}` : 'Sans péremption', place],
     alerts: debugItemAlerts(item),
+    pause: !!item.tasks,
   };
 }
 
@@ -140,6 +143,7 @@ function debugCountEntry(lot, count) {
       count.kind === 'stockcount' ? 'Compte de tout le stock (gestion, admin)'
         : count.required ? `Minimum attendu : ${count.required}` : 'Rien d\'exigé'],
     alerts: lot.active ? [] : [{ level: 'off', text: 'Lot désactivé' }],
+    pause: true,
   };
 }
 
@@ -231,7 +235,7 @@ function playDebug(title, entries, code = '') {
   // tous les QR codes d'une suite ont le meme nombre de modules (celui du plus long) : d'un code a l'autre, les
   // carres gardent la meme taille a l'ecran, le telephone qui scanne n'a pas a refaire la mise au point
   const version = Math.max(...entries.map((entry) => debugQrVersion(entry.code)));
-  debug.player = { title, entries, index, auto: 0, barcode: true, version };
+  debug.player = { title, entries, index, auto: 0, paused: false, barcode: true, version };
   clearInterval(debug.timer);
   renderDebugPlayer();
   const dialog = $('#debug-player');
@@ -249,22 +253,49 @@ function debugStep(step) {
     if (player.auto) debugAuto(0);
     return;
   }
-  player.index = next;
+  debugGo(next, step > 0);
+}
+
+// Va au code index de la suite. Suite automatique en route : elle se met en pause sur un code qui attend une réponse
+// à la douchette (tâches, comptage), le temps d'y répondre ; en pause, avancer à la main (Suivant, appui sur le code,
+// ligne plus bas) la relance depuis le code suivant, au rythme choisi ; reculer la laisse en pause
+function debugGo(index, forward) {
+  const player = debug.player;
+  player.index = index;
+  if (player.auto) {
+    if (player.entries[index].pause) {
+      clearInterval(debug.timer);
+      player.paused = true;
+    } else if (player.paused && forward) {
+      player.paused = false;
+      debugAutoTimer(player.auto);
+    }
+  }
   renderDebugPlayer();
 }
 
+function debugAutoTimer(delay) {
+  clearInterval(debug.timer);
+  debug.timer = setInterval(() => debugStep(1), delay);
+}
+
+// Lancee sur un code à tâches ou de comptage, la suite part tout de suite : c'est l'arrivée sur un tel code qui l'arrête
 function debugAuto(delay) {
   clearInterval(debug.timer);
   debug.player.auto = delay;
-  if (delay) debug.timer = setInterval(() => debugStep(1), delay);
+  debug.player.paused = false;
+  if (delay) debugAutoTimer(delay);
   renderDebugPlayer();
 }
 
-// Vitesse choisie : gardee pour la prochaine fois, et la suite (re)part a cette vitesse
+// Vitesse choisie : gardee pour la prochaine fois, et la suite (re)part a cette vitesse (en pause, elle y reste)
 function debugSpeed(delay) {
   debug.speed = delay;
   try { localStorage.setItem(DEBUG_SPEED_KEY, String(delay)); } catch (e) { /* stockage bloque */ }
-  debugAuto(delay);
+  if (debug.player.paused) {
+    debug.player.auto = delay;
+    renderDebugPlayer();
+  } else debugAuto(delay);
 }
 
 const debugSeconds = (delay) => `${String(delay / 1000).replace('.', ',')} s`;
@@ -288,7 +319,8 @@ function renderDebugPlayer() {
   const lines = [...entry.lines, '', '', ''].slice(0, 3);
   $('#debug-player').replaceChildren(
     el('div', { class: 'debug-head' },
-      el('div', {}, el('b', {}, player.title), count > 1 ? el('div', { class: 'hint' }, `${player.index + 1} / ${count}`) : ''),
+      el('div', {}, el('b', {}, player.title), count > 1 ? el('div', { class: 'hint' }, `${player.index + 1} / ${count}`,
+        player.paused ? el('b', { class: 'debug-paused' }, ' · ⏸ Auto en pause') : '') : ''),
       el('button', { type: 'button', 'aria-label': 'Fermer', onclick: close }, '✕')),
     el('div', { class: `debug-code ${level}`, title: count > 1 ? 'Toucher pour passer au suivant' : '',
       onclick: count > 1 ? () => debugStep(1) : null },
@@ -304,7 +336,7 @@ function renderDebugPlayer() {
       el('button', { type: 'button', class: player.auto ? 'active' : '', onclick: () => debugAuto(player.auto ? 0 : debug.speed) },
         player.auto ? '■ Stop' : '▶ Auto'),
       el('button', { type: 'button', class: 'primary', disabled: player.index === count - 1 ? '' : null,
-        onclick: () => debugStep(1) }, 'Suivant ▶')) : '',
+        onclick: () => debugStep(1) }, player.paused ? 'Reprendre ▶' : 'Suivant ▶')) : '',
     count > 1 ? el('div', { class: 'debug-speeds', role: 'group', 'aria-label': 'Vitesse de la suite automatique' },
       el('span', { class: 'hint' }, 'Auto :'),
       ...DEBUG_SPEEDS.map((delay) => el('button', { type: 'button',
@@ -315,8 +347,8 @@ function renderDebugPlayer() {
     player.barcode ? 'Afficher en QR code' : 'Afficher le code-barres') : '', // place gardee : la liste ne bouge pas
     count > 1 ? el('ol', { class: 'debug-seq' }, ...player.entries.map((row, index) => el('li', {
       class: index === player.index ? 'active' : '',
-      onclick: () => { player.index = index; renderDebugPlayer(); },
-    }, el('span', {}, row.title), el('span', { class: 'hint' }, ` ${row.kind.split(' · ')[0]} · ${row.lines[0] || ''}`),
+      onclick: () => debugGo(index, index > player.index),
+    }, el('span', {}, row.title), el('span', { class: 'hint' }, ` ${row.pause ? '⏸ ' : ''}${row.kind.split(' · ')[0]} · ${row.lines[0] || ''}`),
     ...debugAlertChips(row.alerts)))) : '');
   // seule la liste du bas defile jusqu'au code en cours : le code affiche en haut reste en place
   const list = $('#debug-player .debug-seq');
