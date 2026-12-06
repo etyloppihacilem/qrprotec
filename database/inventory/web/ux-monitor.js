@@ -36,7 +36,7 @@
     'label-needed': 'Étiquette du lot demandée', 'verif-help': 'Explication de la vérif', 'login-needed': 'Connexion demandée',
     problem: 'Signalement', revision: 'Révision', 'maintenance-date': 'Date de désinfection', 'state-report': 'Rapport d\'état',
     reported: 'Signalement envoyé', pin: 'Code PIN', welcome: 'Bienvenue', 'name-login': 'Connexion par nom',
-    'guest-name': 'Nom de l\'invité', 'pin-blocked': 'PIN bloqué', 'pin-reset': 'Déblocage du PIN', 'label-prints': 'Impressions',
+    'guest-name': 'Nom de l\'invité', 'pin-blocked': 'PIN bloqué', 'pin-reset': 'Déblocage du PIN',
     'debug-player': 'Code en grand', 'fun-show': 'Stats fun', 'temp-login': 'QR de dépannage', 'poste-qr': 'QR du poste',
     'poste-browser': 'Connexion du poste', notes: 'Réassort noté', report: 'Compte rendu', 'verif-report': 'Compte rendu de vérif',
   };

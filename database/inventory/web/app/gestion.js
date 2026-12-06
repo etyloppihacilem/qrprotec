@@ -987,17 +987,23 @@ function zeroExpectedFold(parts, rows, render) {
   if (open) parts.push(...rows.map(render));
 }
 
-// Nouvelles etiquettes d'items d'un type existant (admins, Gestion de la TECH, bouton +). La demande part au poste,
-// qui ouvre la fenetre « Impressions en attente » meme sans personne de connecte : un secouriste qui rentre avec du
-// reassort lance l'impression et colle lui-meme les etiquettes. Les items sont crees a l'impression.
+// Nouvelles etiquettes d'items d'un type existant (gestion et admins, Gestion de la TECH, tuile Étiquettes). La
+// demande part au poste, qui ouvre la fenetre « Impressions en attente » meme sans personne de connecte : un
+// secouriste qui rentre avec du reassort lance l'impression et colle lui-meme les etiquettes. Les items sont crees a
+// l'impression.
 const labelPrints = { data: null, busy: false, type: '', picker: '' };
+
+// Un ecran de la Gestion de la TECH (openTechScreen) et non plus une popup (Hippolyte 2026-12-06 : « pas une nouvelle
+// page propre mais un pop up dégueu ») : le bloc #label-prints d'index.html y est deplace, et garde ses champs d'une
+// ouverture a l'autre. lp cherche dedans meme quand il n'est pas affiche (chargement fini apres le retour).
+const labelPrintsRoot = $('#label-prints');
+const lp = (selector) => labelPrintsRoot.querySelector(selector);
 
 function openLabelPrints() {
   if (!canSeeStock()) return;
-  $('#label-print-error').textContent = '';
+  lp('#label-print-error').textContent = '';
   renderLabelPrints();
-  const dialog = $('#label-prints');
-  if (!dialog.open) dialog.showModal();
+  openTechScreen('Étiquettes', 'Nouvelles étiquettes d\'items', () => { labelPrintsRoot.hidden = false; return [labelPrintsRoot]; });
   loadLabelPrints();
 }
 
@@ -1005,7 +1011,7 @@ async function loadLabelPrints() {
   try {
     labelPrints.data = await api('label-prints/list/', { user: badge() });
   } catch (e) {
-    $('#label-print-error').textContent = e.message;
+    lp('#label-print-error').textContent = e.message;
     if (sessionLost(e)) { state.user = null; save(); render(); }
   }
   renderLabelPrints();
@@ -1018,15 +1024,15 @@ const labelPrintType = () => {
 
 function renderLabelPrintDate() {
   const type = labelPrintType();
-  $('#label-print-date-row').hidden = !(type && type.perissable);
-  $('#label-print-date').required = !!(type && type.perissable);
+  lp('#label-print-date-row').hidden = !(type && type.perissable);
+  lp('#label-print-date').required = !!(type && type.perissable);
 }
 
 // Type d'item cherche au texte (sans accents ni casse, debut des mots, code), comme au poste. Le champ n'est
 // reconstruit que si la liste des types change, pour ne pas effacer ce qui est en train d'etre tape.
 function renderLabelPrintPicker() {
   const data = labelPrints.data;
-  const box = $('#label-print-type-box');
+  const box = lp('#label-print-type-box');
   const signature = data ? data.types.map((type) => type.type).join(',') : '';
   if (labelPrints.picker === signature && box.firstChild) return;
   labelPrints.picker = signature;
@@ -1038,7 +1044,7 @@ function renderLabelPrintPicker() {
     input.value = item.label;
     input.blur();
     renderLabelPrintDate();
-    $('#label-print-count').focus();
+    lp('#label-print-count').focus();
   });
   const input = picker.querySelector('input');
   input.id = 'label-print-type';
@@ -1055,10 +1061,10 @@ function renderLabelPrintPicker() {
 function renderLabelPrints() {
   const data = labelPrints.data;
   renderLabelPrintPicker();
-  if (data) $('#label-print-count').max = data.max_count;
+  if (data) lp('#label-print-count').max = data.max_count;
   renderLabelPrintDate();
-  $('#label-print-send').disabled = !data || labelPrints.busy;
-  const list = $('#label-print-list');
+  lp('#label-print-send').disabled = !data || labelPrints.busy;
+  const list = lp('#label-print-list');
   if (!data) { list.replaceChildren(); return; }
   const pending = data.prints.filter((row) => row.pending);
   const done = data.prints.filter((row) => !row.pending);
@@ -1127,7 +1133,7 @@ async function labelQueueAction(queue, action) {
       : `File de ${queue.name} annulée.`);
     loadStock();
   } catch (e) {
-    $('#label-print-error').textContent = e.message;
+    lp('#label-print-error').textContent = e.message;
     if (sessionLost(e)) { state.user = null; save(); render(); }
   }
   labelPrints.busy = false;
@@ -1137,12 +1143,12 @@ async function labelQueueAction(queue, action) {
 async function sendLabelPrint(event) {
   event.preventDefault();
   const type = labelPrintType();
-  const error = $('#label-print-error');
+  const error = lp('#label-print-error');
   error.textContent = '';
   if (!type) { error.textContent = 'Cherchez le type d\'item puis touchez-le dans la liste.'; return; }
-  const count = parseInt($('#label-print-count').value, 10);
+  const count = parseInt(lp('#label-print-count').value, 10);
   if (!(count >= 1)) { error.textContent = 'Indiquez le nombre d\'étiquettes.'; return; }
-  const peremption = type.perissable ? $('#label-print-date').value : '';
+  const peremption = type.perissable ? lp('#label-print-date').value : '';
   if (type.perissable && !peremption) { error.textContent = `${type.name} est périssable : indiquez la date de péremption.`; return; }
   labelPrints.busy = true;
   renderLabelPrints();
@@ -1150,8 +1156,8 @@ async function sendLabelPrint(event) {
     await api('label-prints/', { user: badge(), type: type.type, count, peremption: peremption || null });
     feedback.good();
     toast(`${nb(count, 'étiquette')} de ${type.name} ${pl(count, 'envoyée', 'envoyées')} au poste.`);
-    $('#label-print-count').value = 1;
-    $('#label-print-date').value = '';
+    lp('#label-print-count').value = 1;
+    lp('#label-print-date').value = '';
     labelPrints.type = '';
     labelPrints.picker = ''; // champ de recherche vide au prochain affichage
     loadStock();
@@ -1169,13 +1175,12 @@ async function cancelLabelPrint(row) {
     await api(`label-prints/${row.id}/cancel/`, { user: badge() });
     loadStock();
   } catch (e) {
-    $('#label-print-error').textContent = e.message;
+    lp('#label-print-error').textContent = e.message;
   }
   await loadLabelPrints();
 }
 
-$('#label-print-form').addEventListener('submit', sendLabelPrint);
-$('#label-print-close').addEventListener('click', () => $('#label-prints').close());
+lp('#label-print-form').addEventListener('submit', sendLabelPrint);
 
 function renderStock() {
   $('#home-stock').replaceChildren(...stockParts(state.homeView || ''));
