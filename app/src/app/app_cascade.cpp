@@ -500,8 +500,14 @@ void App::submit_step(bool partial) {
       verified.erase(id);
     for (const std::string &id : verif_intact())
       verified.erase(id);
-    post_verif(body, name, offline_report(verified, partial, sent_seals),
-               [this, root, top, name, at_root, partial, sent, sent_seals, broken_taken](const ApiResult &result) {
+    // sous-lot de la cascade : envoye en arriere-plan, on remonte (ou passe au lot scanne) tout de suite. Demande
+    // d'Hippolyte (2026-12-06) : passer d'un sous-lot au suivant doit etre instantane. Pas le lot global, ni un reassort,
+    // un rangement ou un kit a scelle obligatoire dont la validation termine la vérif (meme regle que backgroundStep du web).
+    const bool background = !at_root && !partial && !(*lot)["storage"].boolean()
+                            && !(top == verif.started_in && (*lot)["seal_required"].boolean());
+    Json local = offline_report(verified, partial, sent_seals);
+    ++verif.steps_sent;
+    const auto on_step = [this, root, top, name, at_root, partial, sent, sent_seals, broken_taken](const ApiResult &result) {
       if (!verif.active || verif.lot_id != root)
         return;
       verif.submitting = false;
@@ -568,6 +574,7 @@ void App::submit_step(bool partial) {
                        + ", vérif terminée.");
         return;
       }
+      const bool        pending = result.data["pending"].boolean(); // compte rendu local, le serveur suit
       const std::size_t missing = result.data["missing"].size();
       if (stored) {
         notify(name + " : " + nb(result.data["restocked"].size(), "item rangé", "items rangés")
@@ -576,7 +583,8 @@ void App::submit_step(bool partial) {
       } else if (!finished)
         notify(name + (verified ? " : vérif partielle enregistrée." : " : réassort enregistré."));
       else if (verif.after_step.empty()) // validation automatique : message plus bas
-        notify(name + " validé" + (incomplete ? " : incomplet, " + nb(missing, "item manquant", "items manquants") + "." : ".")
+        notify(name + " validé"
+                 + (!incomplete ? "." : pending ? " : incomplet." : " : incomplet, " + nb(missing, "item manquant", "items manquants") + ".")
                  + " Retour au lot qui le contient.",
                incomplete > 0);
       if (finished)
@@ -591,7 +599,8 @@ void App::submit_step(bool partial) {
         verif.auto_done.push_back(name + (verif.done.count(top) && verif.done[top].complete ? " complet" : " incomplet"));
         if (!verif_under(target, verif_level())
             && (leave_complete_level(target, enter) || (enter && ask_leave(target, entry)))) {
-          reload_verif_lots();
+          if (!pending)
+            reload_verif_lots();
           return;
         }
         std::string done_names;
@@ -607,10 +616,102 @@ void App::submit_step(bool partial) {
         }
       }
       flush_cascade_seals();
-      reload_verif_lots();
-      refresh_lots();
+      if (!pending) { // en arriere-plan : rechargees une fois l'etape envoyee (step_sent)
+        reload_verif_lots();
+        refresh_lots();
+      }
+    };
+    if (!background) {
+      post_step(body, name, local, on_step);
+      return;
+    }
+    local["pending"] = true;
+    const int               token = ++step_token_;
+    std::set< std::string > ids;
+    for (const Json &row : local["lots"].items())
+      if (row["verified"].boolean() || row["sealed"].boolean())
+        ids.insert(row["id"].str());
+    // refusee par le serveur : le lot redevient a faire, ses scans (et cases, comptes, scelles) reviennent
+    StepUndo undo;
+    for (const ScanEntry &entry : stack.entries())
+      if (std::find(sent.begin(), sent.end(), entry.id) != sent.end())
+        undo.entries.push_back(entry);
+    for (const VerifSealed &sealed : verif.sealed)
+      if (sent_seals.count(sealed.id))
+        undo.sealed.push_back(sealed);
+    for (const std::string &id : ids) {
+      if (verif.checked.count(id))
+        undo.checked[id] = verif.checked[id];
+      if (verif.counts.count(id))
+        undo.counts[id] = verif.counts[id];
+    }
+    post_step(body, name, local, [this, root, name, token, ids, undo](const ApiResult &result) {
+      step_sent(result, root, name, token, ids, undo);
     });
+    ApiResult now;
+    now.ok     = true;
+    now.status = 200;
+    now.data   = local;
+    on_step(now);
+    for (const std::string &id : ids)
+      if (verif.active && verif.lot_id == root && verif.done.count(id) && !verif.done[id].step)
+        verif.done[id].step = token;
   });
+}
+
+// Compte rendu du serveur d'une etape envoyee en arriere-plan (submit_step) : il corrige celui d'apres la repartition
+// des scans (lot finalement incomplet : item signale entre-temps...). Refusee (etiquette cle perimee, connexion...) :
+// le lot redevient a faire et ses scans reviennent. Derniere etape envoyee : lots recharges (items ranges).
+void App::step_sent(const ApiResult &result, const std::string &root, const std::string &name, int token,
+                    const std::set< std::string > &ids, const StepUndo &undo) {
+  const bool same = verif.active && verif.lot_id == root;
+  const auto mine = [&](const std::string &id) {
+    const auto found = verif.done.find(id);
+    return same && found != verif.done.end() && found->second.step == token;
+  };
+  if (!result.ok) {
+    identity_refused(result);
+    if (same) {
+      for (const std::string &id : ids)
+        if (mine(id))
+          verif.done.erase(id);
+      for (const ScanEntry &entry : undo.entries)
+        if (!stack.find(entry.id))
+          stack.entries().push_back(entry);
+      for (const VerifSealed &sealed : undo.sealed)
+        if (std::none_of(verif.sealed.begin(), verif.sealed.end(), [&](const VerifSealed &row) { return row.id == sealed.id; }))
+          verif.sealed.push_back(sealed);
+      for (const auto &[id, rows] : undo.checked)
+        verif.checked.emplace(id, rows);
+      for (const auto &[id, rows] : undo.counts)
+        verif.counts.emplace(id, rows);
+    }
+    notify("Vérif de " + name + " refusée : " + result.error
+             + (same ? ". " + name + " reste à faire : ses scans sont gardés, revalidez-le." : ". À refaire."),
+           true);
+    return;
+  }
+  std::string late;
+  for (const Json &row : result.data["lots"].items()) {
+    const std::string id = row["id"].str();
+    if (!mine(id) || !(row["verified"].boolean() || row["sealed"].boolean()))
+      continue;
+    CascadeDone &done = verif.done[id];
+    if (done.complete && !row["complete"].boolean() && done.taken.empty())
+      late += (late.empty() ? "" : ", ") + row["name"].str(id);
+    if (done.taken.empty())
+      done.complete = row["complete"].boolean();
+  }
+  for (const std::string &id : ids)
+    if (mine(id))
+      verif.done[id].step = 0;
+  if (!late.empty())
+    notify(late + " : enregistré incomplet par le serveur (voir le compte rendu).", true);
+  if (!steps_.empty())
+    return;
+  if (same)
+    reload_verif_lots();
+  refresh_lots();
 }
 
 // Lot en cours (pas le lot global) complet : rien d'attendu n'y manque, il peut etre valide sans question (meme regle
@@ -647,10 +748,13 @@ bool App::leave_complete_level(const std::string &id, bool enter) {
     return false;
   verif.after_step  = id;
   verif.after_enter = enter;
+  const int sent    = verif.steps_sent;
   submit_step(false);
   if (verif.broken_prompt.open) // fenetre « ne sera plus complet » : la suite attend sa reponse (answer_broken)
     return true;
-  if (!verif.submitting) { // pas envoyee (lot de regroupement sans rien a enregistrer : deja remonte)
+  // pas envoyee (lot de regroupement sans rien a enregistrer : deja remonte). Envoyee en arriere-plan : deja passe au
+  // lot scanne (submitting deja retombe)
+  if (verif.steps_sent == sent) {
     verif.after_step.clear();
     return false;
   }
@@ -717,8 +821,9 @@ void App::answer_leave(int choice) {
     verif.after_step  = prompt.target;
     verif.after_enter = true;
     verif.after_entry = prompt.entry_id;
+    const int sent    = verif.steps_sent;
     submit_step(false);
-    if (!verif.submitting && !verif.broken_prompt.open) { // connexion demandee puis abandonnee, ou rien a envoyer
+    if (verif.steps_sent == sent && !verif.broken_prompt.open) { // connexion demandee puis abandonnee, ou rien a envoyer
       verif.after_step.clear();
       verif.after_entry = -1;
     }

@@ -331,6 +331,12 @@ function confirmBreakSeal(names) {
 async function validateStep(partial = false, confirmed = false) {
   if (state.busy) return;
   if (!await ensureVerifIdentity()) return;
+  // etape qui attend le compte rendu du serveur (fin de la vérif, reassort...) : apres les etapes encore en envoi
+  if (stepsPending() && !backgroundStep(levelLot(), partial)) {
+    state.busy = true;
+    render();
+    try { await stepsIdle(); } finally { state.busy = false; }
+  }
   // fin de la vérif en cascade avec des lots au reassort de fin : leur reassort d'abord (restock.js), puis chacun est
   // valide avant le lot global
   if (levelId() === state.lotId && !partial && pendingLater().length) {
@@ -376,11 +382,13 @@ async function validateStep(partial = false, confirmed = false) {
   const broken = brokenLots(entries, scope);
   if (broken.length && !await confirmBroken(broken, top)) return;
   const payload = entriesPayload(entries);
+  // sous-lot de la cascade : envoye en arriere-plan, on remonte (ou passe au lot scanne) tout de suite
+  const background = backgroundStep(top, partial);
   state.busy = true;
   render();
   try {
     const credentials = live.credentials();
-    const report = (await sendVerif({
+    const body = {
       lots: [{ id: top.id, key: top.id === state.lotId ? state.lotKey : state.keys[top.id] || '' }],
       keys: sessionEntries().filter((entry) => entry.key && entry.id !== top.id),
       labels: [...labeledIds()],
@@ -392,11 +400,16 @@ async function validateStep(partial = false, confirmed = false) {
       step: true,
       finish: atRoot && !partial, // lot global valide : on quitte la vérif commune cote serveur aussi
       ...(credentials ? { live: credentials } : {}),
-    }, top.name)) || offlineReport(verified, plan, payload.sealed);
+    };
+    // en arriere-plan : compte rendu local d'apres le plan de la vérif, celui du serveur le corrige a son arrivee
+    const report = background ? { ...offlineReport(verified, plan, payload.sealed), offline: false, pending: true }
+      : (await sendVerif(body, top.name)) || offlineReport(verified, plan, payload.sealed);
+    const before = state.scanned;
     stepDone(report, [...payload.items, ...payload.sealed.map((row) => row.id)]);
     markBroken(broken, top);
     state.startedAt = new Date().toISOString(); // l'etape suivante de la vérif en cascade commence
     state.scanned = state.scanned.filter((entry) => !(entry.kind === 'seal' && payload.sealed.some((row) => row.id === entry.iid)));
+    if (background) sendStepLater(body, top.name, report, before.filter((entry) => !state.scanned.includes(entry)));
     const done = (report.lots || []).filter((row) => row.verified);
     if (state.restock && !state.restock.end && done.length) state.restock = null; // reassort de ce lot fait
     const incomplete = done.filter((row) => !row.complete);
@@ -413,13 +426,14 @@ async function validateStep(partial = false, confirmed = false) {
     showInfo(incomplete.length ? 'warn' : 'ok',
       stored ? `✔ ${nb((report.restocked || []).length, 'objet rangé', 'objets rangés')} dans ${top.name}`
         : !finished ? `↷ ${top.name} ${done.length ? ': vérif partielle enregistrée' : ': réassort enregistré'}`
-          : incomplete.length ? `⚠ Vérif de ${top.name} enregistrée : incomplet` : `✔ Vérif de ${top.name} enregistrée`,
+          : report.pending ? (incomplete.length ? `⚠ ${top.name} validé : incomplet` : `✔ ${top.name} validé`)
+            : incomplete.length ? `⚠ Vérif de ${top.name} enregistrée : incomplet` : `✔ Vérif de ${top.name} enregistrée`,
       done.length > 1 ? `Lots vérifiés : ${done.map((row) => row.name).join(', ')}` : '',
       report.missing && report.missing.length ? `${nb(report.missing.length, 'objet manquant', 'objets manquants')}` : '',
       atRoot && finished ? '' : finished ? (others.length
         ? `Vous pouvez arrêter ici, ou continuer avec ${others.map((lot) => lot.name).join(', ')}.` : 'Vous pouvez arrêter ici.') : '',
       report.offline ? '📶 Hors connexion : gardé sur ce téléphone, envoyé dès le retour du réseau.' : '');
-    if (!report.offline && (incomplete.length || (report.unknown || []).length)) showReport(report);
+    if (!report.offline && !report.pending && (incomplete.length || (report.unknown || []).length)) showReport(report);
     // kit a scelle obligatoire dont on a lance la vérif (scanne dans le VPS) : valide complet, la vérif s'arrete la,
     // sur le compte rendu ; le lot est a resceller (on n'a vu que l'etiquette exterieure des autres lots)
     const sealNext = !atRoot && finished && sealNextLevel() && done.some((row) => row.id === top.id && row.complete);
@@ -432,9 +446,10 @@ async function validateStep(partial = false, confirmed = false) {
       finishCascade(report);
     } else {
       if (finished && !atRoot) { state.path.pop(); state.current = levelId(); }
-      await loadLot(state.lotId, '', true); // contenu et etat a jour des lots
+      // contenu et etat a jour des lots (etape en arriere-plan : rechargees une fois envoyee, sendStepLater)
+      if (!background) await loadLot(state.lotId, '', true);
     }
-    loadLots();
+    if (!background) loadLots();
   } catch (e) {
     identityRefused(e);
     feedback.bad();
@@ -444,6 +459,61 @@ async function validateStep(partial = false, confirmed = false) {
     save();
     render();
   }
+}
+
+// Etape de la vérif en cascade envoyee en arriere-plan : un sous-lot fini (pas le lot global, ni un reassort, un
+// rangement ou un kit a scelle obligatoire dont la validation termine la vérif). Demande d'Hippolyte (2026-12-06) :
+// passer d'un sous-lot au suivant doit etre instantane, sans attendre l'envoi puis le rechargement du lot global.
+const backgroundStep = (top, partial) => inCascade() && !!top && top.id !== state.lotId && !partial && !top.storage
+  && !sealNextLevel();
+
+// Envoi d'une etape validee sans attendre (validateStep), a la suite des autres (sendStep, offline.js). Le compte
+// rendu du serveur corrige celui d'apres le plan (lot finalement incomplet : item signale entre-temps...) ; refusee
+// (etiquette cle perimee, connexion...), le lot redevient a faire et ses scans reviennent.
+function sendStepLater(body, name, local, removed) {
+  const root = state.lotId;
+  const ids = (local.lots || []).filter((row) => row.verified || row.sealed).map((row) => row.id);
+  const token = new Date().toISOString() + Math.random();
+  for (const id of ids) if (state.done[id]) state.done[id].pending = token;
+  sendStep(body, name, async (report, error) => {
+    const same = state.lotId === root;
+    const mine = (id) => same && state.done[id] && state.done[id].pending === token;
+    if (error) {
+      identityRefused(error);
+      feedback.bad();
+      if (same) {
+        for (const id of ids) if (mine(id)) delete state.done[id];
+        state.scanned.push(...removed.filter((entry) => !state.scanned.includes(entry)));
+      }
+      showInfo('bad', `✘ Vérif de ${name} refusée`, error.message,
+        same ? `${name} reste à faire : ses scans sont gardés, revalidez-le.` : 'À refaire.');
+      toast(`Vérif de ${name} refusée : ${error.message}`, true);
+    } else if (report) {
+      const verifId = report.verif_id || null;
+      const late = [];
+      for (const row of report.lots || []) {
+        if (!mine(row.id) || !(row.verified || row.sealed)) continue;
+        const done = state.done[row.id];
+        if (done.complete && !row.complete && !done.taken) late.push(row.name || name);
+        state.done[row.id] = { ...done, complete: !!row.complete && !done.taken, sealed: !!row.sealed,
+          verif: row.verif_id || verifId || done.verif };
+        delete state.done[row.id].pending;
+      }
+      if (late.length || (report.unknown || []).length) {
+        // le serveur voit ce que le plan ne savait pas : on le dit, sans couper la vérif en cours
+        feedback.warn();
+        toast(late.length ? `${late.join(', ')} : enregistré incomplet par le serveur (voir le compte rendu de fin).`
+          : `Vérif de ${name} : ${nb(report.unknown.length, 'objet inconnu', 'objets inconnus')}.`, true);
+      }
+    } else {
+      for (const id of ids) if (mine(id)) delete state.done[id].pending; // hors connexion : dans la file d'envoi
+    }
+    save();
+    render();
+    // derniere etape envoyee : contenu et etat des lots a jour (items ranges dans les sous-lots valides)
+    if (same && !stepsPending() && !state.busy && state.lotId === root) await loadLot(root, '', true);
+    if (!stepsPending()) loadLots();
+  });
 }
 
 // Valider un lot ou l'on a compte des objets pris dans un autre lot de la vérif qui n'aura plus son compte (souvent un

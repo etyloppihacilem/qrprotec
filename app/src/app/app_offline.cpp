@@ -107,6 +107,27 @@ void App::post_verif(const Json &request, const std::string &label, Json offline
   });
 }
 
+void App::post_step(const Json &body, const std::string &label, Json offline, ApiClient::Callback done) {
+  steps_.push_back({ body, label, std::move(offline), std::move(done) });
+  run_steps();
+}
+
+void App::run_steps() {
+  if (steps_busy_ || steps_.empty())
+    return;
+  steps_busy_             = true;
+  const Json        body  = steps_.front().body;
+  const std::string label = steps_.front().label;
+  const Json        local = steps_.front().offline;
+  post_verif(body, label, local, [this](const ApiResult &result) {
+    PendingStep step = std::move(steps_.front());
+    steps_.pop_front();
+    steps_busy_ = false;
+    step.done(result);
+    run_steps();
+  });
+}
+
 // Compte rendu local d'une verif mise en attente : les lots valides d'apres la repartition des scans (complets ou
 // non) et les lots scelles intacts. Le vrai compte rendu viendra du serveur a l'envoi.
 Json App::offline_report(const std::set< std::string > &lots, bool partial, const std::set< std::string > &sealed) const {

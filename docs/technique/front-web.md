@@ -254,6 +254,15 @@ Deux règles :
   sur place (`keyAccepted`, `cachedSealLot`) : le serveur les contrôle à l'envoi. Chaque envoi porte deux heures du téléphone, `done_at` (validation, juste
   après les scans, gardée dans la file) et `sent_at` (envoi) : le serveur date la vérif à l'heure des scans et
   garde l'heure de réception à côté (voir [back.md](back.md), « Vérif faite hors connexion »).
+- **Étapes de la cascade en arrière-plan** : un sous-lot validé (pas le lot global, ni un réassort, un rangement
+  ou un kit à scellé obligatoire dont la validation termine la vérif, `backgroundStep`) n'attend pas le serveur. Le
+  compte rendu local (`offlineReport`, marqué `pending`) note le lot validé et l'on passe tout de suite au lot
+  suivant ; l'envoi suit (`sendStepLater` → `sendStep`, une étape après l'autre, par `sendVerif` donc par la file
+  hors connexion au besoin). Le compte rendu du serveur corrige ensuite `state.done` (lot finalement incomplet, id
+  de la vérif) ; un refus remet le lot à faire avec ses scans. Les lots sont relus une fois la dernière étape
+  envoyée. Une validation qui attend le serveur (lot global, réassort…) attend d'abord ces envois (`stepsIdle`).
+  Le temps de l'envoi, les étapes sont gardées dans `localStorage` (`qrprotec.steps`) : page fermée avant la
+  réponse, elles rejoignent la file hors connexion au chargement suivant (`adoptLostSteps`).
 - **Vérif en attente d'envoi, bien visible** : à la première vérif mise en file, une popup dit « Pas de réseau :
   vérif pas encore envoyée » et invite à aller là où il y a du réseau. Tant que la file n'est pas vide, un bandeau
   orange en haut de l'accueil (`#outbox-banner`) et la mention du scanner (`#offline-chip`, « 📶 N vérifs à
