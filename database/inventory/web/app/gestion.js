@@ -159,7 +159,9 @@ function renderTransfers(parts) {
 // (how). Toucher une tache mene la ou elle se fait (fiche du lot ou de l'item, signalements, page des commandes, des
 // minimums, des echanges) ou l'ouvre en grand avec son comment (rappels, stock sans rangement, choses du poste).
 const TASK_PLACES = { users: 'Au poste : Administration › Utilisateurs', inventory: 'Au poste ou sur le web, voir ci-dessous',
-  lot_admin: 'Au poste : fiche du lot (Lots, F2)' };
+  lot_admin: 'Au poste : fiche du lot (Lots, F2)',
+  // commande cochee sur le web : fournisseur, quantite et prix se saisissent au poste seulement (Hippolyte 2026-12-06)
+  complete_order: 'Pas sur le web : au poste seulement.' };
 
 // Bouton principal de la tache en grand : son libelle, puis ce qu'il ouvre (la ou la tache se fait)
 const TASK_GO = {
@@ -315,7 +317,8 @@ function orderCheck(row, after) {
     box.disabled = true;
     try {
       state.tasks = await api('orders/', { user: badge(), type: row.type, quantity: count });
-      toast(`Commande de ${count} × ${row.name || ''} enregistrée : en attente de livraison.`);
+      toast(`Commande de ${count} × ${row.name || ''} enregistrée. Demandez au TECH de la compléter au poste `
+        + '(fournisseur, quantité, prix).');
       if (after) after();
     } catch (e) {
       box.checked = false;
@@ -585,6 +588,13 @@ function renderOrders(parts) {
   parts.push(el('h3', {}, rows.length ? `À passer dans les 30 jours (${rows.length})` : 'À passer dans les 30 jours'));
   if (!rows.length) parts.push(el('div', { class: 'banner ok' }, '✔ Aucune commande à passer.'));
   if (rows.length) parts.push(el('div', { class: 'task-list' }, ...rows.map(taskRow)));
+  // cases « Commandé » cochees : le TECH les complete au poste (fournisseur, quantite, prix), pas faisable ici
+  const incomplete = data.tasks.filter((row) => row.link === 'complete_order');
+  if (incomplete.length) {
+    parts.push(el('h3', {}, `À compléter au poste (${incomplete.length})`));
+    parts.push(el('p', { class: 'hint' }, 'Fournisseur, quantité commandée et prix se saisissent au poste : demandez au TECH.'));
+    parts.push(el('div', { class: 'task-list' }, ...incomplete.map(taskRow)));
+  }
   const types = new Set(rows.map((row) => row.type));
   const later = ((state.events && state.events.events) || []).filter((row) => row.kind === 'order' && !types.has(row.type));
   if (later.length) {
@@ -621,7 +631,7 @@ function renderPlacedOrders(parts, placed) {
       el('label', { class: 'order-check' }, uncheck, el('b', {}, `${order.quantity} × ${order.name}`)),
       el('div', { class: 'sub hint' }, `commandé ${order.days ? `il y a ${nb(order.days, 'jour')}` : 'aujourd\'hui'}`
         + (order.placed_by ? ` par ${order.placed_by}` : '') + got
-        + ' · se clôt toute seule à la réception')));
+        + (order.incomplete ? ' · à compléter au poste' : ' · se clôt toute seule à la réception'))));
   }
 }
 
