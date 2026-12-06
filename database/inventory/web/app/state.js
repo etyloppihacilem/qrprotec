@@ -108,6 +108,7 @@ const state = {
   tasks: null,       // liste de taches de la gestion (meme acces que l'etat des stocks)
   forecast: null,    // previsions de stock (meme acces que l'etat des stocks)
   horizon: 1,        // index dans HORIZONS des previsions affichees
+  forecastType: '',  // type du graphe des previsions ('' : tout le stock)
   pinReset: null,    // {matricule, token} : deblocage du PIN d'un utilisateur, en attente d'un admin connecte
   loading: '',       // 'lots' ou 'stock' pendant un chargement
   homePage: 'menu',  // page affichee : 'menu', 'lots', 'live', 'stock' (accueil) ou 'scan' (scanner)

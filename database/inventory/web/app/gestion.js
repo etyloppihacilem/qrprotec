@@ -6,7 +6,7 @@ const HORIZONS = [{ label: 'Auj.', months: 0 }, { label: 'M+1', months: 1 }, { l
   { label: 'M+6', months: 6 }];
 const MONTHS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
 
-// Graphe des peremptions des prochains mois (tous types) : barres empilees stock / lots / scelles, perdus en rouge
+// Graphe des peremptions des prochains mois (tous les types donnes, ou un seul) : barres empilees stock / lots / scelles, perdus en rouge
 function expiryChart(types) {
   const months = (types[0] && types[0].calendar) || [];
   const sums = months.map((month, index) => {
@@ -99,7 +99,11 @@ function renderForecast(parts) {
   if (types.length) {
     parts.push(el('p', { class: 'hint' }, `Stock valide au ${fmtDate(at(types[0]).date)}, en utilisant d'abord les dates `
       + `les plus proches (consommation mesurée sur ${forecast.history_days} jours).`));
-    parts.push(expiryChart(types));
+    // graphe de tout le stock ou d'un type choisi (liste au-dessus du graphe ou appui sur une ligne), comme au poste
+    const picked = types.find((type) => type.type === state.forecastType) || null;
+    parts.push(forecastPicker(types, picked));
+    if (picked) parts.push(...forecastTypeHead(picked), forecastStockChart(picked, horizon.months));
+    parts.push(expiryChart(picked ? [picked] : types));
   }
   const sorted = [...types].sort((a, b) => {
     if (!!a.below_min !== !!b.below_min) return a.below_min ? -1 : 1;
@@ -117,12 +121,115 @@ function renderForecast(parts) {
     if (type.order) details.push(`commander ${type.order.quantity}${type.order.subtype_name ? ' × ' + type.order.subtype_name : ''} avant le ${fmtDate(type.order.before)}`);
     else if (!details.length) details.push(type.per_month ? `${nb(Math.round(type.per_month * 10) / 10, 'utilisé')} par mois` : 'rien à signaler');
     const kind = type.order && type.order.urgent ? 'bad' : type.below_min ? 'warn' : '';
-    return el('div', { class: 'stock-row ' + kind },
+    const isPicked = state.forecastType === type.type;
+    // appui sur la ligne : graphe de ce type (re-appui : retour a tout le stock)
+    return el('div', { class: 'stock-row forecast-row ' + kind + (isPicked ? ' picked' : ''), role: 'button',
+      tabindex: '0', 'aria-pressed': isPicked ? 'true' : 'false', title: isPicked ? 'Revenir au graphe de tout le stock'
+        : 'Afficher le graphe de ce type', onclick: () => pickForecastType(isPicked ? '' : type.type),
+      onkeydown: (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        pickForecastType(isPicked ? '' : type.type);
+      } },
       requirementRow(type.name + (type.unit ? ` (${type.unit})` : ''), point.stock, type.min_quantity),
       el('div', { class: 'sub hint' }, details.join(' · ')));
   };
   parts.push(...shown.map(forecastRow));
   zeroExpectedFold(parts, hidden, forecastRow);
+}
+
+const forecastName = (type) => type.name + (type.unit ? ` (${type.unit})` : '');
+
+// Type du graphe des previsions ('' : tout le stock), puis retour en haut du graphe
+function pickForecastType(type) {
+  state.forecastType = type;
+  renderStock();
+  const picker = document.querySelector('.forecast-pick');
+  if (picker && type) picker.scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+
+// Choix du graphe : tout le stock ou un type (par nom) ; bouton « ← Tout le stock » quand un type est choisi
+function forecastPicker(types, picked) {
+  const sorted = [...types].sort((a, b) => forecastName(a).localeCompare(forecastName(b), 'fr', { sensitivity: 'base' }));
+  const select = el('select', { 'aria-label': 'Graphe', onchange: (event) => pickForecastType(event.target.value) },
+    el('option', { value: '', selected: picked ? null : '' }, `Tout le stock (${nb(types.length, 'type')})`),
+    ...sorted.map((type) => el('option', { value: type.type, selected: picked === type ? '' : null }, forecastName(type))));
+  return el('div', { class: 'forecast-pick' },
+    el('label', {}, 'Graphe : ', select),
+    picked ? el('button', { type: 'button', class: 'secondary', onclick: () => pickForecastType('') }, '← Tout le stock')
+      : el('p', { class: 'hint' }, 'Choisissez un type ou touchez sa ligne plus bas pour son graphe.'));
+}
+
+// En-tete du graphe d'un type : consommation, commande a passer, perimes aujourd'hui (comme le detail du poste)
+function forecastTypeHead(type) {
+  const head = [el('p', { class: 'hint forecast-type-sub' }, `${forecastName(type)} · `
+    + (type.per_month ? `${rateText(type.per_month)} ${pl(type.per_month, 'utilisé', 'utilisés')} par mois` : 'pas de consommation mesurée')
+    + (type.unconfirmed ? ` · ${type.unconfirmed} non ${pl(type.unconfirmed, 'confirmé', 'confirmés')} (manqués à la dernière vérif)` : ''))];
+  const order = type.order;
+  if (order) {
+    head.push(el('p', { class: order.urgent ? 'help-bad' : 'warn-text' }, `Commander ${order.quantity}`
+      + `${order.subtype_name ? ' × ' + order.subtype_name : ''} avant le ${fmtDate(order.before)}`
+      + (order.below_min ? ` (sous le minimum le ${fmtDate(order.below_min)})` : '')));
+  }
+  if (type.expired_now) {
+    head.push(el('p', { class: 'help-bad' }, `${nb(type.expired_now, 'périmé')} aujourd'hui (stock et lots)`));
+  }
+  return head;
+}
+
+// Stock prevu d'un type mois par mois (le meme que « Stock projeté » au poste) : avec la consommation, sans (items
+// encore valides a la date) et le minimum ; trait gris a l'horizon choisi
+function forecastStockChart(type, months) {
+  const points = type.points || [];
+  const n = points.length;
+  const W = 320, H = 130, left = 26, right = 8, top0 = 8, bottom = 16;
+  const plot = H - top0 - bottom;
+  const top = Math.max(1, type.min_quantity, ...points.map((p) => Math.max(p.stock, p.stock_static))) * 1.1;
+  const step = (W - left - right) / Math.max(1, n - 1);
+  const X = (i) => left + i * step;
+  const Y = (v) => top0 + plot - (v / top) * plot;
+  const svg = svgNode('svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart order-chart', role: 'img',
+    'aria-label': `Stock prévu de ${forecastName(type)}` });
+  for (const v of [0, Math.round(top / 2), Math.floor(top)]) {
+    svg.append(svgNode('line', { x1: left, x2: W - right, y1: Y(v), y2: Y(v), class: 'grid' }));
+    svg.append(svgNode('text', { x: left - 4, y: Y(v) + 3, 'text-anchor': 'end' }, v));
+  }
+  const at = Math.min(months, n - 1);
+  if (at > 0) svg.append(svgNode('line', { x1: X(at), x2: X(at), y1: top0, y2: top0 + plot, class: 'o-horizon' }));
+  if (type.min_quantity > 0) {
+    svg.append(svgNode('line', { x1: left, x2: W - right, y1: Y(type.min_quantity), y2: Y(type.min_quantity), class: 'o-min' }));
+  }
+  const path = (key, cls) => svg.append(svgNode('polyline', { class: cls,
+    points: points.map((p, i) => `${X(i).toFixed(1)},${Y(p[key]).toFixed(1)}`).join(' ') }));
+  path('stock_static', 'o-static');
+  path('stock', 'o-stock');
+  const unit = type.unit ? ' ' + type.unit : '';
+  points.forEach((p, i) => {
+    const date = parseDate(p.date);
+    svg.append(svgNode('circle', { cx: X(i), cy: Y(p.stock), r: 2.2, class: 'o-dot' }));
+    svg.append(svgNode('text', { x: X(i), y: H - 3, 'text-anchor': i ? (i === n - 1 ? 'end' : 'middle') : 'start' },
+      i === 0 ? 'auj.' : date ? MONTHS[date.getMonth()] : ''));
+    const text = `${i === 0 ? 'Aujourd\'hui' : 'Au ' + fmtDate(p.date)} : stock ${p.stock}${unit}`
+      + (p.stock_static !== p.stock ? ` (${p.stock_static} encore valides sans consommation)` : '')
+      + (type.min_quantity > 0 ? `, minimum ${type.min_quantity}` : '')
+      + (p.expiring ? ` · ${p.expiring} ${pl(p.expiring, 'périme', 'périment')} d'ici là` + (p.lost ? ` dont ${p.lost} à jeter` : '') : '');
+    const hit = svgNode('rect', { x: X(i) - step / 2, y: 0, width: step, height: H, class: 'hit' });
+    hit.append(svgNode('title', {}, text));
+    const show = () => {
+      detail.textContent = text;
+      svg.querySelectorAll('.hit.active').forEach((node) => node.classList.remove('active'));
+      hit.classList.add('active');
+    };
+    hit.addEventListener('pointerenter', show);
+    hit.addEventListener('click', show);
+    svg.insertBefore(hit, svg.firstChild);
+  });
+  const detail = el('p', { class: 'hint chart-detail' }, 'Survolez ou touchez un mois pour le détail.');
+  const legend = [['o-stock', 'stock prévu'], ['o-static', 'sans consommation']];
+  if (type.min_quantity > 0) legend.push(['o-min', 'minimum']);
+  return el('figure', { class: 'chart-box' }, svg,
+    el('figcaption', { class: 'legend' }, ...legend.map(([cls, label]) => el('span', {}, el('i', { class: 'l ' + cls }), label))),
+    detail);
 }
 
 // Echanges a faire (page à part de la Gestion de la TECH) : ce qui perimerait sans servir la ou c'est
