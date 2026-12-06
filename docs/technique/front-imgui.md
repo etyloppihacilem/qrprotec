@@ -196,7 +196,7 @@ fenêtre a un `PileLink` : `sync()` coche le filtre « Pile » au nouvel `event`
 vérif n'est en cours et que l'utilisateur ne l'a pas décoché ; `take_jump()` donne le saut au dernier scan (niveau 3),
 `chip()` dessine le bouton « ● Pile (N) », `pile_mark()` le repère d'une ligne. Les filtres actifs sont rappelés dans
 la pile (`pile_note_filtered`). Le Journal passe `iids=` à `/api/operations/` (opérations dont un changement touche ces
-items). `scan_stack_display` (-1 selon `shared_machine`, 0 toujours, 1 dès un scan, 2 masquée) décide de l'ouverture ;
+items). `scan_stack_display` (0 toujours, 1 dès un scan par défaut sur tous les postes, 2 masquée ; l'ancien -1 est lu 1) décide de l'ouverture ;
 quand la pile se masque ou revient, `App::reflow_for_pile()` élargit ou resserre les fenêtres collées à sa colonne
 (à 8 px près et en face d'elle), et `App::pile_layout()` fait de même pour les places par défaut. Quand la
 fenêtre de l'application change de taille (sur le kiosk, Cage l'agrandit à la taille de l'écran

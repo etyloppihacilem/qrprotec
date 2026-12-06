@@ -48,11 +48,11 @@ struct AppSettings {
     // Machine partagee (kiosk, poste commun) : reinitialisation apres inactivite et session perdue au redemarrage.
     // Decochee (poste personnel) : l'utilisateur reste connecte jusqu'a « Se deconnecter » (voir StoredLogin).
     bool  shared_machine        = true;
-    // Pile de scans : affichage de sa fenetre (-1 : selon la machine, toujours affichee si partagee, sinon des
-    // qu'elle contient un scan ; 0 toujours ; 1 des qu'elle contient un scan ; 2 masquee, F1 l'ouvre), et lien avec les
+    // Pile de scans : affichage de sa fenetre (0 toujours ; 1 des qu'elle contient un scan, par defaut sur tous les
+    // postes, kiosk partage compris ; 2 masquee, F1 l'ouvre ; l'ancien -1 « selon la machine » est lu 1), et lien avec les
     // autres fenetres (0 aucun ; 1 reperes ; 2 reperes et filtre « Pile » ; 3 en plus, le dernier scan choisi). Le
     // filtre se coche tout seul dans la fenetre de travail au premier scan, sauf si scan_stack_auto_filter est decoche.
-    int   scan_stack_display     = -1;
+    int   scan_stack_display     = 1;
     int   scan_stack_level       = 3;
     bool  scan_stack_auto_filter = true;
     // Options de debug (admins seulement, verifie aussi par le serveur) : lots inacceptables en vrai autorises

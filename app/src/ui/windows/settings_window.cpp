@@ -280,20 +280,16 @@ class SettingsWindow final : public AppWindow {
     void draw_pile_settings(App &app) {
       AppSettings &settings = app.settings;
       ImGui::SeparatorText("Pile de scans");
-      // -1 : selon « Machine partagee » (premier choix de la liste)
-      const std::string automatic = std::string("Selon la machine (") + (settings.shared_machine ? "toujours affichée"
-                                                                                                  : "dès qu'elle contient un scan")
-                                  + ")";
-      const char *const displays[] = { automatic.c_str(), "Toujours affichée", "Affichée dès qu'elle contient un scan",
+      const char *const displays[] = { "Toujours affichée", "Affichée dès qu'elle contient un scan",
                                        "Masquée (F1 ou la pastille de la barre l'ouvre)" };
-      int display = settings.scan_stack_display + 1;
+      int display = app.pile_display();
       ImGui::SetNextItemWidth(380.0f);
       if (ImGui::Combo("Affichage de la pile", &display, displays, IM_ARRAYSIZE(displays)))
-        settings.scan_stack_display = display - 1;
+        settings.scan_stack_display = display;
       help_marker("Masquée ou vide, la pile reçoit toujours les scans : les autres fenêtres s'en servent pareil et la "
                   "barre de menu affiche « Pile » avec le nombre de scans. Les fenêtres collées à sa colonne prennent "
-                  "sa place quand elle se masque et la lui rendent quand elle revient.\nPar défaut : toujours "
-                  "affichée sur une machine partagée (kiosk), dès qu'elle contient un scan sur un poste personnel.");
+                  "sa place quand elle se masque et la lui rendent quand elle revient.\nPar défaut : affichée dès "
+                  "qu'elle contient un scan, sur tous les postes (kiosk partagé compris).");
       const char *const levels[] = { "Aucun : la pile ne sert qu'aux vérifs et à ses boutons",
                                      "Repères : ce qui est dans la pile est marqué ● dans les fenêtres",
                                      "Repères et filtre « Pile » des listes",
