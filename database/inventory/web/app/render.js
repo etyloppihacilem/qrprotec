@@ -625,10 +625,13 @@ function render() {
   renderRestock();
   if (restockScanning() && !out && !state.busy) {
     const left = restockNeeds(restockLots()).length;
-    setLabel(validateButton, 'check', state.restock.noted ? (left ? 'Valider le réassort…' : 'Valider le réassort')
+    const verif = state.restock.noted && restockIsVerif(); // tout le lot scanne : vérif complete (restock-notes.js)
+    setLabel(validateButton, 'check', verif ? 'Valider la vérif (lot complet)'
+      : state.restock.noted ? (left ? 'Valider le réassort…' : 'Valider le réassort')
       : state.restock.end ? (left ? 'Valider le réassort…' : 'Valider le réassort et terminer')
       : left ? 'Valider la vérif…' : 'Valider la vérif');
-    validateButton.title = left ? 'Il manque encore du matériel : la liste de réassort se rouvre.'
+    validateButton.title = verif ? 'Tout le lot est scanné : la vérif complète est enregistrée, le lot passe au vert.'
+      : left ? 'Il manque encore du matériel : la liste de réassort se rouvre.'
       : state.restock.noted ? 'Les objets scannés vont dans le lot, ceux notés comme utilisés en sont retirés.'
         : 'Le réassort est fait : la vérif est complète.';
     $('#restock').hidden = true;

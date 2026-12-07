@@ -390,6 +390,14 @@ function showItemInfo(entry) {
   const late = [info.revision_late ? `révision (prévue le ${fmtDate(info.revision_due)})` : '',
     info.disinfection_late ? `désinfection (prévue le ${fmtDate(info.disinfection_due)})` : ''].filter(Boolean);
   const revision = late.length ? `⚠ ${cap(late.join(' et '))} en retard` + (entry.expired ? '' : ', toujours utilisable') : '';
+  // « Faire le réassort » : en grand, deja dans le lot ou ajoute (restock-notes.js), la peremption en dessous
+  const restock = entry.expired ? null : restockScanText(entry);
+  if (restock) {
+    showInfo(status || revision || elsewhere ? 'warn' : 'ok', restock.title, restock.line,
+      info.peremption ? 'Péremption : ' + fmtDate(info.peremption) : 'Non périssable',
+      [elsewhere ? where : '', status, revision].filter(Boolean).join(' · '), discardAdvice(entry));
+    return;
+  }
   showInfo(entry.expired ? 'bad' : status || revision || elsewhere ? 'warn' : 'ok',
     (entry.expired ? badLabel(info) + ' – ' : '') + info.type_name,
     info.peremption ? 'Péremption : ' + fmtDate(info.peremption) : 'Non périssable',

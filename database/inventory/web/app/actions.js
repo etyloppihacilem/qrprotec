@@ -126,6 +126,9 @@ function identityRefused(e) {
 async function validate(partial = false, auto = false, forced = false) {
   if (state.busy) return;
   if (!auto && !await ensureVerifIdentity()) return;
+  // « Faire le réassort » ou tout le lot a ete scanne : enregistre comme une vérif complete, puis on quitte le
+  // reassort comme apres « Valider le réassort » (fiche du lot ou depart)
+  const restockOf = restockModeActive() ? state.lot.id : '';
   const missing = blockers(false);
   if (missing.length) {
     if (auto) live.unvalidate();
@@ -198,7 +201,7 @@ async function validate(partial = false, auto = false, forced = false) {
     forgetLot(report ? 'Vérif enregistrée. Scannez un objet ou l\'étiquette d\'un lot pour en commencer une autre.'
       : `✔ Vérif de ${name} gardée sur ce téléphone (hors connexion) : elle sera envoyée dès le retour du réseau.`);
     loadLots();
-    backToDepart();
+    if (restockOf) { state.restock = null; restockGoBack(restockOf); } else backToDepart();
   } catch (e) {
     identityRefused(e);
     if (team || auto) live.unvalidate();
