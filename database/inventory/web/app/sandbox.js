@@ -386,6 +386,11 @@ function renderSandbox() {
   const view = $('#home-sandbox');
   if (!view || state.homePage !== 'sandbox') return;
   if (!isAdmin()) { view.replaceChildren(el('p', {}, 'Réservé aux administrateurs : scannez votre carte de connexion.')); return; }
+  if (state.lotSandbox === false) { // reglage du serveur (poste, Règles du serveur)
+    view.replaceChildren(el('div', { class: 'sbx-narrow' }, el('p', {}, el('b', {}, 'Bac à sable des lots désactivé.')),
+      el('p', { class: 'hint' }, 'Il se réactive au poste : Réglages > Règles du serveur.')));
+    return;
+  }
   if (window.innerWidth < SANDBOX_MIN_WIDTH) {
     view.replaceChildren(el('div', { class: 'sbx-narrow' }, el('p', {}, el('b', {}, 'Page faite pour un écran d\'ordinateur.')),
       el('p', { class: 'hint' }, 'Ouvrez le bac à sable sur l\'ordinateur (Outil de debug > Étiquettes > Bac à sable) et '

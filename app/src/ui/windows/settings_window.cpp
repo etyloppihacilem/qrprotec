@@ -999,6 +999,24 @@ class SettingsWindow final : public AppWindow {
       help_marker("Le réassort se note au fil du poste (« Noter le réassort ») : le bouton « Vérif recommandée » (lot "
                   "utilisé) ne sert plus aux secouristes. Coché, il reste sur les fiches de lot pour la gestion et "
                   "les admins. « Vérif nécessaire » (rouge) leur reste toujours.");
+      bool lot_sandbox = server_rules_["lot_sandbox"].boolean(true);
+      if (ImGui::Checkbox("Bac à sable des lots (outil de debug du web)", &lot_sandbox)) {
+        Json body;
+        body["lot_sandbox"] = lot_sandbox;
+        app.api.patch("/api/server-settings/", body, [this, &app](const ApiResult &result) {
+          if (!result.ok) {
+            app.notify("Règles du serveur : " + result.error, true);
+            return;
+          }
+          server_rules_ = result.data;
+          app.notify(server_rules_["lot_sandbox"].boolean(true) ? "Bac à sable des lots activé (noté au journal)."
+                                                                : "Bac à sable des lots désactivé (noté au journal).");
+        });
+      }
+      help_marker("Écran de l'outil de debug du web (admins, sur l'ordinateur) : les lots dessinés comme des sacs, "
+                  "pour retirer, déplacer et remettre des items puis faire de vraies vérifs de test au téléphone. "
+                  "Ces vérifs vont dans la vraie base : décochez-le sur une base de production. Activation et "
+                  "désactivation sont notées au journal.");
       {
         // cartes d'invites : duree de validite apres la premiere connexion, reprise par chaque nouvelle carte
         static int  guest_hours   = 48;

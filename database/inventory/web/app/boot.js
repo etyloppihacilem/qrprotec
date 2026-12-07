@@ -15,6 +15,7 @@ async function boot() {
     state.antennaName = health.antenna_name || ''; // case « Certifié par le TECH ... » des rapports d'etat
     state.restockRecommends = health.restock_verif_recommended !== false;
     state.usedButtonManagers = !!health.used_button_managers;
+    state.lotSandbox = health.lot_sandbox !== false; // bac a sable des lots (sandbox.js), reglage du serveur
     state.serverVersion = health.version || '';
     if (health.ux_monitoring) loadUxMonitor(); // suivi de l'ergonomie, coupe par defaut : rien de charge
     renderVersion();

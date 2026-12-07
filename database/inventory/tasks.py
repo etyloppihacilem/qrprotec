@@ -63,6 +63,7 @@ if TYPE_CHECKING:
     from datetime import date
 
 CATEGORIES = [
+    ('debug', 'Outils de debug', 'Options de test activées sur ce serveur : à ne jamais laisser en production.'),
     ('reports', 'Signalements', 'Problèmes signalés par les secouristes : les prendre en charge, puis les résoudre.'),
     ('seal', 'Lots à sceller', 'Lots à scellé obligatoire ouverts, ou vérifiés sans scellé : vérif complète puis scellé.'),
     ('invalid', 'Lots invalides', 'Lots incomplets, avec des périmés ou jamais vérifiés : les compléter, puis une vérif.'),
@@ -800,6 +801,20 @@ def _todo_tasks(today: date) -> list[dict[str, Any]]:
     return tasks
 
 
+def _debug_tasks() -> list[dict[str, Any]]:
+    """Bac a sable des lots active (outil de debug du web, ServerSettings.lot_sandbox) : tache rouge en tete, le web
+    le desactive d'un bouton (link 'lot_sandbox'), il ne se reactive qu'au poste."""
+    if not ServerSettings.get().lot_sandbox:
+        return []
+    return [task('debug', 'bad', 'Désactiver le bac à sable des lots',
+                 "Le bac à sable des lots (outil de debug du web) est activé : c'est un outil de test, à ne pas laisser "
+                 'en production. Les vérifs faites pendant ce temps vont dans la vraie base et les rapports d’état '
+                 'datés les signalent comme de possibles vérifs de test.', None, 'lot_sandbox',
+                 how='Touchez « Désactiver le bac à sable » ici, ou décochez-le au poste (Réglages > Règles du '
+                     'serveur). Il ne se réactive qu’au poste.',
+                 subtitle='Outil de debug activé : à ne pas mettre en production')]
+
+
 def _consumable_tasks(today: date) -> list[dict[str, Any]]:
     """Bobines ou rubans a commander (poste seulement : le web ne montre pas les consommables)."""
     return [task('orders', row['level'], row['title'], row['detail'], None, 'consumables', sort=row['autonomy'])
@@ -813,7 +828,7 @@ def todo(today: date | None = None, consumables_tasks: bool = False) -> dict[str
     lots = Lots.objects.select_related('lot_type').filter(active=True).order_by('lot_type__name', 'name')
     rows = ser.lot_list(lots, today=today)
     orders = open_orders()
-    tasks = (_report_tasks() + _lot_tasks(rows, today) + _revision_tasks(today) + _todo_tasks(today)
+    tasks = (_debug_tasks() + _report_tasks() + _lot_tasks(rows, today) + _revision_tasks(today) + _todo_tasks(today)
              + _stock_verif_tasks(today) + _count_tasks(today)
              + _forecast_tasks(today, orders) + _min_tasks(today) + (_consumable_tasks(today) if consumables_tasks else [])
              + _periodic_tasks(today) + _unsorted_tasks())

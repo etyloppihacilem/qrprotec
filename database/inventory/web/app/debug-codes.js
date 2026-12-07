@@ -819,7 +819,7 @@ function renderDebugPage() {
   $(cardsOnly ? '#home-debug' : '#home-cards').replaceChildren(); // un seul #debug-results
   if (cardsOnly) debug.tab = 'cards';
   const live = debugLiveGuests().length;
-  const built = `${cardsOnly}|${isAdmin()}|${debug.loading}|${debug.error}|${!!debug.data}|${debug.tab}|${live}`;
+  const built = `${cardsOnly}|${isAdmin()}|${debug.loading}|${debug.error}|${!!debug.data}|${debug.tab}|${live}|${state.lotSandbox}`;
   if (debug.built === built && view.childElementCount) return;
   debug.built = built;
   if (!isAdmin()) {
@@ -853,7 +853,7 @@ function renderDebugPage() {
   }
   if (debug.tab === 'codes') {
     // bac a sable (sandbox.js) : les lots dessines comme des sacs, pour preparer des vérifs de test sur l'ordinateur
-    parts.push(el('button', { type: 'button', class: 'debug-sandbox', onclick: () => showHome('sandbox') },
+    if (state.lotSandbox !== false) parts.push(el('button', { type: 'button', class: 'debug-sandbox', onclick: () => showHome('sandbox') },
       el('span', { 'aria-hidden': 'true' }, '🧪'), el('span', {}, el('b', {}, 'Bac à sable des lots'),
         el('span', { class: 'hint' }, 'Retirer, déplacer, remettre des items comme devant de vrais sacs, puis vérifier au téléphone (sur l\'ordinateur)'))));
     const search = el('input', { type: 'search', class: 'debug-search', enterkeyhint: 'search', autocomplete: 'off',

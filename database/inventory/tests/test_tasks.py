@@ -38,8 +38,8 @@ class TasksTests(ApiTestCase):
         self.assertEqual(code, 201)
         code, body = self.call('GET', '/api/tasks/')
         self.assertEqual(self.categories(body), ['reports', 'invalid'])
-        self.assertEqual([row['key'] for row in body['categories']][:4], ['reports', 'seal', 'invalid', 'recommended'])
-        self.assertEqual(body['categories'][0]['count'], 1)
+        self.assertEqual([row['key'] for row in body['categories']][:5], ['debug', 'reports', 'seal', 'invalid', 'recommended'])
+        self.assertEqual(body['categories'][1]['count'], 1)
 
     def test_invalid_lot_replace_cases(self) -> None:
         # le cas exact de chaque item a remplacer, par type, plutot que « périmé, inutilisable ou désactivé »
@@ -224,6 +224,36 @@ class TasksTests(ApiTestCase):
         code, body = self.call('POST', '/api/tasks/summary/', {'user': self.badge(self.user)}, local=False)
         self.assertEqual(code, 200)
         self.assertEqual(body['count'], len(body['tasks']))
+
+    def test_lot_sandbox_task(self) -> None:
+        """Bac a sable des lots (outil de debug) : coupe par defaut ; active au poste (regles du serveur, journal), tache
+        rouge en tete « à ne pas mettre en production », que le web desactive seulement (journal), vérifs marquees."""
+        self.assertFalse(models.ServerSettings.get().lot_sandbox)
+        self.assertNotIn('debug', [row['category'] for row in tasks.todo()['tasks']])
+        code, body = self.call('PATCH', '/api/server-settings/', {'lot_sandbox': True})
+        self.assertEqual((code, body['lot_sandbox']), (200, True))
+        self.assertTrue(self.call('GET', '/api/health/', local=False)[1]['lot_sandbox'])
+        self.assertTrue(models.Operation.objects.filter(summary__contains='bac à sable des lots (outil de debug du web) '
+                                                                          'activé').exists())
+        row = tasks.todo()['tasks'][0]
+        self.assertEqual((row['category'], row['level'], row['link']), ('debug', 'bad', 'lot_sandbox'))
+        self.assertIn('pas mettre en production', row['subtitle'])
+        verif = models.Verifs.objects.create(lot=self.lot, by='test')
+        self.assertTrue(verif.sandbox)
+        # web : desactivation par la gestion, jamais de reactivation par ce chemin
+        code, _ = self.call('POST', '/api/debug/lot-sandbox/off/', {}, local=False)
+        self.assertEqual(code, 403)
+        self.user.role = 'gestion'
+        self.user.save()
+        code, body = self.call('POST', '/api/debug/lot-sandbox/off/', {'user': self.badge(self.user)}, local=False)
+        self.assertEqual(code, 200)
+        self.assertFalse(models.ServerSettings.get().lot_sandbox)
+        self.assertNotIn('debug', [row['category'] for row in body['tasks']['tasks']])
+        self.assertTrue(models.Operation.objects.filter(summary__contains='bac à sable des lots (outil de debug du web) '
+                                                                          'désactivé').exists())
+        self.assertFalse(models.Verifs.objects.create(lot=self.lot, by='test').sandbox)
+        verif.refresh_from_db()
+        self.assertTrue(verif.sandbox)  # garde le reglage du moment
 
     def test_todos(self) -> None:
         # rappels du TECH ajoutes a la main (contrôle des extincteurs), web : sans date = tache, date = évènement

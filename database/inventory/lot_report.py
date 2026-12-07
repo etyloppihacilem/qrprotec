@@ -661,6 +661,27 @@ class ReportWriter:
             self.text(MARGIN + 10, line, size=7.5, grey=GREY_TEXT, step=10)
         self.y = top + height + 4
 
+    def sandbox_section(self) -> None:
+        """Encadre rouge en tete : une derniere vérif du rapport faite alors que le bac a sable des lots de l'outil de
+        debug etait active (Verifs.sandbox) peut etre une vérif de test."""
+        names = [state.lot.name for state in self.states if state.last_verif is not None and state.last_verif.sandbox]
+        if not names:
+            return
+        text = ("Attention : la dernière vérif de " + join_names(names) + ' a été faite alors que le bac à sable des '
+                "lots (outil de debug du web) était activé sur le serveur. Ce peut être une vérif de test : elle ne "
+                "prouve pas l'état réel du matériel.")
+        lines = wrap(text, CONTENT_WIDTH - 20, 8.5, True, max_lines=6)
+        height = 10 + 12 * len(lines)
+        self.need(height + 8)
+        self.y += 4
+        top = self.y
+        self.page.rect(MARGIN, top, CONTENT_WIDTH, height, fill=RED_BG, stroke=False)
+        self.page.rect(MARGIN, top, 3, height, fill=RED, stroke=False)
+        self.y += 4
+        for line in lines:
+            self.text(MARGIN + 10, line, size=8.5, bold=True, grey=RED, step=12)
+        self.y = top + height + 4
+
     def verif_line(self, verif: Verifs, started: datetime | None) -> str:
         """started : debut de la vérif, celui de la 1re etape pour un lot parent valide en cascade (cascade_start)."""
         others = [who(identity) for identity in verif.participants if identity and identity != verif.by]
@@ -728,6 +749,9 @@ class ReportWriter:
         verif = state.last_verif
         if verif is not None:  # noms complets : la ligne peut deborder, elle passe a la ligne au lieu d'etre coupee
             self.paragraph(x, self.verif_line(verif, state.verif_start), 9, 12, max_lines=4)
+            if verif.sandbox:
+                self.paragraph(x, 'Vérif faite avec le bac à sable des lots (outil de debug) activé : peut-être une '
+                                  'vérif de test.', 9, 12, bold=True, grey=RED, max_lines=2)
         elif state.counted or state.items:
             self.text(x, 'Dernière vérif : aucune avant cette date', size=9, step=12)
         if state.sealed is not None:
@@ -845,6 +869,7 @@ class ReportWriter:
 
     def write(self) -> bytes:
         self.title()
+        self.sandbox_section()
         self.people_section()
         self.explanation_section()
         for state in self.states:

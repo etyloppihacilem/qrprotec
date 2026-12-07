@@ -57,6 +57,7 @@ public_patterns = [
     path('min-advice/', views.min_advice_action),  # minimum en stock : appliquer, ignorer (gestion, admin)
     path('todos/', views.todos_create),  # rappels du TECH (gestion, admin)
     path('todos/<int:todo_id>/<str:action>/', views.todos_action),
+    path('debug/lot-sandbox/off/', views.lot_sandbox_off),  # desactive le bac a sable des lots (gestion, admin)
     path('debug/codes/', views.debug_codes_list),  # admins seulement
     path('debug/temp-login/', views.debug_temp_login),  # admins seulement
     path('debug/passkeys/', views.debug_passkeys),  # passkeys d'un secouriste, admins seulement

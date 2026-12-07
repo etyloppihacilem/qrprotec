@@ -435,6 +435,14 @@ pour l'écran d'un ordinateur : le téléphone sert à scanner.
   **Depuis le début** liste ce que les vérifs ont enregistré (manqués, disparus, changés de lot).
 - Les vérifs vont dans la **vraie base** : à faire sur une base de test. **Repartir de la base** remet chaque
   item là où l'app le croit.
+- **Désactivé par défaut.** Il s'active au poste seulement : **Réglages > Règles du serveur**, case « Bac à
+  sable des lots (outil de debug du web) ». Activation et désactivation sont notées au journal.
+- Tant qu'il est activé, la Gestion de la TECH affiche en tête une tâche rouge **Désactiver le bac à sable des
+  lots** (« à ne pas mettre en production »). Sur le web, son bouton **Désactiver le bac à sable** le coupe tout
+  de suite (gestion et admin) ; il ne se réactive qu'au poste.
+- Chaque vérif faite pendant qu'il est activé est marquée : le **rapport d'état daté** affiche en tête un encadré
+  rouge et, sous la vérif du lot, « Vérif faite avec le bac à sable des lots (outil de debug) activé : peut-être
+  une vérif de test ».
 
 ## Écrans du web à revoir (suivi de l'ergonomie)
 
