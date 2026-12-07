@@ -402,6 +402,9 @@ async function startRestock(lot) {
   state.restockMode = lot.id;
   await launchVerif(lot.id, fiche.keyCheck === 'valid' ? fiche.key : '', fiche.label);
   if (!state.lot || state.lot.id !== lot.id) { state.restockMode = ''; save(); render(); return; }
+  // entree d'historique du reassort : sautee au retour une fois le reassort fini (login.js popstate), le retour depuis
+  // la fiche ne rouvre jamais un lecteur vide qui ressemble a une vérif du lot
+  history.replaceState({ ...(history.state || {}), restockVerif: lot.id }, '', location.href);
   // liste de courses (restock.js) avec le materiel note, puis le scan de chaque item remis, comme apres une vérif
   state.restock = { stage: 'list', noted: lot.id, lots: [lot.id], level: '', end: false };
   feedback.info();
@@ -507,6 +510,10 @@ function leaveRestock(lotId) {
   state.lots = null;
   forgetLot(); // remet aussi state.restockMode
   if (backToDepart(false)) return;
+  // retour par l'historique a la fiche d'ou le reassort a ete lance (ses entrees sont sautees, login.js popstate) :
+  // le retour suivant ramene a la page d'avant la fiche, jamais au lecteur du reassort
+  const entry = history.state || {};
+  if (lotId && (entry.restockVerif === lotId || entry.skip || entry.restock)) { history.back(); return; }
   if (lotId) openFiche('lot', lotId);
   else showHome('menu');
 }
