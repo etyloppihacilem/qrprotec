@@ -609,6 +609,9 @@ function wrongLabelLink(base, otherId, other) {
 async function wrongLabel(scan) {
   const base = launchedLot();
   if (!base || scan.id === base.id || withinLot(scan.id, base.id)) return false;
+  // vérif en cascade, lot choisi entierement scanne : l'etiquette d'un autre lot du meme lot global le valide et y
+  // fait passer, comme avant (leaveCompleteLevels). Seul le passage depuis un lot incomplet est signale ici.
+  if (inCascade() && lotById(scan.id) && withinLot(levelId(), base.id) && levelComplete()) return false;
   if (wrongLabelOpen) return true; // la camera relit l'etiquette pendant que la fenetre est ouverte
   wrongLabelOpen = true;
   try {
