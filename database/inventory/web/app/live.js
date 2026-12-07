@@ -660,7 +660,8 @@ function restockRecentRow(row) {
       el('div', { class: 'name' }, row.top.join(', ')),
       el('div', { class: 'sub' }, `${cap(fmtDateTime(row.at))} · ${row.by || '?'}${counts ? ' · ' + counts : ''}`),
       row.summary ? el('div', { class: 'sub' }, row.summary) : null),
-    el('span', { class: 'tag orange' }, row.noted ? 'réassort noté' : 'réassort'));
+    // « réassort fait » : du materiel a ete remis dans le lot (« réassort noté » ne disait pas si c'etait la liste ou la remise)
+    el('span', { class: 'tag orange' }, 'réassort fait'));
 }
 
 // Compte rendu d'une vérif passée, compact : bandeau d'état, puis l'arbre des lots, une ligne par lot.

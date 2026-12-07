@@ -162,6 +162,8 @@ window.addEventListener('popstate', () => {
   const entry = history.state || {};
   // ecran deja ferme par un de ses boutons (liste de courses du reassort) : son entree est sautee
   if (entry.skip) { history.back(); return; }
+  // lecteur d'un reassort fini ou abandonne (restock-notes.js) : saute aussi, retour a la fiche d'avant
+  if (entry.restockVerif && state.restockMode !== entry.restockVerif) { history.back(); return; }
   // liste de courses du reassort ouverte : le retour la ferme (comme « ← Continuer la vérif »)
   if (restockListOpen() && !entry.restock) closeRestock();
   const route = location.pathname.replace(/\/+$/, '').split('/').pop();
