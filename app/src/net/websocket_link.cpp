@@ -45,89 +45,86 @@ WebSocketLink::~WebSocketLink() {
 
 void WebSocketLink::start(const ApiEndpoint &endpoint, const std::string &path, const std::string &context) {
   stop();
-  {
-    std::lock_guard< std::mutex > lock(mutex_);
-    inbox_.clear();
-    outbox_.clear();
-    error_.clear();
-  }
-  stop_         = false;
-  session_gone_ = false;
-  running_      = true;
-  thread_       = std::thread(&WebSocketLink::run, this, endpoint, path, context);
+  state_          = std::make_shared< State >(); // l'ancien thread, s'il tourne encore, garde le sien
+  state_->running = true;
+  thread_.start([state = state_, endpoint, path, context]() { run(state, endpoint, path, context); });
 }
 
 void WebSocketLink::stop() {
-  stop_ = true;
-  wake_.notify_all();
-  if (thread_.joinable())
-    thread_.join();
-  running_   = false;
-  connected_ = false;
+  state_->stop = true;
+  state_->wake.notify_all();
+  // un thread qui ne repond pas dans ce delai est bloque sur le reseau : il finira seul
+  thread_.finish(std::chrono::milliseconds(200));
+  state_->running   = false;
+  state_->connected = false;
 }
 
 void WebSocketLink::send(const std::string &text) {
   {
-    std::lock_guard< std::mutex > lock(mutex_);
-    outbox_.push_back(text);
+    std::lock_guard< std::mutex > lock(state_->mutex);
+    state_->outbox.push_back(text);
   }
-  wake_.notify_all();
+  state_->wake.notify_all();
 }
 
 std::vector< std::string > WebSocketLink::take_messages() {
-  std::lock_guard< std::mutex > lock(mutex_);
-  std::vector< std::string >    messages(inbox_.begin(), inbox_.end());
-  inbox_.clear();
+  std::lock_guard< std::mutex > lock(state_->mutex);
+  std::vector< std::string >    messages(state_->inbox.begin(), state_->inbox.end());
+  state_->inbox.clear();
   return messages;
 }
 
 std::string WebSocketLink::last_error() const {
-  std::lock_guard< std::mutex > lock(mutex_);
-  return error_;
+  std::lock_guard< std::mutex > lock(state_->mutex);
+  return state_->error;
 }
 
-void WebSocketLink::run(ApiEndpoint endpoint, std::string path, std::string context) {
+void WebSocketLink::run(const std::shared_ptr< State > &state, ApiEndpoint endpoint, std::string path,
+                        std::string context) {
   using clock = std::chrono::steady_clock;
+  State      &link = *state;
   HttpUrl     url;
   std::string error;
   if (!endpoint.parse(url, error)) {
-    std::lock_guard< std::mutex > lock(mutex_);
-    error_   = error;
-    running_ = false;
+    std::lock_guard< std::mutex > lock(link.mutex);
+    link.error   = error;
+    link.running = false;
     return;
   }
   const HttpHeaders headers  = endpoint.headers();
   int               delay_ms = 1000;
-  while (!stop_) {
+  while (!link.stop) {
     WebSocketClient socket;
     int             status = 0;
     if (!socket.connect(url, path, headers, 5000, error, status)) {
+      if (link.stop) // arret demande pendant la tentative : rien a signaler
+        break;
       {
-        std::lock_guard< std::mutex > lock(mutex_);
-        error_ = error;
+        std::lock_guard< std::mutex > lock(link.mutex);
+        link.error = error;
       }
       error_log(error, context);
       if (status == 404) { // session fermee (expiree) cote serveur, ou ancien serveur : inutile d'insister
-        session_gone_ = true;
+        link.session_gone = true;
         break;
       }
-      std::unique_lock< std::mutex > lock(mutex_);
-      wake_.wait_for(lock, std::chrono::milliseconds(delay_ms), [this] { return stop_.load(); });
+      std::unique_lock< std::mutex > lock(link.mutex);
+      link.wake.wait_for(lock, std::chrono::milliseconds(delay_ms), [&link] { return link.stop.load(); });
       delay_ms = std::min(delay_ms * 2, 10000);
       continue;
     }
-    connected_ = true;
-    delay_ms   = 1000;
+    link.connected = true;
+    delay_ms       = 1000;
     {
-      std::lock_guard< std::mutex > lock(mutex_);
-      error_.clear();
+      std::lock_guard< std::mutex > lock(link.mutex);
+      link.error.clear();
     }
     auto last_ping = clock::now();
-    while (!stop_ && socket.is_open()) {
+    while (!link.stop && socket.is_open()) {
       std::deque< std::string > pending;
       {
-        std::lock_guard< std::mutex > lock(mutex_);
-        pending.swap(outbox_);
+        std::lock_guard< std::mutex > lock(link.mutex);
+        pending.swap(link.outbox);
       }
       for (const std::string &text : pending)
         socket.send_text(text);
@@ -141,8 +138,8 @@ void WebSocketLink::run(ApiEndpoint endpoint, std::string path, std::string cont
       std::string message;
       const int   result = socket.receive(message, 100);
       if (result == 1) {
-        std::lock_guard< std::mutex > lock(mutex_);
-        inbox_.push_back(std::move(message));
+        std::lock_guard< std::mutex > lock(link.mutex);
+        link.inbox.push_back(std::move(message));
       }
       // rien recu depuis 45 s malgre les pings : connexion morte sans fermeture (veille, reseau coupe, proxy).
       // Sans ce delai, le lien se croirait connecte indefiniment et n'apporterait plus rien.
@@ -151,17 +148,17 @@ void WebSocketLink::run(ApiEndpoint endpoint, std::string path, std::string cont
         break;
       }
     }
-    connected_ = false;
-    if (stop_) {
+    link.connected = false;
+    if (link.stop) {
       socket.close();
       break;
     }
-    std::lock_guard< std::mutex > lock(mutex_);
-    error_ = "Connexion au serveur perdue";
-    error_log(error_, context);
+    std::lock_guard< std::mutex > lock(link.mutex);
+    link.error = "Connexion au serveur perdue";
+    error_log(link.error, context);
   }
-  connected_ = false;
-  running_   = false;
+  link.connected = false;
+  link.running   = false;
 }
 
 } // namespace qrprotec

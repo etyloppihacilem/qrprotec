@@ -12,13 +12,14 @@
 
 #include "../core/json.hpp"
 #include "http.hpp"
+#include "network_thread.hpp"
 
 #include <condition_variable>
 #include <deque>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
-#include <thread>
 
 namespace qrprotec {
 
@@ -31,6 +32,8 @@ struct ApiResult {
 
 // Client asynchrone de l'API locale (ou du back distant, en HTTPS avec une cle de front) : les requetes sont executees dans un thread dedie et les
 // callbacks sont appeles depuis le thread de l'interface lors de poll().
+// A la destruction (fermeture du poste), la requete en cours a un court delai pour finir ; sans reseau, le thread est
+// laisse a son appel bloque (DNS...) au lieu de geler la fermeture, et sa reponse est ignoree.
 class ApiClient {
   public:
     using Callback = std::function< void(const ApiResult &) >;
@@ -76,21 +79,26 @@ class ApiClient {
         bool      write = false;
     };
 
-    void enqueue(const std::string &method, const std::string &path, const Json *body, Callback callback);
-    void run();
+    // tout ce que le thread touche : il en garde une copie, l'objet peut disparaitre avant lui
+    struct State {
+        mutable std::mutex      mutex;
+        std::condition_variable condition;
+        std::deque< Job >       jobs;
+        std::deque< Done >      done;
+        ApiEndpoint             endpoint;
+        std::string             session;
+        bool                    online  = false;
+        bool                    working = false;
+        std::string             last_error;
+        bool                    stopping = false;
+    };
 
-    mutable std::mutex      mutex_;
-    std::condition_variable condition_;
-    std::deque< Job >       jobs_;
-    std::deque< Done >      done_;
-    ApiEndpoint             endpoint_;
-    std::string             session_;
-    bool                    online_  = false;
-    bool                    working_ = false;
-    std::string             last_error_;
-    bool                    stopping_ = false;
-    std::thread             thread_;
-    unsigned long           writes_ = 0; // thread UI seulement
+    void        enqueue(const std::string &method, const std::string &path, const Json *body, Callback callback);
+    static void run(State &state);
+
+    std::shared_ptr< State > state_ = std::make_shared< State >();
+    NetworkThread            thread_;
+    unsigned long            writes_ = 0; // thread UI seulement
 };
 
 std::string url_encode(const std::string &value);

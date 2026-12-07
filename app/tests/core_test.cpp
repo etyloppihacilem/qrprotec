@@ -8,19 +8,31 @@
 #include "../src/core/print_counter.hpp"
 #include "../src/core/system.hpp"
 #include "../src/core/verif_cache.hpp"
+#include "../src/net/api_client.hpp"
 #include "../src/net/front_config.hpp"
+#include "../src/net/network_thread.hpp"
 #include "../src/net/websocket.hpp"
+#include "../src/net/websocket_link.hpp"
 #include "../src/render/label_types.hpp"
 #include "../src/render/raster.hpp"
 #include "../src/render/pixel_font.hpp"
 
 #include <cassert>
+#include <chrono>
 #include <cstdlib>
+#include <thread>
 #include <filesystem>
 #include <cstdio>
 #include <string>
 #include <unordered_map>
 #include <vector>
+
+#ifndef _WIN32
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 
 int main()
 {
@@ -740,6 +752,73 @@ int main()
         assert(qrprotec::sandbox_visible_path(dir) == dir); // hors Flatpak : inchange
         assert(!qrprotec::system_error_text(std::make_error_code(std::errc::permission_denied)).empty());
         fs::remove_all(dir, code);
+    }
+
+    // fermeture du poste sans reseau : un thread bloque sur le reseau n'est jamais attendu longtemps
+    {
+        using clock = std::chrono::steady_clock;
+        const auto elapsed_ms = [](clock::time_point since) {
+            return std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() - since).count();
+        };
+        // thread qui ne rend pas la main (getaddrinfo quand le DNS ne repond plus) : detache apres le delai
+        {
+            qrprotec::NetworkThread thread;
+            thread.start([] { std::this_thread::sleep_for(std::chrono::milliseconds(800)); });
+            const auto start = clock::now();
+            thread.finish(std::chrono::milliseconds(50));
+            assert(elapsed_ms(start) < 400);
+            assert(!thread.joinable());
+            assert(qrprotec::network_threads_running() == 1);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+            assert(qrprotec::network_threads_running() == 0);
+        }
+        // thread deja fini : attendu normalement
+        {
+            qrprotec::NetworkThread thread;
+            thread.start([] {});
+            thread.finish(std::chrono::seconds(5));
+            assert(qrprotec::network_threads_running() == 0);
+        }
+#ifndef _WIN32
+        // serveur qui accepte la connexion TCP mais ne repond jamais (reseau coupe derriere un proxy, serveur fige)
+        const int listener = ::socket(AF_INET, SOCK_STREAM, 0);
+        assert(listener >= 0);
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        assert(::bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0);
+        socklen_t length = sizeof(address);
+        assert(::getsockname(listener, reinterpret_cast<sockaddr*>(&address), &length) == 0);
+        assert(::listen(listener, 16) == 0);
+        qrprotec::ApiEndpoint endpoint;
+        endpoint.url = "http://127.0.0.1:" + std::to_string(ntohs(address.sin_port));
+        {
+            qrprotec::WebSocketLink link;
+            link.start(endpoint, "/ws/restock", "test");
+            std::this_thread::sleep_for(std::chrono::milliseconds(200)); // poignee de main envoyee, sans reponse
+            const auto start = clock::now();
+            link.stop();
+            assert(elapsed_ms(start) < 1000);
+            assert(!link.running() && !link.connected());
+        }
+        {
+            auto api = std::make_unique<qrprotec::ApiClient>();
+            api->configure(endpoint);
+            bool called = false;
+            api->get("/api/lots/", [&called](const qrprotec::ApiResult&) { called = true; });
+            std::this_thread::sleep_for(std::chrono::milliseconds(200)); // requete envoyee, sans reponse (8 s)
+            const auto start = clock::now();
+            api.reset();
+            assert(elapsed_ms(start) < 3000);
+            assert(!called);
+        }
+        // listener ferme : les connexions en attente sont coupees (RST), les threads laisses a leur appel finissent
+        ::close(listener);
+        const auto closed = clock::now();
+        while (qrprotec::network_threads_running() > 0 && elapsed_ms(closed) < 3000)
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        assert(qrprotec::network_threads_running() == 0);
+#endif
     }
 
     return 0;
