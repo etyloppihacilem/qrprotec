@@ -390,6 +390,15 @@ class LotStateReportTests(ApiTestCase):  # meme base que LotSheetTests, sans ses
         self.assertIn('0.12 0.56 0.23 rg BT /F1 7.5 Tf', text)
         self.assertIn('0.14 0.39 0.7 rg BT /F2 7.5 Tf', text)
 
+    def test_sandbox_verif_flagged(self) -> None:
+        """Derniere vérif faite alors que le bac a sable des lots etait active : encadre rouge en tete du rapport et
+        mention sous la vérif du lot."""
+        self.assertNotIn('bac \xe0 sable', self.words(self.report()))
+        Verifs.objects.filter(lot=self.lot).update(sandbox=True)
+        words = self.words(self.report())
+        self.assertIn('Attention : la derni\xe8re v\xe9rif de Sac A a \xe9t\xe9 faite alors que le bac \xe0 sable', words)
+        self.assertIn('V\xe9rif faite avec le bac \xe0 sable des lots', words)
+
     def test_cascade_duration_on_parent(self) -> None:
         # vérif en cascade : Sac A (12:00 -> 12:05), Sac O2 1 (12:05 -> 12:07), puis B+ 1 valide a 12:07:02
         end = self.noon(2) + timedelta(minutes=7, seconds=2)  # avant le rapport a -12 h, a toute heure

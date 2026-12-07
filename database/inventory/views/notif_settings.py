@@ -126,6 +126,10 @@ def server_settings(request: Request) -> Response:
             if getattr(settings_row, idle) > getattr(settings_row, longest):
                 return Response({'error': f'Connexion web ({label}) : la durée sans utilisation dépasse la durée '
                                           'maximale'}, status=400)
+        if 'lot_sandbox' in request.data:
+            settings_row.lot_sandbox = bool(request.data['lot_sandbox'])
+            changes.append('bac à sable des lots (outil de debug du web) ' + ('activé' if settings_row.lot_sandbox
+                                                                              else 'désactivé'))
         if 'antenna_name' in request.data:
             settings_row.antenna_name = ' '.join(str(request.data['antenna_name'] or '').split())[:64]
             changes.append(f"nom de l'antenne : {settings_row.antenna_name or '(vide)'}")
@@ -141,7 +145,8 @@ def server_settings(request: Request) -> Response:
                        restock_credit_outings=settings_row.restock_credit_outings,
                        restock_credit_days=settings_row.restock_credit_days,
                        restock_credit_items=settings_row.restock_credit_items,
-                       used_button_managers=settings_row.used_button_managers)
+                       used_button_managers=settings_row.used_button_managers,
+                       lot_sandbox=settings_row.lot_sandbox)
     return Response(ser.server_settings_dict(settings_row))
 
 

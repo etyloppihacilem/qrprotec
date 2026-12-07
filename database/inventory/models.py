@@ -1545,6 +1545,14 @@ class Verifs(models.Model):
     # une nouvelle version que si une verif a deja ete faite sur la version en cours (sinon elle est corrigee en place)
     lot_type_version = models.PositiveIntegerField(null=True, blank=True)
     lot_version = models.PositiveIntegerField(null=True, blank=True)
+    # faite alors que le bac a sable des lots de l'outil de debug etait active (ServerSettings.lot_sandbox) : peut-etre
+    # une vérif de test, signalee dans le rapport d'etat date (lot_report)
+    sandbox = models.BooleanField(default=False)
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        if self._state.adding and not self.sandbox:
+            self.sandbox = ServerSettings.get().lot_sandbox  # reglage du moment, garde avec la verif
+        super().save(*args, **kwargs)
 
     # recue plus de SENT_GAP apres son heure : faite hors connexion, envoyee plus tard
     SENT_GAP = timedelta(minutes=2)
@@ -1931,6 +1939,11 @@ class ServerSettings(models.Model):
     # Les evenements (nominatifs) sont effaces au bout de ux_retention_days jours.
     ux_monitoring = models.BooleanField(default=False)
     ux_retention_days = models.PositiveSmallIntegerField(default=30)
+    # Bac a sable des lots de l'outil de debug du web (web/app/sandbox.js, admins) : decoche, l'ecran n'est plus
+    # propose (ses vérifs de test vont dans la vraie base). Active (au poste seulement) : tache rouge du TECH « à ne
+    # pas laisser en production », desactivable du web ; les verifs faites pendant ce temps sont marquees
+    # (Verifs.sandbox) et signalees dans les rapports d'etat dates. Activation et desactivation au journal.
+    lot_sandbox = models.BooleanField(default=False)
 
     @classmethod
     def get(cls) -> ServerSettings:

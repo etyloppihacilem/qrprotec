@@ -65,6 +65,8 @@ def health(request: Request) -> Response:
         'used_button_managers': ServerSettings.get().used_button_managers,
         # suivi de l'ergonomie du web (ux_monitor.py) : coupe, le front ne charge pas web/ux-monitor.js
         'ux_monitoring': ServerSettings.get().ux_monitoring,
+        # bac a sable des lots de l'outil de debug (admins) : decoche, l'ecran n'est pas propose
+        'lot_sandbox': ServerSettings.get().lot_sandbox,
         # version de release du serveur (tag du RPM), vide hors paquet : affichee dans les Reglages
         'version': release_version(),
     })
@@ -1725,6 +1727,22 @@ def min_advice_action(request: Request) -> Response:
     else:
         raise ApiError("Action inconnue")
     return Response(min_advice.advise())
+
+
+@api_view(['POST'])
+@handle_errors
+def lot_sandbox_off(request: Request) -> Response:
+    """Tache du TECH « Désactiver le bac à sable des lots » (web, gestion et admin) : le desactive seulement, il ne se
+    reactive qu'au poste (Reglages > Regles du serveur). Note au journal."""
+    connected_user(request, GESTION)
+    identity = operation_identity(request)
+    settings_row = ServerSettings.get()
+    if settings_row.lot_sandbox:
+        settings_row.lot_sandbox = False
+        settings_row.save(update_fields=['lot_sandbox'])
+        journal.record(OperationKind.SETTINGS, identity, 'bac à sable des lots (outil de debug du web) désactivé',
+                       lot_sandbox=False)
+    return _todo_response()
 
 
 def _todo_response() -> Response:

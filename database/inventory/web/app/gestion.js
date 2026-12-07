@@ -354,6 +354,11 @@ function openTaskDialog(row) {
       actions.push(el('button', { type: 'button', class: 'secondary', onclick: () => openOrderExplain(row) },
         'Pourquoi cette commande ? ›'));
     }
+    // bac a sable des lots active (outil de debug) : le web le desactive seulement, il se reactive au poste
+    if (row.link === 'lot_sandbox') {
+      actions.push(el('button', { type: 'button', class: 'primary', onclick: async () => { if (await lotSandboxOff()) techDone(); } },
+        'Désactiver le bac à sable'));
+    }
     if (todo) {
       actions.push(el('button', { type: 'button', class: 'primary', onclick: async () => { if (await todoAction(todo, 'done')) techDone(); } },
         icon('check'), todo.every ? 'Fait (revient ensuite)' : 'Fait'),
@@ -810,6 +815,24 @@ function eventCard(row) {
 // tâche 30 jours avant.
 const TODO_EVERY = [[0, 'Une seule fois'], [1, 'Tous les mois'], [3, 'Tous les 3 mois'], [6, 'Tous les 6 mois'],
   [12, 'Tous les ans'], [24, 'Tous les 2 ans'], [36, 'Tous les 3 ans'], [60, 'Tous les 5 ans']];
+
+// Tache « Désactiver le bac à sable des lots » : desactivation seulement (journal du serveur), jamais de reactivation
+// depuis le web
+async function lotSandboxOff() {
+  try {
+    const body = await api('debug/lot-sandbox/off/', { user: badge() });
+    state.tasks = body.tasks;
+    state.lotSandbox = false;
+    toast('Bac à sable des lots désactivé. Il se réactive au poste seulement.');
+    feedback.good();
+    return true;
+  } catch (e) {
+    toast('Bac à sable : ' + e.message, true);
+    return false;
+  } finally {
+    renderStock();
+  }
+}
 
 async function todoAction(todo, action, fields = null) {
   try {

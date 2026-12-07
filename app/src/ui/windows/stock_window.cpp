@@ -673,6 +673,10 @@ class StockWindow final : public AppWindow {
       } else if (link == "stock") {
         if (small_button("Voir l'état du stock"))
           app.show_stock_tab("stock");
+      } else if (link == "lot_sandbox") {
+        // bac a sable des lots (outil de debug du web) active : a decocher dans les regles du serveur
+        if (small_button("Ouvrir les Réglages (Règles du serveur)"))
+          app.open_window("settings");
       } else {
         static const std::pair< const char *, const char * > windows[] = {
           { "reports", "Signalements" }, { "users", "Utilisateurs" },
