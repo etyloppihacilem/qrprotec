@@ -1000,7 +1000,7 @@ class SettingsWindow final : public AppWindow {
                   "utilisé) ne sert plus aux secouristes. Coché, il reste sur les fiches de lot pour la gestion et "
                   "les admins. « Vérif nécessaire » (rouge) leur reste toujours.");
       bool lot_sandbox = server_rules_["lot_sandbox"].boolean(true);
-      if (ImGui::Checkbox("Bac à sable des lots (outil de debug du web)", &lot_sandbox)) {
+      if (ImGui::Checkbox("Debug des étiquettes du web (QR codes des lots, bac à sable)", &lot_sandbox)) {
         Json body;
         body["lot_sandbox"] = lot_sandbox;
         app.api.patch("/api/server-settings/", body, [this, &app](const ApiResult &result) {
@@ -1009,14 +1009,14 @@ class SettingsWindow final : public AppWindow {
             return;
           }
           server_rules_ = result.data;
-          app.notify(server_rules_["lot_sandbox"].boolean(true) ? "Bac à sable des lots activé (noté au journal)."
-                                                                : "Bac à sable des lots désactivé (noté au journal).");
+          app.notify(server_rules_["lot_sandbox"].boolean(true) ? "Debug des étiquettes activé (noté au journal)."
+                                                                : "Debug des étiquettes désactivé (noté au journal).");
         });
       }
-      help_marker("Écran de l'outil de debug du web (admins, sur l'ordinateur) : les lots dessinés comme des sacs, "
-                  "pour retirer, déplacer et remettre des items puis faire de vraies vérifs de test au téléphone. "
-                  "Ces vérifs vont dans la vraie base : décochez-le sur une base de production. Activation et "
-                  "désactivation sont notées au journal.");
+      help_marker("Outil de debug du web (admins), onglet Étiquettes : QR codes des lots, des items et des paquets, et "
+                  "bac à sable des lots pour faire de vraies vérifs de test au téléphone. Décoché, le serveur n'envoie "
+                  "aucun de ces codes. Ces vérifs vont dans la vraie base : décochez-le sur une base de production. "
+                  "Activation et désactivation sont notées au journal.");
       {
         // cartes d'invites : duree de validite apres la premiere connexion, reprise par chaque nouvelle carte
         static int  guest_hours   = 48;

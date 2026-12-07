@@ -128,7 +128,7 @@ def server_settings(request: Request) -> Response:
                                           'maximale'}, status=400)
         if 'lot_sandbox' in request.data:
             settings_row.lot_sandbox = bool(request.data['lot_sandbox'])
-            changes.append('bac à sable des lots (outil de debug du web) ' + ('activé' if settings_row.lot_sandbox
+            changes.append('debug des étiquettes du web (QR codes des lots, bac à sable) ' + ('activé' if settings_row.lot_sandbox
                                                                               else 'désactivé'))
         if 'antenna_name' in request.data:
             settings_row.antenna_name = ' '.join(str(request.data['antenna_name'] or '').split())[:64]

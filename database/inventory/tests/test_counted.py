@@ -177,6 +177,7 @@ class CountedItemsTests(ApiTestCase):
     def test_debug_codes_count_labels(self) -> None:
         """Outil de debug des codes : les etiquettes de comptage d'un lot (une par emplacement) sont dans son contenu,
         comme des items ; celle du compte du stock dans son rangement."""
+        models.ServerSettings.objects.update_or_create(pk=1, defaults={'lot_sandbox': True})  # debug des etiquettes active
         from .. import debug_codes
         gobelets = ItemType.objects.create(type='gobele', name='Gobelets', physical=False, counted=True)
         LotRequirements.objects.create(lot_type=self.lot_type, item_type=gobelets, quantity=5)

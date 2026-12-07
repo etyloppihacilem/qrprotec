@@ -387,7 +387,7 @@ function renderSandbox() {
   if (!view || state.homePage !== 'sandbox') return;
   if (!isAdmin()) { view.replaceChildren(el('p', {}, 'Réservé aux administrateurs : scannez votre carte de connexion.')); return; }
   if (state.lotSandbox === false) { // reglage du serveur (poste, Règles du serveur)
-    view.replaceChildren(el('div', { class: 'sbx-narrow' }, el('p', {}, el('b', {}, 'Bac à sable des lots désactivé.')),
+    view.replaceChildren(el('div', { class: 'sbx-narrow' }, el('p', {}, el('b', {}, 'Debug des étiquettes désactivé dans les réglages du serveur.')),
       el('p', { class: 'hint' }, 'Il se réactive au poste : Réglages > Règles du serveur.')));
     return;
   }
