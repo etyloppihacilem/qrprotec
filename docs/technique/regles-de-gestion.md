@@ -230,10 +230,12 @@ anciens items à retirer, `from_verif`). `POST /api/lots/<id>/restock-notes/` (s
 rangement, un lot scellé ou une vérif en cours (`edit_refusal`). Baisser une quantité n'est permis à un secouriste que sur ses propres ajouts des `UNDO_MINUTES` (5) dernières minutes (`RestockNote.recent`, `undoable`) ; gestion et admin au-delà après confirmation (`confirm`, erreur `confirm_undo`). Une liste non vide met le lot en
 `restock` (orange). `POST /api/lots/<id>/restock/` (« Faire le réassort », même authentification que
 `/add/`) : chaque item scanné va au lot qui a noté son type, sinon à un lot où ce type manque, sinon
-au lot scanné (`move_items`, journal `noted_restock`) ; les `consumed` plus anciens items du type
-(péremption la plus proche d'abord) passent `missing` ; les quantités baissent, les lignes vides
+au lot scanné (`move_items`, journal `noted_restock`) ; les items scannés déjà dans le lot sont vus
+présents (`present` de la réponse) : ils ne bougent pas ; les `consumed` plus anciens items du type
+(péremption la plus proche d'abord), hors items scannés, passent `missing` ; les quantités baissent, les lignes vides
 disparaissent. Une vérif incomplète remplace la liste par ce qui manque (`after_verif`), une
-complète la vide. `POST /api/lots/<id>/required/` (gestion/admin) : `verif_required`, état
+complète la vide. Le web et le poste envoient un réassort où tout le lot a été scanné (plus rien
+d'attendu) comme une vérif complète (`POST /api/lots/<id>/verif/`) au lieu de `/restock/`. `POST /api/lots/<id>/required/` (gestion/admin) : `verif_required`, état
 `required` rouge jusqu'à une vérif complète, sous-lots compris. Les changements partent sur
 `/ws/restock` (voir websockets.md).
 
