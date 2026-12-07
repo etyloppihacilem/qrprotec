@@ -7,10 +7,10 @@
 
 const badge = credentials;
 const HOME_PAGES = { menu: '', lots: 'lots', live: 'suivi', stock: 'stock', reports: 'signalements',
-  depart: 'depart', debug: 'debug', cards: 'cartes', stats: 'stats', dashboard: 'tableau-de-bord', settings: 'reglages',
+  depart: 'depart', debug: 'debug', sandbox: 'bac-a-sable', cards: 'cartes', stats: 'stats', dashboard: 'tableau-de-bord', settings: 'reglages',
   help: 'aide' };
 const HOME_TITLES = { menu: 'QRProtec', lots: 'État des lots', live: 'Suivi des vérifs', stock: 'Gestion de la TECH',
-  reports: 'Signalements', depart: 'Départ en poste', debug: 'Debug des codes', cards: 'Cartes des secouristes',
+  reports: 'Signalements', depart: 'Départ en poste', debug: 'Debug des codes', sandbox: 'Bac à sable des lots', cards: 'Cartes des secouristes',
   stats: 'Stats de l\'année', dashboard: 'Tableau de bord', settings: 'Réglages', help: 'Aide' };
 // reglages des notifications : seulement pour les utilisateurs qui peuvent en recevoir (gestion et admin)
 const hasNotifications = () => !!state.user && (state.user.notifications !== undefined ? !!state.user.notifications : canSeeStock());
@@ -47,10 +47,10 @@ function showHome(page = 'menu', push = true) {
   if (!readerOpen()) { cameraWanted = false; syncCamera(); }
   document.body.classList.add('home-mode');
   refreshHome(page);
-  if ((page === 'debug' || page === 'cards') && isAdmin() && !debug.data) loadDebug();
+  if ((page === 'debug' || page === 'cards' || page === 'sandbox') && isAdmin() && !debug.data) loadDebug();
   if (page === 'stats' && canSeeStock() && !fun.data) loadFunStats();
   if (page === 'dashboard' && canSeeStock()) loadDashboard();
-  if (page === 'live') watchStart(); else watchStop();
+  if (page === 'live' || page === 'sandbox') watchStart(); else watchStop(); // bac a sable : base relue a la fin des vérifs
   if (page === 'depart') departShown();
   if (page === 'settings') renderSettings();
   renderHomePage();

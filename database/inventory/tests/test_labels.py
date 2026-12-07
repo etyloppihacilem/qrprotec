@@ -68,6 +68,20 @@ class DebugCodesTests(ApiTestCase):
         fine.unusable = True
         self.assertEqual(texts(fine)[1], ('bad', 'Signalé inutilisable'))
 
+    def test_sandbox_needs_and_missed(self) -> None:
+        """Bac a sable : chaque lot porte son contenu attendu (type, quantite, emplacement) et chaque item le nombre de
+        vérifs ou il a manque, pour dessiner les sacs et l'ecart entre le physique et ce que l'app croit."""
+        from inventory import debug_codes
+        items = self.create(self.compresses, self.today + timedelta(days=60), 2)
+        self.call('POST', f'/api/lots/{self.lot.id}/verif/', {'items': [item.iid for item in items], 'user': 'M001'})
+        self.call('POST', f'/api/lots/{self.lot.id}/verif/', {'items': [items[0].iid], 'user': 'M001'})
+        catalog = debug_codes.catalog()
+        lot = next(row for row in catalog['lots'] if row['id'] == self.lot.id)
+        self.assertEqual([(row['type'], row['name'], row['quantity'], row['unit']) for row in lot['needs']],
+                         [('compre', 'Compresses', 2, '')])
+        missed = {row['iid']: row['missed'] for row in catalog['items']}
+        self.assertEqual((missed[items[0].iid], missed[items[1].iid]), (0, 1))
+
 
 class LabelErrorTests(TestCase):
     """Message « Scannez l'étiquette … » : le nom du lot et de ses sous-lots, jamais « lot ou sous-lot »."""

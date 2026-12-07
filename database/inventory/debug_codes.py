@@ -91,6 +91,7 @@ def item_row(item: Items, today: date | None = None) -> dict[str, Any]:
         'tasks': bool(item_type.tasks),
         'code': item_code(item),
         'alerts': item_alerts(item, today or timezone.localdate()),
+        'missed': item.missed_verifs,  # verifs consecutives sans le voir (bac a sable : l'app le croit encore la)
     }
 
 
@@ -186,7 +187,22 @@ def lot_row(lot: Lots, depth: int, preload: LotPreload | None = None) -> dict[st
         'hidden': services.hidden_in_verif(lot),  # absent de la vérif en cascade, ses sous-lots sont dans son parent
         'codes': lot_codes(lot, virtual),
         'counts': count_codes(lot, preload),
+        'needs': lot_needs(lot, preload),
     }
+
+
+def lot_needs(lot: Lots, preload: LotPreload | None = None) -> list[dict[str, Any]]:
+    """Contenu attendu du lot (services.lot_requirements) pour le bac a sable : une ligne par type, avec ce que chaque
+    sous-type remplit d'un attendu a unites ou d'un type parent (fills, comme les vérifs)."""
+    return [{
+        'type': row.item_type_id,
+        'name': row.item_type.name,
+        'quantity': row.quantity,
+        'location': row.location or '',
+        'optional': row.optional,
+        'unit': row.unit or '',
+        'fills': dict(row.fills),
+    } for row in services.lot_requirements(lot, preload)]
 
 
 def catalog() -> dict[str, Any]:
