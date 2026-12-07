@@ -32,34 +32,38 @@ std::string url_encode(const std::string &value) {
   return output;
 }
 
-ApiClient::ApiClient() : thread_(&ApiClient::run, this) {}
+ApiClient::ApiClient() {
+  thread_.start([state = state_]() { run(*state); });
+}
 
 ApiClient::~ApiClient() {
   {
-    std::lock_guard< std::mutex > lock(mutex_);
-    stopping_ = true;
+    std::lock_guard< std::mutex > lock(state_->mutex);
+    state_->stopping = true;
+    state_->jobs.clear(); // jamais envoyees : leurs callbacks sont detruits ici, sur le thread de l'interface
   }
-  condition_.notify_all();
-  if (thread_.joinable())
-    thread_.join();
+  state_->condition.notify_all();
+  // une requete en cours a 2 s pour finir (ecriture envoyee juste avant de fermer) ; au-dela, le reseau ne repond
+  // pas et la fermeture n'attend plus
+  thread_.finish(std::chrono::seconds(2));
 }
 
 void ApiClient::configure(const ApiEndpoint &endpoint) {
-  std::lock_guard< std::mutex > lock(mutex_);
-  endpoint_ = endpoint;
+  std::lock_guard< std::mutex > lock(state_->mutex);
+  state_->endpoint = endpoint;
 }
 
 void ApiClient::set_session(const std::string &token) {
-  std::lock_guard< std::mutex > lock(mutex_);
-  session_ = token;
+  std::lock_guard< std::mutex > lock(state_->mutex);
+  state_->session = token;
 }
 
 void ApiClient::enqueue(const std::string &method, const std::string &path, const Json *body, Callback callback) {
   {
-    std::lock_guard< std::mutex > lock(mutex_);
-    jobs_.push_back({ method, path, body ? body->dump() : std::string(), std::move(callback) });
+    std::lock_guard< std::mutex > lock(state_->mutex);
+    state_->jobs.push_back({ method, path, body ? body->dump() : std::string(), std::move(callback) });
   }
-  condition_.notify_one();
+  state_->condition.notify_one();
 }
 
 void ApiClient::get(const std::string &path, Callback callback) {
@@ -85,8 +89,8 @@ void ApiClient::put(const std::string &path, const Json &body, Callback callback
 void ApiClient::poll() {
   std::deque< Done > done;
   {
-    std::lock_guard< std::mutex > lock(mutex_);
-    done.swap(done_);
+    std::lock_guard< std::mutex > lock(state_->mutex);
+    done.swap(state_->done);
   }
   for (Done &entry : done) {
     if (entry.write && entry.result.ok)
@@ -99,34 +103,34 @@ void ApiClient::poll() {
 }
 
 bool ApiClient::online() const {
-  std::lock_guard< std::mutex > lock(mutex_);
-  return online_;
+  std::lock_guard< std::mutex > lock(state_->mutex);
+  return state_->online;
 }
 
 bool ApiClient::busy() const {
-  std::lock_guard< std::mutex > lock(mutex_);
-  return working_ || !jobs_.empty();
+  std::lock_guard< std::mutex > lock(state_->mutex);
+  return state_->working || !state_->jobs.empty();
 }
 
 std::string ApiClient::last_error() const {
-  std::lock_guard< std::mutex > lock(mutex_);
-  return last_error_;
+  std::lock_guard< std::mutex > lock(state_->mutex);
+  return state_->last_error;
 }
 
-void ApiClient::run() {
+void ApiClient::run(State &state) {
   for (;;) {
     Job         job;
     ApiEndpoint endpoint;
     {
-      std::unique_lock< std::mutex > lock(mutex_);
-      condition_.wait(lock, [this] { return stopping_ || !jobs_.empty(); });
-      if (stopping_)
+      std::unique_lock< std::mutex > lock(state.mutex);
+      state.condition.wait(lock, [&state] { return state.stopping || !state.jobs.empty(); });
+      if (state.stopping)
         return;
-      job = std::move(jobs_.front());
-      jobs_.pop_front();
-      endpoint         = endpoint_;
-      endpoint.session = session_;
-      working_         = true;
+      job = std::move(state.jobs.front());
+      state.jobs.pop_front();
+      endpoint         = state.endpoint;
+      endpoint.session = state.session;
+      state.working    = true;
     }
     ApiResult   result;
     HttpUrl     url;
@@ -159,12 +163,14 @@ void ApiClient::run() {
     }
     if (!result.error.empty())
       error_log("API " + job.method + " " + job.path + " : " + result.error, result.status == 0 ? "serveur" : "");
-    std::lock_guard< std::mutex > lock(mutex_);
-    working_ = false;
-    online_  = result.status != 0;
+    std::lock_guard< std::mutex > lock(state.mutex);
+    state.working = false;
+    if (state.stopping) // poste ferme pendant la requete : personne ne lira la reponse
+      return;
+    state.online = result.status != 0;
     if (result.status == 0)
-      last_error_ = result.error;
-    done_.push_back({ std::move(result), std::move(job.callback), job.method != "GET" });
+      state.last_error = result.error;
+    state.done.push_back({ std::move(result), std::move(job.callback), job.method != "GET" });
   }
 }
 

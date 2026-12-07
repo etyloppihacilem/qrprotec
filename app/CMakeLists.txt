@@ -155,6 +155,7 @@ add_library(QRProtecCore STATIC
     src/net/front_config.cpp
     src/net/http.cpp
     src/net/api_client.cpp
+    src/net/network_thread.cpp
     src/net/websocket_link.cpp
     src/net/websocket.cpp
     src/printer/logging.cpp

@@ -8,6 +8,7 @@
 #include "ui/inateck.hpp"
 #include "ui/widgets.hpp"
 #include "core/system.hpp"
+#include "net/network_thread.hpp"
 
 #include <GLFW/glfw3.h>
 #include "stb_image.h"
@@ -433,6 +434,9 @@ int main(int argc, char** argv)
     }
 
     active_app = nullptr;
+    // fenetre retiree tout de suite : la suite (fin des threads, mise a jour) ne doit pas laisser une fenetre figee
+    glfwHideWindow(window);
+    glfwPollEvents();
     // mise a jour telechargee (macOS) : installee maintenant que l'application se ferme
     app->updater.on_exit();
     app.reset();
@@ -443,5 +447,11 @@ int main(int argc, char** argv)
     active_inateck = nullptr;
     glfwDestroyWindow(window);
     glfwTerminate();
+    if (qrprotec::network_threads_running() > 0) {
+        // un appel reseau sans reponse (serveur ou DNS injoignable) n'a pas ete attendu : sortie sans les destructeurs
+        // des objets statiques (OpenSSL, journal), que ce thread utilise peut-etre encore
+        std::fflush(nullptr);
+        std::_Exit(0);
+    }
     return 0;
 }
