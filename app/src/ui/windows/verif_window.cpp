@@ -672,8 +672,13 @@ class VerifWindow final : public AppWindow {
                         + nb(added, "nouvel item scanné", "nouveaux items scannés"),
                       colors::red, 1.0f);
 
-      // « Faire le réassort » : ce qui a ete note en poste, et ce qui est deja scanne (items nouveaux, par type)
-      int restock_added = 0;
+      // « Faire le réassort » : ce qui a ete note en poste, et ce qui est deja scanne (items nouveaux, par type). Le
+      // reassort est une vérif ou l'on ne scanne que ce qu'on ajoute (meme regle que le web, restock-notes.js) : un
+      // item deja dans le lot scanne est vu present (pas compte dans le reassort, jamais retire comme utilise par le
+      // serveur) ; tout le lot scanne (plus rien d'attendu), c'est une vérif complete, validee comme telle.
+      int        restock_added   = 0;
+      int        restock_present = 0;
+      const bool restock_verif   = verif.restock_mode && remaining == 0 && !scanned.empty();
       if (verif.restock_mode) {
         std::set< std::string > known;
         const auto add_known = [&known](const Json &lot) {
@@ -688,6 +693,8 @@ class VerifWindow final : public AppWindow {
           if (!known.count(iid)) {
             ++fresh[parse_scan(iid).item_type];
             ++restock_added;
+          } else {
+            ++restock_present;
           }
         std::string lines;
         const auto  add_lines = [&](const Json &lot, bool named) {
@@ -702,13 +709,24 @@ class VerifWindow final : public AppWindow {
         add_lines(verif.lot, verif.lot["descendants"].size() > 0);
         for (const Json &row : verif.lot["descendants"].items())
           add_lines(row, true);
-        status_banner("RÉASSORT : scannez chaque item que vous ajoutez au lot"
-                        + (lines.empty() ? std::string("\n  Plus rien de noté.") : lines),
-                      colors::orange, 1.0f);
+        std::string present;
+        if (restock_present > 0)
+          present = "\n" + nb(restock_present, "item scanné était", "items scannés étaient") + " déjà dans le lot ("
+                  + (restock_present > 1 ? "pas comptés" : "pas compté") + " dans le réassort). Pour une vérif complète, "
+                  + "scannez tout le lot : encore " + nb(remaining, "item") + ".";
+        if (restock_verif)
+          status_banner("LOT COMPLET : tout le lot est scanné, le réassort devient une vérif complète", colors::green,
+                        1.0f);
+        else
+          status_banner("RÉASSORT : scannez chaque item que vous ajoutez au lot"
+                          + (lines.empty() ? std::string("\n  Plus rien de noté.") : lines) + present,
+                        colors::orange, 1.0f);
       }
 
       ImGui::BeginDisabled(!app.verif_ready() || verif.submitting);
-      if (verif.restock_mode) {
+      if (restock_verif) {
+        // tout le lot scanne : seul « Valider la vérif (lot complet) » reste (plus bas)
+      } else if (verif.restock_mode) {
         const std::string label = restock_added > 0 ? "Valider le réassort (" + nb(restock_added, "item") + ")"
                                                     : "Terminer le réassort (rien à ajouter)";
         if (warning_button(label.c_str(), ImVec2(-1, 0)))
@@ -742,7 +760,10 @@ class VerifWindow final : public AppWindow {
                               "fasse une vérif complète.");
       }
       const float width = ImGui::GetContentRegionAvail().x;
-      std::string validate = verif.submitting ? "Envoi..." : orange ? "Valider une vérif complète" : "Valider la vérif";
+      std::string validate = verif.submitting ? "Envoi..."
+                             : restock_verif ? "Valider la vérif (lot complet)"
+                             : orange        ? "Valider une vérif complète"
+                                             : "Valider la vérif";
       if (cascade && !verif.submitting) {
         const Json &lot     = *app.verif_lot(level);
         const bool  at_root = level == verif.lot_id;
