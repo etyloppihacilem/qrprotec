@@ -15,4 +15,9 @@ class Migration(migrations.Migration):
             name="debug_scan",
             field=models.BooleanField(default=False),
         ),
+        migrations.AddField(
+            model_name="verifs",
+            name="version",
+            field=models.CharField(blank=True, max_length=64, null=True),
+        ),
     ]

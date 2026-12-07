@@ -399,6 +399,16 @@ class LotStateReportTests(ApiTestCase):  # meme base que LotSheetTests, sans ses
         self.assertIn('Attention : la derni\xe8re v\xe9rif de Sac A a \xe9t\xe9 faite alors que le bac \xe0 sable', words)
         self.assertIn('V\xe9rif faite avec le bac \xe0 sable des lots', words)
 
+    def test_software_version_on_verif(self) -> None:
+        """Version du logiciel a la date de la vérif, a cote de la vérif du lot ; developpement hors paquet, non
+        enregistree pour une vérif d'avant le champ."""
+        self.assertEqual(Verifs.objects.get(lot=self.lot).version, '')  # copie de travail : pas de fichier VERSION
+        self.assertIn('QRProtec version de d\xe9veloppement', self.words(self.report()))
+        Verifs.objects.filter(lot=self.lot).update(version='1.4.0')
+        self.assertIn('QRProtec version 1.4.0', self.words(self.report()))
+        Verifs.objects.filter(lot=self.lot).update(version=None)
+        self.assertIn('version du logiciel non enregistr\xe9e', self.words(self.report()))
+
     def test_debug_scan_verif_invalid(self) -> None:
         """Derniere vérif ou un QR code de l'outil de debug a ete scanne : vérif invalide dans le rapport (encadre en
         tete, resume, verdict du lot et mention sous la vérif), meme si le contenu est complet."""

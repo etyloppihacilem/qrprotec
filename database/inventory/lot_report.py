@@ -515,6 +515,13 @@ COLUMNS = [  # (titre, largeur fixe, ou None : la place restante)
 STATE_COLUMN = 4
 
 
+def software_version(version: str | None) -> str:
+    """Version du logiciel (serveur) a l'enregistrement de la vérif (Verifs.version)."""
+    if version is None:
+        return 'version du logiciel non enregistrée'
+    return f'QRProtec version {version}' if version else 'QRProtec version de développement'
+
+
 def missing_remark(requirement: Requirement, count: int) -> str:
     """Colonne « État » d'une ligne de type manquant : « manquant », « 2 manquants », « manquant : 50 mL »."""
     if requirement.unit:
@@ -727,7 +734,7 @@ class ReportWriter:
             + f', {verif.missing_count} manquant' + ('s' if verif.missing_count > 1 else '') + ')'
         if verif.sent_late():  # faite hors connexion : datee aux scans, heure de reception a cote (antidatage)
             line += f' · faite hors connexion, reçue par le serveur le {long_datetime(verif.sent_late())}'
-        return line
+        return line + ' · ' + software_version(verif.version)
 
     def content_line(self, state: LotState) -> str:
         change = state.content_change

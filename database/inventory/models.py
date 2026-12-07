@@ -1551,10 +1551,16 @@ class Verifs(models.Model):
     # un QR code de l'outil de debug du web (marque debug=1, debug_codes.DEBUG_PARAM) a ete scanne pendant la verif :
     # vérif de test, invalide dans le rapport d'etat date (lot_report) ; montre nulle part ailleurs
     debug_scan = models.BooleanField(default=False)
+    # version de release du serveur a l'enregistrement de la verif (version.release_version, rapport d'etat date) :
+    # '' hors paquet (developpement), None pour les verifs d'avant ce champ
+    version = models.CharField(max_length=64, null=True, blank=True)
 
     def save(self, *args: Any, **kwargs: Any) -> None:
         if self._state.adding and not self.sandbox:
             self.sandbox = ServerSettings.get().lot_sandbox  # reglage du moment, garde avec la verif
+        if self._state.adding and self.version is None:
+            from .version import release_version
+            self.version = release_version()
         super().save(*args, **kwargs)
 
     # recue plus de SENT_GAP apres son heure : faite hors connexion, envoyee plus tard
