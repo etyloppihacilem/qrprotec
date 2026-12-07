@@ -674,6 +674,7 @@ class SubLotTests(SubLotCase):
     def test_debug_codes_reference_lot_has_no_label(self) -> None:
         """Outil de debug des codes : un lot de referentiel (B+, agregat de sacs) n'a ni etiquette publique ni cle ;
         un lot cache dans la cascade est signale pour que la suite de la vérif le saute."""
+        models.ServerSettings.objects.update_or_create(pk=1, defaults={'lot_sandbox': True})  # debug des etiquettes active
         from .. import debug_codes
         self.global_type.referentiel = True
         self.global_type.save()

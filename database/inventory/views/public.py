@@ -1732,7 +1732,7 @@ def min_advice_action(request: Request) -> Response:
 @api_view(['POST'])
 @handle_errors
 def lot_sandbox_off(request: Request) -> Response:
-    """Tache du TECH « Désactiver le bac à sable des lots » (web, gestion et admin) : le desactive seulement, il ne se
+    """Tache du TECH « Désactiver le debug des étiquettes » (web, gestion et admin) : le desactive seulement, il ne se
     reactive qu'au poste (Reglages > Regles du serveur). Note au journal."""
     connected_user(request, GESTION)
     identity = operation_identity(request)
@@ -1740,7 +1740,7 @@ def lot_sandbox_off(request: Request) -> Response:
     if settings_row.lot_sandbox:
         settings_row.lot_sandbox = False
         settings_row.save(update_fields=['lot_sandbox'])
-        journal.record(OperationKind.SETTINGS, identity, 'bac à sable des lots (outil de debug du web) désactivé',
+        journal.record(OperationKind.SETTINGS, identity, 'debug des étiquettes du web (QR codes des lots, bac à sable) désactivé',
                        lot_sandbox=False)
     return _todo_response()
 

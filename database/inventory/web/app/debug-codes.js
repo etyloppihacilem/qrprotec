@@ -64,6 +64,7 @@ async function loadDebug() {
     const [data, guests] = await Promise.all([api('debug/codes/', { user: badge() }),
       api('debug/guest-cards/', { user: badge() }).catch(() => null)]);
     debug.data = data;
+    if (data.codes === false) state.lotSandbox = false; // debug des etiquettes coupe : le serveur n'envoie aucun code
     debug.guests = guests ? guests.cards : null;
     debugIndex();
   } catch (e) {
@@ -781,6 +782,8 @@ function debugCardsParts() {
   return [...debugUsersParts(), ...debugGuestParts()];
 }
 
+const debugCodesOff = () => state.lotSandbox === false || !!(debug.data && debug.data.codes === false);
+
 function renderDebugResults() {
   const box = $('#debug-results');
   if (!box) return;
@@ -788,6 +791,7 @@ function renderDebugResults() {
   if (!debug.data) return;
   if (debug.tab === 'cards') { box.replaceChildren(...debugCardsParts()); return; }
   const needle = debugNeedle(debug.query);
+  if (debugCodesOff()) { box.replaceChildren(); return; }
   box.replaceChildren(...(needle ? debugSearchParts(needle) : debugBrowseParts()));
 }
 
@@ -848,6 +852,15 @@ function renderDebugPage() {
   if (debug.error && debug.tab !== 'ux') parts.push(el('p', { class: 'pin-error' }, debug.error));
   if (!debug.data && debug.tab !== 'ux') {
     if (debug.loading) parts.push(el('p', { class: 'hint' }, 'Chargement…'));
+    view.replaceChildren(...parts);
+    return;
+  }
+  // debug des etiquettes coupe dans les reglages du serveur (poste, Règles du serveur) : le serveur n'envoie ni lots,
+  // ni items, ni paquets ; l'onglet le dit, sans recherche ni bac a sable
+  if (debug.tab === 'codes' && debugCodesOff()) {
+    parts.push(el('div', { class: 'banner warn' }, el('b', {}, 'Debug désactivé dans les réglages du serveur. '),
+      'Les QR codes des lots, des items et des paquets ne s\'affichent pas. Pour une base de test, cochez « Debug des '
+      + 'étiquettes du web » au poste : Réglages > Règles du serveur.'));
     view.replaceChildren(...parts);
     return;
   }

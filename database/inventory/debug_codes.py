@@ -28,7 +28,9 @@ from django.utils import timezone
 from . import serializers as ser
 from . import services
 from .idendity import short_names
-from .models import MAINTENANCE, Items, LabelStyle, Lots, Role, SealedPacks, Secouristes, lot_code, pack_code
+from .models import (
+    MAINTENANCE, Items, LabelStyle, Lots, Role, SealedPacks, Secouristes, ServerSettings, lot_code, pack_code,
+)
 from .models import item_code as printed_iid
 
 if TYPE_CHECKING:
@@ -206,12 +208,18 @@ def lot_needs(lot: Lots, preload: LotPreload | None = None) -> list[dict[str, An
 
 
 def catalog() -> dict[str, Any]:
+    """Codes de toutes les etiquettes, seulement quand le debug des etiquettes est active dans les reglages du serveur
+    (ServerSettings.lot_sandbox, coche au poste) : sinon ni lots, ni items, ni paquets (onglet Étiquettes et bac a
+    sable vides), seulement les secouristes de la connexion de depannage (onglet Cartes)."""
+    if not ServerSettings.get().lot_sandbox:
+        return {'codes': False, 'lots': [], 'items': [], 'packs': [], 'users': rescuers()}
     items = list(Items.objects.select_related('pack__item_type')
                  .order_by('pack__item_type__name', 'pack__peremption', 'iid'))
     today = timezone.localdate()
     tree = lot_tree()
     preload = services.LotPreload([lot for lot, _depth in tree])  # exigences de tous les lots en quelques requetes
     return {
+        'codes': True,
         'lots': [lot_row(lot, depth, preload) for lot, depth in tree],
         'items': [item_row(item, today) for item in items],
         'packs': [{

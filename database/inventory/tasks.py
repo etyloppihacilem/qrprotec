@@ -806,11 +806,11 @@ def _debug_tasks() -> list[dict[str, Any]]:
     le desactive d'un bouton (link 'lot_sandbox'), il ne se reactive qu'au poste."""
     if not ServerSettings.get().lot_sandbox:
         return []
-    return [task('debug', 'bad', 'Désactiver le bac à sable des lots',
-                 "Le bac à sable des lots (outil de debug du web) est activé : c'est un outil de test, à ne pas laisser "
-                 'en production. Les vérifs faites pendant ce temps vont dans la vraie base et les rapports d’état '
-                 'datés les signalent comme de possibles vérifs de test.', None, 'lot_sandbox',
-                 how='Touchez « Désactiver le bac à sable » ici, ou décochez-le au poste (Réglages > Règles du '
+    return [task('debug', 'bad', 'Désactiver le debug des étiquettes',
+                 "Le debug des étiquettes du web est activé (QR codes des lots et des items, bac à sable des lots) : "
+                 "c'est un outil de test, à ne pas laisser en production. Les vérifs faites pendant ce temps vont "
+                 'dans la vraie base et les rapports d’état datés les signalent comme de possibles vérifs de test.', None, 'lot_sandbox',
+                 how='Touchez « Désactiver le debug » ici, ou décochez-le au poste (Réglages > Règles du '
                      'serveur). Il ne se réactive qu’au poste.',
                  subtitle='Outil de debug activé : à ne pas mettre en production')]
 

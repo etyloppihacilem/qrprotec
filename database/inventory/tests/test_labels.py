@@ -15,6 +15,24 @@ if TYPE_CHECKING:
 class DebugCodesTests(ApiTestCase):
     """Outil de debug des codes du front web : administrateurs seulement, jamais de badge."""
 
+    def setUp(self) -> None:
+        super().setUp()
+        models.ServerSettings.objects.update_or_create(pk=1, defaults={'lot_sandbox': True})  # debug active
+
+    def test_codes_only_when_enabled(self) -> None:
+        """Debug des etiquettes coupe dans les reglages du serveur : ni lots, ni items, ni paquets (onglet Étiquettes
+        vide), les secouristes de la connexion de depannage restent (onglet Cartes)."""
+        from inventory import debug_codes
+        self.create(self.compresses, self.today + timedelta(days=60), 1)
+        self.assertTrue(debug_codes.catalog()['codes'])
+        models.ServerSettings.objects.filter(pk=1).update(lot_sandbox=False)
+        admin = {'matricule': 'P001', 'key': self.operator.new_key, 'session': self.operator_session}
+        code, body = self.call('POST', '/api/debug/codes/', {'user': admin}, local=False)
+        self.assertEqual(code, 200)
+        self.assertEqual((body['codes'], body['lots'], body['items'], body['packs']), (False, [], [], []))
+        self.assertEqual([row['matricule'] for row in body['users']], ['M001'])
+        self.assertNotIn(self.lot.verif_key, json.dumps(body))
+
     def test_admin_only_and_no_badges(self) -> None:
         items = self.create(self.compresses, self.today + timedelta(days=60), 2)
         self.call('POST', f'/api/lots/{self.lot.id}/verif/', {'items': [item.iid for item in items], 'user': 'M001'})

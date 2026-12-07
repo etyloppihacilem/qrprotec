@@ -233,8 +233,7 @@ class TasksTests(ApiTestCase):
         code, body = self.call('PATCH', '/api/server-settings/', {'lot_sandbox': True})
         self.assertEqual((code, body['lot_sandbox']), (200, True))
         self.assertTrue(self.call('GET', '/api/health/', local=False)[1]['lot_sandbox'])
-        self.assertTrue(models.Operation.objects.filter(summary__contains='bac à sable des lots (outil de debug du web) '
-                                                                          'activé').exists())
+        self.assertTrue(models.Operation.objects.filter(summary__contains='debug des étiquettes du web (QR codes des lots, bac à sable) activé').exists())
         row = tasks.todo()['tasks'][0]
         self.assertEqual((row['category'], row['level'], row['link']), ('debug', 'bad', 'lot_sandbox'))
         self.assertIn('pas mettre en production', row['subtitle'])
@@ -249,8 +248,7 @@ class TasksTests(ApiTestCase):
         self.assertEqual(code, 200)
         self.assertFalse(models.ServerSettings.get().lot_sandbox)
         self.assertNotIn('debug', [row['category'] for row in body['tasks']['tasks']])
-        self.assertTrue(models.Operation.objects.filter(summary__contains='bac à sable des lots (outil de debug du web) '
-                                                                          'désactivé').exists())
+        self.assertTrue(models.Operation.objects.filter(summary__contains='debug des étiquettes du web (QR codes des lots, bac à sable) désactivé').exists())
         self.assertFalse(models.Verifs.objects.create(lot=self.lot, by='test').sandbox)
         verif.refresh_from_db()
         self.assertTrue(verif.sandbox)  # garde le reglage du moment
