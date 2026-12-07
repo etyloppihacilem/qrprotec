@@ -118,9 +118,11 @@ function ficheRestockButtons(lot, current, noVerif) {
   const who = current ? '' : verifElsewhere(lot);
   const restock = $('#fiche-restock');
   const can = !lot.storage && lot.active && !lot.is_sealed;
-  restock.hidden = !(can && !who && !noVerif && restockTotal(lot) > 0 && state.restockMode !== lot.id);
+  // reassort de ce lot laisse en cours (Accueil, retour du navigateur) : le meme bouton le reprend, scans gardes
+  const resume = state.restockMode === lot.id && state.lotId === lot.id;
+  restock.hidden = !(can && !who && !noVerif && (restockTotal(lot) > 0 || resume));
   $('#fiche-launch-row').classList.toggle('split', !restock.hidden);
-  setLabel(restock, 'restock', 'Faire le réassort');
+  setLabel(restock, 'restock', resume ? 'Reprendre le réassort' : 'Faire le réassort');
   restock.onclick = () => startRestock(lot);
   const buttons = [];
   if (can && !who) buttons.push(notesButton(lot));
@@ -385,6 +387,7 @@ const foldText = (text) => String(text || '').normalize('NFD').replace(/[\u0300-
 
 // Ouvre l'ecran de scan du lot en mode reassort : comme la vérif, en disant de scanner chaque item ajoute
 async function startRestock(lot) {
+  if (state.restockMode && state.restockMode !== lot.id) await dropRestock(); // reassort d'un autre lot laisse en cours
   if (state.lot && state.lotId !== lot.id) {
     if (verifInProgress()
       && !await confirmDialog('Changer de lot ?', 'Une vérif est en cours sur un autre lot.', 'Faire le réassort')) return;
@@ -477,6 +480,21 @@ async function quitRestockMode() {
   if (count && !await confirmDialog('Quitter le réassort ?', `${nb(count, 'objet scanné')} ne ${pl(count, 'sera', 'seront')} pas `
     + `${pl(count, 'ajouté', 'ajoutés')} au lot.`, 'Quitter', 'danger')) return;
   leaveRestock(state.restockMode);
+}
+
+// Reassort laisse en cours (Accueil, retour du navigateur) et autre chose lance depuis une fiche (vérif, autre
+// reassort) : il est abandonne, rien n'est enregistre. false si l'utilisateur garde ses scans.
+async function dropRestock(ask = false) {
+  if (!state.restockMode) return true;
+  const count = state.lotId === state.restockMode ? Object.values(restockScannedByType()).reduce((sum, n) => sum + n, 0) : 0;
+  if (ask && count && !await confirmDialog('Abandonner le réassort ?', `${nb(count, 'objet scanné')} pour le réassort ne ${pl(count, 'sera', 'seront')} pas `
+    + `${pl(count, 'ajouté', 'ajoutés')} au lot.`, 'Abandonner', 'danger')) return false;
+  state.waitingTeam = false;
+  if (live.inTeam()) live.leave(false);
+  state.scanned = [];
+  state.restock = null;
+  forgetLot(); // remet aussi state.restockMode
+  return true;
 }
 
 // Fin du reassort (fait ou quitte) : la vérif du lot est quittee, retour au depart d'ou il a ete lance, sinon a la

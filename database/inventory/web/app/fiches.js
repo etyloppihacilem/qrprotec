@@ -170,6 +170,8 @@ async function launchVerif(id, key, label = false, resume = false) {
 }
 
 async function launchFromFiche() {
+  // reassort laisse en cours : abandonne, la vérif n'en est jamais un (restock-notes.js)
+  if (!await dropRestock(true)) return;
   if (fiche.kind === 'item') {
     const where = fiche.item && fiche.item.last_location;
     const scanned = scannedFiche && scannedFiche.id === fiche.id ? scannedFiche : null;
@@ -304,7 +306,8 @@ function verifNeeded(lot, status) {
 function renderLotFiche(body, lot) {
   const status = lotHeadStatus(lot);
   const full = detailed();
-  const current = state.lotId === lot.id && verifInProgress();
+  // reassort laisse en cours sur ce lot : ce n'est pas une vérif (« Reprendre le réassort » a cote)
+  const current = state.lotId === lot.id && verifInProgress() && state.restockMode !== lot.id;
   const launch = $('#fiche-launch');
   launchLabel(launch, current ? 'Reprendre la vérif' : 'Faire la vérif', !current && verifNeeded(lot, status) ? 'Une vérif est nécessaire' : '');
   // etiquette du scelle scannee : le lot reste ferme, pas de vérif a lancer tant qu'il est scelle (etiquette d'un
