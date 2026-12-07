@@ -327,7 +327,8 @@ def finish(root: Lots, iids: list[str], identity: str, declared: bool = False, d
            ) -> dict[str, Any]:
     """« Faire le réassort » de `root` (et de ses sous-lots) : range les items scannes la ou ils sont attendus,
     retire du lot les items consommes notes, et garde sur la liste ce qui n'a pas pu etre remis. Renvoie
-    {"moved", "refused", "unknown", "lots": [{"id", "name", "added", "consumed", "left"}]}."""
+    {"moved", "refused", "unknown", "present", "lots": [{"id", "name", "added", "consumed", "left"}]}. Les items
+    scannes deja dans le lot (`present`) n'y bougent pas : on les a vus, ils ne sont jamais retires comme consommes."""
     from . import services
     who = verif_on(root)
     if who:
@@ -338,7 +339,7 @@ def finish(root: Lots, iids: list[str], identity: str, declared: bool = False, d
     if root.lot_type.storage or not lots:
         raise ValueError(f"Pas de réassort pour {root.name}")
     ids = [lot.id for lot in lots]
-    result: dict[str, Any] = {'moved': [], 'refused': [], 'unknown': [], 'lots': []}
+    result: dict[str, Any] = {'moved': [], 'refused': [], 'unknown': [], 'present': [], 'lots': []}
     with transaction.atomic():
         notes = list(RestockNote.objects.select_for_update().select_related('item_type').filter(lot_id__in=ids))
         remaining = {(note.lot_id, note.item_type_id): note.quantity for note in notes}
@@ -353,7 +354,7 @@ def finish(root: Lots, iids: list[str], identity: str, declared: bool = False, d
             if item is None:
                 result['unknown'].append(iid)
             elif item.location_id in by_id and item.status == ItemStatus.ACTIVE:
-                continue  # deja dans le lot : rien a ranger
+                result['present'].append(iid)  # deja dans le lot : rien a ranger, mais vu present
             else:
                 targets[_target(item, lots, remaining, needs).id].append(iid)
         added: defaultdict[str, defaultdict[str, int]] = defaultdict(lambda: defaultdict(int))
@@ -372,13 +373,15 @@ def finish(root: Lots, iids: list[str], identity: str, declared: bool = False, d
             moved_iids.update(moved['moved'])
             for iid in moved['moved']:
                 added[lot_id][items[iid].pack.item_type_id] += 1
-        # items consommes : retires du lot (comptes utilises), le plus proche de sa peremption d'abord
+        # items consommes : retires du lot (comptes utilises), le plus proche de sa peremption d'abord, jamais un item
+        # scanne pendant le reassort (il est la : celui qui a ete utilise est forcement un autre)
+        seen = moved_iids | set(result['present'])
         retired: defaultdict[str, list[Items]] = defaultdict(list)
         for note in notes:
             if note.consumed:
                 old = list(Items.objects.select_related('pack__item_type').filter(
                     location_id=note.lot_id, pack__item_type_id=note.item_type_id, status=ItemStatus.ACTIVE)
-                    .exclude(iid__in=moved_iids).order_by('pack__peremption', 'iid'))
+                    .exclude(iid__in=seen).order_by('pack__peremption', 'iid'))
                 old.sort(key=lambda item: (item.pack.peremption is None, item.pack.peremption or today, item.iid))
                 retired[note.lot_id].extend(old[:note.consumed])
             note.consumed = 0
