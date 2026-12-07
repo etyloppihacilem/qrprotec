@@ -71,6 +71,7 @@ Deux règles :
 | `pin-reset.js` | Déblocage d'un PIN par un admin |
 | `actions.js` | `validate`, `partialLots`, réassort, menus de la vérif |
 | `restock.js` | écran de réassort d'une vérif incomplète : liste de courses partagée (`askRestock`, `shoppingList`, `POST stock/where/`), scan du réassort et dispatch vers les lots (`restockDispatch`), réassort de fin de vérif en cascade (`restockLater`, `validateLater`) |
+| `restock-notes.js` | réassort noté en poste (« Noter le réassort », `/ws/restock`) et « Faire le réassort » : vérif du lot seul où l'on ne scanne que ce qu'on ajoute (`restockScanText` : « Ajouté au lot » / « Déjà dans le lot »), devenue vérif complète quand tout le lot est scanné (`restockIsVerif`, `validate` puis `restockGoBack`) |
 | `render.js` | Onglets À scanner / Scannés / Lot, `render()` |
 | `home.js` | Accueil et navigation entre ses pages |
 | `login.js` | Grande fenêtre de connexion, connexion par nom, web partagé |
