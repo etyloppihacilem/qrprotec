@@ -254,12 +254,14 @@ function renderRestock() {
     el('p', { class: 'restock-intro' }, list.length
       ? `${nb(list.length, 'chose manque', 'choses manquent')}${multi ? ` dans ${nb(needs.length, 'lot')}` : ''}. `
         + 'Allez les chercher au stock en cochant au fur et à mesure, puis scannez-les en les mettant dans le lot.'
+      : noted && restockIsVerif() ? 'Tout le lot est scanné : validez la vérif, le lot est complet.'
       : noted ? 'Tout le matériel noté est scanné : validez le réassort.' : 'Plus rien ne manque : validez la vérif.'),
     restock.end && later.length ? el('p', { class: 'restock-intro' },
       `Réassort gardé pour la fin : ${later.map((id) => lotById(id).name).join(', ')}.`) : '',
     list.length ? el('ul', { class: 'restock-list' }, ...list.map((need) => shoppingRow(need, multi))) : '',
     list.length ? el('p', { class: 'restock-count' }, `${taken} / ${list.length} ${pl(taken, 'pris', 'pris')} au stock`) : '');
-  setLabel($('#restock-have'), 'restock', list.length ? "J'ai tout le réassort" : noted ? 'Valider le réassort' : 'Valider la vérif');
+  setLabel($('#restock-have'), 'restock', list.length ? "J'ai tout le réassort"
+    : noted && !restockIsVerif() ? 'Valider le réassort' : 'Valider la vérif');
   $('#restock-back').textContent = noted ? '← Quitter le réassort' : '← Continuer la vérif';
   const canLater = !noted && inCascade() && !restock.end && restock.level && restock.level !== state.lotId;
   $('#restock-later').hidden = !canLater;
@@ -288,11 +290,12 @@ function renderRestockBanner() {
     el('div', { class: 'restock-chips' }, ...rows.map((need) => chip(lot, need)))));
   banner.replaceChildren(
     el('div', { class: 'restock-banner-head' },
-      el('div', { class: 'name' }, needs.length ? '🛒 Réassort' : '✅ Réassort fait'),
+      el('div', { class: 'name' }, needs.length ? '🛒 Réassort' : restock.noted && restockIsVerif() ? '✅ Lot complet' : '✅ Réassort fait'),
       el('div', { class: 'restock-progress' }, needs.length ? `${restock.total - left} / ${restock.total} rangés`
-        : restock.noted ? 'validez le réassort' : 'validez la vérif'),
+        : restock.noted && !restockIsVerif() ? 'validez le réassort' : 'validez la vérif'),
       el('button', { type: 'button', class: 'secondary', onclick: () => { restock.stage = 'list'; save(); render(); } }, 'Liste')),
     needs.length ? el('ul', { class: 'restock-cards' }, ...cards) : '',
+    restock.noted ? restockVerifLine() : '',
     needs.length ? el('button', { type: 'button', class: 'restock-force', onclick: () => restockValidate(true) },
       restock.noted ? 'Terminer le réassort sans tout' : 'Valider la vérif incomplète') : '');
 }
