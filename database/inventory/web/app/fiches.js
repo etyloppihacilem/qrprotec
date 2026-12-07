@@ -135,7 +135,11 @@ async function launchVerif(id, key, label = false, resume = false) {
   // etiquette privee d'un autre lot du meme lot global pendant une vérif : elle rejoint la vérif en cours (vérif en
   // cascade : on entre dans ce lot)
   if (!resume && state.lot && state.lotId !== id && (key || inCascade())
-    && await joinVerif({ kind: 'lot', code: label ? 'fiche' : '', id, key })) return;
+    && await joinVerif({ kind: 'lot', code: label ? 'fiche' : '', id, key })) {
+    state.launchedLot = id; // lot choisi sur sa fiche (wrongLabel, scans.js)
+    save();
+    return;
+  }
   const same = !!state.lot && !!lotById(id);
   if (!same && !resume) {
     if (state.scanned.length && !await confirmDialog('Changer de lot ?', 'Les objets déjà scannés restent dans la liste.', 'Changer de lot')) return;
@@ -156,6 +160,7 @@ async function launchVerif(id, key, label = false, resume = false) {
   if (label) addLabel(id);
   if (state.launched !== state.lotId) resetVerifHelp();
   state.launched = state.lotId;
+  state.launchedLot = id;
   if (inCascade()) enterLevel(id);
   feedback.info();
   showLotInfo();
