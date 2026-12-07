@@ -28,6 +28,7 @@ async function boot() {
     || (route === 'badge' && new URLSearchParams(location.search).get('i') === '1');
   // id de l'etiquette sans le code de l'antenne ; etiquette d'une autre antenne : ecran de scan, sans rien ouvrir
   const { params, foreign } = labelParams(route, location.search);
+  const debugLink = debugMarked(location.href); // QR code de l'outil de debug lu a l'appareil photo (markDebugScan)
   // on retire la cle de la barre d'adresse (historique, partage d'ecran)
   const cleanUrl = (lot) => history.replaceState(null, '', lot ? `verif?lot=${encodeURIComponent(lot)}` : 'verif');
   // etiquette scannee avec l'appareil photo : ecran de scan (sans demarrer la camera, il faut un geste)
@@ -107,6 +108,7 @@ async function boot() {
     else showHome((page === 'stock' && !canSeeStock()) || (page === 'reports' && !state.user)
       || (['debug', 'cards', 'sandbox'].includes(page) && !isAdmin()) || (['stats', 'dashboard'].includes(page) && !canSeeStock()) ? 'menu' : page, false);
   }
+  if (debugLink) markDebugScan();
   if (state.expiredSession && !state.lot) toast('Vérif précédente oubliée : plus de 20 minutes sans activité.');
   render();
   if (state.user && canSeeStock()) loadStock();

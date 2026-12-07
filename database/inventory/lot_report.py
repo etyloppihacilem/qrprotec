@@ -224,6 +224,12 @@ class LotState:
     def complete(self) -> bool:
         return not self.lacking
 
+    @property
+    def invalid(self) -> bool:
+        """Derniere vérif faite en scannant un QR code de l'outil de debug (Verifs.debug_scan) : vérif de test,
+        invalide dans ce rapport quel que soit le contenu compte."""
+        return self.last_verif is not None and self.last_verif.debug_scan
+
 
 def item_locations(lots: list[Lots], at: datetime) -> dict[str, tuple[Items, str]]:
     """{iid: (item, lot id a la date at)} des items qui etaient dans l'un des lots a cette date."""
@@ -611,8 +617,12 @@ class ReportWriter:
         self.text(MARGIN, ' · '.join(details), size=10, grey=GREY_TEXT, step=20)
         counted = [state for state in self.states if state.counted]
         incomplete = [state for state in counted if not state.complete]
+        invalid = [state for state in self.states if state.invalid]
         sub_lots = len(self.states) - 1
-        if not counted:
+        if invalid:
+            summary, color, band = ('Vérif invalide à cette date : ' + ', '.join(state.lot.name for state in invalid),
+                                    RED, RED_BG)
+        elif not counted:
             summary, color, band = 'Aucun item attendu dans ce lot.', 0.0, GREY_BAND
         elif incomplete:
             summary, color, band = ('Incomplet à cette date : ' + ', '.join(state.lot.name for state in incomplete),
@@ -664,12 +674,27 @@ class ReportWriter:
     def sandbox_section(self) -> None:
         """Encadre rouge en tete : une derniere vérif du rapport faite alors que le bac a sable des lots de l'outil de
         debug etait active (Verifs.sandbox) peut etre une vérif de test."""
-        names = [state.lot.name for state in self.states if state.last_verif is not None and state.last_verif.sandbox]
+        names = [state.lot.name for state in self.states
+                 if state.last_verif is not None and state.last_verif.sandbox and not state.invalid]
         if not names:
             return
         text = ("Attention : la dernière vérif de " + join_names(names) + ' a été faite alors que le bac à sable des '
                 "lots (outil de debug du web) était activé sur le serveur. Ce peut être une vérif de test : elle ne "
                 "prouve pas l'état réel du matériel.")
+        self.red_box(text)
+
+    def debug_scan_section(self) -> None:
+        """Encadre rouge en tete : une derniere vérif du rapport ou un QR code de l'outil de debug a ete scanne
+        (Verifs.debug_scan) est une vérif de test, invalide."""
+        names = [state.lot.name for state in self.states if state.invalid]
+        if not names:
+            return
+        text = ('Vérif invalide : pendant la dernière vérif de ' + join_names(names) + ', un QR code affiché par '
+                "l'outil de debug du web a été scanné. C'est une vérif de test : elle ne prouve pas l'état réel du "
+                'matériel.')
+        self.red_box(text)
+
+    def red_box(self, text: str) -> None:
         lines = wrap(text, CONTENT_WIDTH - 20, 8.5, True, max_lines=6)
         height = 10 + 12 * len(lines)
         self.need(height + 8)
@@ -724,7 +749,9 @@ class ReportWriter:
         width = PAGE_WIDTH - MARGIN - x
         self.need(22 + 4 * 13 + 2 * ROW)
         self.y += 6
-        if state.counted:
+        if state.invalid:
+            verdict, color, band = 'Vérif invalide', RED, RED_BG
+        elif state.counted:
             verdict, color, band = ('Complet', GREEN, GREEN_BG) if state.complete else ('Incomplet', RED, RED_BG)
         else:
             grouping = any(other.lot.parent_id == lot.id for other in self.states)
@@ -749,7 +776,10 @@ class ReportWriter:
         verif = state.last_verif
         if verif is not None:  # noms complets : la ligne peut deborder, elle passe a la ligne au lieu d'etre coupee
             self.paragraph(x, self.verif_line(verif, state.verif_start), 9, 12, max_lines=4)
-            if verif.sandbox:
+            if verif.debug_scan:
+                self.paragraph(x, "Vérif invalide : un QR code de l'outil de debug du web y a été scanné (vérif de "
+                                  'test).', 9, 12, bold=True, grey=RED, max_lines=2)
+            elif verif.sandbox:
                 self.paragraph(x, 'Vérif faite avec le bac à sable des lots (outil de debug) activé : peut-être une '
                                   'vérif de test.', 9, 12, bold=True, grey=RED, max_lines=2)
         elif state.counted or state.items:
@@ -869,6 +899,7 @@ class ReportWriter:
 
     def write(self) -> bytes:
         self.title()
+        self.debug_scan_section()
         self.sandbox_section()
         self.people_section()
         self.explanation_section()

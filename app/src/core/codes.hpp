@@ -82,6 +82,9 @@ struct ParsedScan {
     bool                  task = false; // item scanne par son etiquette de taches (TaskItem)
     std::map< std::string, std::string > params; // code d'action : parametres (id = nom de l'action)
     std::string           foreign; // etiquette d'une autre antenne : son code (kind Unknown, rien a faire ici)
+    // code affiche par l'outil de debug du web (adresse marquee debug=1, debug_codes.debug_url cote serveur) : la
+    // verif ou il est scanne est une verif de test (VerifSession::debug_scan, Verifs.debug_scan)
+    bool                  debug = false;
 };
 
 // Codes d'action rapide des postes : « qrprotec:poste/ACTION?param=valeur&... ». Pas une URL web : le telephone

@@ -258,6 +258,9 @@ struct VerifSession {
     bool                                  broken_confirmed = false; // « Valider quand même » : envoi sans redemander
     int                                   after_entry = -1; // item scanne qui a lance la validation (popup)
     int                                   steps_sent  = 0;  // etapes lancees par submit_step (envoyees ou en file)
+    // QR code de l'outil de debug du web scanne pendant la verif (ParsedScan::debug) : envoye avec la verif et ses
+    // etapes (debug_scan), verif de test invalide dans le rapport d'etat date
+    bool                                  debug_scan  = false;
     bool                      loading    = false;
     bool                      submitting = false;
     // « Faire le réassort » (restock_notes.cpp) : on remet dans le lot le materiel note en poste, en scannant chaque

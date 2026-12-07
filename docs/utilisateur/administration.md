@@ -445,6 +445,11 @@ pour l'écran d'un ordinateur : le téléphone sert à scanner.
 - Chaque vérif faite pendant qu'il est activé est marquée : le **rapport d'état daté** affiche en tête un encadré
   rouge et, sous la vérif du lot, « Vérif faite avec le bac à sable des lots (outil de debug) activé : peut-être
   une vérif de test ».
+- Les QR codes affichés par l'outil de debug (lots, items, scellés, paquets, comptages) portent la marque
+  `debug=1` dans leur adresse ; ils se lisent comme les étiquettes imprimées, au web comme au poste. Une vérif
+  où l'un d'eux est scanné est une **vérif de test** : le rapport d'état daté la donne **invalide** (encadré
+  rouge en tête, « Vérif invalide » sur le lot). Rien ne le montre ailleurs. Le code-barres et le QR réduit
+  d'un item ne contiennent que son iid : ils ne peuvent pas porter la marque.
 
 ## Écrans du web à revoir (suivi de l'ergonomie)
 

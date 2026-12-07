@@ -603,6 +603,7 @@ class LiveHub:
         """Enregistre la verif commune comme si son dernier participant l'avait envoyee : scans de tous, cles des lots
         gardees par le serveur, au nom de celui qui a valide (sinon du premier participant). False si impossible."""
         from . import services, undo
+        from .debug_codes import debug_marked
         from .views import ApiError, is_verified, require_label, sealed_targets, verif_lots
         with self.lock:
             participants = list(session.participants.values())
@@ -634,7 +635,8 @@ class LiveHub:
             with undo.capture():  # verif annulable depuis le journal, comme une verif envoyee par une requete
                 report = services.perform_verif(targets, iids, identities[0], partial, identities[1:], places,
                                                 sealed_lots, strict=session.full, checked=checked,
-                                                item_counts=item_counts, labels=list(labels))
+                                                item_counts=item_counts, labels=list(labels),
+                                                debug_scan=any(debug_marked(entry['code']) for entry in entries))
         except Exception as exc:  # cle expiree, etiquette d'aucun lot scannee, lot archive... : la verif est abandonnee
             if isinstance(exc, (ApiError, ValueError)):
                 logger.warning('Verif commune %s abandonnee : %s', session.id, getattr(exc, 'message', exc))
@@ -939,7 +941,9 @@ class LiveHub:
         """Verif a plusieurs envoyee par un de ses participants ({"id", "pid", "token"}) : cles des lots connues du
         serveur et identites des autres participants (ceux qui ont valide ou scanne, « Invité » sans compte ni prenom ;
         celui qui envoie donne la sienne dans la requete). None si inconnue.
-        step : vérif en cascade, iids (et lots scelles) envoyes : seuls ceux qui en ont scanne y participent."""
+        step : vérif en cascade, iids (et lots scelles) envoyes : seuls ceux qui en ont scanne y participent.
+        debug : un participant a scanne un QR code de l'outil de debug (Verifs.debug_scan)."""
+        from .debug_codes import debug_marked
         with self.lock:
             session, participant = self._find(credentials)
             if session is None or session.done or session.saving:
@@ -953,7 +957,9 @@ class LiveHub:
                               if p is not participant and any(self._entry_in(entry, step) for entry in p.entries)]
             return {'id': session.id, 'pid': participant.id, 'keys': dict(session.lots), 'labels': set(session.labels),
                     'identities': list(dict.fromkeys(identities)), 'full': session.full,
-                    'shared': len(session.participants) > 1}
+                    'shared': len(session.participants) > 1,
+                    'debug': any(debug_marked(entry['code']) for p in session.participants.values()
+                                 for entry in p.entries)}
 
     @staticmethod
     def _entry_in(entry: dict[str, Any], iids: set[str]) -> bool:

@@ -474,6 +474,8 @@ void App::submit_step(bool partial) {
     for (const auto &[id, key] : verif.keys)
       add_key(id, key);
     body["labels"]  = verif_labels();
+    if (verif.debug_scan) // QR code de l'outil de debug scanne : verif de test (Verifs.debug_scan)
+      body["debug_scan"] = true;
     body["exclude"] = Json::array();
     for (const std::string &id : exclude)
       body["exclude"].push_back(id);
@@ -876,6 +878,8 @@ void App::flush_cascade_seals() {
     body["sealed"].push_back(entry);
   }
   body["labels"]   = verif_labels();
+  if (verif.debug_scan) // QR code de l'outil de debug scanne : verif de test (Verifs.debug_scan)
+    body["debug_scan"] = true;
   body["step"]     = true;
   verif.submitting = true;
   const std::string       root = verif.lot_id;
@@ -970,6 +974,8 @@ void App::submit_verif(bool partial) {
       body["sealed"].push_back(entry);
     }
     body["labels"]   = verif_labels();
+    if (verif.debug_scan) // QR code de l'outil de debug scanne : verif de test (Verifs.debug_scan)
+      body["debug_scan"] = true;
     body["checked"]  = verif_checked_body();
     body["counts"]   = verif_counts_body();
     verif_timing(body);

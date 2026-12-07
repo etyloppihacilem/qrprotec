@@ -48,6 +48,7 @@ function resetCascade() {
   state.path = []; state.done = {}; state.keys = {}; state.entered = []; state.reopened = {}; state.startedIn = ''; state.labels = []; state.departLabels = [];
   state.openSeals = []; state.full = false; state.fullBy = ''; state.fullHidden = false;
   state.restock = null; state.restockChecked = {}; state.restockLater = []; state.restockLocal = false;
+  state.debugScan = false;
 }
 
 // Facultatif (casques du VPS, sous-lot facultatif) : le lot se valide sans, sauf en « vérif complète » (bouton des

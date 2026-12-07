@@ -1548,6 +1548,9 @@ class Verifs(models.Model):
     # faite alors que le bac a sable des lots de l'outil de debug etait active (ServerSettings.lot_sandbox) : peut-etre
     # une vérif de test, signalee dans le rapport d'etat date (lot_report)
     sandbox = models.BooleanField(default=False)
+    # un QR code de l'outil de debug du web (marque debug=1, debug_codes.DEBUG_PARAM) a ete scanne pendant la verif :
+    # vérif de test, invalide dans le rapport d'etat date (lot_report) ; montre nulle part ailleurs
+    debug_scan = models.BooleanField(default=False)
 
     def save(self, *args: Any, **kwargs: Any) -> None:
         if self._state.adding and not self.sandbox:

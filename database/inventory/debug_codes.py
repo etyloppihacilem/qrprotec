@@ -15,12 +15,14 @@ Items (QR de l'URL, QR reduit ou code-barres de l'iid court, version taches), lo
 cle, scelle et etiquette d'ouverture du scelle en cours, etiquettes de comptage des items comptes), paquets scelles. Jamais les badges
 ni les liens de deblocage de PIN : ce sont des identifiants de personnes. Les secouristes sont listes (nom court)
 pour leur creer a la demande un QR code de connexion temporaire (views.debug_temp_login), jamais leur badge.
+Les codes en adresse portent la marque debug=1 (debug_url) : une vérif ou l'un d'eux est scanne est une vérif de test.
 """
 
 from __future__ import annotations
 
 from datetime import date
 from typing import TYPE_CHECKING, Any
+from urllib.parse import parse_qs, urlsplit
 
 from django.db.models import Q
 from django.utils import timezone
@@ -37,13 +39,35 @@ if TYPE_CHECKING:
     from .services import LotPreload
 
 
+# Marque des codes affiches par l'outil de debug (adresse ...&debug=1) : un tel code scanne pendant une verif la
+# marque (Verifs.debug_scan), invalide dans le rapport d'etat date. Le front web et le poste lisent le code comme
+# l'etiquette imprimee ; seuls les codes en adresse la portent (le QR reduit et le code-barres d'un item ne sont que
+# son iid court, sans place pour une marque).
+DEBUG_PARAM = 'debug'
+
+
+def debug_url(code: str) -> str:
+    """Code d'une etiquette marque comme affiche par l'outil de debug ; un iid seul reste tel quel."""
+    if '?' not in code:
+        return code
+    return f'{code}&{DEBUG_PARAM}=1'
+
+
+def debug_marked(code: str) -> bool:
+    """Code scanne venu de l'outil de debug (debug_url)."""
+    if '?' not in code:
+        return False
+    return parse_qs(urlsplit(code).query).get(DEBUG_PARAM, [''])[0] == '1'
+
+
 def item_code(item: Items) -> str:
-    """Contenu du code imprime sur l'etiquette de l'item, d'apres le style de son type (voir LabelStyle)."""
+    """Contenu du code imprime sur l'etiquette de l'item, d'apres le style de son type (voir LabelStyle), marque
+    comme venu du debug (debug_url)."""
     item_type = item.pack.item_type
     short = printed_iid(item.iid)
     if item_type.label_style != LabelStyle.QR:
         return short  # QR reduit et code-barres : l'iid court seul
-    return ser.public_url('task' if item_type.tasks else 'item', id=short)
+    return debug_url(ser.public_url('task' if item_type.tasks else 'item', id=short))
 
 
 SOON_DAYS = 30  # peremption proche : mention orange
@@ -102,15 +126,17 @@ def lot_codes(lot: Lots, virtual: bool = False) -> list[dict[str, str]]:
     Un lot de referentiel sans contenu a lui (services.virtual_lot, ex : le B+) n'a ni etiquette publique ni cle."""
     codes = []
     if not lot.storage and not virtual:
-        codes.append({'kind': 'public', 'label': 'Étiquette publique', 'code': ser.public_url('verif', lot=lot_code(lot.id))})
+        codes.append({'kind': 'public', 'label': 'Étiquette publique',
+                      'code': debug_url(ser.public_url('verif', lot=lot_code(lot.id)))})
     if not virtual:
         codes.append({'kind': 'key', 'label': 'Étiquette de rangement' if lot.storage else 'Étiquette clé',
-                      'code': ser.public_url('verif', lot=lot_code(lot.id), key=lot.verif_key)})
+                      'code': debug_url(ser.public_url('verif', lot=lot_code(lot.id), key=lot.verif_key))})
     if lot.is_sealed and lot.seal_code:
-        codes.append({'kind': 'seal', 'label': 'Scellé', 'code': ser.public_url('seal', lot=lot_code(lot.id), s=lot.seal_code)})
+        codes.append({'kind': 'seal', 'label': 'Scellé',
+                      'code': debug_url(ser.public_url('seal', lot=lot_code(lot.id), s=lot.seal_code))})
     if lot.is_sealed and lot.seal_open_code:
         codes.append({'kind': 'sealopen', 'label': 'Ouverture du scellé',
-                      'code': ser.public_url('unseal', lot=lot_code(lot.id), c=lot.seal_open_code)})
+                      'code': debug_url(ser.public_url('unseal', lot=lot_code(lot.id), c=lot.seal_open_code))})
     return codes
 
 
@@ -130,7 +156,7 @@ def count_codes(lot: Lots, preload: LotPreload | None = None) -> list[dict[str, 
         'location': label['location'],
         'types': [row['name'] for row in label['types']],
         'required': sum(row['required'] for row in label['types']),
-        'code': label['url'],
+        'code': debug_url(label['url']),
     } for label in ser.count_labels(lot, preload) if label['types']]
 
 
@@ -229,7 +255,7 @@ def catalog() -> dict[str, Any]:
             'count': pack.count,
             'opened': pack.opened is not None,
             'expired': pack.peremption is not None and pack.peremption < today,
-            'code': ser.public_url('pack', id=pack_code(pack.id)),
+            'code': debug_url(ser.public_url('pack', id=pack_code(pack.id))),
         } for pack in SealedPacks.objects.select_related('item_type').order_by('opened', '-created')],
         'users': rescuers(),
     }

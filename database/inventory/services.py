@@ -421,6 +421,7 @@ def verify_hidden_parents(lots: list[Lots], identity: str, now: datetime) -> lis
         latest = {child.id: Verifs.objects.filter(lot=child).order_by('-datetime').first() for child in children}
         verif = Verifs.objects.create(lot=parent, datetime=now, by=identity,
                                       complete=all(row is not None and row.complete for row in latest.values()),
+                                      debug_scan=any(row is not None and row.debug_scan for row in latest.values()),
                                       lot_type_version=parent.lot_type.version, lot_version=parent.version)
         parent.last_verif = now
         parent.last_verif_by = identity
@@ -1055,8 +1056,8 @@ def _with_ancestors(lots: list[Lots] | QuerySet) -> list[Lots]:
 def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str, partial: bool = False, participants: tuple[()] | list[str] = (), places: dict[str, str] | None = None, sealed: list[Lots] | tuple[()] = (), exclude: list[Lots] | tuple[()] = (),
                   strict: bool = False, checked: dict[str, list[str]] | None = None, now: datetime | None = None,
                   started: datetime | None = None, scan_times: dict[str, datetime] | None = None,
-                  item_counts: dict[str, dict[str, int]] | None = None, labels: list[str] | None = None
-                  ) -> dict[str, Any]:
+                  item_counts: dict[str, dict[str, int]] | None = None, labels: list[str] | None = None,
+                  debug_scan: bool = False) -> dict[str, Any]:
     """Verifie un lot, plusieurs lots d'un meme lot global, ou le stock (lot None), a partir des iids scannes.
 
     - lot peut etre un lot ou une liste de lots : chaque lot est verifie avec ses sous-lots ;
@@ -1093,6 +1094,8 @@ def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str,
       (storage_checks.optional_interval). None (ancien front) : comme avant ;
     - item_counts : {lot id: {type: nombre}} items comptes (ItemType.counted) pendant la vérif : le compte du lot
       (counted.apply_verif_counts). Un type compte qui ne l'est pas manque comme un item sans etiquette non coche ;
+    - debug_scan : un QR code de l'outil de debug du web a ete scanne pendant la vérif (Verifs.debug_scan) : vérif
+      de test, invalide dans le rapport d'etat date, et rien d'autre ne change ;
     - checked : {lot id: [types]} items sans etiquette (ItemType.physical faux) coches pendant la vérif. Ceux d'un lot
       verifie qui ne le sont pas manquent jusqu'a sa prochaine vérif (Lots.unchecked). None (ancien front) : rien ne
       change ; en verif partielle, un lot n'est complet que si ses items sans etiquette le sont ;
@@ -1255,10 +1258,10 @@ def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str,
         verifs: dict[str | None, Verifs] = {}
         if group is None:
             verifs[None] = Verifs.objects.create(lot=None, datetime=now, by=identity, participants=participants,
-                                                 started=started)
+                                                 started=started, debug_scan=debug_scan)
         for lot_id in verified_ids:
             verifs[lot_id] = Verifs.objects.create(lot=by_id[lot_id], datetime=now, by=identity, started=started,
-                                                   participants=participants,
+                                                   participants=participants, debug_scan=debug_scan,
                                                    lot_type_version=by_id[lot_id].lot_type.version,
                                                    lot_version=by_id[lot_id].version)
 

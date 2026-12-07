@@ -45,6 +45,18 @@ namespace qrprotec {
 
 void App::handle_scan(const std::string &code, ScanSource source) {
   note_activity();
+  // QR code de l'outil de debug du web : la verif en cours est marquee avant le scan (une etape de la cascade peut
+  // partir pendant le scan) et apres (verif lancee par ce scan), voir VerifSession::debug_scan
+  struct DebugMark {
+    VerifSession &verif;
+    bool          on;
+    void          mark() const {
+      if (on && verif.active)
+        verif.debug_scan = true;
+    }
+    ~DebugMark() { mark(); }
+  } const debug_mark{verif, parse_scan(code).debug};
+  debug_mark.mark();
   if (is_douchette(code)) {
     // tirage sans repetir la phrase precedente
     static std::mt19937 rng{std::random_device{}()};
