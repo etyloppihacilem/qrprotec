@@ -320,6 +320,7 @@ function renderHomePage() {
   if (page === 'reports') renderReports();
   if (page === 'depart') renderDepartPage();
   if (page === 'debug' || page === 'cards') renderDebugPage();
+  if (page === 'sandbox') renderSandbox();
   if (page === 'stats') renderFunStats();
   if (page === 'dashboard') renderDashboard();
 }

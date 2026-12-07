@@ -417,6 +417,25 @@ Le reste de la gestion et de l'administration ne redemande rien. Renouveler la c
 déconnecte tous ses appareils. Téléphone perdu : **Utilisateurs > Connexions au web > Déconnecter du web**
 (sans renouveler la carte), ou la personne elle-même dans ⚙ Réglages > **Où vous êtes connecté**.
 
+## Bac à sable des lots (tests de vérif)
+
+Pour préparer des vérifs de test sans manipuler de vrais sacs : outil de debug des codes du web (5 appuis
+rapides sur « État des stocks »), onglet **Étiquettes**, **Bac à sable des lots**. Réservé aux admins, et fait
+pour l'écran d'un ordinateur : le téléphone sert à scanner.
+
+- Les lots existants sont dessinés comme des sacs ouverts, sous-lots compris, avec leur contenu attendu par
+  emplacement : les items en place, une case vide pour ce qui manque.
+- **Glissez** un item d'un sac à l'autre, **sur la table**, à la **poubelle** ou au stock (Ctrl+clic pour en
+  prendre plusieurs ; Suppr : poubelle, T : table, Ctrl+Z : annuler). **Compléter** remet ce qui manque, pris
+  sur la table puis au stock ; **Vider** sort le contenu du sac sur la table.
+- **▶ Scanner** (ou **▶ Avec les sous-lots**, vérif en cascade) affiche en grand l'étiquette du sac puis ce qui
+  est **physiquement** dedans : scannez-les au téléphone dans une vraie vérif.
+- Le bac à sable garde le physique (dans ce navigateur), la base garde ce que l'app croit. La base est relue à
+  la fin de chaque vérif : chaque item dit l'écart (« absent », « manqué ×1 », « app : dans Sac O2 »…) et
+  **Depuis le début** liste ce que les vérifs ont enregistré (manqués, disparus, changés de lot).
+- Les vérifs vont dans la **vraie base** : à faire sur une base de test. **Repartir de la base** remet chaque
+  item là où l'app le croit.
+
 ## Écrans du web à revoir (suivi de l'ergonomie)
 
 Pour repérer les écrans du web qui ne sont pas clairs : outil de debug des codes du web (5 appuis rapides sur

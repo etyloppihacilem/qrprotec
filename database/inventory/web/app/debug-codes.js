@@ -852,6 +852,10 @@ function renderDebugPage() {
     return;
   }
   if (debug.tab === 'codes') {
+    // bac a sable (sandbox.js) : les lots dessines comme des sacs, pour preparer des vérifs de test sur l'ordinateur
+    parts.push(el('button', { type: 'button', class: 'debug-sandbox', onclick: () => showHome('sandbox') },
+      el('span', { 'aria-hidden': 'true' }, '🧪'), el('span', {}, el('b', {}, 'Bac à sable des lots'),
+        el('span', { class: 'hint' }, 'Retirer, déplacer, remettre des items comme devant de vrais sacs, puis vérifier au téléphone (sur l\'ordinateur)'))));
     const search = el('input', { type: 'search', class: 'debug-search', enterkeyhint: 'search', autocomplete: 'off',
       placeholder: 'Chercher (nom, type, iid, lot) ou scanner un code' });
     search.value = debug.query;

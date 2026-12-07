@@ -508,6 +508,7 @@ function watchConnect() {
       if (message.login_required) watch.active = false;
     }
     renderLive();
+    sandboxWatch(message); // bac a sable des lots (sandbox.js) : base relue a la fin d'une vérif
   };
   current.onclose = () => {
     if (watch.socket !== current) return;
