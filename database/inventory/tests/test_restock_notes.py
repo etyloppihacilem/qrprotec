@@ -93,6 +93,32 @@ class RestockNotesTests(ApiTestCase):
         self.assertEqual(restocks[1]['consumed'], 2)
         self.assertIn('Compresses', restocks[1]['summary'])
 
+    def test_restock_keeps_scanned_items(self) -> None:
+        # une compresse notee utilisee ; au reassort on scanne celle qui reste (deja dans le lot) et une nouvelle :
+        # la compresse vue n'est jamais retiree comme consommee, c'est l'autre
+        self.note({'type': 'compre', 'add': 1})
+        kept = min(self.inside, key=lambda item: item.iid)  # celle que l'ordre de retrait prendrait d'abord
+        gone = max(self.inside, key=lambda item: item.iid)
+        new = self.create(self.compresses, self.today + timedelta(days=200), 1)
+        code, body = self.call('POST', f'/api/lots/{self.lot.id}/restock/',
+                               {'items': [kept.iid, new[0].iid], 'labels': [self.lot.id], 'user': self.badge},
+                               local=False)
+        self.assertEqual(code, 200, body)
+        self.assertEqual(body['present'], [kept.iid])
+        self.assertEqual(body['moved'], [new[0].iid])
+        self.assertEqual(body['lots'][0]['consumed'], 1)
+        statuses = dict(Items.objects.filter(iid__in=[kept.iid, gone.iid]).values_list('iid', 'status'))
+        self.assertEqual(statuses, {kept.iid: ItemStatus.ACTIVE, gone.iid: ItemStatus.MISSING})
+        # tout scanne et rien de nouveau : rien n'est retire, meme note
+        self.note({'type': 'compre', 'add': 1})
+        code, body = self.call('POST', f'/api/lots/{self.lot.id}/restock/',
+                               {'items': [kept.iid, new[0].iid], 'labels': [self.lot.id], 'user': self.badge},
+                               local=False)
+        self.assertEqual(code, 200, body)
+        self.assertEqual(sorted(body['present']), sorted([kept.iid, new[0].iid]))
+        self.assertEqual(body['lots'][0]['consumed'], 0)
+        self.assertEqual(Items.objects.filter(iid__in=[kept.iid, new[0].iid], status=ItemStatus.ACTIVE).count(), 2)
+
     def test_sealed_storage_and_live_verif_refused(self) -> None:
         Lots.objects.filter(id=self.lot.id).update(is_sealed=True)
         code, body = self.note({'type': 'compre', 'add': 1})
