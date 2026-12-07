@@ -60,7 +60,9 @@ class DebugCodesTests(ApiTestCase):
         self.assertIn(self.lot.verif_key, lot['codes'][1]['code'])
         by_iid = {row['iid']: row for row in body['items']}
         self.assertEqual(by_iid[items[0].iid]['lot'], self.lot.id)
-        self.assertTrue(by_iid[items[0].iid]['code'].endswith('/item?id=' + compact_iid(items[0].iid)))
+        # adresses marquees debug=1 (vérif de test si scannees) ; le code-barres n'a pas de place pour la marque
+        self.assertTrue(by_iid[items[0].iid]['code'].endswith('/item?id=' + compact_iid(items[0].iid) + '&debug=1'))
+        self.assertTrue(all(row['code'].endswith('&debug=1') for row in lot['codes']))
         self.assertEqual(by_iid[garrot.iid]['code'], compact_iid(garrot.iid))  # code-barres : iid court seul
         # secouristes listes pour la connexion de depannage (jamais les admins), mais aucun badge
         self.assertEqual([row['matricule'] for row in body['users']], ['M001'])
@@ -69,6 +71,29 @@ class DebugCodesTests(ApiTestCase):
             self.assertNotIn('badge?', text)
             self.assertNotIn(user.matricule, text)
         self.assertNotIn('badge?', json.dumps(body['users']))
+
+    def test_debug_marked_codes(self) -> None:
+        """Marque des codes du debug : seulement debug=1 dans une adresse, jamais un iid seul."""
+        from inventory.debug_codes import debug_marked, debug_url
+        self.assertEqual(debug_url('https://x/verif?lot=A1'), 'https://x/verif?lot=A1&debug=1')
+        self.assertEqual(debug_url('serphyDN6'), 'serphyDN6')
+        self.assertTrue(debug_marked('https://x/item?id=a&debug=1'))
+        for code in ('https://x/item?id=a', 'https://x/item?id=a&debug=0', 'serphyDN6', ''):
+            self.assertFalse(debug_marked(code))
+
+    def test_debug_scan_verif(self) -> None:
+        """Vérif envoyee avec debug_scan (QR code du debug scanne) : marquee, rien d'autre ne change ; sans : non
+        marquee. Le lot cache parent d'un sous-lot marque l'est aussi (verify_hidden_parents)."""
+        items = self.create(self.compresses, self.today + timedelta(days=60), 2)
+        code, body = self.call('POST', f'/api/lots/{self.lot.id}/verif/',
+                               {'items': [items[0].iid], 'user': 'M001', 'debug_scan': True})
+        self.assertEqual(code, 200)
+        self.assertNotIn('debug', json.dumps(body))  # montre seulement dans le rapport d'etat date
+        self.assertTrue(models.Verifs.objects.get(lot=self.lot).debug_scan)
+        code, _ = self.call('POST', '/api/verifs/', {'lots': [{'id': self.lot.id, 'key': self.lot.verif_key}],
+                                                     'items': [item.iid for item in items], 'user': 'M001'})
+        self.assertEqual(code, 200)
+        self.assertFalse(models.Verifs.objects.filter(lot=self.lot).order_by('-datetime', '-id').first().debug_scan)
 
     def test_item_alerts(self) -> None:
         """Mentions en couleur du lecteur : perime et desactive en rouge, peremption proche et signalement en orange."""

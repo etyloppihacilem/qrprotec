@@ -1059,7 +1059,8 @@ def lot_verif(request: Request, lot_id: str) -> Response:
     report = services.perform_verif(lots, iid_list(request.data), identity, bool(request.data.get('partial')),
                                     places=place_map(request.data), sealed=sealed,
                                     strict=bool(request.data.get('full')), checked=checked_map(request.data),
-                                    item_counts=counts_map(request.data), labels=label_list(request.data))
+                                    item_counts=counts_map(request.data), labels=label_list(request.data),
+                                    debug_scan=bool(request.data.get('debug_scan')))
     return Response(report)
 
 
@@ -1086,7 +1087,9 @@ def verifs(request: Request) -> Response:
     "done_at", "sent_at" : heures de l'appareil a la validation et a l'envoi (verif faite hors connexion, envoyee
     plus tard) : la verif est datee a l'heure des scans (verif_time), l'heure de reception est gardee a cote.
     "started_at", "scanned_at" : {iid: heure} : heures de l'appareil au debut de la verif et a chaque scan, recalees
-    de meme (device_times) : duree de la verif et heure du scan de chaque item (rapport d'etat, statistiques)."""
+    de meme (device_times) : duree de la verif et heure du scan de chaque item (rapport d'etat, statistiques).
+    "debug_scan" : un QR code de l'outil de debug du web (marque debug=1) a ete scanne pendant la verif : vérif de
+    test, invalide dans le rapport d'etat date (Verifs.debug_scan)."""
     entries = request.data.get('lots')
     iids = iid_list(request.data)
     step = bool(request.data.get('step'))
@@ -1109,7 +1112,8 @@ def verifs(request: Request) -> Response:
                                     strict=bool(request.data.get('full')) or bool(team and team['full']),
                                     checked=checked_map(request.data), now=when,
                                     started=started, scan_times=scan_times, item_counts=counts_map(request.data),
-                                    labels=label_list(request.data, team['labels'] if team else ()))
+                                    labels=label_list(request.data, team['labels'] if team else ()),
+                                    debug_scan=bool(request.data.get('debug_scan')) or bool(team and team['debug']))
     report['participants'] = [ser._who(value) for value in [identity, *participants]]
     if team and step:
         live.hub.step(team, report, iids, final=bool(request.data.get('finish')))

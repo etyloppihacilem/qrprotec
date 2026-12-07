@@ -155,6 +155,7 @@ const state = {
   reopened: {},           // lots valides rouverts (« Le refaire ») : {id: validation d'avant}, rendue si l'on en ressort sans scan
   startedIn: '',          // sous-lot dont on a lance la vérif (ex : un kit dans le VPS)
   openSeals: [],          // lots scelles dont on a choisi de verifier le contenu (sealWaiting)
+  debugScan: false,       // QR code de l'outil de debug scanne pendant la vérif (markDebugScan)
   // Reassort d'une vérif incomplete (restock.js) : {stage: 'list' (liste de courses) ou 'scan' (scan du reassort),
   // lots: [ids], level: lot ou l'on validait (cascade), end: reassort de fin de vérif en cascade}, null sinon
   restock: null,
@@ -226,7 +227,7 @@ function save() {
       lotId: state.lotId, lotKey: state.lotKey, lastVerif: state.lastVerif,
       launched: state.launched, launchedLot: state.launchedLot, current: state.current, full: state.full, fullHidden: state.fullHidden,
       path: state.path, done: state.done, keys: state.keys, entered: state.entered, reopened: state.reopened, startedIn: state.startedIn,
-      labels: state.labels, openSeals: state.openSeals, startedAt: state.startedAt,
+      labels: state.labels, openSeals: state.openSeals, startedAt: state.startedAt, debugScan: state.debugScan,
       restock: state.restock, restockChecked: state.restockChecked, restockLater: state.restockLater,
       restockMode: state.restockMode,
       launching: state.launching, loginAsked: state.loginAsked, helpShown: state.helpShown,
@@ -280,6 +281,7 @@ function restore() {
       state.keys = session.keys && typeof session.keys === 'object' ? session.keys : {};
       state.labels = Array.isArray(session.labels) ? session.labels : [];
       state.openSeals = Array.isArray(session.openSeals) ? session.openSeals : [];
+      state.debugScan = !!session.debugScan;
       state.entered = Array.isArray(session.entered) ? session.entered : [];
       state.reopened = session.reopened && typeof session.reopened === 'object' ? session.reopened : {};
       state.startedIn = typeof session.startedIn === 'string' ? session.startedIn : '';

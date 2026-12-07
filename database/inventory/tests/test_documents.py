@@ -399,6 +399,17 @@ class LotStateReportTests(ApiTestCase):  # meme base que LotSheetTests, sans ses
         self.assertIn('Attention : la derni\xe8re v\xe9rif de Sac A a \xe9t\xe9 faite alors que le bac \xe0 sable', words)
         self.assertIn('V\xe9rif faite avec le bac \xe0 sable des lots', words)
 
+    def test_debug_scan_verif_invalid(self) -> None:
+        """Derniere vérif ou un QR code de l'outil de debug a ete scanne : vérif invalide dans le rapport (encadre en
+        tete, resume, verdict du lot et mention sous la vérif), meme si le contenu est complet."""
+        self.assertNotIn('V\xe9rif invalide', self.words(self.report()))
+        Verifs.objects.filter(lot=self.lot).update(debug_scan=True, sandbox=True)
+        words = self.words(self.report())
+        self.assertIn('V\xe9rif invalide : pendant la derni\xe8re v\xe9rif de Sac A', words)
+        self.assertIn('V\xe9rif invalide \xe0 cette date : Sac A', words)
+        self.assertIn("V\xe9rif invalide : un QR code de l'outil de debug du web y a \xe9t\xe9 scann\xe9", words)
+        self.assertNotIn('bac \xe0 sable', words)  # deja dit : pas l'encadre du bac a sable en plus
+
     def test_cascade_duration_on_parent(self) -> None:
         # vérif en cascade : Sac A (12:00 -> 12:05), Sac O2 1 (12:05 -> 12:07), puis B+ 1 valide a 12:07:02
         end = self.noon(2) + timedelta(minutes=7, seconds=2)  # avant le rapport a -12 h, a toute heure

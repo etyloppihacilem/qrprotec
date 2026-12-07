@@ -562,8 +562,19 @@ const vcache = (() => {
   };
 })();
 
-// Meme format que le front ordinateur (app/src/core/codes.cpp)
+// Meme format que le front ordinateur (app/src/core/codes.cpp). debug : code affiche par l'outil de debug du web
+// (adresse marquee debug=1, debug_codes.debug_url) : la vérif ou il est scanne est une vérif de test (markDebugScan)
 function parseCode(raw) {
+  const scan = parseLabel(raw);
+  if (scan.kind !== 'unknown' && debugMarked(raw)) scan.debug = true;
+  return scan;
+}
+
+function debugMarked(raw) {
+  try { return new URL(String(raw).trim()).searchParams.get('debug') === '1'; } catch (e) { return false; }
+}
+
+function parseLabel(raw) {
   const code = raw.trim();
   // etiquette d'une autre antenne (code de l'antenne devant l'iid ou l'id) : refusee, voir readIid / readId
   const foreign = (prefix) => ({ kind: 'foreign', code, prefix });

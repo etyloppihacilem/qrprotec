@@ -14,7 +14,22 @@ function scannedIids() {
 }
 
 let scannedFiche = null; // item ou lot scanne dans le scanner qui a ouvert la fiche
+// QR code de l'outil de debug (parseCode debug) scanne pendant une vérif : elle est marquee (debug_scan envoye avec
+// la vérif et ses etapes, Verifs.debug_scan), vérif de test invalide dans le rapport d'etat date, rien d'autre
+function markDebugScan() {
+  if (!state.lot && !allScanned().length) return; // hors vérif (fiche ouverte) : rien a marquer
+  state.debugScan = true;
+  save();
+}
+const debugScanBody = () => (state.debugScan ? { debug_scan: true } : {});
+
 async function handleCode(raw) {
+  const debug = debugMarked(raw);
+  if (debug) markDebugScan(); // avant : une etape de la cascade peut partir pendant ce scan
+  try { return await handleScan(raw); } finally { if (debug) markDebugScan(); } // apres : vérif lancee par ce scan
+}
+
+async function handleScan(raw) {
   unlockAudio();
   vcache.refresh(55000); // cache de vérif a jour (sans attendre ; rien si charge il y a moins d'une minute)
   // popup « Passer a … » ignoree : le scan suivant vaut « Passer sans valider », puis il est traite

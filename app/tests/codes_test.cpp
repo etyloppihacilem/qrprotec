@@ -96,6 +96,13 @@ static void test_scans() {
   assert(stock_count.kind == ScanKind::Count && stock_count.id.empty() && stock_count.params.at("t") == "sucres");
   assert(parse_scan("https://example.com/count?lot=sacpse00000001").kind == ScanKind::Unknown);
   assert(!item_url.task);
+  // code affiche par l'outil de debug du web (marque debug=1) : lu comme l'etiquette, marque debug
+  assert(!item_url.debug && !garrot.debug && !count.debug);
+  const ParsedScan debug_item = parse_scan("https://example.com/item?id=compre20261231000000A1&debug=1");
+  assert(debug_item.kind == ScanKind::Item && debug_item.id == "compre20261231000000A1" && debug_item.debug);
+  const ParsedScan debug_lot = parse_scan("https://example.com/verif?lot=sacpse00000001&key=k1&debug=1");
+  assert(debug_lot.kind == ScanKind::Lot && debug_lot.key == "k1" && debug_lot.debug);
+  assert(!parse_scan("https://example.com/verif?lot=sacpse00000001&debug=0").debug);
   // etiquette de taches (TaskItem) : l'item, avec ses taches a cocher
   const ParsedScan task = parse_scan("https://example.com/task?id=defibr00000000000000A1");
   assert(task.kind == ScanKind::Item && task.task && task.id == "defibr00000000000000A1" && !task.peremption);

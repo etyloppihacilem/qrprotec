@@ -192,7 +192,7 @@ class CountedItemsTests(ApiTestCase):
         self.assertEqual(counts[0]['kind'], 'count')
         self.assertIn(counts[0]['question'], ('Combien de Sucres et de Gobelets ?', 'Combien de Gobelets et de Sucres ?'))
         self.assertEqual(counts[0]['required'], 20)
-        self.assertEqual(counts[0]['code'], self.call('GET', self.url)[1]['count_labels'][0]['url'])
+        self.assertEqual(counts[0]['code'], self.call('GET', self.url)[1]['count_labels'][0]['url'] + '&debug=1')
         stock = lots[armoire.id]['counts']
         self.assertEqual([(row['kind'], row['question']) for row in stock], [('stockcount', 'Combien de Sucres en stock ?')])
         self.assertEqual(debug_codes.count_question(['A', 'B', 'C'], False), 'Combien de A, de B et de C ?')

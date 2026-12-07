@@ -593,6 +593,8 @@ ParsedScan parse_scan(const std::string &input) {
     scan.id        = params["lot"];
     scan.params["t"] = params["t"];
   }
+  // code affiche par l'outil de debug du web (debug_codes.debug_url) : la verif ou il est scanne est une verif de test
+  scan.debug = scan.kind != ScanKind::Unknown && params["debug"] == "1";
   return scan;
 }
 

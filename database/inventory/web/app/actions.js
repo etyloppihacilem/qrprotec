@@ -192,6 +192,7 @@ async function validate(partial = false, auto = false, forced = false) {
       ...scanTiming(allScanned()),
       partial,
       full: state.full,
+      ...debugScanBody(),
       ...(credentials ? { live: credentials } : {}),
     }, name);
     state.waitingTeam = false;
@@ -414,6 +415,7 @@ async function validateStep(partial = false, confirmed = false) {
       full: state.full,
       step: true,
       finish: atRoot && !partial, // lot global valide : on quitte la vérif commune cote serveur aussi
+      ...debugScanBody(),
       ...(credentials ? { live: credentials } : {}),
     };
     // en arriere-plan : compte rendu local d'apres le plan de la vérif, celui du serveur le corrige a son arrivee
