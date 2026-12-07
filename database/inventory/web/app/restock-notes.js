@@ -56,7 +56,8 @@ function notesChanged(ids) {
     refreshFiche();
   }
   if ($('#notes').open && notes.lot && touched.has(notes.lot.id)) loadNotes(notes.lot.id, false);
-  if (state.restockMode && state.lot && sessionLots().some((lot) => touched.has(lot.id))) loadLot(state.lot.id, '', true).then(render);
+  // reassort en cours d'envoi (state.busy) : il se termine en quittant le lot, rien a relire
+  if (state.restockMode && state.lot && !state.busy && sessionLots().some((lot) => touched.has(lot.id))) loadLot(state.lot.id, '', true).then(render);
   // depart ouvert (en poste, retour : reassort de ses lots)
   if (onDepartPage() && depart.data && ['out', 'back'].includes(depart.data.stage)
     && depart.data.lots.some((row) => touched.has(row.id) || (row.sub_ids || []).some((id) => touched.has(id)))) loadDepart(true);

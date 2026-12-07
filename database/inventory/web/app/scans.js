@@ -975,7 +975,11 @@ function closeOpening() {
 // entre dans le sous-lot (state.path). seal : etiquette du scelle, le lot lui-meme est affiche.
 // fresh : juste apres une ecriture (etape validee, items ajoutes...), le serveur d'abord, le cache seulement hors
 // connexion ; sinon le cache de vérif d'abord, sans attendre le serveur
+// Vérif quittee (forgetLot) : un chargement de lot encore en cours a ce moment est ignore a son retour. Sinon la fin
+// du reassort, relue en direct (/ws/restock, notesChanged) pendant l'envoi, rouvrait la vérif du lot juste quitte.
+let lotEpoch = 0;
 async function loadLot(id, seal, fresh = false) {
+  const epoch = lotEpoch;
   try {
     // « Faire le réassort » (restock-notes.js) : le lot seul, jamais son lot global (pas de réassort en cascade). Le
     // reassort s'envoie au serveur : pas de lot pris dans le cache de vérif hors connexion
@@ -1003,6 +1007,7 @@ async function loadLot(id, seal, fresh = false) {
       root = cachedRoot !== id ? cachedRoot : '';
       vcache.refresh(15000);
     }
+    if (epoch !== lotEpoch) return; // vérif quittee pendant le chargement
     const target = root || id;
     if (state.lotId !== target) {
       state.extra = []; resetCascade(); state.startedIn = root ? id : '';

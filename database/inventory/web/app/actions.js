@@ -796,6 +796,7 @@ function showReport(report) {
 
 // Plus de lot selectionne (« Changer de lot », ou vérif enregistree : le lot n'est plus « en cours »)
 function forgetLot(message = "Scannez l'étiquette d'un lot.") {
+  lotEpoch += 1; // chargements de lot encore en cours : ignores (loadLot)
   state.lot = null; state.lotId = ''; state.lotKey = ''; state.extra = []; resetCascade();
   state.lastVerif = null; state.launched = ''; state.launchedLot = ''; state.current = ''; state.askPlace = false; state.full = false;
   state.startedAt = ''; state.launching = null; state.loginAsked = false; state.restockMode = '';
