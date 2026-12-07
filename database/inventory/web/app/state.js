@@ -131,6 +131,9 @@ const state = {
   expiredSession: false,  // vérif precedente oubliee au demarrage (SESSION_TIMEOUT_MS)
   waitingTeam: false,     // vérif à plusieurs : partie validee, en attente des autres participants
   launched: '',           // lot dont la vérif a ete lancee depuis sa fiche (etiquette publique)
+  launchedLot: '',        // lot choisi sur sa fiche (« Faire la vérif », « Faire le réassort ») : un sous-lot du VPS
+                          // reste ce lot-ci (launched est alors le VPS). L'etiquette d'un autre lot scannee ensuite
+                          // ouvre l'avertissement « Ce n'est pas l'étiquette de … » (wrongLabel, scans.js)
   // Vérif lancee depuis la fiche, gardee dans la session pour survivre a un rechargement de la page (telephone qui
   // quitte le navigateur pour changer l'autorisation de la camera, onglet decharge) :
   launching: null,        // lancement pas encore termine (lot en cours de chargement) : {id, key, label}, repris au demarrage
@@ -221,7 +224,7 @@ function save() {
     localStorage.setItem(STORAGE_SESSION, JSON.stringify({
       at: Date.now(), // derniere activite (SESSION_TIMEOUT_MS)
       lotId: state.lotId, lotKey: state.lotKey, lastVerif: state.lastVerif,
-      launched: state.launched, current: state.current, full: state.full, fullHidden: state.fullHidden,
+      launched: state.launched, launchedLot: state.launchedLot, current: state.current, full: state.full, fullHidden: state.fullHidden,
       path: state.path, done: state.done, keys: state.keys, entered: state.entered, reopened: state.reopened, startedIn: state.startedIn,
       labels: state.labels, openSeals: state.openSeals, startedAt: state.startedAt,
       restock: state.restock, restockChecked: state.restockChecked, restockLater: state.restockLater,
@@ -263,6 +266,7 @@ function restore() {
       state.lotId = session.lotId || '';
       state.lotKey = session.lotKey || '';
       state.launched = session.launched || '';
+      state.launchedLot = typeof session.launchedLot === 'string' ? session.launchedLot : '';
       const launching = session.launching;
       state.launching = launching && typeof launching === 'object' && typeof launching.id === 'string'
         ? { id: launching.id, key: String(launching.key || ''), label: !!launching.label } : null;

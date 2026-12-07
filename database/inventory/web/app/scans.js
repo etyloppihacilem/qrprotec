@@ -512,6 +512,7 @@ async function confirmPack(entry, scan) {
 }
 
 async function scanLot(scan) {
+  if (await wrongLabel(scan)) return;
   if (state.lot && state.lotId !== scan.id && await joinVerif(scan)) return;
   // meme lot global (vérif en cascade) : on y reste, sinon c'est une nouvelle vérif
   const same = !!state.lot && !!lotById(scan.id);
@@ -540,6 +541,128 @@ async function scanLot(scan) {
   showLotInfo();
   if (!state.scanned.length) switchTab('todo');
   flushSeals();
+}
+
+// -- etiquette d'un autre lot que celui choisi ---------------------------------------------------------------------
+
+// Vérif ou reassort lance depuis la fiche d'un lot (« Faire la vérif », « Faire le réassort ») : l'etiquette d'un autre
+// lot scannee ensuite ne change rien sans le dire. Une fenetre explique ce qui s'est passe (rien) et laisse choisir :
+// continuer le lot choisi, ou faire plutot la vérif du lot scanne. Meme pour un autre sous-lot du meme VPS, ou pour le
+// VPS lui-meme (Hippolyte, 2026-12-07 : « il faut que ce soit logique pour n'importe quel utilisateur »). Les
+// sous-lots du lot choisi restent libres : y entrer fait partie de sa vérif.
+let wrongLabelOpen = false;
+
+// Lot choisi sur sa fiche dont la vérif (ou le reassort) est en cours, null sinon
+function launchedLot() {
+  const id = state.launchedLot;
+  if (!id || !state.lot || state.lastVerif) return null;
+  if (restockModeActive()) return state.restockMode === id ? state.lot : null;
+  // lot choisi deja valide (vérif en cascade) : le compte rendu propose de continuer avec les autres lots
+  if (state.launched !== state.lotId || !checkRunning() || state.done[id]) return null;
+  return id === state.lotId ? state.lot : lotById(id);
+}
+
+// id dans le lot top (ou top lui-meme), lots caches compris (isUnder les saute)
+function withinLot(id, top) {
+  for (let lot = lotById(id), guard = 0; lot && guard < 50; lot = lotById(realParentOf(lot)), guard += 1) {
+    if (lot.id === top) return true;
+  }
+  return false;
+}
+
+// Lots qui contiennent un lot, du plus haut au plus proche : [{id, name}] (lot de la vérif, sinon path du serveur)
+function lotPath(id, lot) {
+  const chain = [];
+  for (let row = lotById(realParentOf(lotById(id) || {})), guard = 0; row && guard < 50; row = lotById(realParentOf(row)), guard += 1) {
+    chain.unshift({ id: row.id, name: row.name });
+  }
+  return chain.length || !lot ? chain : (lot.path || []).map(({ id: pid, name }) => ({ id: pid, name }));
+}
+
+// Lot scanne : {name, path} du lot de la vérif, du cache de vérif, sinon du serveur ; nom vide s'il est inconnu
+async function scannedLot(id) {
+  const known = lotById(id);
+  if (known) return { name: known.name, path: lotPath(id) };
+  const root = vcache.rootOf(id);
+  const cached = root ? vcache.lot(root) : null;
+  const row = cached && (cached.id === id ? cached : (cached.descendants || []).find((sub) => sub.id === id));
+  if (row && row.path) return { name: row.name, path: lotPath(id, row) };
+  try {
+    const lot = await api(`lots/${encodeURIComponent(id)}/`);
+    return { name: lot.name || '', path: lotPath(id, lot) };
+  } catch (e) {
+    return { name: row ? row.name : '', path: [] };
+  }
+}
+
+// Lien entre le lot scanne et le lot choisi, pour comprendre l'erreur : « Sac O2 est un autre lot de VPS 1. »
+function wrongLabelLink(base, otherId, other) {
+  const basePath = lotPath(base.id, base);
+  if (basePath.some((row) => row.id === otherId)) return `${base.name} fait partie de ${other.name}, mais c'est ${base.name} que vous avez choisi.`;
+  const parent = other.path[other.path.length - 1];
+  if (parent && basePath.some((row) => row.id === parent.id)) return `${other.name} est un autre lot de ${parent.name}.`;
+  return '';
+}
+
+// Etiquette d'un autre lot que celui choisi sur sa fiche : true si le scan a ete traite ici (on reste, ou l'on est
+// passe au lot scanne), false s'il suit son cours normal
+async function wrongLabel(scan) {
+  const base = launchedLot();
+  if (!base || scan.id === base.id || withinLot(scan.id, base.id)) return false;
+  if (wrongLabelOpen) return true; // la camera relit l'etiquette pendant que la fenetre est ouverte
+  wrongLabelOpen = true;
+  try {
+    feedback.warn();
+    const restock = restockModeActive();
+    const other = await scannedLot(scan.id);
+    const name = other.name || 'un autre lot';
+    const what = restock ? 'le réassort' : 'la vérif';
+    const added = restock ? Object.values(restockScannedByType()).reduce((sum, n) => sum + n, 0) : 0;
+    showInfo('warn', `⚠ Ce n'est pas l'étiquette de ${base.name}`, `Étiquette de ${name} scannée : rien n'a changé.`);
+    const link = other.name ? wrongLabelLink(base, scan.id, other) : '';
+    const choice = await askDialog({
+      title: `⚠ Ce n'est pas l'étiquette de ${base.name}`,
+      text: `Vous faites ${what} de ${base.name}, mais vous venez de scanner l'étiquette de ${name}.`,
+      body: el('div', {},
+        link ? el('p', {}, link) : '',
+        el('p', {}, `Rien n'a changé : ${what} de ${base.name} continue. Si vous vouliez vérifier ${name}, choisissez-le ci-dessous.`),
+        added ? el('p', { class: 'bad' }, `${nb(added, 'objet scanné')} pour le réassort ne ${pl(added, 'sera', 'seront')} pas `
+          + `${pl(added, 'ajouté', 'ajoutés')} à ${base.name} si vous changez.`) : ''),
+      choices: [
+        { label: `Continuer ${what} de ${base.name}`, value: 'stay', cls: 'primary' },
+        { label: restock ? `Laisser le réassort et vérifier ${name}` : `Faire plutôt la vérif de ${name}`, value: 'switch' },
+      ],
+      cancel: '',
+    });
+    if (choice !== 'switch') {
+      feedback.info();
+      showInfo('lot', `📦 ${base.name}`, `Vous continuez ${what} de ${base.name}.`);
+      return true;
+    }
+    if (restock) {
+      // le reassort est laisse sans rien enregistrer (comme « Quitter le réassort »), puis la vérif du lot scanne
+      state.waitingTeam = false;
+      if (live.inTeam()) live.leave(false);
+      state.scanned = [];
+      state.restock = null;
+      forgetLot();
+      await launchVerif(scan.id, scan.key, true, true);
+      return true;
+    }
+    // vérif : le lot scanne devient celui choisi, le scan suit son cours (meme VPS : on y entre ; autre lot : nouvelle vérif)
+    state.launchedLot = '';
+    await scanLot(scan);
+    if (state.lot && (state.lotId === scan.id || lotById(scan.id))) {
+      state.launched = state.lotId;
+      state.launchedLot = scan.id;
+      // vérif lancee sur un sous-lot (kit du VPS) : elle s'arrete maintenant au lot scanne
+      if (state.startedIn) state.startedIn = scan.id === state.lotId ? '' : scan.id;
+      save();
+    }
+    return true;
+  } finally {
+    wrongLabelOpen = false;
+  }
 }
 
 // Etiquette cle scannee : celle du lot de la vérif, ou d'un sous-lot du lot global (vérif en cascade)
