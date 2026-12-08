@@ -255,7 +255,11 @@ function renderTransfers(parts) {
         class: lot ? 'text-link transfer-place' : null, onclick: lot ? () => openFiche('lot', lot) : null },
       group.source.path, lot ? ' ›' : ''), el('span', { class: 'hint' }, when)),
       ...group.moves.map((move) => el('div', { class: 'transfer-move' },
-        el('ol', {}, ...(move.steps || []).map((step) => el('li', {}, step))),
+        // chaque geste avec sa recherche a la camera (search.js) : sortir les bons items, reprendre les bons
+        el('ol', {}, ...(move.steps || []).map((step, index) => el('li', {}, step,
+          index < 2 && ((index ? move.back : move.take) || []).length
+            ? el('div', {}, searchButton(index ? 'Trouver ceux à reprendre' : 'Trouver ceux à sortir',
+              () => searchTransfer(group, move, index === 1))) : ''))),
         el('div', { class: 'sub hint' }, move.reason || '')))));
   }
 }
