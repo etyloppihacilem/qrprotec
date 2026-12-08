@@ -192,7 +192,7 @@ def display_name(identity: str | None) -> str:
 
 
 def _items_queryset() -> QuerySet:
-    return Items.objects.select_related('pack__item_type', 'location__lot_type')
+    return Items.objects.select_related('pack__item_type__group', 'location__lot_type')
 
 
 def save_items(items: list[Items], fields: list[str]) -> None:
@@ -323,6 +323,9 @@ def with_units(rows: list[Requirement], preload: LotPreload | None = None) -> li
 
 def amount_text(count: int, unit: str, name: str, times: str = ' × ') -> str:
     """Quantite d'un type : « 50 mL de Sérum phy » pour un type a unites, « 3 × Bandes » sinon."""
+    if unit == 'L' and abs(count) >= 1000:  # O2 : les recommandations parlent en m³ (1 m³ = 1000 L)
+        cubic = f'{count / 1000:.2f}'.rstrip('0').rstrip('.').replace('.', ',')
+        return f"{count} L ({cubic} m³) de {name}"
     return f"{count} {unit} de {name}" if unit else f"{count}{times}{name}"
 
 
@@ -337,14 +340,30 @@ def lacking_text(row: dict[str, Any], times: str = ' × ') -> str:
     return text + (f" ({suggest['count']} × {suggest['type_name']})" if suggest else '')
 
 
-def row_weights(fills: dict[str, dict[str, int]], required: dict[str, int], type_id: str) -> list[tuple[str, int]]:
+def gas_units(item: Items) -> int | None:
+    """O2 restant d'une bouteille sous un type parent a unites (Hippolyte, 2026-12-08 : « 1 m³ d'O2 » des
+    recommandations) : une bouteille a jauge dont le volume est connu y compte pour le gaz qui lui reste au dernier
+    releve (pression × volume, en L : gauges.remaining_liters), pas pour la contenance de son type (fills). None :
+    pas une telle bouteille, ou jamais relevee (elle compte alors pour sa contenance, comme pleine)."""
+    item_type = item.pack.item_type
+    if not item_type.gauge or not item_type.group_id or item.gauge_level is None or not item_type.gauge_volume:
+        return None
+    if not item_type.group.unit:
+        return None  # type parent sans unite : une bouteille compte pour 1
+    return round(item.gauge_level * item_type.gauge_volume)
+
+
+def row_weights(fills: dict[str, dict[str, int]], required: dict[str, int], type_id: str,
+                item: Items | None = None) -> list[tuple[str, int]]:
     """Attendus d'un lot que remplit un item de ce type et combien d'unites il y compte : [(attendu, unites)].
     `required` : {attendu: quantite} du lot, `fills` : {attendu a unites: {sous-type: unites}}. Un item compte pour
-    son propre type (1) et pour le type a unites dont il est un sous-type (ses unites) : « 200 mL, dont 2 sachets »."""
+    son propre type (1) et pour le type a unites dont il est un sous-type (ses unites) : « 200 mL, dont 2 sachets ».
+    `item` : une bouteille d'O2 relevee y compte pour son gaz restant (gas_units)."""
     result = [(type_id, 1)] if type_id in required else []
+    gas = gas_units(item) if item is not None else None
     for row, members in fills.items():
         if row in required and type_id in members:
-            result.append((row, members[type_id]))
+            result.append((row, members[type_id] if gas is None else gas))
     return result
 
 
@@ -872,23 +891,27 @@ def requirements_status(lot: Lots, today: date | None = None, items: list[Items]
     unconfirmed: defaultdict[str, int] = defaultdict(int)
     if items is None:
         items = _items_queryset().filter(location=lot, status=ItemStatus.ACTIVE)
+    # bouteilles d'O2 relevees sous un type parent a unites : gaz restant au lieu de la contenance (gas_units), en
+    # ecart a ajouter aux unites de leur sous-type
+    gas: dict[str, defaultdict[str, int]] = {'fresh': defaultdict(int), 'expired': defaultdict(int),
+                                             'unconfirmed': defaultdict(int)}
     for item in items:
-        if item.missed_verifs > 0:
-            unconfirmed[item.pack.item_type_id] += 1
-        elif item.needs_replacement(today):
-            expired[item.pack.item_type_id] += 1
-        else:
-            fresh[item.pack.item_type_id] += 1
+        bucket = 'unconfirmed' if item.missed_verifs > 0 else 'expired' if item.needs_replacement(today) else 'fresh'
+        {'unconfirmed': unconfirmed, 'expired': expired, 'fresh': fresh}[bucket][item.pack.item_type_id] += 1
+        remaining = gas_units(item)
+        if remaining is not None:
+            gas[bucket][item.pack.item_type_id] += remaining - max(1, item.pack.item_type.fills)
     rows = []
     unchecked = set(lot.unchecked or [])
     requirements = lot_requirements(lot, preload, strict)
     unit_rows = {row.item_type_id: row for row in requirements if row.fills}
     within = {code: row.item_type_id for row in unit_rows.values() for code in row.fills}
 
-    def units(counts: Mapping[str, int], requirement: Requirement) -> int:
-        """Items d'un attendu : son type, plus les unites de ses sous-types pour un type a unites."""
+    def units(counts: Mapping[str, int], requirement: Requirement, delta: Mapping[str, int] | None = None) -> int:
+        """Items d'un attendu : son type, plus les unites de ses sous-types pour un type a unites (et l'ecart du gaz
+        restant des bouteilles d'O2, `delta`)."""
         return counts.get(requirement.item_type_id, 0) + sum(
-            counts.get(code, 0) * value for code, value in requirement.fills.items())
+            counts.get(code, 0) * value + (delta or {}).get(code, 0) for code, value in requirement.fills.items())
     for requirement in requirements:
         type_id = requirement.item_type_id
         if not requirement.item_type.physical:
@@ -915,9 +938,9 @@ def requirements_status(lot: Lots, today: date | None = None, items: list[Items]
             'expected': requirement.quantity,
             'optional': requirement.optional,
             'extra': requirement.extra,  # dont en plus du type de lot (contenu propre du lot)
-            'present': units(fresh, requirement),
-            'expired': units(expired, requirement),
-            'unconfirmed': units(unconfirmed, requirement),
+            'present': units(fresh, requirement, gas['fresh']),
+            'expired': units(expired, requirement, gas['expired']),
+            'unconfirmed': units(unconfirmed, requirement, gas['unconfirmed']),
         })
         if requirement.fills:
             # type a unites : quantites en unites (unit), ce que remplit chaque sous-type, et le sous-type a proposer
@@ -1009,12 +1032,12 @@ def assign_items(group: list[Lots], scanned: list[Items], today: date, places: d
     required, fills = _required_by_lot(group, strict)
     deficit = {lot_id: dict(rows) for lot_id, rows in required.items()}
 
-    def weights(lot_id: str, type_id: str) -> list[tuple[str, int]]:
-        return row_weights(fills[lot_id], required[lot_id], type_id)
+    def weights(lot_id: str, type_id: str, item: Items | None = None) -> list[tuple[str, int]]:
+        return row_weights(fills[lot_id], required[lot_id], type_id, item)
 
-    def take(lot_id: str, type_id: str) -> bool:
+    def take(lot_id: str, type_id: str, item: Items | None = None) -> bool:
         """L'item remplit un manque de ce lot (en unites pour un type a unites) : il y est compte."""
-        rows = weights(lot_id, type_id)
+        rows = weights(lot_id, type_id, item)
         if not any(deficit[lot_id][row] > 0 for row, _ in rows):
             return False
         for row, units in rows:
@@ -1027,7 +1050,7 @@ def assign_items(group: list[Lots], scanned: list[Items], today: date, places: d
         if item.location_id in ids and (not cascade or place not in ids or under(item.location_id, place)):
             target[item.iid] = item.location_id
             if not item.needs_replacement(today):
-                take(item.location_id, item.pack.item_type_id)
+                take(item.location_id, item.pack.item_type_id, item)
         else:
             newcomers.append(item)
     # items frais d'abord : ce sont eux qui remplissent les manques
@@ -1039,7 +1062,7 @@ def assign_items(group: list[Lots], scanned: list[Items], today: date, places: d
         candidates = [lot_id for lot_id in scope if weights(lot_id, type_id)]
         choice = None
         if not item.needs_replacement(today):
-            choice = next((lot_id for lot_id in candidates if take(lot_id, type_id)), None)
+            choice = next((lot_id for lot_id in candidates if take(lot_id, type_id, item)), None)
         if choice is None:
             choice = candidates[0] if candidates else scope[0]
         target[item.iid] = choice
@@ -1201,8 +1224,8 @@ def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str,
         # perime est remplace par des unites fraiches de son attendu principal (main_row).
         required, fills = _required_by_lot(group, strict) if group is not None else ({}, {})
 
-        def weights(lot_id: str, type_id: str) -> list[tuple[str, int]]:
-            return row_weights(fills.get(lot_id, {}), required.get(lot_id, {}), type_id)
+        def weights(lot_id: str, type_id: str, item: Items | None = None) -> list[tuple[str, int]]:
+            return row_weights(fills.get(lot_id, {}), required.get(lot_id, {}), type_id, item)
         fresh: defaultdict[tuple[str, str], int] = defaultdict(int)
         new_fresh: defaultdict[tuple[str, str], int] = defaultdict(int)
         expired_by_key = defaultdict(list)
@@ -1212,7 +1235,7 @@ def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str,
                 expired_by_key[(lot_id, type_id)].append(item)
                 continue
             fresh_new = item.location_id != lot_id or item.status != ItemStatus.ACTIVE
-            rows = weights(lot_id, type_id) or [(type_id, 1)]
+            rows = weights(lot_id, type_id, item) or [(type_id, 1)]
             for row, units in rows:
                 fresh[(lot_id, row)] += units
             row, units = main_row(rows, type_id)
@@ -1576,7 +1599,7 @@ def _complete_lots(group: list[Lots], scanned: list[Items], not_seen: list[Items
         touched.add(destination)
         if not item.needs_replacement(today):
             type_id = item.pack.item_type_id
-            for row, units in (row_weights(fills.get(destination, {}), required.get(destination, {}), type_id)
+            for row, units in (row_weights(fills.get(destination, {}), required.get(destination, {}), type_id, item)
                                or [(type_id, 1)]):
                 fresh[destination][row] += units
     # un item a dechirer ou non consommable (passe hors lot) non scanne ne retient pas son lot, ni un perime (a

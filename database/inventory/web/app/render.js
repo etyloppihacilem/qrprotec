@@ -111,7 +111,7 @@ function expectedGroups(lot, plan) {
       const most = Math.max(1, ...fills);
       const missingUnits = Math.max(0, requirement.required - scanned);
       const knownUnits = items.filter((item) => !item.expired)
-        .reduce((sum, item) => sum + ((requirement.fills || {})[item.type] || 0), 0);
+        .reduce((sum, item) => sum + (rowWeights([requirement], item.type, item.gauge_liters)[0] || [, 0])[1], 0);
       const missing = Math.ceil(missingUnits / most);
       remaining += missing;
       const scannedRow = requirement.unit ? (missingUnits ? 0 : 1) : Math.min(scanned, requirement.required);

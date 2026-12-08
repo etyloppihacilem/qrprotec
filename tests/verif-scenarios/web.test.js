@@ -107,3 +107,16 @@ test('brokenByMoves : type a unites', () => {
   const broken = brokenByMoves([lot], [{ iid: 'SERU501', from: 'B' }]);
   assert.deepStrictEqual(broken[0].rows.map(({ missing }) => missing), [50]);
 });
+
+test('planVerif : O2 compte en gaz restant (pression × volume)', () => {
+  // « 1 m³ d'O2 » : type parent O2 en L, bouteilles de 5 L (contenance 1000 L) ; elles comptent pour le gaz restant
+  const lot = { id: 'V', requirements: [{ type: 'OXYGEN', required: 1000, unit: 'L', fills: { BOUO2X: 1000 } }],
+    items: [{ iid: 'BOUO2X1', type: 'BOUO2X' }, { iid: 'BOUO2X2', type: 'BOUO2X' }] };
+  const info = { gauge: true, gauge_volume: 5, gauge_level: null };
+  const scan = (iid, gauge) => ({ kind: 'item', iid, code: iid, info, gauge, place: 'V' });
+  assert.strictEqual(planVerif([lot], [scan('BOUO2X1', 110), scan('BOUO2X2', 60)]).lots[0].complete, false);
+  assert.strictEqual(planVerif([lot], [scan('BOUO2X1', 150), scan('BOUO2X2', 60)]).lots[0].complete, true);
+  assert.strictEqual(planVerif([lot], [scan('BOUO2X1', null)]).lots[0].complete, true); // jamais relevee : contenance
+  const gauged = { ...lot, items: [{ iid: 'BOUO2X1', type: 'BOUO2X', gauge_liters: 800 }, { iid: 'BOUO2X2', type: 'BOUO2X', gauge_liters: 400 }] };
+  assert.deepStrictEqual(brokenByMoves([gauged], [{ iid: 'BOUO2X2', from: 'V' }])[0].rows.map(({ missing }) => missing), [200]);
+});

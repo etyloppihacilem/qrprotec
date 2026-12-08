@@ -423,7 +423,10 @@ const displayRow = (rows, type) => {
 // (« 4 × Bandes », Bandes L ou S, chaque item compte pour 1)
 const isGroupRow = (row) => Boolean(row.is_group && !row.within);
 // « 50 mL de Sérum phy » pour un type a unites, « 3 × Bandes » sinon (services.amount_text)
-const amountText = (count, unit, name) => (unit ? `${count} ${unit} de ${name}` : `${count} × ${name}`);
+// O2 en L : aussi en m³ des 1000 L, comme les recommandations (« 1000 L (1 m³) de O2 »)
+const amountText = (count, unit, name) => (unit === 'L' && Math.abs(count) >= 1000
+  ? `${count} L (${(count / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} m³) de ${name}`
+  : unit ? `${count} ${unit} de ${name}` : `${count} × ${name}`);
 // Nom d'un attendu : « Sérum phy (mL) » pour un type a unites, « dont Sachet… » pour le minimum d'un de ses
 // sous-types compris dedans
 const reqName = (row) => (row.within ? 'dont ' : '') + row.type_name + (row.unit && !row.within ? ` (${row.unit})` : '');
