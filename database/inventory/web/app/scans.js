@@ -114,6 +114,10 @@ async function handleScan(raw) {
 async function scanItem(scan) {
   // taches de cet item deja affichees : elles se cochent une a une (tout valider d'un 2e scan : au poste seulement,
   // la camera du telephone relit l'etiquette avant qu'on ait lu les taches)
+  if (gaugePopup && gaugePopup.entry.iid === scan.id) {
+    toast('Placez l\'aiguille de la jauge puis OK pour valider cette bouteille.');
+    return;
+  }
   if (taskPopup && taskPopup.entry.iid === scan.id) {
     feedback.task();
     toast('Cochez toutes les tâches pour valider cet objet.');
@@ -202,7 +206,9 @@ async function addItem(entry, scan, loaded = !!entry.info || !!entry.error) {
   state.scanned.push(entry);
   // item a taches deja connu (cache de vérif) : bip des taches plus bas, pas celui d'un item valide
   const tasksAhead = !scan.task && !entry.tasksDone && !!entry.info && (entry.info.tasks || []).length > 0;
-  if (entry.expired || entry.error) feedback.bad(); else if ((!scan.task || entry.tasksDone) && !tasksAhead) feedback.good();
+  const gaugeAhead = !!entry.info && !!entry.info.gauge && entry.gauge == null; // jauge a relever d'abord (gauge.js)
+  if (entry.expired || entry.error) feedback.bad();
+  else if ((!scan.task || entry.tasksDone) && !tasksAhead && !gaugeAhead && !scan.gauge) feedback.good();
   showInfo(entry.expired ? 'bad' : 'ok', entry.expired ? badLabel(entry.info) : 'Objet scanné',
     scan.peremption ? 'Péremption : ' + fmtDate(scan.peremption) : 'Non périssable');
   render();
@@ -213,6 +219,14 @@ async function addItem(entry, scan, loaded = !!entry.info || !!entry.error) {
     } catch (e) {
       if (e.status === 404) { entry.error = 'Inconnu dans la base'; feedback.bad(); }
     }
+  }
+  // bouteille (jauge, gauge.js) : retiree des scans tant que sa pression n'est pas relevee sur la jauge
+  if (entry.info && !entry.error && entry.info.gauge && entry.gauge == null) {
+    const index = state.scanned.indexOf(entry);
+    if (index >= 0) state.scanned.splice(index, 1);
+    feedback.task();
+    openGauge(entry);
+    return;
   }
   // etiquette d'item d'un item a taches : retire des scans tant que ses taches ne sont pas validees
   if (!scan.task && entry.info && !entry.error && !entry.tasksDone && (entry.info.tasks || []).length) {

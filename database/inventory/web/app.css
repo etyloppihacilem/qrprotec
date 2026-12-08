@@ -619,6 +619,16 @@ ul.tasks li { border-bottom: 1px solid var(--line); }
 ul.tasks label { display: flex; gap: 10px; align-items: center; padding: 10px 2px; }
 ul.tasks input { width: 22px; height: 22px; flex: none; }
 #tasks-ok:disabled { opacity: .45; }
+/* jauge des bouteilles d'O2 (gauge.js) : cadran a toucher, aiguille, pression et zone */
+.gauge-dial-box { width: min(72vw, 280px); margin: 6px auto; touch-action: none; cursor: pointer; }
+.gauge-dial { width: 100%; height: auto; display: block; user-select: none; }
+.gauge-adjust { display: flex; align-items: center; gap: 10px; justify-content: center; }
+.gauge-adjust button { width: 48px; font-size: 1.4em; }
+.gauge-value { flex: 1; text-align: center; font-weight: 600; padding: 8px 4px; border-radius: 8px; border: 1px solid var(--line); }
+.gauge-value.red { color: #b71c1c; border-color: #d32f2f; }
+.gauge-value.yellow { color: #7a5b00; border-color: #f9c623; }
+.gauge-value.green { color: #1b6b30; border-color: #2e9d46; }
+#gauge-ok:disabled { opacity: .45; }
 #replace-item .replace-banner { background: var(--red); color: #fff; font-weight: 700; padding: 8px 12px; border-radius: 8px; margin: 8px 0; }
 ul.tasks-facts { margin: 0; padding-left: 18px; }
 #revision-ok:disabled, #maintenance-ok:disabled { opacity: .45; }

@@ -791,6 +791,12 @@ function renderItemFiche(body, item) {
       item.disabled ? fact('Désactivé', item.disabled_reason || '–', el('div', { class: 'sub' },
         [item.disabled_at ? cap(fmtOn(item.disabled_at, { long: true })) : '', item.disabled_by ? 'par ' + item.disabled_by : ''].filter(Boolean).join(' '))) : [],
       fact('Péremption', item.peremption ? fmtDate(item.peremption) : 'Non périssable'),
+      // bouteille d'O2 (gauge.js) : derniere pression relevee sur la jauge et ce qu'il faut en faire
+      item.gauge ? fact('Jauge', item.gauge_level != null
+        ? `${item.gauge_level} bar · ${GAUGE_ZONE_TEXT[item.gauge_zone] || ''}` : 'Jamais relevée',
+      el('div', { class: 'sub' }, [item.gauge_at ? cap(fmtOn(item.gauge_at, { long: true })) : '',
+        item.gauge_by ? 'par ' + item.gauge_by : ''].filter(Boolean).join(' ')),
+      item.gauge_advice ? el('div', { class: 'sub bad' }, item.gauge_advice) : []) : [],
       fact(where && !where.current ? 'Dernier lieu' : 'Emplacement', ...place),
       item.status === 'out' && item.out_until ? fact('Compté utilisé', `le ${fmtDate(item.out_until)} s'il ne revient pas`) : [],
       fact('Dernier passage', item.last_seen ? cap(fmtDateTime(item.last_seen, { long: true })) + (item.last_seen_by ? ' par ' + item.last_seen_by : '') : '–'),
