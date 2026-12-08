@@ -676,6 +676,32 @@ class LiveHubTests(ApiTestCase):
         for socket in sockets:
             socket.push(None)
 
+    def test_team_check_keeps_gauges_of_other_participants(self) -> None:
+        """Pression relevee par un autre participant (hors connexion au moment du OK, partagee ensuite avec ses
+        scans) : enregistree avec la vérif commune, envoyee par l'un ou enregistree par le serveur."""
+        from unittest import mock
+        o2 = ItemType.objects.create(type='bouo2x', name='Bouteille O2', gauge=True, consumable=False)
+        LotRequirements.objects.create(lot_type=self.lot_type, item_type=o2, quantity=1)
+        bottle = self.create(o2, None, 1)[0]
+        self.assertEqual(self.live.clean_entries([{'kind': 'item', 'iid': bottle.iid, 'gauge': 80}])[0]['gauge'], 80)
+        sockets, hello, items = self.start_guest_team()
+        entry = {'code': bottle.iid, 'kind': 'item', 'iid': bottle.iid, 'gauge': 150, 'info': {'type_name': 'O2'}}
+        sockets[1].push({'type': 'state', 'lot': {'id': self.lot.id, 'name': 'Sac A'}, 'root': self.lot.id,
+                         'entries': [{'code': items[1].iid, 'kind': 'item', 'iid': items[1].iid}, entry],
+                         'keys': [{'id': self.lot.id, 'key': self.lot.verif_key}]})
+        session = self.hub.sessions[hello['id']]
+        self.wait(lambda: any(e.get('gauge') == 150 for p in session.participants.values() for e in p.entries))
+        first = next(p for p in session.participants.values() if p.identity)
+        live = {'id': session.id, 'pid': first.id, 'token': first.token}
+        with mock.patch.object(self.live, 'hub', self.hub):
+            code, report = self.call('POST', '/api/verifs/', {
+                'lots': [{'id': self.lot.id}], 'items': [item.iid for item in items] + [bottle.iid],
+                'user': self.badge, 'live': live}, local=False)
+        self.assertEqual(code, 200, report)
+        self.assertEqual(Items.objects.get(iid=bottle.iid).gauge_level, 150)
+        for socket in sockets:
+            socket.push(None)
+
     def test_team_check_needs_a_connected_rescuer(self) -> None:
         from unittest import mock
         sockets, hello, items = self.start_guest_team(verified=False)

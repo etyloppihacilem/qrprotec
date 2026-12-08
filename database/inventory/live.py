@@ -226,6 +226,8 @@ def clean_entries(value: Any) -> list[dict[str, Any]]:
             'items': [_text(iid, 32) for iid in items[:500]],
             'place': _text(entry.get('place'), 16),  # lot de la derniere etiquette scannee avant (assign_items)
             'key': _text(entry.get('key'), 32) if entry['kind'] == 'seal' else '',
+            # bouteille (gauges.py) : pression relevee sur la jauge (bar), None : pas de releve
+            'gauge': _number(entry.get('gauge')) if entry['kind'] == 'item' and entry.get('gauge') is not None else None,
             'info': None if info is None else {
                 'type': _text(info.get('type'), 16), 'type_name': _text(info.get('type_name'), 64),
                 'peremption': _text(info.get('peremption'), 32) or None, 'count': _number(info.get('count')),
@@ -234,6 +236,13 @@ def clean_entries(value: Any) -> list[dict[str, Any]]:
             },
         })
     return entries
+
+
+def gauge_entries(entries: list[dict[str, Any]]) -> dict[str, int]:
+    """{iid: bar} des bouteilles relevees (scans 'item' avec gauge) : les "gauges" d'une verif (gauges.py). Une
+    pression relevee hors connexion n'est arrivee au serveur qu'avec les scans partages."""
+    return {entry['iid']: entry['gauge'] for entry in entries
+            if entry['kind'] == 'item' and entry.get('gauge') is not None and not entry['error']}
 
 
 def checked_entries(entries: list[dict[str, Any]]) -> dict[Any, Any]:
@@ -636,7 +645,8 @@ class LiveHub:
                 report = services.perform_verif(targets, iids, identities[0], partial, identities[1:], places,
                                                 sealed_lots, strict=session.full, checked=checked,
                                                 item_counts=item_counts, labels=list(labels),
-                                                debug_scan=any(debug_marked(entry['code']) for entry in entries))
+                                                debug_scan=any(debug_marked(entry['code']) for entry in entries),
+                                                gauge_levels=gauge_entries(entries))
         except Exception as exc:  # cle expiree, etiquette d'aucun lot scannee, lot archive... : la verif est abandonnee
             if isinstance(exc, (ApiError, ValueError)):
                 logger.warning('Verif commune %s abandonnee : %s', session.id, getattr(exc, 'message', exc))
@@ -959,7 +969,10 @@ class LiveHub:
                     'identities': list(dict.fromkeys(identities)), 'full': session.full,
                     'shared': len(session.participants) > 1,
                     'debug': any(debug_marked(entry['code']) for p in session.participants.values()
-                                 for entry in p.entries)}
+                                 for entry in p.entries),
+                    # pressions relevees par les autres participants (jauges), envoyees avec la verif
+                    'gauges': gauge_entries([entry for p in session.participants.values() if p is not participant
+                                             for entry in p.entries])}
 
     @staticmethod
     def _entry_in(entry: dict[str, Any], iids: set[str]) -> bool:
