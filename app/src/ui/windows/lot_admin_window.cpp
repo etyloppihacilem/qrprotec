@@ -2765,9 +2765,14 @@ class LotAdminWindow final : public AppWindow {
     // dans le vert dans ce lot et ses sous-lots, les autres peuvent etre dans le jaune. 0 : pas de regle (toutes
     // dans le vert). Rien a regler sans type d'item a jauge.
     void draw_gauge_rules(App &app) {
+      // types a jauge, et types parents de types a jauge (« O2 » en unites, une marque de bouteille par sous-type)
+      std::set< std::string > parents;
+      for (const Json &item_type : app.catalog.item_types.items())
+        if (item_type["gauge"].boolean() && !item_type["group"].str().empty())
+          parents.insert(item_type["group"].str());
       std::vector< const Json * > gauge_types;
       for (const Json &item_type : app.catalog.item_types.items())
-        if (item_type["gauge"].boolean() && !item_type["archived"].boolean())
+        if ((item_type["gauge"].boolean() || parents.count(item_type["type"].str())) && !item_type["archived"].boolean())
           gauge_types.push_back(&item_type);
       if (gauge_types.empty() || type_storage_)
         return;

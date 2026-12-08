@@ -549,6 +549,10 @@ void App::draw_gauge_modal() {
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.3f);
     ImGui::TextColored(color, "%d bar · %s", gauge_.level, red ? "dans le rouge" : yellow ? "dans le jaune" : "dans le vert");
     ImGui::PopFont();
+    // O2 restant ≈ pression × volume en eau de la bouteille (gauges.remaining_liters)
+    if (item["gauge_volume"].num() > 0.0)
+      ImGui::Text("≈ %.2f m³ (%ld L) d'O2 restants", gauge_.level * item["gauge_volume"].num() / 1000.0,
+                  std::lround(gauge_.level * item["gauge_volume"].num()));
   }
   if (!item["gauge_level"].is_null())
     ImGui::TextDisabled("Dernier relevé : %d bar", item["gauge_level"].integer());
