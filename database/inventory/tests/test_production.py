@@ -164,6 +164,13 @@ class ConcurrencyTests(TransactionTestCase):
         Items.objects.filter(pk__in=[item.pk for item in self.create(self.compresses, self.today, 1)]).update(
             missed_verifs=1)
         self.assertNotEqual(datacache.data_version(), changed)
+        # connexion notee au journal : rien a recalculer ; toute autre operation compte
+        changed = datacache.data_version()
+        login = models.Operation.objects.create(by='M:M001', kind=models.OperationKind.LOGIN, summary='Connexion')
+        login.delete()
+        self.assertEqual(datacache.data_version(), changed)
+        models.Operation.objects.create(by='M:M001', kind=models.OperationKind.LOT, summary='Lot modifié')
+        self.assertNotEqual(datacache.data_version(), changed)
         # deja en place : rien a reposer (pas d'ecriture, pas de nouvelle generation)
         self.assertFalse(datacache.install_triggers(datacache._connection(datacache._database_path() or '')))
 
