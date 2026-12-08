@@ -105,8 +105,6 @@ function serverRequestsParts(data) {
     serverStat(fmtMsFine(total.mean), 'Moyenne', msLevel(total.mean), 'Tirée vers le haut par quelques requêtes lentes'),
     p95ok(total) ? serverStat(fmtMsFine(total.p95), 'p95 : 95 % plus rapides', msLevel(total.p95), 'Seules 5 % des requêtes sont plus lentes')
       : serverStat('–', `p95 : ${few(req.p95_min)}`),
-    p95ok(total) ? serverStat(fmtMsFine(total.worst5_mean), 'Moyenne des 5 % plus lentes', msLevel(total.worst5_mean))
-      : serverStat('–', `5 % plus lentes : ${few(req.p95_min)}`),
     p99ok(total) ? serverStat(fmtMsFine(total.p99), 'p99 : 99 % plus rapides', msLevel(total.p99), 'Une requête sur 100 est plus lente')
       : serverStat('–', `p99 : ${few(req.p99_min)}`),
     serverStat(fmtMsFine(total.max), 'La plus lente', msLevel(total.max))));

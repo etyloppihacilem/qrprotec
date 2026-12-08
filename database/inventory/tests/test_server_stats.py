@@ -16,12 +16,11 @@ class ServerStatsTests(ApiTestCase):
     def admin(self) -> dict[str, str]:
         return {'matricule': 'P001', 'key': self.operator.new_key, 'session': self.operator_session}
 
-    def test_summary_gives_percentiles_and_worst_five_percent(self) -> None:
+    def test_summary_gives_percentiles(self) -> None:
         stats = server_stats.summary(float(ms) for ms in range(1, 101))  # 1 a 100 ms
         self.assertEqual(stats['count'], 100)
         self.assertEqual((stats['median'], stats['p95'], stats['p99'], stats['max']), (50, 95, 99, 100))
         self.assertAlmostEqual(stats['mean'], 50.5)
-        self.assertAlmostEqual(stats['worst5_mean'], 98)  # 96 a 100
         self.assertEqual(server_stats.summary([])['count'], 0)
         self.assertEqual(server_stats.summary([7.0])['p95'], 7.0)
 
