@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from django.db.models import Q
@@ -46,7 +45,7 @@ OPENED_PACK_DAYS = 180
 
 
 def _item_records(today: date) -> dict[str, Any]:
-    since = timezone.now() - timedelta(days=GONE_DAYS)
+    since = datacache.days_ago(GONE_DAYS)  # a minuit : le cache garde le resultat toute la journee
     queryset = (Items.objects.select_related('pack__item_type', 'location__lot_type')
                 .exclude(status__in=(ItemStatus.DELETED, ItemStatus.REPLACED), last_seen__lt=since))
     return {f'i:{item.iid}': ser.item_dict(item, today) for item in queryset.iterator(chunk_size=500)}
@@ -93,7 +92,7 @@ def _lot_records() -> dict[str, Any]:
 
 
 def _pack_records() -> dict[Any, Any]:
-    since = timezone.now() - timedelta(days=OPENED_PACK_DAYS)
+    since = datacache.days_ago(OPENED_PACK_DAYS)
     # paquet pre-etiquete (etiquette de paquet ouvert pas dechiree) : garde tant qu'il peut rester dans un sac
     queryset = (SealedPacks.objects.select_related('item_type')
                 .exclude(Q(opened__lt=since) & (Q(open_label_key='') | Q(open_label_broken__isnull=False))))

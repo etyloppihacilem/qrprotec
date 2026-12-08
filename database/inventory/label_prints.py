@@ -44,6 +44,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from . import datacache
 from . import journal
 from . import notifications
 from .print_live import hub as live
@@ -391,4 +392,7 @@ def print_now(print_id: int, front_name: str = '') -> dict[str, Any]:
 
 def pending_tasks() -> list[tuple[LabelPrint, str]]:
     """Liste de taches de la gestion (De temps en temps) : demandes pas encore imprimees au poste."""
-    return [(row, what(row)) for row in pending_rows().order_by('created')]
+    rows = list(pending_rows().order_by('created'))
+    if rows:  # liste de taches gardee en cache : la plus ancienne demande expire a cette heure-la
+        datacache.until(rows[0].created + timedelta(hours=LabelPrint.EXPIRY_HOURS))
+    return [(row, what(row)) for row in rows]

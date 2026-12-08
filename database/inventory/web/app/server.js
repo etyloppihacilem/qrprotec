@@ -216,7 +216,8 @@ function serverCacheParts(cache) {
   const warm = cache.warm || {};
   parts.push(el('p', { class: 'hint' }, warm.passes
     ? `Préchauffage aux temps morts : ${warm.passes} fois, la dernière ${fmtDateTime(epochDate(warm.last_at))}. `
-      + `Les calculs sont refaits ${Math.round(cache.settle)} s après la dernière écriture, et toutes les ${Math.round(cache.max_age / 60)} min au plus.`
+      + `Les calculs sont refaits ${Math.round(cache.settle)} s après une écriture dans ce qu'ils lisent, à minuit, `
+      + 'et à l\'heure où leur résultat change tout seul (départ pas clos depuis 24 h, crédit de confiance qui se termine…).'
     : 'Pas encore de préchauffage depuis le démarrage du serveur.'));
   if (cache.warm_ms) {
     // temps de calcul en arriere-plan (personne n'attend), et la part refaite avant d'avoir servi a une requete
@@ -251,7 +252,8 @@ function serverCacheParts(cache) {
       el('div', { class: 'hint' }, `Calcul : ${fmtMsFine(row.compute_median)} en médiane, ${fmtMsFine(row.compute_max)} au pire`
         + (row.last_at ? `, dernier ${fmtDateTime(epochDate(row.last_at))} (${fmtMsFine(row.last_ms)})` : '')),
       row.tables && row.tables.length
-        ? el('div', { class: 'hint' }, `Refait après une écriture dans : ${row.tables.join(', ')}`) : '');
+        ? el('div', { class: 'hint' }, `Refait après une écriture dans : ${row.tables.join(', ')}`) : '',
+      row.expires ? el('div', { class: 'hint' }, `Refait aussi ${fmtDateTime(epochDate(row.expires))}, sans écriture (son résultat change à cette heure-là)`) : '');
   })));
   return parts;
 }
