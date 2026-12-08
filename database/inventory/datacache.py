@@ -22,10 +22,16 @@ validee par une autre connexion : moins de cache, jamais de donnee perimee.
 En plus, une entree ne vit que MAX_AGE secondes : ce qui depend de l'heure (depart en retard, credit de confiance du
 reassort, cle qui expire) reste a jour a quelques minutes pres, et le jour fait partie de la cle de chaque appelant.
 Base en memoire (tests) ou autre moteur : pas de cache.
+
+Prechauffage (warm_loop, lance par manage.py serve) : les calculs enregistres par register() (voir precompute.py :
+etat des lots, taches, À venir, previsions, minimums recommandes, tableau de bord) sont refaits en arriere-plan
+pendant les temps morts, des que les donnees ont change ou qu'une entree va expirer, pour qu'une page ouverte trouve
+son calcul deja fait. Une requete qui arrive pendant un calcul attend celui-ci au lieu de le refaire.
 """
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 import threading
 import time
@@ -35,7 +41,12 @@ from collections.abc import Callable
 from django.conf import settings
 from django.db import connection
 
-MAX_AGE = 600.0  # secondes
+MAX_AGE = 600.0      # secondes : duree de vie d'une entree (ce qui depend de l'heure)
+WARM_MARGIN = 120.0  # le prechauffage refait une entree qui expire dans moins de WARM_MARGIN secondes
+WARM_EVERY = 5.0     # le prechauffage regarde toutes les WARM_EVERY secondes s'il y a quelque chose a refaire
+SETTLE = 30.0        # ... une fois que rien n'a ete ecrit depuis SETTLE secondes (une verif en suit souvent une autre)
+QUIET = 1.0          # ... et qu'aucune requete n'est en cours ni depuis QUIET secondes
+COMPUTE_WAIT = 120.0  # attente au plus d'un calcul deja lance par un autre thread
 
 GENERATION_TABLE = 'qrprotec_cache_generation'
 TRIGGER_PREFIX = 'qrprotec_cache_'
@@ -64,6 +75,12 @@ _watcher: tuple[str, sqlite3.Connection] | None = None  # (chemin, connexion qui
 _checked: str | None = None                             # chemin dont les declencheurs sont verifies par ce processus
 _last: tuple[int, int] | None = None                    # (data_version, generation) lus en dernier
 _entries: dict[tuple[Any, ...], tuple[Any, float, Any]] = {}  # cle -> (version, instant, valeur)
+_computing: dict[tuple[Any, ...], threading.Event] = {}       # cles en cours de calcul -> fin du calcul
+_warmers: list[Callable[[], Any]] = []
+_warming = threading.local()  # .active : ce thread prechauffe
+_in_flight = 0                # requetes HTTP en cours
+_last_request = 0.0           # fin (ou debut) de la derniere requete, time.monotonic()
+logger = logging.getLogger(__name__)
 
 
 def _database_path() -> str | None:
@@ -192,22 +209,126 @@ def data_version() -> int | None:
 
 def cached(key: tuple[Any, ...], compute: Callable[[], Any], max_age: float = MAX_AGE) -> Any:
     """Valeur de compute() pour cette cle, recalculee seulement si une donnee qui compte a change (ou apres
-    max_age secondes). La valeur rendue est partagee : l'appelant ne doit pas la modifier."""
+    max_age secondes). La valeur rendue est partagee : l'appelant ne doit pas la modifier.
+    Deux appels en meme temps pour la meme cle (une requete pendant que le prechauffage la calcule) ne la
+    calculent qu'une fois : le second attend le premier. Pendant le prechauffage (warm_loop), une entree est
+    refaite un peu avant d'expirer (WARM_MARGIN), pour que les requetes ne tombent jamais sur une entree perimee."""
     version = data_version()
     if version is None:
         return compute()
-    now = time.monotonic()
+    limit = max_age - WARM_MARGIN if getattr(_warming, 'active', False) else max_age
+    while True:
+        now = time.monotonic()
+        with _lock:
+            entry = _entries.get(key)
+            if entry is not None and entry[0] == version and now - entry[1] < limit:
+                return entry[2]
+            running = _computing.get(key)
+            if running is None:
+                mine = _computing[key] = threading.Event()
+                break
+        # calcul deja en cours dans un autre thread : on attend son resultat au lieu de le refaire
+        if not running.wait(COMPUTE_WAIT):
+            return compute()
+        limit = max_age  # tout juste calcule : bon pour ce qui attendait, meme pendant le prechauffage
+    try:
+        value = compute()
+        # la version lue AVANT le calcul : une ecriture pendant le calcul fera recalculer la prochaine fois
+        with _lock:
+            for old in [old for old, (_, at, _) in _entries.items() if now - at > 2 * MAX_AGE]:
+                del _entries[old]  # cles des jours passes
+            _entries[key] = (version, now, value)
+        return value
+    finally:
+        with _lock:
+            _computing.pop(key, None)
+        mine.set()
+
+
+# ---- Prechauffage : calculs refaits en arriere-plan pendant les temps morts du serveur ----
+
+def request_started() -> None:
+    """Debut d'une requete HTTP (RoleWSGIHandler) : le prechauffage attend qu'il n'y en ait plus."""
+    global _in_flight, _last_request
     with _lock:
-        entry = _entries.get(key)
-    if entry is not None and entry[0] == version and now - entry[1] < max_age:
-        return entry[2]
-    value = compute()
-    # la version lue AVANT le calcul : une ecriture pendant le calcul fera recalculer la prochaine fois
+        _in_flight += 1
+        _last_request = time.monotonic()
+
+
+def request_finished() -> None:
+    global _in_flight, _last_request
     with _lock:
-        for old in [old for old, (_, at, _) in _entries.items() if now - at > 2 * MAX_AGE]:
-            del _entries[old]  # cles des jours passes
-        _entries[key] = (version, now, value)
-    return value
+        _in_flight = max(0, _in_flight - 1)
+        _last_request = time.monotonic()
+
+
+def idle(quiet: float = QUIET) -> bool:
+    """Aucune requete en cours ni depuis `quiet` secondes."""
+    with _lock:
+        return _in_flight == 0 and time.monotonic() - _last_request >= quiet
+
+
+def register(warmer: Callable[[], Any]) -> Callable[[], Any]:
+    """Ajoute un calcul a prechauffer : une fonction sans argument qui passe par cached() (ses cles du jour)."""
+    _warmers.append(warmer)
+    return warmer
+
+
+def warm_once(wait_idle: Callable[[], bool] | None = None) -> int:
+    """Refait les calculs enregistres dont l'entree manque, est perimee ou expire bientot ; entre deux, attend que
+    wait_idle() dise que le serveur est au repos (False : on arrete la pour cette fois). Rend le nombre de calculs
+    passes en revue."""
+    from django.db import close_old_connections
+    done = 0
+    _warming.active = True
+    try:
+        for warmer in list(_warmers):
+            if wait_idle is not None and not wait_idle():
+                break
+            try:
+                warmer()
+            except Exception:  # noqa: BLE001 (un calcul qui echoue ne doit pas arreter les autres)
+                logger.exception('Préchauffage du cache : échec de %s', getattr(warmer, '__name__', warmer))
+            finally:
+                close_old_connections()
+            done += 1
+    finally:
+        _warming.active = False
+    return done
+
+
+def warm_loop(stop: threading.Event | None = None) -> None:
+    """Thread du serveur (manage.py serve) : toutes les WARM_EVERY secondes, si des donnees ont change (et plus rien
+    ne s'ecrit depuis SETTLE secondes : fin d'une rafale d'ecritures) ou qu'une entree expire bientot, refait les
+    calculs enregistres, un par un, seulement quand aucune requete n'est en cours."""
+    stop = stop or threading.Event()
+    seen: int | None = None
+    changed_at = 0.0
+
+    def wait_idle() -> bool:
+        while not idle():
+            if stop.wait(0.5):
+                return False
+        return True
+
+    while not stop.wait(WARM_EVERY):
+        try:
+            version = data_version()
+        except Exception:  # noqa: BLE001
+            logger.exception('Préchauffage du cache : lecture de la version')
+            continue
+        if version is None:
+            continue  # pas de cache possible (autre moteur)
+        now = time.monotonic()
+        if version != seen:
+            seen, changed_at = version, now
+        if now - changed_at < SETTLE:
+            continue
+        warm_once(wait_idle)
+
+
+def start_warm_loop() -> None:
+    threading.Thread(target=warm_loop, daemon=True, name='cache-warm').start()
 
 
 def clear() -> None:

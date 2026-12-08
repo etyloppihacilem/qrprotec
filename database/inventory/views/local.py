@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from .common import *  # noqa: F401,F403
 from .public import *  # noqa: F401,F403
-from .public import _with_out
+from .. import precompute
 
 if TYPE_CHECKING:
     from django.http.response import HttpResponse
@@ -626,7 +626,7 @@ def stock(request: Request) -> Response:
 @api_view(['GET'])
 @handle_errors
 def stock_forecast(request: Request) -> Response:
-    return Response({**forecast.forecast(**forecast_params(request.query_params)), 'min_advice': min_advice.advise()})
+    return Response(precompute.stock_forecast(**forecast_params(request.query_params)))
 
 
 @api_view(['POST'])
@@ -1205,14 +1205,10 @@ def lots(request: Request) -> Response:
     if request.method != 'GET':
         require_front(request, GESTION)
     if request.method == 'GET':
-        queryset = Lots.objects.select_related('lot_type').order_by('lot_type__name', 'name')
         everything = request.query_params.get('all') == '1'
-        if not everything:
-            queryset = queryset.filter(active=True)
         # cles des lots (etiquettes privees) : roles gestion et admin seulement
         local = is_privileged(request)
-        return Response(datacache.cached(('lots', everything, local, timezone.localdate()),
-                                         lambda: _with_out(ser.lot_list(queryset, local=local))))
+        return Response(precompute.lots_list(everything, local))
     data = request.data
     lot_type = get_object_or_404(LotType, type=str(data.get('lot_type', '')))
     if lot_type.archived:
