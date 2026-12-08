@@ -34,7 +34,7 @@ class GaugeTests(ApiTestCase):
         return report
 
     def verdicts(self) -> dict[str, str]:
-        return dict(Items.objects.filter(pack__item_type=self.o2).values_list('iid', 'gauge_replace'))
+        return dict(Items.objects.filter(pack__item_type__gauge=True).values_list('iid', 'gauge_replace'))
 
     def rule(self, count: int | None) -> None:
         code, body = self.call('PATCH', '/api/lot-types/vpsxxx/', {'gauge_rules': {'bouo2x': count}})
@@ -124,3 +124,34 @@ class GaugeTests(ApiTestCase):
         self.assertEqual(code, 400, body)
         self.rule(0)  # 0 : plus de regle
         self.assertEqual(LotType.objects.get(type='vpsxxx').gauge_rules, {})
+
+    def test_dial_volume_and_liters(self) -> None:
+        a = self.bottles[0]
+        code, body = self.call('PATCH', '/api/item-types/bouo2x/', {'gauge_start_angle': 240, 'gauge_end_angle': 120,
+                                                                     'gauge_volume': '5,0'})
+        self.assertEqual(code, 200, body)
+        self.assertEqual((body['gauge_start_angle'], body['gauge_end_angle'], body['gauge_volume']), (240, 120, 5.0))
+        self.verif({a: 200, self.bottles[1]: 200, self.bottles[2]: 200})
+        code, body = self.call('GET', f'/api/items/{a}/', local=False)  # fiche publique, sans connexion
+        self.assertEqual((body['gauge_liters'], body['gauge_start_angle']), (1000, 240))
+        self.assertEqual(self.call('PATCH', '/api/item-types/bouo2x/', {'gauge_start_angle': 400})[0], 400)
+
+    def test_rule_on_unit_parent_with_two_brands(self) -> None:
+        """O2 en unites (litres d'O2), une marque de bouteille par sous-type avec son cadran : la regle sur le type
+        parent compte les bouteilles des deux marques ensemble."""
+        a, b, c = self.bottles
+        o2 = ItemType.objects.create(type='oxygen', name='O2', unit='L')
+        ItemType.objects.filter(type='bouo2x').update(group=o2, fills=1000)
+        other = ItemType.objects.create(type='bouo2y', name='Bouteille O2 B', gauge=True, gauge_max=200,
+                                        gauge_red=30, gauge_yellow=60, group=o2, fills=1000, consumable=False)
+        LotRequirements.objects.filter(lot_type=self.vps_type).delete()
+        LotRequirements.objects.create(lot_type=self.vps_type, item_type=o2, quantity=3000)
+        Items.objects.filter(iid=c).delete()
+        c = self.create(other, None, 1)[0].iid
+        Items.objects.filter(iid=c).update(location=self.vps)
+        code, body = self.call('PATCH', '/api/lot-types/vpsxxx/', {'gauge_rules': {'oxygen': 1}})
+        self.assertEqual(code, 200, body)
+        self.assertTrue(self.verif({a: 80, b: 70, c: 150})['complete'])  # c, de l'autre marque, dans le vert
+        # plus aucune dans le vert : la plus vide en part de son cadran (b : 70/315, c : 50/200) a remplacer
+        self.verif({a: 80, b: 70, c: 50})
+        self.assertEqual(self.verdicts(), {a: '', b: GaugeVerdict.GREEN_MIN, c: ''})

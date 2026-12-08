@@ -66,18 +66,29 @@ def parse_level(item_type: ItemType, value: object) -> int:
     return level
 
 
-def rule_for(lot: Lots | None, type_id: str, parents: dict[str, Lots | None] | None = None
-             ) -> tuple[Lots | None, int | None]:
-    """Lot dont la regle s'applique a une bouteille de ce type rangee dans `lot` (le plus proche, lui compris) et
-    son minimum dans le vert ; (None, None) sans regle."""
+def rule_for(lot: Lots | None, item_type: ItemType, parents: dict[str, Lots | None] | None = None
+             ) -> tuple[Lots | None, int | None, str]:
+    """Lot dont la regle s'applique a une bouteille de ce type rangee dans `lot` (le plus proche, lui compris), son
+    minimum dans le vert et le type de la regle : celui de la bouteille, ou son type parent (« O2 » en unites, chaque
+    marque de bouteille etant un sous-type avec son propre cadran). (None, None, '') sans regle."""
+    keys = [item_type.type] + ([item_type.group_id] if item_type.group_id else [])
     seen: set[str] = set()
     while lot is not None and lot.id not in seen:
         seen.add(lot.id)
         rules = lot.lot_type.gauge_rules or {}
-        if type_id in rules:
-            return lot, int(rules[type_id])
+        for key in keys:
+            if key in rules:
+                return lot, int(rules[key]), key
         lot = parents[lot.id] if parents is not None else lot.parent
-    return None, None
+    return None, None, ''
+
+
+def remaining_liters(item_type: ItemType, level: int | None) -> int | None:
+    """Gaz restant (L) d'une bouteille : pression × volume en eau (approximation des gaz parfaits, sans reserve de
+    securite) ; None sans volume ou sans releve."""
+    if level is None or not item_type.gauge_volume:
+        return None
+    return round(level * item_type.gauge_volume)
 
 
 def _required(lot_ids: Iterable[str], lots: dict[str, Lots], type_id: str) -> int:
@@ -122,38 +133,57 @@ def refresh(overrides: dict[str, str | None] | None = None, instances: Iterable[
     for item in items:
         where = overrides[item.iid] if item.iid in overrides else item.location_id
         lot = lots.get(where or '')
-        rule_lot, rule = rule_for(lot, item.pack.item_type_id, parents)
-        key = ('rule', rule_lot.id, item.pack.item_type_id) if rule_lot else ('lot', where or '', item.pack.item_type_id)
+        rule_lot, rule, rule_type = rule_for(lot, item.pack.item_type, parents)
+        key = ('rule', rule_lot.id, rule_type) if rule_lot else ('lot', where or '', item.pack.item_type_id)
         scopes[key].append(item)
         minimum[key] = rule
 
     verdicts: dict[str, str] = {}
+    def bottle_zone(item: Items) -> str:
+        # jamais relevee : comptee bonne (dans le vert) jusqu'a son premier releve
+        return zone(item.pack.item_type, item.gauge_level) or 'green'
+
     for key, bottles in scopes.items():
         rule = minimum[key]
-        item_type = bottles[0].pack.item_type
+        # « la plus vide » : en litres de gaz restant si le volume de chaque bouteille est connu, sinon en part du
+        # cadran (bouteilles de marques differentes, sous-types d'un type parent)
+        by_liters = all(item.pack.item_type.gauge_volume for item in bottles)
 
-        def level(item: Items) -> int:
-            # jamais relevee : comptee bonne (pleine) jusqu'a son premier releve
-            return item_type.gauge_max if item.gauge_level is None else item.gauge_level
+        def fullness(item: Items) -> float:
+            item_type = item.pack.item_type
+            if item.gauge_level is None:
+                return float('inf')
+            if by_liters:
+                return item.gauge_level * item_type.gauge_volume
+            return item.gauge_level / max(1, item_type.gauge_max)
+
         good = []
         for item in bottles:
-            if zone(item_type, item.gauge_level) == 'red':
+            if bottle_zone(item) == 'red':
                 verdicts[item.iid] = GaugeVerdict.RED
-            elif rule is None and zone(item_type, item.gauge_level) == 'yellow':
+            elif rule is None and bottle_zone(item) == 'yellow':
                 verdicts[item.iid] = GaugeVerdict.YELLOW
             else:
                 verdicts[item.iid] = ''
                 good.append(item)
         if rule is None:
             continue
-        good.sort(key=lambda item: (-level(item), item.iid))
+        good.sort(key=lambda item: (-fullness(item), item.iid))
+        # bouteilles gardees : les meilleures, autant que le contenu attendu en demande (en unites du type parent si
+        # la regle est sur lui : chaque bouteille en remplit `fills`)
         wanted = _required(subtree(key[1]), lots, key[2])
-        kept = good[:wanted] if wanted else good
+        kept: list[Items] = []
+        filled = 0
+        for item in good:
+            if wanted and filled >= wanted:
+                break
+            kept.append(item)
+            filled += item.pack.item_type.fills if item.pack.item_type_id != key[2] else 1
         for item in good[len(kept):]:
-            if zone(item_type, level(item)) == 'yellow':
+            if bottle_zone(item) == 'yellow':
                 verdicts[item.iid] = GaugeVerdict.EXTRA  # jaune en plus de ce qui est attendu : a sortir
-        greens = sum(1 for item in kept if zone(item_type, level(item)) == 'green')
-        yellows = [item for item in kept if zone(item_type, level(item)) == 'yellow']
+        greens = sum(1 for item in kept if bottle_zone(item) == 'green')
+        yellows = [item for item in kept if bottle_zone(item) == 'yellow']
         for item in yellows[::-1][:max(0, rule - greens)]:
             verdicts[item.iid] = GaugeVerdict.GREEN_MIN  # les plus vides d'abord
 
@@ -191,7 +221,7 @@ def advice(item: Items, lot: Lots | None = None) -> str:
     if verdict == GaugeVerdict.EXTRA:
         return f'{name} dans le jaune ({level}) en plus de ce qui est attendu : à sortir et faire remplir.'
     lot = lot or item.location
-    rule_lot, rule = rule_for(lot, item_type.type) if lot is not None else (None, None)
+    rule_lot, rule, _ = rule_for(lot, item_type) if lot is not None else (None, None, '')
     where = f' dans {rule_lot.name}' if rule_lot is not None else ''
     count = f'{rule} bouteille{"s" if (rule or 0) > 1 else ""}' if rule else 'une bouteille'
     return (f'Il faut au moins {count} dans le vert{where} : remplacez la plus vide, '

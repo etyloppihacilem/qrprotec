@@ -207,7 +207,8 @@ ITEM_TYPE_FIELDS = {
     'web_search_hidden': 'masqué des recherches du web',
     'depart_show': 'au départ',
     'gauge': 'jauge', 'gauge_max': 'maximum de la jauge', 'gauge_red': 'seuil rouge de la jauge',
-    'gauge_yellow': 'seuil jaune de la jauge',
+    'gauge_yellow': 'seuil jaune de la jauge', 'gauge_start_angle': 'angle du 0 de la jauge',
+    'gauge_end_angle': 'angle du maximum de la jauge', 'gauge_volume': 'volume de la bouteille',
 }
 LOT_TYPE_FIELDS = {'name': 'nom', 'description': 'description', 'storage': 'rangement', 'unique': 'lot unique',
                    'seal_required': 'scellé obligatoire', 'archived': 'archivage', 'referentiel': 'référentiel',
@@ -227,7 +228,8 @@ def parse_gauge_rules(value: Any) -> dict[str, int]:
         if count in (None, ''):
             continue
         item_type = ItemType.objects.filter(type=str(code)).first()
-        if item_type is None or not item_type.gauge:
+        # type a jauge, ou type parent de types a jauge (« O2 » en unites, une marque de bouteille par sous-type)
+        if item_type is None or not (item_type.gauge or item_type.subtypes.filter(gauge=True).exists()):
             raise ApiError(f"Règle des jauges : {code} n'est pas un type d'item à jauge")
         number = parse_int(count, 'gauge_rules', 0, 99)
         if number > 0:
@@ -246,6 +248,18 @@ def apply_gauge(item_type: ItemType, data: dict[str, Any]) -> None:
         item_type.gauge_red = parse_int(data['gauge_red'], 'gauge_red', 0, 1000)
     if 'gauge_yellow' in data:
         item_type.gauge_yellow = parse_int(data['gauge_yellow'], 'gauge_yellow', 0, 1000)
+    if 'gauge_start_angle' in data:
+        item_type.gauge_start_angle = parse_int(data['gauge_start_angle'], 'gauge_start_angle', 0, 359)
+    if 'gauge_end_angle' in data:
+        item_type.gauge_end_angle = parse_int(data['gauge_end_angle'], 'gauge_end_angle', 0, 359)
+    if 'gauge_volume' in data:
+        try:
+            volume = float(str(data['gauge_volume'] or 0).replace(',', '.'))
+        except ValueError:
+            raise ApiError('gauge_volume : volume en litres attendu') from None
+        if not 0 <= volume <= 100:
+            raise ApiError('Volume de la bouteille : de 0 à 100 L')
+        item_type.gauge_volume = volume
     if item_type.gauge and not item_type.physical:
         raise ApiError("Un item sans étiquette n'a pas de jauge")
     if item_type.gauge and not item_type.gauge_red <= item_type.gauge_yellow <= item_type.gauge_max:
