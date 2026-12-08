@@ -400,6 +400,17 @@ def counts_map(data: dict[str, Any]) -> dict[str, dict[str, int]] | None:
     return result
 
 
+def gauge_map(data: dict[str, Any]) -> dict[str, int] | None:
+    """"gauges" d'une verif : {iid: bar} pressions relevees sur la jauge des bouteilles scannees (gauges.py)."""
+    value = data.get('gauges')
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ApiError("gauges : {iid: bar} attendu")
+    return {str(iid)[:32]: parse_int(level, 'gauges', 0, 100000) for iid, level in value.items()
+            if level not in (None, '')}
+
+
 def place_map(data: dict[str, Any]) -> dict[str, str]:
     """"places" d'une verif : {iid: id du lot dont l'etiquette a ete scannee en dernier avant l'item}."""
     places = data.get('places') or {}
