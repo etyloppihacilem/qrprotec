@@ -442,8 +442,8 @@ function liveSnapshot(remaining) {
     })),
     ...(inCascade() ? (({ done, total }) => ({ count: done, remaining: total - done }))(cascadeProgress())
       : { count: scannedIids().size, remaining }),
-    entries: state.scanned.map(({ code, kind, iid, key, expired, error, items, info, place }) => ({
-      code, kind, iid, key, expired, error, items, place,
+    entries: state.scanned.map(({ code, kind, iid, key, expired, error, items, info, place, gauge }) => ({
+      code, kind, iid, key, expired, error, items, place, gauge, // gauge : pression relevee (bouteille, gauge.js)
       info: info ? { type: info.type, type_name: info.type_name, peremption: info.peremption, count: info.count,
         // revision (ou desinfection) en retard seule : jamais a jeter (planSession, discard)
         revision_late: !!(info.revision_late || info.disinfection_late), outdated: !!info.outdated, unusable: !!info.unusable, disabled: !!info.disabled } : null,

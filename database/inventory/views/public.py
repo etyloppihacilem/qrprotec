@@ -1154,7 +1154,7 @@ def verifs(request: Request) -> Response:
                                     started=started, scan_times=scan_times, item_counts=counts_map(request.data),
                                     labels=label_list(request.data, team['labels'] if team else ()),
                                     debug_scan=bool(request.data.get('debug_scan')) or bool(team and team['debug']),
-                                    gauge_levels=gauge_map(request.data))
+                                    gauge_levels={**(team['gauges'] if team else {}), **(gauge_map(request.data) or {})})
     report['participants'] = [ser._who(value) for value in [identity, *participants]]
     if team and step:
         live.hub.step(team, report, iids, final=bool(request.data.get('finish')))
