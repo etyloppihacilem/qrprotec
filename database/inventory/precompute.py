@@ -72,9 +72,11 @@ def lot_detail(lot: Lots) -> dict[str, Any]:
     from . import departs
     from . import serializers as ser
     from .idendity import is_anonymized
+    from .models import Lots
     day = timezone.localdate()
 
     def compute() -> dict[str, Any]:
+        datacache.depends(Lots._meta.db_table)  # le lot lui-meme, lu par la vue avant le calcul
         data = ser.lot_dict(lot, with_items=True, today=day)
         # bouton « Créer un départ avec ce lot » de la fiche, ou le depart qui le tient
         data['departure'] = departs.lot_departure(lot)

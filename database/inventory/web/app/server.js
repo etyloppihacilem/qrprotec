@@ -249,7 +249,9 @@ function serverCacheParts(cache) {
       el('div', { class: 'server-endpoint-head' }, el('b', {}, row.label), el('span', { class: 'server-ms ' + level }, fmtPercent(row.hit_rate))),
       el('div', { class: 'hint' }, served.join(' · ')),
       el('div', { class: 'hint' }, `Calcul : ${fmtMsFine(row.compute_median)} en médiane, ${fmtMsFine(row.compute_max)} au pire`
-        + (row.last_at ? `, dernier ${fmtDateTime(epochDate(row.last_at))} (${fmtMsFine(row.last_ms)})` : '')));
+        + (row.last_at ? `, dernier ${fmtDateTime(epochDate(row.last_at))} (${fmtMsFine(row.last_ms)})` : '')),
+      row.tables && row.tables.length
+        ? el('div', { class: 'hint' }, `Refait après une écriture dans : ${row.tables.join(', ')}`) : '');
   })));
   return parts;
 }
