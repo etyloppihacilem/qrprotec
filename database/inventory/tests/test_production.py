@@ -181,6 +181,24 @@ class ConcurrencyTests(TransactionTestCase):
             self.assertEqual(board.call_count, 1)
         datacache.clear()
 
+    def test_warm_loop_warms_once_at_boot(self) -> None:
+        """Au demarrage du serveur, le prechauffage part des le premier tour, sans attendre SETTLE secondes."""
+        import threading
+        from .. import datacache
+        stop = threading.Event()
+        calls: list[int] = []
+
+        def warm(wait_idle: Any = None) -> int:
+            calls.append(1)
+            stop.set()
+            return 0
+
+        with mock.patch.object(datacache, 'WARM_EVERY', 0.05), mock.patch.object(datacache, 'warm_once', warm):
+            thread = threading.Thread(target=datacache.warm_loop, args=(stop,))
+            thread.start()
+            thread.join(5)
+        self.assertEqual(calls, [1])
+
     def test_cache_stats_count_hits_and_compute_time(self) -> None:
         """Vue « Serveur » : par calcul, demandes servies par le cache, calculs faits pendant une requete et leur
         duree ; un calcul du prechauffage ne compte ni comme demande ni comme hit."""

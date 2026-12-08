@@ -346,12 +346,19 @@ def warm_once(wait_idle: Callable[[], bool] | None = None) -> int:
 
 
 def warm_loop(stop: threading.Event | None = None) -> None:
-    """Thread du serveur (manage.py serve) : toutes les WARM_EVERY secondes, si des donnees ont change (et plus rien
-    ne s'ecrit depuis SETTLE secondes : fin d'une rafale d'ecritures) ou qu'une entree expire bientot, refait les
-    calculs enregistres, un par un, seulement quand aucune requete n'est en cours."""
+    """Thread du serveur (manage.py serve) : une fois au demarrage (des le premier tour), puis toutes les WARM_EVERY
+    secondes, si des donnees ont change (et plus rien ne s'ecrit depuis SETTLE secondes : fin d'une rafale
+    d'ecritures) ou qu'une entree expire bientot, refait les calculs enregistres, un par un, seulement quand aucune
+    requete n'est en cours."""
     stop = stop or threading.Event()
-    seen: int | None = None
-    changed_at = 0.0
+    # au demarrage : un premier prechauffage des le premier tour (WARM_EVERY), sans attendre SETTLE, pour que les
+    # premieres pages ouvertes apres un redemarrage trouvent leurs calculs deja faits
+    try:
+        seen: int | None = data_version()
+    except Exception:  # noqa: BLE001
+        logger.exception('Préchauffage du cache : lecture de la version')
+        seen = None
+    changed_at = time.monotonic() - SETTLE
 
     def wait_idle() -> bool:
         while not idle():
