@@ -665,8 +665,10 @@ class LotPreload:
         for note in RestockNote.objects.select_related('item_type').filter(lot_id__in=ids):
             self.notes[note.lot_id].append(note)
         self.items = defaultdict(list)
+        by_id = {lot.id: lot for lot in lots}
         for item in share_packs(Items.objects
                                 .filter(location_id__in=ids, status=ItemStatus.ACTIVE).order_by('iid')):
+            item.location = by_id[item.location_id]  # comme lot.items : le lot de l'item sans le relire
             self.items[item.location_id].append(item)
         self.requirements = defaultdict(list)
         for row in (LotRequirements.objects.select_related('item_type')

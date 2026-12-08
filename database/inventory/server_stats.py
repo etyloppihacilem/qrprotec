@@ -51,10 +51,12 @@ CACHE_LABELS: dict[str, str] = {
     'events': 'À venir',
     'lots_summary': 'État des lots (web)',
     'lots': 'Liste des lots (poste)',
+    'lot_detail': "Fiche d'un lot",
+    'lot_global': "Lot global d'une fiche (arbre des sous-lots)",
     'stock_forecast': 'Prévisions',
     'min_advice': 'Minimums recommandés',
     'dashboard': 'Tableau de bord',
-    'verifs_cache': 'Préchargement hors connexion (gardé 10 s)',
+    'verifs_cache': 'Préchargement hors connexion',
 }
 
 STARTED = time.time()

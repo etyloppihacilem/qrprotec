@@ -18,6 +18,7 @@ from .common import *  # noqa: F401,F403
 from .common import _permission_call
 from .. import precompute, tech_todos
 from ..models import MAINTENANCE, TechTodo, code_prefix
+from ..restock_notes import verif_on
 from ..version import release_version
 
 if TYPE_CHECKING:
@@ -741,10 +742,12 @@ def lot_detail(request: Request, lot_id: str) -> Response:
     lot = get_object_or_404(Lots.objects.select_related('lot_type'), id=lot_id)
     if not is_front(request) and not lot.active:
         raise ApiError("Lot inconnu", status.HTTP_404_NOT_FOUND)
-    data = ser.lot_dict(lot, local=is_privileged(request), with_items=True)
-    from .. import departs
-    # bouton « Créer un départ avec ce lot » de la fiche, ou le depart qui le tient
-    data['departure'] = departs.lot_departure(lot)
+    # detail et depart gardes en cache (precompute.lot_detail, prechauffe pour les lots parents) : copie avant
+    # d'y ajouter ce qui depend de la requete
+    data = dict(precompute.lot_detail(lot))
+    data['verif_live'] = verif_on(lot)  # vérif en cours (suivi en direct, en memoire) : jamais gardee
+    if is_privileged(request):
+        data.update(ser.lot_local_fields(lot))
     # QR code de scelle : ?seal=CODE -> 'valid' (scelle intact), 'unsealed' (brise), 'wrong' (ancien scelle)
     seal = request.query_params.get('seal')
     if seal is not None:

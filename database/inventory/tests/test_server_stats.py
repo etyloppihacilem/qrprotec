@@ -80,8 +80,9 @@ class ServerStatsTests(ApiTestCase):
         self.assertEqual(by_param[f'lot_id={child.id}']['count'], 2)
         self.assertEqual(by_param[f'lot_id={self.lot.id}']['label'], 'Sac A · 1 sous-lot · 2 items')
         self.assertEqual(by_param[f'lot_id={child.id}']['label'], 'Sac B · 2 items')
-        # fiche d'un lot : pas de cache des calculs (en base de test en memoire, aucun de toute facon)
-        self.assertEqual((endpoint['hits'], endpoint['computed']), (0, 0))
+        # fiche d'un lot : detail et lot global passent par le cache des calculs (precompute.lot_detail,
+        # serializers.lot_global) ; en base de test en memoire rien n'est garde, tout est calcule a chaque fois
+        self.assertEqual((endpoint['hits'], endpoint['computed']), (0, 6))
 
     def test_report_admins_only(self) -> None:
         user = {'matricule': 'M001', 'key': self.user.new_key}
