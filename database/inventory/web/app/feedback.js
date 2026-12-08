@@ -111,12 +111,12 @@ const feedback = {
     flash('task');
   },
   warn() { tone(660, 0, 0.12, 'triangle', 0.25); vibrate([60, 60, 60]); },
-  // recherche d'un item ou d'un lot (search.js) : la bonne etiquette, trois bips aigus rapides et ecran rouge
-  // (Hippolyte, 2026-12-08 : « il bip rouge et dit trouvé ») ; flash dans l'ecran de la recherche, au-dessus d'elle
-  found() {
+  // recherche d'un item ou d'un lot (search.js) : la bonne etiquette, trois bips aigus rapides, flash de la couleur
+  // de son etat (vert valide, orange, rouge a remplacer) au-dessus de l'ecran de la recherche
+  found(level = 'ok') {
     tone(1568, 0, 0.09, 'square', 0.25); tone(1568, 0.13, 0.09, 'square', 0.25); tone(2093, 0.26, 0.22, 'square', 0.25);
     vibrate([120, 60, 120, 60, 300]);
-    flash('found');
+    flash('found-' + level);
   },
   // recherche : une autre etiquette, juste un petit bruit sourd (rien d'alarmant, on continue de chercher)
   notIt() { tone(220, 0, 0.07, 'sine', 0.15); vibrate(20); },
