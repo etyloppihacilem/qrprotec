@@ -1849,6 +1849,8 @@ body.search-open #toast { bottom: calc(120px + env(safe-area-inset-bottom)); }
 .search-btn { display: inline-flex; align-items: center; gap: 6px; background: var(--panel); color: var(--navy);
   border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-weight: 600; }
 .search-btn > .icon { margin-right: 0; }
-.search-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+#fiche-search { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 6px; }
+#fiche-search:empty { display: none; }
+#fiche-search .search-btn { padding: 5px 10px; font-size: .85rem; font-weight: 600; }
 .transfer-move li { margin-bottom: 4px; }
 .transfer-move li .search-btn { margin: 4px 0 2px; padding: 5px 10px; font-size: .9rem; }
