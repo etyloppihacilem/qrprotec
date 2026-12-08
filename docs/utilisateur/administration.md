@@ -474,7 +474,9 @@ Les chiffres sont gardés en mémoire depuis son dernier démarrage (une semaine
   minimums, tableau de bord, préchargement des vérifs hors connexion) servies toutes prêtes, et pour chaque
   calcul le temps qu'il prend quand il faut le refaire. Le préchauffage les refait pendant les temps morts,
   30 s après la dernière écriture : les fiches des lots qui ont des sous-lots (VPS, armoires, B+) sont
-  toujours prêtes, celle d'un sac reprend l'état de son lot global déjà calculé.
+  toujours prêtes, celle d'un sac reprend l'état de son lot global déjà calculé. En tête, le temps de calcul
+  passé en arrière-plan (sans personne qui attend) et la part **inutile** : des calculs du préchauffage refaits
+  (une écriture est arrivée) avant qu'une seule page s'en soit servie. Une connexion n'efface pas le cache.
 - **Ergonomie** : les écrans du web à revoir, ci-dessous.
 
 ## Écrans du web à revoir (suivi de l'ergonomie)

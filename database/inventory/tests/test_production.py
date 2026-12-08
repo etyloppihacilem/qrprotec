@@ -141,6 +141,33 @@ class ConcurrencyTests(TransactionTestCase):
         self.assertEqual(body['descendants'][0]['item_count'], 2)
         datacache.clear()
 
+    def test_wasted_background_time_counted(self) -> None:
+        """Vue Serveur : temps de calcul du prechauffage, et part inutile (calcul refait avant qu'une requete s'en
+        serve) ; un calcul servi a une requete n'est pas inutile quand il est refait."""
+        from .. import datacache
+        datacache.clear()
+        datacache._stats.clear()
+        self.assertIsNotNone(datacache.data_version())
+        calls: list[int] = []
+
+        def warm() -> None:
+            datacache.cached(('essai',), lambda: calls.append(1))
+
+        with mock.patch.object(datacache, '_warmers', [warm]):
+            datacache.warm_once()
+            models.Operation.objects.create(by='M:M001', kind=models.OperationKind.LOT, summary='Lot modifié')
+            datacache.warm_once()  # le 1er calcul n'a servi a personne
+            datacache.cached(('essai',), lambda: calls.append(1))  # servi par le cache
+            models.Operation.objects.create(by='M:M001', kind=models.OperationKind.LOT, summary='Lot modifié')
+            datacache.warm_once()  # le 2e a servi : pas inutile
+        self.assertEqual(len(calls), 3)
+        row = next(row for row in datacache.stats()['computations'] if row['name'] == 'essai')
+        self.assertEqual((row['warm'], row['hits'], row['wasted']), (3, 1, 1))
+        self.assertGreater(row['warm_ms'], row['wasted_ms'])
+        self.assertEqual(datacache.stats()['wasted'], 1)
+        datacache.clear()
+        datacache._stats.clear()
+
     def test_cache_ignores_session_writes(self) -> None:
         """La generation des donnees ne bouge pas pour les ecritures sans effet sur les calculs gardes (preferences,
         echecs de PIN, derniere utilisation d'un poste), mais bouge pour toute autre ecriture, meme par
