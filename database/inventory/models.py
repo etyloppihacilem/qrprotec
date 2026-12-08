@@ -392,6 +392,13 @@ class ItemType(models.Model):
     gauge_max = models.PositiveIntegerField(default=315)
     gauge_red = models.PositiveIntegerField(default=50)
     gauge_yellow = models.PositiveIntegerField(default=100)
+    # cadran comme celui de la bouteille (Hippolyte, 2026-12-08) : angle du 0 et angle du maximum, en degres comme sur
+    # une horloge (0 : en haut, 90 : a droite), l'aiguille allant du 0 au maximum dans le sens des aiguilles d'une
+    # montre (par defaut 0 en bas a gauche, maximum en bas a droite, 270 degres de course)
+    gauge_start_angle = models.PositiveSmallIntegerField(default=225)
+    gauge_end_angle = models.PositiveSmallIntegerField(default=135)
+    # volume en eau de la bouteille (L, 0 : inconnu) : gaz restant ≈ pression × volume, autonomie a chaque debit
+    gauge_volume = models.FloatField(default=0)
     # « Au départ » (DepartShow) : mis en avant, normal (recherche) ou masque de l'ecran du depart
     depart_show = models.CharField(max_length=8, choices=DepartShow.choices, default=DepartShow.NORMAL)
     # « Ignorer la valeur recommandée » du minimum en stock (min_advice, Hippolyte 2026-12-05) : sens ignore ('low' :

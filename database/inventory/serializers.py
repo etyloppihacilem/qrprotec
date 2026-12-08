@@ -107,6 +107,9 @@ def item_type_dict(item_type: ItemType) -> dict[str, Any]:
         'gauge_max': item_type.gauge_max,
         'gauge_red': item_type.gauge_red,
         'gauge_yellow': item_type.gauge_yellow,
+        'gauge_start_angle': item_type.gauge_start_angle,  # angle du 0 sur le cadran (degres, 0 en haut, sens horaire)
+        'gauge_end_angle': item_type.gauge_end_angle,  # angle du maximum
+        'gauge_volume': item_type.gauge_volume,  # volume en eau de la bouteille (L, 0 : inconnu)
     }
 
 
@@ -120,6 +123,10 @@ def gauge_fields(item: Items, lot: Lots | None = None) -> dict[str, Any]:
         'gauge_max': item_type.gauge_max,
         'gauge_red': item_type.gauge_red,
         'gauge_yellow': item_type.gauge_yellow,
+        'gauge_start_angle': item_type.gauge_start_angle,
+        'gauge_end_angle': item_type.gauge_end_angle,
+        'gauge_volume': item_type.gauge_volume,
+        'gauge_liters': gauges.remaining_liters(item_type, item.gauge_level),  # gaz restant estime (L)
         'gauge_level': item.gauge_level,
         'gauge_zone': gauges.zone(item_type, item.gauge_level),
         'gauge_at': _date(item.gauge_at),
