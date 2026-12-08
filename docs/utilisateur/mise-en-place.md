@@ -119,6 +119,15 @@ Conseils :
   d'item (modèle `tache.qr`, avec la liste des tâches). À la vérif, la scanner ouvre la liste à
   cocher : l'item n'est compté qu'une fois toutes ses tâches cochées et validées. Laissez vide pour
   un item ordinaire.
+- **Jauge de pression (bouteille d'O2)** : à la vérif, scanner une bouteille ouvre une jauge
+  rouge / jaune / vert (cadran sur le web, barre au poste) où le secouriste place l'aiguille comme
+  sur le manomètre de la bouteille, puis valide avec OK. Seuils réglables (par défaut rouge sous
+  50 bar, jaune sous 100 bar, cadran jusqu'à 315 bar). Une bouteille dans le rouge est à remplacer
+  (comme un périmé, sans être jetée : elle part au remplissage). Dans le jaune, elle l'est aussi,
+  sauf si le type de lot a une **règle des jauges** : « au moins N dans le vert » (ex : VPS, 1 :
+  2 bouteilles dans le jaune sont acceptées si une 3e est dans le vert). La règle vaut pour le lot
+  et ses sous-lots ; si elle n'est plus tenue, la bouteille la plus vide est à remplacer, et le
+  message le dit au scan.
 - **Étiquette** : le style des étiquettes des items de ce type.
   - **QR code** (par défaut) : le QR contient l'adresse de l'item, l'appareil photo d'un téléphone
     ouvre sa fiche web.
