@@ -83,33 +83,57 @@ function serverRequestsParts(data) {
     parts.push(el('p', { class: 'hint' }, `Aucune requête de l'API sur la période (serveur démarré ${since}).`));
     return parts;
   }
-  parts.push(el('p', { class: 'server-lead ' + msLevel(total.p95) },
-    el('b', {}, `95 % des requêtes en moins de ${fmtMsFine(total.p95)}`),
-    el('span', { class: 'hint' }, `${nb(total.count, 'requête')} de l'API · la moitié en moins de ${fmtMsFine(total.median)}`)));
+  // centiles seulement avec assez de requetes : sur 8 requetes, le « p95 » et le « p99 » ne sont que la plus lente
+  const p95ok = (stats) => stats.count >= req.p95_min;
+  const p99ok = (stats) => stats.count >= req.p99_min;
+  // valeur qui resume un groupe : p95 s'il y a assez de requetes, sinon la plus lente, dite comme telle
+  const key = (stats) => (p95ok(stats) ? [`p95 ${fmtMsFine(stats.p95)}`, msLevel(stats.p95)] : [`pire ${fmtMsFine(stats.max)}`, msLevel(stats.max)]);
+  parts.push(p95ok(total)
+    ? el('p', { class: 'server-lead ' + msLevel(total.p95) },
+      el('b', {}, `95 % des requêtes en moins de ${fmtMsFine(total.p95)}`),
+      el('span', { class: 'hint' }, `${nb(total.count, 'requête')} de l'API · la moitié en moins de ${fmtMsFine(total.median)}`))
+    : el('p', { class: 'server-lead' },
+      el('b', {}, `La moitié des requêtes en moins de ${fmtMsFine(total.median)}`),
+      el('span', { class: 'hint' }, `Seulement ${nb(total.count, 'requête')} : il en faut ${req.p95_min} pour un p95. Choisissez une période plus longue.`)));
   if (req.errors) {
     parts.push(el('div', { class: 'banner bad' }, el('b', {}, nb(req.errors, 'erreur serveur', 'erreurs serveur')),
       ' (code 500) : bug ou panne, le détail est dans le journal du serveur (journalctl).'));
   }
+  const few = (n) => `il faut ${n} requêtes`;
   parts.push(el('div', { class: 'server-stats' },
     serverStat(fmtMsFine(total.median), 'Médiane', msLevel(total.median), 'La moitié des requêtes répondent plus vite'),
-    serverStat(fmtMsFine(total.mean), 'Moyenne', msLevel(total.mean)),
-    serverStat(fmtMsFine(total.p95), 'p95 : 95 % plus rapides', msLevel(total.p95), 'Seules 5 % des requêtes sont plus lentes'),
-    serverStat(fmtMsFine(total.worst5_mean), 'Moyenne des 5 % plus lentes', msLevel(total.worst5_mean)),
-    serverStat(fmtMsFine(total.p99), 'p99 : 99 % plus rapides', msLevel(total.p99), 'Une requête sur 100 est plus lente'),
+    serverStat(fmtMsFine(total.mean), 'Moyenne', msLevel(total.mean), 'Tirée vers le haut par quelques requêtes lentes'),
+    p95ok(total) ? serverStat(fmtMsFine(total.p95), 'p95 : 95 % plus rapides', msLevel(total.p95), 'Seules 5 % des requêtes sont plus lentes')
+      : serverStat('–', `p95 : ${few(req.p95_min)}`),
+    p95ok(total) ? serverStat(fmtMsFine(total.worst5_mean), 'Moyenne des 5 % plus lentes', msLevel(total.worst5_mean))
+      : serverStat('–', `5 % plus lentes : ${few(req.p95_min)}`),
+    p99ok(total) ? serverStat(fmtMsFine(total.p99), 'p99 : 99 % plus rapides', msLevel(total.p99), 'Une requête sur 100 est plus lente')
+      : serverStat('–', `p99 : ${few(req.p99_min)}`),
     serverStat(fmtMsFine(total.max), 'La plus lente', msLevel(total.max))));
-  const sides = Object.entries(req.sides).sort(([a], [b]) => a.localeCompare(b));
+  const SIDES = { web: 'Web (téléphones)', poste: 'Postes', fond: 'Préchargement hors connexion' };
+  const sides = Object.keys(SIDES).filter((side) => req.sides[side]);
   if (sides.length) {
-    parts.push(el('div', { class: 'server-sides' }, ...sides.map(([side, stats]) => el('div', { class: 'server-side' },
-      el('div', { class: 'server-endpoint-head' }, el('b', {}, side === 'web' ? 'Web (téléphones)' : 'Postes'),
-        el('span', { class: 'server-ms ' + msLevel(stats.p95) }, `p95 ${fmtMsFine(stats.p95)}`)),
-      el('div', { class: 'hint' }, `${nb(stats.count, 'requête')} · médiane ${fmtMsFine(stats.median)} · pire ${fmtMsFine(stats.max)}`)))));
+    parts.push(el('div', { class: 'server-sides' }, ...sides.map((side) => {
+      const stats = req.sides[side];
+      const [value, level] = key(stats);
+      return el('div', { class: 'server-side' },
+        el('div', { class: 'server-endpoint-head' }, el('b', {}, SIDES[side]), el('span', { class: 'server-ms ' + (side === 'fond' ? '' : level) }, value)),
+        el('div', { class: 'hint' }, side === 'fond'
+          ? `${nb(stats.count, 'requête')} en arrière-plan, sans personne qui attend : hors des chiffres ci-dessus`
+          : `${nb(stats.count, 'requête')} · médiane ${fmtMsFine(stats.median)} · pire ${fmtMsFine(stats.max)}`));
+    })));
   }
   parts.push(el('h3', {}, 'Les plus lents'));
-  parts.push(el('p', { class: 'hint' }, `Points d'entrée de l'API classés par p95 (${req.endpoints_count} appelés sur la période).`));
-  parts.push(el('div', { class: 'server-endpoints' }, ...req.endpoints.map((row) => el('div', { class: 'server-endpoint ' + msLevel(row.p95) },
-    el('div', { class: 'server-endpoint-head' }, el('code', {}, row.route), el('span', { class: 'server-ms ' + msLevel(row.p95) }, fmtMsFine(row.p95))),
-    el('div', { class: 'hint' }, [nb(row.count, 'appel'), `médiane ${fmtMsFine(row.median)}`, `pire ${fmtMsFine(row.max)}`,
-      `${fmtMsFine(row.total)} au total`, ...(row.errors ? [nb(row.errors, 'erreur')] : [])].join(' · '))))));
+  parts.push(el('p', { class: 'hint' }, `Points d'entrée de l'API, du plus lent au plus rapide (${req.endpoints_count} appelés sur la période) : `
+    + `p95 à partir de ${req.p95_min} appels, sinon le pire.`));
+  parts.push(el('div', { class: 'server-endpoints' }, ...req.endpoints.map((row) => {
+    const [value, level] = key(row);
+    return el('div', { class: 'server-endpoint ' + (row.background ? '' : level) },
+      el('div', { class: 'server-endpoint-head' }, el('code', {}, row.route), el('span', { class: 'server-ms ' + (row.background ? '' : level) }, value)),
+      el('div', { class: 'hint' }, [...(row.background ? ['en arrière-plan'] : []), nb(row.count, 'appel'), `médiane ${fmtMsFine(row.median)}`,
+        ...(p95ok(row) ? [`pire ${fmtMsFine(row.max)}`] : []), `${fmtMsFine(row.total)} au total`,
+        ...(row.errors ? [nb(row.errors, 'erreur')] : [])].join(' · ')));
+  })));
   if (req.slowest.length) {
     parts.push(el('button', { type: 'button', class: 'upcoming-toggle', 'aria-expanded': String(server.showSlowest),
       onclick: () => { server.showSlowest = !server.showSlowest; renderStock(); } },
