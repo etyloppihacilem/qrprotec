@@ -85,7 +85,8 @@ Deux règles :
 | `pickers.js` | Recherches à choix (`searchPicker`, `memberPicker`, `searchScore`) |
 | `depart.js` | Départs en poste : liste en direct, création et préparation (chefs), parcours en 6 étapes, scan du matériel |
 | `debug-codes.js` | Outil de debug des codes (admins) |
-| `ux-report.js` | Onglet UX de l'outil de debug : écrans à revoir, réglages du suivi de l'ergonomie |
+| `ux-report.js` | Onglet Ergonomie de la vue Serveur : écrans à revoir, réglages du suivi de l'ergonomie |
+| `server.js` | Vue Serveur de la Gestion de la TECH (admins) : temps de réponse de l'API, cache, machine (`api/debug/server/`) |
 | `boot.js` | `boot()` : lecture de l'URL et démarrage, toujours chargé en dernier |
 
 - **État** : utilisateur (badge), lot en cours et sa clé, lots ajoutés (`extra`, vérif groupée),
@@ -204,7 +205,10 @@ Deux règles :
   suivant. Dans la cascade, un sous-lot scellé ne donne que l'étiquette de son scellé (ni clé ni contenu),
   un lot de référentiel (B+) ou caché dans la vérif n'a pas d'étiquette, seulement ses sous-lots. Code
   suivant d'un appui, par Suivant, les flèches du clavier ou en automatique.
-- **Suivi de l'ergonomie** (onglet **UX** de l'outil de debug, admins) : repère les écrans peu clairs.
+- **Vue Serveur** (Gestion de la TECH, `#stock/serveur`, admins) : temps de réponse de l'API mesurés par
+  `server_stats.ServerStatsMiddleware` (en mémoire, par route Django, web / poste), compteurs du cache
+  (`datacache.stats`), machine.
+- **Suivi de l'ergonomie** (onglet **Ergonomie** de la vue Serveur, admins) : repère les écrans peu clairs.
   Désactivé par défaut (`ServerSettings.ux_monitoring`) : `api/health/` le dit (`ux_monitoring`) et la page ne
   télécharge même pas `web/ux-monitor.js` (aucun écouteur, rien d'enregistré, jamais gardé pour le hors
   connexion). Activé, ce script (chargé par `loadUxMonitor` de `boot.js`) envoie par paquets à

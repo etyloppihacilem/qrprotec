@@ -212,7 +212,7 @@ class WebSessionTests(WebSessionBase):
         self.assertEqual(self.call('POST', '/api/debug/codes/', {'user': creds}, local=False)[0], 200)
         self.expire_verification()
         self.assertEqual(self.call('POST', '/api/stock/summary/', {'user': creds}, local=False)[0], 200)
-        for path in ('/api/debug/codes/', '/api/debug/guest-cards/', '/api/debug/ux/'):
+        for path in ('/api/debug/codes/', '/api/debug/guest-cards/', '/api/debug/ux/', '/api/debug/server/'):
             code, refused = self.call('POST', path, {'user': creds}, local=False)
             self.assertEqual(code, 403, path)
             self.assertTrue(refused['verify_required'], path)

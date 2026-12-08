@@ -1,4 +1,5 @@
-/* QRProtec - front web : onglet « UX » de l'outil de debug (admins) : ecrans a revoir et reglages du suivi. */
+/* QRProtec - front web : onglet « Ergonomie » de la vue Serveur de la Gestion de la TECH (admins, server.js) : ecrans a
+   revoir et reglages du suivi. Avant dans un onglet « UX » de l'outil de debug, cache derriere 5 appuis. */
 'use strict';
 
 // Suivi de l'ergonomie du web (ux_monitor.py, web/ux-monitor.js) : active ou coupe ici (coupe par defaut : les
@@ -39,7 +40,7 @@ async function loadUx(body = {}) {
   if (!isAdmin() || ux.loading) return;
   ux.loading = true;
   ux.error = '';
-  renderDebugResults();
+  renderStock();
   try {
     ux.data = await api('debug/ux/', { user: badge(), days: ux.days, who: ux.who, ...body });
     // suivi active ou coupe a l'instant : cette page suit tout de suite
@@ -50,7 +51,7 @@ async function loadUx(body = {}) {
     if (sessionLost(e)) { state.user = null; save(); render(); }
   } finally {
     ux.loading = false;
-    renderDebugResults();
+    renderStock();
   }
 }
 
@@ -107,7 +108,7 @@ function uxScreenRow(screen, rank) {
     .map(([kind, [one, many]]) => el('span', { class: 'ux-chip ' + kind, title: UX_KIND_HELP[kind] }, nb(counts[kind], one, many)));
   const level = screen.score >= 20 ? 'bad' : screen.score >= 5 ? 'warn' : 'ok';
   const head = el('button', { type: 'button', class: 'ux-screen-head', 'aria-expanded': String(open),
-    onclick: () => { if (open) ux.open.delete(screen.screen); else ux.open.add(screen.screen); renderDebugResults(); } },
+    onclick: () => { if (open) ux.open.delete(screen.screen); else ux.open.add(screen.screen); renderStock(); } },
   el('span', { class: 'ux-rank' }, String(rank)),
   el('span', { class: 'ux-screen-name' }, el('b', {}, screen.screen),
     el('span', { class: 'hint' }, [nb(screen.views, 'visite'), `médiane ${fmtMs(screen.median_ms)}`,
@@ -147,7 +148,7 @@ function uxTasksPart(tasks) {
 
 function uxRecentPart(recent) {
   if (!recent.length) return [];
-  const toggle = el('button', { type: 'button', class: 'ux-more', onclick: () => { ux.showRecent = !ux.showRecent; renderDebugResults(); } },
+  const toggle = el('button', { type: 'button', class: 'ux-more', onclick: () => { ux.showRecent = !ux.showRecent; renderStock(); } },
     ux.showRecent ? '[−] Derniers signaux' : `[+] Derniers signaux (${recent.length})`);
   if (!ux.showRecent) return [toggle];
   return [toggle, el('div', { class: 'ux-recent' }, ...recent.map((row) => el('div', { class: 'ux-recent-row' },
@@ -156,8 +157,8 @@ function uxRecentPart(recent) {
     el('span', { class: 'hint' }, `${row.user}, ${fmtDateTime(row.at)}`))))];
 }
 
-// Onglet « UX » de l'outil de debug
-function debugUxParts() {
+// Onglet « Ergonomie » de la vue Serveur
+function uxReportParts() {
   if (!ux.data && !ux.loading && !ux.error) loadUx();
   const parts = [];
   if (ux.error) parts.push(el('p', { class: 'pin-error' }, ux.error));

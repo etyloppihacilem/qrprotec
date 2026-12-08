@@ -40,7 +40,7 @@
     'debug-player': 'Code en grand', 'fun-show': 'Stats fun', 'temp-login': 'QR de dépannage', 'poste-qr': 'QR du poste',
     'poste-browser': 'Connexion du poste', notes: 'Réassort noté', report: 'Compte rendu', 'verif-report': 'Compte rendu de vérif',
   };
-  const GESTION_VIEWS = { tasks: 'À faire', events: 'À venir', stock: 'Stock', forecast: 'Prévisions' };
+  const GESTION_VIEWS = { tasks: 'À faire', events: 'À venir', stock: 'Stock', forecast: 'Prévisions', server: 'Serveur' };
   const VERIF_TABS = { todo: 'À scanner', scanned: 'Scannés', lot: 'Lot' };
   const FICHES = { lot: 'Fiche de lot', item: 'Fiche d\'item', pack: 'Fiche de paquet' };
 

@@ -981,6 +981,7 @@ const TECH_VIEWS = {
   forecast: { slug: 'previsions', title: 'Prévisions', icon: '📈' },
   minimums: { slug: 'minimums', title: 'Minimums', icon: '⚖️' },
   transfers: { slug: 'echanges', title: 'Échanges', icon: '🔁' },
+  server: { slug: 'serveur', title: 'Serveur', icon: '🖥️' },  // admins (server.js)
   screen: { slug: 'detail', title: 'Détail', icon: '' },  // ecran a la place d'une popup (openTechScreen)
 };
 
@@ -1040,6 +1041,7 @@ function techGrid() {
   if (isAdmin()) {
     tiles.push(techTile('', 'Connexion de dépannage, cartes d\'invités', { title: 'Cartes des secouristes', icon: '🪪',
       onclick: () => showHome('cards') }));
+    tiles.push(techTile('server', 'Temps de réponse, cache, ergonomie du web'));
   }
   if (hasNotifications()) tiles.push(techTile('', 'Alertes sur ce téléphone', { title: 'Notifications', icon: '🔔', onclick: openNotifications }));
   return [main, el('div', { class: 'tiles tech-tiles' }, ...tiles)];
@@ -1058,9 +1060,10 @@ function stockParts(view) {
   // titre de la page : 5 appuis sur celui d'État des stocks ouvrent le debug des codes (admins), sur celui des
   // Prévisions les stats de l'année
   const tap = view === 'stock' ? debugTap : view === 'forecast' ? funTap : null;
+  const loading = view === 'server' ? server.loading || ux.loading : state.loading === 'stock';
   const head = el('div', { class: 'row-head tech-head' },
     el('h3', { onclick: tap }, TECH_VIEWS[view].title),
-    el('button', { type: 'button', onclick: loadStock }, icon('refresh'), state.loading === 'stock' ? 'Chargement…' : 'Actualiser'));
+    el('button', { type: 'button', onclick: view === 'server' ? refreshServer : loadStock }, icon('refresh'), loading ? 'Chargement…' : 'Actualiser'));
   const parts = [head];
   if (view === 'tasks') renderTasks(parts);
   else if (view === 'events') renderEvents(parts);
@@ -1068,6 +1071,7 @@ function stockParts(view) {
   else if (view === 'forecast') renderForecast(parts);
   else if (view === 'minimums') renderMinimums(parts);
   else if (view === 'transfers') renderTransfers(parts);
+  else if (view === 'server') renderServer(parts);
   else renderStockState(parts);
   return parts;
 }

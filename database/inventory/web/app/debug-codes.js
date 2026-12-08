@@ -24,7 +24,7 @@ const debug = {
   guestComment: null, // carte dont le commentaire est en cours de modification (matricule)
   guestNewComment: '', // commentaire de la prochaine carte creee
   cardQuery: '',      // recherche des secouristes de l'onglet Cartes (connexion de depannage)
-  tab: 'cards',       // onglet affiche : 'cards' (cartes, en premier), 'codes' (etiquettes des lots, items...) ou 'ux'
+  tab: 'cards',       // onglet affiche : 'cards' (cartes, en premier) ou 'codes' (etiquettes des lots, items...)
   open: new Set(),    // lots et groupes deplies (liste de leurs items)
   built: '',          // etat de la page deja dessine (le champ de recherche garde le focus aux autres render())
   player: null,       // {title, entries, index, auto, barcode} : code affiche en grand (auto : 0 ou ms)
@@ -37,7 +37,7 @@ const debug = {
 let debugTaps = { count: 0, at: 0 };
 const DEBUG_TAB_KEY = 'qrprotec.debug-tab';
 try {
-  if (['codes', 'ux'].includes(localStorage.getItem(DEBUG_TAB_KEY))) debug.tab = localStorage.getItem(DEBUG_TAB_KEY);
+  if (localStorage.getItem(DEBUG_TAB_KEY) === 'codes') debug.tab = localStorage.getItem(DEBUG_TAB_KEY);
   const speed = Number(localStorage.getItem(DEBUG_SPEED_KEY));
   if (DEBUG_SPEEDS.includes(speed)) debug.speed = speed;
 } catch (e) { /* stockage bloque */ }
@@ -787,7 +787,6 @@ const debugCodesOff = () => state.lotSandbox === false || !!(debug.data && debug
 function renderDebugResults() {
   const box = $('#debug-results');
   if (!box) return;
-  if (debug.tab === 'ux') { box.replaceChildren(...debugUxParts()); return; } // ux-report.js, sans les codes
   if (!debug.data) return;
   if (debug.tab === 'cards') { box.replaceChildren(...debugCardsParts()); return; }
   const needle = debugNeedle(debug.query);
@@ -812,9 +811,9 @@ function debugSearchEnter(input) {
   if (items.length === 1) playDebug('Recherche', [debugItemEntry(items[0])]);
 }
 
-// Trois onglets : « Cartes » (connexion de depannage des secouristes, cartes d'invites), ouvert par defaut,
-// « Étiquettes » (codes des lots, items, paquets, a passer a la douchette) et « UX » (suivi de l'ergonomie du
-// web, ux-report.js) : la gestion des cartes ne se perd plus entre les lots.
+// Deux onglets : « Cartes » (connexion de depannage des secouristes, cartes d'invites), ouvert par defaut, et
+// « Étiquettes » (codes des lots, items, paquets, a passer a la douchette) : la gestion des cartes ne se perd plus
+// entre les lots. Le suivi de l'ergonomie (ancien onglet « UX ») est dans la vue Serveur de la Gestion de la TECH.
 // Page « Cartes des secouristes » de la Gestion de la TECH (admins, Hippolyte 2026-12-05) : le meme outil reduit a
 // l'onglet Cartes, sans les codes des etiquettes, qui restent caches derriere les 5 appuis.
 function renderDebugPage() {
@@ -837,20 +836,17 @@ function renderDebugPage() {
     el('div', { class: 'debug-top' },
       cardsOnly ? el('span', {}) : el('div', { class: 'segmented debug-tabs', role: 'tablist', 'aria-label': 'Outil de debug' },
         tab('cards', icon('badge'), 'Cartes', live ? el('span', { class: 'debug-count' }, String(live)) : ''),
-        tab('codes', icon('qr'), 'Étiquettes'),
-        tab('ux', icon('wrench'), 'UX')),
+        tab('codes', icon('qr'), 'Étiquettes')),
       el('button', { type: 'button', class: 'debug-refresh', 'aria-label': 'Actualiser', title: 'Actualiser',
-        onclick: () => (debug.tab === 'ux' ? loadUx() : loadDebug()) },
+        onclick: loadDebug },
         icon('refresh'), debug.loading ? '…' : '')),
-    el('p', { class: 'hint' }, debug.tab === 'ux'
-      ? 'Suivi de l\'ergonomie du web : les écrans où les utilisateurs hésitent, se trompent ou abandonnent, classés par friction.'
-      : cards
+    el('p', { class: 'hint' }, cards
       ? "QR codes de connexion de dépannage pour un secouriste sans sa carte, puis cartes d'invités à créer et à suivre."
       : 'Le code de toutes les étiquettes imprimables (lots, items, paquets, listes). Touchez un code pour l\'afficher '
         + 'en grand, ou ▶ pour enchaîner un contenu : touchez le code, Suivant ou la flèche → pour passer au suivant.'),
   ];
-  if (debug.error && debug.tab !== 'ux') parts.push(el('p', { class: 'pin-error' }, debug.error));
-  if (!debug.data && debug.tab !== 'ux') {
+  if (debug.error) parts.push(el('p', { class: 'pin-error' }, debug.error));
+  if (!debug.data) {
     if (debug.loading) parts.push(el('p', { class: 'hint' }, 'Chargement…'));
     view.replaceChildren(...parts);
     return;
