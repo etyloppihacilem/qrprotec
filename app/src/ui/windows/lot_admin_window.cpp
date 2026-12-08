@@ -2146,6 +2146,7 @@ class LotAdminWindow final : public AppWindow {
       help_marker("Coché (ex : le VPS) : scanner un de ses sous-lots (armoire, sac) lance la vérif de tout le lot, "
                   "sous-lot par sous-lot. Décoché (ex : le B+, simple raccourci pour deux sacs) : scanner un sac = la "
                   "vérif de ce sac seul, sans parler du lot qui le contient.");
+      draw_gauge_rules(app);
       ImGui::BeginDisabled(type_storage_);
       ImGui::Checkbox("Lot unique (le lot est créé avec le type)", &type_unique_);
       ImGui::EndDisabled();
@@ -2760,6 +2761,39 @@ class LotAdminWindow final : public AppWindow {
       return unsaved;
     }
 
+    // Regle des jauges (bouteilles d'O2, gauges.py du serveur) : pour chaque type d'item a jauge, au moins N items
+    // dans le vert dans ce lot et ses sous-lots, les autres peuvent etre dans le jaune. 0 : pas de regle (toutes
+    // dans le vert). Rien a regler sans type d'item a jauge.
+    void draw_gauge_rules(App &app) {
+      std::vector< const Json * > gauge_types;
+      for (const Json &item_type : app.catalog.item_types.items())
+        if (item_type["gauge"].boolean() && !item_type["archived"].boolean())
+          gauge_types.push_back(&item_type);
+      if (gauge_types.empty() || type_storage_)
+        return;
+      ImGui::TextUnformatted("Jauges (bouteilles d'O2) dans ce lot et ses sous-lots :");
+      help_marker("Ex : VPS, « au moins 1 dans le vert » : 2 bouteilles d'O2 dans le jaune sont acceptées si une "
+                  "3e est dans le vert. Sinon, la plus vide est à remplacer. 0 : toutes doivent être dans le vert. "
+                  "La règle la plus proche compte : celle du lot, sinon celle d'un lot qui le contient.");
+      ImGui::Indent();
+      for (const Json *item_type : gauge_types) {
+        const std::string code  = (*item_type)["type"].str();
+        int               count = type_gauge_rules_.count(code) ? type_gauge_rules_[code] : 0;
+        ImGui::PushID(code.c_str());
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);
+        const std::string label = (*item_type)["name"].str() + " : au moins N dans le vert (0 : toutes)";
+        if (ImGui::InputInt(label.c_str(), &count, 1, 1)) {
+          count = std::clamp(count, 0, 99);
+          if (count > 0)
+            type_gauge_rules_[code] = count;
+          else
+            type_gauge_rules_.erase(code);
+        }
+        ImGui::PopID();
+      }
+      ImGui::Unindent();
+    }
+
     // Champs du type de lot tels qu'envoyes par « Enregistrer »
     Json type_info_body() const {
       Json body;
@@ -2771,6 +2805,10 @@ class LotAdminWindow final : public AppWindow {
       body["depart_show"]    = type_depart_show_;
       body["depart_no_scan"] = type_depart_no_scan_ && !type_storage_;
       body["verif_whole"]    = type_verif_whole_;
+      body["gauge_rules"]    = Json::object();
+      if (!type_storage_)
+        for (const auto &[code, count] : type_gauge_rules_)
+          body["gauge_rules"][code] = count;
       body["referentiel"]    = type_referentiel_ && !type_storage_;
       body["part_of"]        = type_storage_ || type_referentiel_ ? std::string() : type_part_of_;
       return body;
@@ -2915,6 +2953,7 @@ class LotAdminWindow final : public AppWindow {
                 { { "name", "Nom" }, { "description", "Description" }, { "storage", "Rangement du stock" },
                   { "unique", "Lot unique" }, { "seal_required", "Scellé obligatoire" }, { "depart_show", "Au départ" },
                   { "depart_no_scan", "Pris sans scanner au départ" }, { "verif_whole", "Se vérifie en entier" },
+                  { "gauge_rules", "Règle des jauges" },
                   { "referentiel", "Référentiel" },
                   { "part_of", "Rangement du référentiel" } });
       if (creating) {
@@ -2980,6 +3019,10 @@ class LotAdminWindow final : public AppWindow {
       type_depart_show_    = lot_type["depart_show"].str("normal");
       type_depart_no_scan_ = lot_type["depart_no_scan"].boolean();
       type_verif_whole_    = lot_type["verif_whole"].boolean();
+      type_gauge_rules_.clear();
+      for (const auto &[code, count] : lot_type["gauge_rules"].members())
+        if (count.integer() > 0)
+          type_gauge_rules_[code] = count.integer();
       type_archived_      = lot_type["archived"].boolean();
       type_lot_           = lot_type["lot"].str();
       type_referentiel_   = lot_type["referentiel"].boolean();
@@ -3086,6 +3129,7 @@ class LotAdminWindow final : public AppWindow {
     std::string                   type_depart_show_    = "normal"; // « Au départ » (LotType.depart_show)
     bool                          type_depart_no_scan_ = false;    // pris sans scanner au départ (VPS)
     bool                          type_verif_whole_    = false;    // se vérifie en entier (VPS), Lots.verif_root
+    std::map< std::string, int >  type_gauge_rules_;               // regle des jauges {type a jauge: minimum vert}
     bool                          type_archived_ = false;
     bool                          type_referentiel_ = false;
     std::string                   type_part_of_;           // referentiel dont ce type est un rangement

@@ -301,6 +301,14 @@ struct CounterPopup {
     bool               busy         = false;
 };
 
+// Jauge d'une bouteille d'O2 (ItemType.gauge) scannee pendant une vérif : curseur place sur une barre
+// vert / jaune / rouge comme l'aiguille du manometre, valide par OK (App::draw_gauge_modal)
+struct GaugePopup {
+    int  entry_id     = 0;  // 0 : fermee
+    int  level        = -1; // -1 : curseur pas encore place
+    bool open_pending = false;
+};
+
 struct TaskPopup {
     int                        entry_id = 0; // 0 : fermee
     std::vector< std::string > tasks;
@@ -1037,6 +1045,10 @@ class App {
     void open_tasks(int entry_id);
     void finish_tasks(bool done); // done : toutes les taches validees, l'item compte comme vu
     void draw_tasks_modal();
+    void open_gauge(int entry_id);
+    void finish_gauge(bool done); // done : pression relevee et validee (OK), l'item compte comme vu
+    void gauge_saved(int entry_id, const Json &data);
+    void draw_gauge_modal();
     void draw_counter_modal();
     void scan_count(const ParsedScan &scan, ScanSource source);
     void draw_problem_modal();
@@ -1151,6 +1163,7 @@ class App {
     bool                    douchette_pending_   = false;
     std::size_t             douchette_index_     = 0;
     TaskPopup               tasks_;
+    GaugePopup              gauge_;
     CounterPopup            counter_;
     ProblemPrompt           problem_;
     RevisionPrompt          revision_;

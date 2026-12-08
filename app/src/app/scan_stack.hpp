@@ -39,6 +39,9 @@ struct ScanEntry {
     // item a taches (etiquette de taches) : hors des iids tant que ses taches ne sont pas toutes cochees
     bool                       tasks_pending = false;
     bool                       tasks_done    = false;
+    // bouteille (ItemType.gauge) : pression relevee sur la jauge (bar), -1 : pas encore ; tant qu'elle ne l'est pas
+    // pendant une vérif, l'item reste hors des iids (tasks_pending)
+    int                        gauge         = -1;
     std::string                at;               // heure du scan (UTC ISO) : envoyee avec la verif (scanned_at)
     Json                       data;             // reponse de l'API
 };
