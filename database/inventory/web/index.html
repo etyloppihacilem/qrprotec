@@ -229,6 +229,26 @@
     </form>
   </dialog>
 
+  <!-- Jauge d'une bouteille d'O2 (web/app/gauge.js) : aiguille placee comme sur le manometre, puis OK -->
+  <dialog id="gauge">
+    <form id="gauge-form">
+      <h2 id="gauge-title"></h2>
+      <p id="gauge-sub" class="hint"></p>
+      <p>Placez l'aiguille comme sur le manomètre de la bouteille.</p>
+      <div id="gauge-dial" class="gauge-dial-box"></div>
+      <div class="gauge-adjust">
+        <button type="button" id="gauge-minus" class="secondary" aria-label="5 bar de moins">−</button>
+        <div id="gauge-value" class="gauge-value"></div>
+        <button type="button" id="gauge-plus" class="secondary" aria-label="5 bar de plus">+</button>
+      </div>
+      <p id="gauge-last" class="hint"></p>
+      <div class="dialog-buttons">
+        <button type="button" id="gauge-cancel" class="secondary">Annuler</button>
+        <button type="submit" id="gauge-ok" class="primary">OK</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Item a taches a remplacer (perime, desactive) : sa fiche s'affiche avant ses taches -->
   <dialog id="replace-item">
     <h2 id="replace-item-title"></h2>
@@ -596,6 +616,7 @@
   <script src="web/app/feedback.js" defer></script>
   <script src="web/app/camera.js" defer></script>
   <script src="web/app/scans.js" defer></script>
+  <script src="web/app/gauge.js" defer></script>
   <script src="web/app/verif-plan.js" defer></script>
   <script src="web/app/cascade.js" defer></script>
   <script src="web/app/pin-reset.js" defer></script>

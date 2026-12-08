@@ -233,7 +233,8 @@ function entriesPayload(entries) {
       if (entry.place) places[iid] = entry.place;
     }
   }
-  return { items: [...items], places, sealed, checked: checkedMap(entries), counts: countsMap(entries), ...scanTiming(entries) };
+  return { items: [...items], places, sealed, checked: checkedMap(entries), counts: countsMap(entries),
+    gauges: gaugesMap(entries), ...scanTiming(entries) };
 }
 
 // Heures de l'appareil envoyees avec la vérif : debut ("started_at", etiquette du lot ou fin de l'etape precedente) et
