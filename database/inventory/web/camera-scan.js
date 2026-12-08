@@ -14,6 +14,8 @@
   const MAX_SIDE = 1024;   // image du viseur reduite au-dela ; les barres fines d'un code-barres restent lisibles
   const JSQR_SIDE = 640;   // jsQR (secours) : image plus petite pour rester fluide
   const WORKER_TIMEOUT_MS = 3000;
+  const ALL_SIDE = 1600;   // toute l'image (recherche) : plus grand, les petites etiquettes d'une table restent lisibles
+  const ALL_MAX = 16;      // codes rendus au plus sur une image entiere
 
   // Lecteur pour la video `video` et le cadre du viseur `mark` (element affiche par-dessus la video).
   function create(video, mark) {
@@ -116,16 +118,17 @@
       return { x: (x) => sx + x / scale, y: (y) => sy + y / scale };
     }
 
-    function decode(formats, area) {
-      const map = crop(area, MAX_SIDE);
+    function decode(formats, area, maxSide = MAX_SIDE, max = 4) {
+      const map = crop(area, maxSide);
       const image = context.getImageData(0, 0, canvas.width, canvas.height);
       const id = ++nextId;
       return new Promise((resolve) => {
         // worker bloque : l'image est abandonnee, la suivante repart
         const timer = setTimeout(() => { pending.delete(id); resolve([]); }, WORKER_TIMEOUT_MS);
         pending.set(id, (codes) => { clearTimeout(timer); pending.delete(id); resolve(codes); });
-        worker.postMessage({ id, buffer: image.data.buffer, width: image.width, height: image.height, formats }, [image.data.buffer]);
-      }).then((codes) => codes.map((code) => ({ text: code.text, x: map.x(code.x), y: map.y(code.y) })));
+        worker.postMessage({ id, buffer: image.data.buffer, width: image.width, height: image.height, formats, max }, [image.data.buffer]);
+      }).then((codes) => codes.map((code) => ({ text: code.text, x: map.x(code.x), y: map.y(code.y),
+        corners: (code.corners || []).map((point) => ({ x: map.x(point.x), y: map.y(point.y) })) })));
     }
 
     function detectQr(area) {
@@ -161,10 +164,49 @@
       return window.Code128.scan(canvas);
     }
 
+    // Tous les codes de l'image entiere, avec leur centre et leurs quatre coins (coordonnees de la video) : la
+    // recherche (search.js) suit le bon parmi plusieurs etiquettes posees sur une table. jsQR (secours, le temps
+    // que le worker se charge) n'en lit qu'un.
+    async function detectAll() {
+      if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) return [];
+      const whole = { x: 0, y: 0, w: video.videoWidth, h: video.videoHeight };
+      let codes = [];
+      if (detector) {
+        codes = (await detector.detect(video)).map((found) => ({
+          text: found.rawValue,
+          x: found.boundingBox.x + found.boundingBox.width / 2,
+          y: found.boundingBox.y + found.boundingBox.height / 2,
+          corners: (found.cornerPoints || []).map((point) => ({ x: point.x, y: point.y })),
+        }));
+      }
+      if (workerReady && (!codes.length || workerFormats.length)) {
+        const known = new Set(codes.map((code) => code.text));
+        codes.push(...(await decode(workerFormats, whole, ALL_SIDE, ALL_MAX)).filter((code) => !known.has(code.text)));
+      } else if (!detector && !workerReady && window.jsQR) {
+        const map = crop(whole, JSQR_SIDE);
+        const image = context.getImageData(0, 0, canvas.width, canvas.height);
+        const result = window.jsQR(image.data, image.width, image.height, { inversionAttempts: 'attemptBoth' });
+        if (result) {
+          const corners = ['topLeftCorner', 'topRightCorner', 'bottomRightCorner', 'bottomLeftCorner']
+            .map((key) => ({ x: map.x(result.location[key].x), y: map.y(result.location[key].y) }));
+          codes.push({ text: result.data, x: corners.reduce((s, p) => s + p.x, 0) / 4, y: corners.reduce((s, p) => s + p.y, 0) / 4, corners });
+        }
+      }
+      return codes.filter((code) => code.text);
+    }
+
+    // Point de la video (pixels de l'image) vers l'ecran (pixels CSS de la page), video affichee en object-fit: cover
+    function toScreen(x, y) {
+      const box = video.getBoundingClientRect();
+      const scale = Math.max(box.width / video.videoWidth, box.height / video.videoHeight);
+      return { x: box.left + (box.width - video.videoWidth * scale) / 2 + x * scale,
+        y: box.top + (box.height - video.videoHeight * scale) / 2 + y * scale };
+    }
+
     // pause entre deux images : le worker ne bloque pas la page, jsQR si
     const delay = () => (detector ? 120 : workerReady ? 60 : 180);
 
-    return { prepare, detect, delay };
+    return { prepare, detect, detectAll, toScreen, delay };
   }
 
   window.CameraScan = { create };

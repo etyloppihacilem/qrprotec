@@ -2,7 +2,8 @@
  *
  * Utilise par camera-scan.js quand le navigateur n'a pas BarcodeDetector (Firefox, Safari iOS) : meme moteur que
  * les lecteurs natifs (lecture inclinee, floue, inversee, petits codes), et dans un worker pour que le decodage
- * ne bloque jamais la page. Recoit l'image du viseur, rend les codes lus et leur centre dans cette image.
+ * ne bloque jamais la page. Recoit l'image du viseur (ou toute l'image : recherche, search.js), rend les codes lus,
+ * leur centre et leurs quatre coins dans cette image.
  */
 'use strict';
 
@@ -21,7 +22,7 @@ self.onmessage = async ({ data }) => {
   try {
     const results = await self.ZXingWASM.readBarcodes(
       { data: new Uint8ClampedArray(data.buffer), width: data.width, height: data.height },
-      { formats: data.formats, tryHarder: true, maxNumberOfSymbols: 4 },
+      { formats: data.formats, tryHarder: true, maxNumberOfSymbols: data.max || 4 },
     );
     codes = results.filter((result) => result.isValid && result.text).map((result) => {
       const { topLeft, topRight, bottomLeft, bottomRight } = result.position;
@@ -29,6 +30,7 @@ self.onmessage = async ({ data }) => {
         text: result.text,
         x: (topLeft.x + topRight.x + bottomLeft.x + bottomRight.x) / 4,
         y: (topLeft.y + topRight.y + bottomLeft.y + bottomRight.y) / 4,
+        corners: [topLeft, topRight, bottomRight, bottomLeft].map((point) => ({ x: point.x, y: point.y })),
       };
     });
   } catch (e) { /* image illisible */ }
