@@ -20,7 +20,8 @@ let torchWanted = false;  // lampe torche (Chrome Android ; Safari iOS et Firefo
 // camera « utilisee par Firefox » jusqu'au redemarrage du telephone.
 function cameraShouldRun() {
   return cameraWanted && !document.hidden && (!ficheOpen() || readerOpen() || gateOpen()) && $('#opening').hidden
-    && $('#restock-screen').hidden; // liste de courses du reassort : on va au stock, pas de camera
+    && $('#restock-screen').hidden // liste de courses du reassort : on va au stock, pas de camera
+    && !searchOpen(); // recherche d'un item ou d'un lot : elle a sa propre camera (search.js)
 }
 
 function syncCamera() {

@@ -160,6 +160,10 @@ document.querySelectorAll('.tile').forEach((tile) => tile.addEventListener('clic
 // bouton retour du telephone : l'adresse dit quoi afficher (fiche d'un lot ou d'un item, lecteur, page de l'accueil)
 window.addEventListener('popstate', () => {
   const entry = history.state || {};
+  // recherche ouverte (search.js) : le retour la ferme, la page d'en dessous n'a pas bouge ; entree d'une recherche
+  // deja fermee (avancer dans l'historique) : sautee
+  if (searchOpen() && !entry.search) { closeSearch(); return; }
+  if (entry.search && !searchOpen()) { history.back(); return; }
   // ecran deja ferme par un de ses boutons (liste de courses du reassort) : son entree est sautee
   if (entry.skip) { history.back(); return; }
   // lecteur d'un reassort fini ou abandonne (restock-notes.js) : saute aussi, retour a la fiche d'avant
