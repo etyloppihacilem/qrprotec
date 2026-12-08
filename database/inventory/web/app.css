@@ -630,6 +630,8 @@ ul.tasks input { width: 22px; height: 22px; flex: none; }
 .gauge-value.green { color: #1b6b30; border-color: #2e9d46; }
 #gauge-ok:disabled { opacity: .45; }
 .fiche-gauge { margin-top: 14px; }
+.gauge-estimator .gauge-value { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.gauge-estimator .gauge-reset { width: auto; flex: none; padding: 4px 12px; font-size: .9em; border-radius: 999px; }
 .gauge-autonomy p { margin: 8px 0 4px; }
 table.gauge-flows { width: 100%; border-collapse: collapse; }
 table.gauge-flows th, table.gauge-flows td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); }

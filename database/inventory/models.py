@@ -312,6 +312,11 @@ class Sequence(models.Model):
             return seq.last_sequence
 
 
+def default_gauge_zones() -> list[dict[str, object]]:
+    """Zones du cadran par defaut (ItemType.gauge_zones) : rouge sous 50 bar, jaune sous 100, vert jusqu'a 315."""
+    return [{'to': 50, 'color': 'red'}, {'to': 100, 'color': 'yellow'}, {'to': 315, 'color': 'green'}]
+
+
 class ItemType(models.Model):
     type = models.CharField(max_length=TYPE_LENGTH, primary_key=True, editable=False)
     name = models.CharField(max_length=64)
@@ -384,14 +389,17 @@ class ItemType(models.Model):
     # choisit jamais (ex : serum phy unite (mL)). Il reste partout ailleurs : etat des stocks, lots, verifs, poste.
     web_search_hidden = models.BooleanField(default=False)
     # Jauge de pression (Hippolyte, 2026-12-08, bouteilles d'O2) : a la vérif, scanner l'item ouvre une jauge virtuelle
-    # (cadran de 0 a gauge_max bar, rouge sous gauge_red, jaune sous gauge_yellow, vert au-dessus) ou le secouriste
-    # place l'aiguille comme sur le manometre de la bouteille et valide (Items.gauge_level). Une bouteille dans le
-    # rouge est a remplacer ; dans le jaune, seulement si la regle du lot ne l'accepte pas (LotType.gauge_rules,
-    # gauges.py).
+    # (cadran de 0 a gauge_max bar, en zones de couleur) ou le secouriste place l'aiguille comme sur le manometre de la
+    # bouteille et valide (Items.gauge_level). Une bouteille dans le rouge est a remplacer ; dans le jaune, seulement si
+    # la regle du lot ne l'accepte pas (LotType.gauge_rules, gauges.py).
     gauge = models.BooleanField(default=False)
-    gauge_max = models.PositiveIntegerField(default=315)
-    gauge_red = models.PositiveIntegerField(default=50)
-    gauge_yellow = models.PositiveIntegerField(default=100)
+    gauge_max = models.PositiveIntegerField(default=315)  # fin de la derniere zone (gauge_zones), garde a jour
+    # zones de couleur du cadran, dans l'ordre depuis 0 : [{"to": bar, "color": GAUGE_COLORS}], la derniere finit au
+    # maximum (ex : rouge jusqu'a 50, jaune 100, vert 200, blanc 315). Le blanc et le vert comptent comme le vert,
+    # l'orange comme le jaune (gauges.GAUGE_STATE).
+    gauge_zones = models.JSONField(default=default_gauge_zones)
+    # graduations chiffrees affichees sur le cadran (bar, croissantes ; vide : tous les 50 bar environ)
+    gauge_ticks = models.JSONField(default=list, blank=True)
     # cadran comme celui de la bouteille (Hippolyte, 2026-12-08) : angle du 0 et angle du maximum, en degres comme sur
     # une horloge (0 : en haut, 90 : a droite), l'aiguille allant du 0 au maximum dans le sens des aiguilles d'une
     # montre (par defaut 0 en bas a gauche, maximum en bas a droite, 270 degres de course)

@@ -101,12 +101,18 @@ def item_type_dict(item_type: ItemType) -> dict[str, Any]:
         # jamais propose par les barres de recherche du web (liste de materiel, reassort note, etiquettes demandees)
         'web_search_hidden': item_type.web_search_hidden,
         'depart_show': item_type.depart_show,  # « Au départ » : mis en avant, normal ou masque (departs.py)
-        # jauge de pression (bouteille d'O2, gauges.py) : cadran de 0 a gauge_max bar, rouge sous gauge_red, jaune
-        # sous gauge_yellow
+        # jauge de pression (bouteille d'O2, gauges.py) : cadran de 0 a gauge_max bar en zones de couleur
         'gauge': item_type.gauge,
+        **gauge_dial(item_type),
+    }
+
+
+def gauge_dial(item_type: ItemType) -> dict[str, Any]:
+    """Cadran de la jauge d'un type (web gauge.js, poste) : maximum, zones de couleur depuis 0, graduations, angles."""
+    return {
         'gauge_max': item_type.gauge_max,
-        'gauge_red': item_type.gauge_red,
-        'gauge_yellow': item_type.gauge_yellow,
+        'gauge_zones': gauges.zones(item_type),  # [{"to": bar, "color": red|orange|yellow|green|white}]
+        'gauge_ticks': item_type.gauge_ticks or [],  # graduations chiffrees ([] : automatiques)
         'gauge_start_angle': item_type.gauge_start_angle,  # angle du 0 sur le cadran (degres, 0 en haut, sens horaire)
         'gauge_end_angle': item_type.gauge_end_angle,  # angle du maximum
         'gauge_volume': item_type.gauge_volume,  # volume en eau de la bouteille (L, 0 : inconnu)
@@ -120,12 +126,7 @@ def gauge_fields(item: Items, lot: Lots | None = None) -> dict[str, Any]:
         return {'gauge': False}
     return {
         'gauge': True,
-        'gauge_max': item_type.gauge_max,
-        'gauge_red': item_type.gauge_red,
-        'gauge_yellow': item_type.gauge_yellow,
-        'gauge_start_angle': item_type.gauge_start_angle,
-        'gauge_end_angle': item_type.gauge_end_angle,
-        'gauge_volume': item_type.gauge_volume,
+        **gauge_dial(item_type),
         'gauge_liters': gauges.remaining_liters(item_type, item.gauge_level),  # gaz restant estime (L)
         'gauge_level': item.gauge_level,
         'gauge_zone': gauges.zone(item_type, item.gauge_level),

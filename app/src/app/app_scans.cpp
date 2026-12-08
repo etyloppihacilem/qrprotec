@@ -19,6 +19,7 @@
 
 #include "../ui/inateck.hpp"
 #include "../ui/label_preview.hpp"
+#include "../ui/gauge_dial.hpp"
 #include "../ui/widgets.hpp"
 #include "../ui/windows/windows.hpp"
 #include "labels.hpp"
@@ -432,7 +433,7 @@ void App::finish_gauge(bool done) {
     // hors connexion : le rouge se voit tout de suite, la regle du lot est jugee a l'envoi de la vérif
     if (result.status != 0)
       notify("Jauge non enregistrée : " + result.error + " (la pression part avec la vérif).", true);
-    if (level < saved->data["gauge_red"].integer(50)) {
+    if (gauge_state(gauge_zones_of(saved->data), level) == "red") {
       saved->expired = true;
       notify(saved->title + " dans le rouge (" + std::to_string(level)
                + " bar) : presque vide, à remplacer par une bouteille pleine.",
@@ -473,32 +474,37 @@ void App::gauge_saved(int entry_id, const Json &data) {
            + (data["item"]["gauge_zone"].str() == "green" ? "dans le vert." : "dans le jaune, accepté."));
 }
 
-// Barre de la jauge : rouge, jaune puis vert de gauche a droite (0 a gauge_max bar), graduee tous les 50 bar. Un
-// clic ou un glisser place le curseur (arrondi a 5 bar), les fleches gauche / droite l'ajustent.
+// Barre de la jauge : zones de couleur du cadran de gauche a droite (0 a gauge_max bar, gauge_dial.hpp), graduations
+// choisies pour le type (sinon tous les 50 bar environ). Un clic ou un glisser place le curseur (arrondi a 5 bar), les
+// fleches gauche / droite l'ajustent.
 static void gauge_bar(const Json &item, int &level) {
-  const int    max    = std::max(1, item["gauge_max"].integer(315));
-  const int    red    = item["gauge_red"].integer(50);
-  const int    yellow = item["gauge_yellow"].integer(100);
+  const std::vector< GaugeZone > zones = gauge_zones_of(item);
+  const int                      max   = gauge_max_of(zones);
   const float  font   = ImGui::GetFontSize();
   const ImVec2 size(font * 30.0f, font * 2.2f);
   const ImVec2 origin = ImGui::GetCursorScreenPos();
   ImGui::InvisibleButton("##gauge", ImVec2(size.x, size.y + font * 1.6f));
-  const auto x_of = [&](int value) { return origin.x + size.x * static_cast< float >(value) / static_cast< float >(max); };
+  const auto x_of = [&](int value) {
+    return origin.x + size.x * static_cast< float >(std::clamp(value, 0, max)) / static_cast< float >(max);
+  };
   if (ImGui::IsItemActive()) {
     const float ratio = std::clamp((ImGui::GetIO().MousePos.x - origin.x) / size.x, 0.0f, 1.0f);
     level             = std::min(max, static_cast< int >(std::lround(ratio * static_cast< float >(max) / 5.0f)) * 5);
   }
   if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow) || ImGui::IsKeyPressed(ImGuiKey_RightArrow)) {
     const int step = ImGui::IsKeyPressed(ImGuiKey_LeftArrow) ? -5 : 5;
-    level          = std::clamp((level < 0 ? item["gauge_level"].integer(yellow) : level + step), 0, max);
+    level          = std::clamp((level < 0 ? item["gauge_level"].integer(max / 2) : level + step), 0, max);
   }
-  ImDrawList *draw = ImGui::GetWindowDrawList();
+  ImDrawList *draw   = ImGui::GetWindowDrawList();
   const float bottom = origin.y + size.y;
-  draw->AddRectFilled(ImVec2(x_of(0), origin.y), ImVec2(x_of(red), bottom), IM_COL32(211, 47, 47, 255));
-  draw->AddRectFilled(ImVec2(x_of(red), origin.y), ImVec2(x_of(yellow), bottom), IM_COL32(249, 198, 35, 255));
-  draw->AddRectFilled(ImVec2(x_of(yellow), origin.y), ImVec2(x_of(max), bottom), IM_COL32(46, 157, 70, 255));
-  draw->AddRect(origin, ImVec2(x_of(max), bottom), ImGui::GetColorU32(ImGuiCol_Border));
-  for (int value = 0; value <= max; value += 50) {
+  int         from   = 0;
+  for (const GaugeZone &zone : zones) {
+    draw->AddRectFilled(ImVec2(x_of(from), origin.y), ImVec2(x_of(zone.to), bottom),
+                        kGaugeColors[gauge_color_index(zone.color)].rgba);
+    from = zone.to;
+  }
+  draw->AddRect(origin, ImVec2(x_of(max), bottom), IM_COL32(150, 150, 150, 255));
+  for (const int value : gauge_ticks_of(item)) {
     const float x = x_of(value);
     draw->AddLine(ImVec2(x, bottom), ImVec2(x, bottom + font * 0.35f), ImGui::GetColorU32(ImGuiCol_Text));
     const std::string text  = std::to_string(value);
@@ -543,8 +549,9 @@ void App::draw_gauge_modal() {
   if (gauge_.level < 0) {
     ImGui::TextDisabled("Cliquez sur la barre là où est l'aiguille (flèches ← → pour ajuster).");
   } else {
-    const bool   red    = gauge_.level < item["gauge_red"].integer(50);
-    const bool   yellow = !red && gauge_.level < item["gauge_yellow"].integer(100);
+    const std::string state  = gauge_state(gauge_zones_of(item), gauge_.level);
+    const bool        red    = state == "red";
+    const bool        yellow = state == "yellow";
     const ImVec4 color  = red ? colors::red : yellow ? colors::orange : colors::green;
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.3f);
     ImGui::TextColored(color, "%d bar · %s", gauge_.level, red ? "dans le rouge" : yellow ? "dans le jaune" : "dans le vert");
