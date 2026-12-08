@@ -19,8 +19,8 @@ from typing import TYPE_CHECKING, Any
 
 from django.utils import timezone
 
-from .idendity import SOURCE_VERIFIED, identity_name
-from . import packs
+from .idendity import SOURCE_VERIFIED, identity_name, is_anonymized
+from . import datacache, packs
 from .journal import plural
 from .models import MAINTENANCE, PIN_OPTIONAL_ROLES, PUSH_TYPES, WEB_PREFS, ItemStatus, ItemType, LotType, Role, STOCK_LOT_TYPE, STORAGE_KIND_DEFAULT, Verifs, custom_order_key, item_code, lot_code, pack_code, qrprotec_setting
 from .reports import item_reports, lot_reports, pack_reports, summary as report_summary
@@ -764,19 +764,27 @@ def attention_order(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return ordered
 
 
-def _tree_row(lot: Lots, today: date, depth: int) -> dict[str, Any]:
-    row = _lot_core(lot, today)
-    row['depth'] = depth
+def _preloaded_core(lot: Lots, today: date, preload: LotPreload) -> dict[str, Any]:
+    """_lot_core d'un lot d'un arbre deja lu (LotPreload) : memes champs que sans preload, nom du lot remplace
+    compris (que _lot_core laisse vide pour les listes)."""
+    row = _lot_core(lot, today, preload.items[lot.id], preload)
+    if lot.replaces_id:
+        replaced = preload.tree.get(lot.replaces_id)
+        row['replaces_name'] = replaced.name if replaced is not None else lot.replaces.name
     return row
 
 
-def lot_global(lot: Lots, today: date) -> dict[str, Any] | None:
-    """Lot global (racine) du lot et etat de chacun de ses lots ; None si le lot n'a ni parent ni sous-lot."""
-    root = lot.root()
+def _lot_global(root: Lots, today: date) -> dict[str, Any] | None:
     tree = root.descendants()
     if len(tree) <= 1:
         return None
-    rows = [_tree_row(sub_lot, today, sub_lot.depth) for sub_lot in tree]
+    # tout l'arbre lu en quelques requetes (items, exigences, signalements...) au lieu d'une quinzaine par sous-lot
+    preload = LotPreload(tree)
+    rows = []
+    for sub_lot in tree:
+        row = _preloaded_core(sub_lot, today, preload)
+        row['depth'] = sub_lot.depth
+        rows.append(row)
     for sub_lot, row in zip(tree, rows):
         # cache dans la hierarchie (B+ du VPS) : les fronts l'enlevent de l'arbre, hors gestion des lots du poste
         row['hidden'] = hidden_in_verif(sub_lot, row)
@@ -791,6 +799,14 @@ def lot_global(lot: Lots, today: date) -> dict[str, Any] | None:
         'lots': [{key: row[key] for key in keep} for row in rows],
     })
     return summary
+
+
+def lot_global(lot: Lots, today: date) -> dict[str, Any] | None:
+    """Lot global (racine) du lot et etat de chacun de ses lots ; None si le lot n'a ni parent ni sous-lot.
+    Garde en cache (datacache) pour tout l'arbre : la fiche d'un sac du VPS reprend le calcul fait pour le VPS ou
+    un autre de ses sacs. Resultat partage : ne pas le modifier."""
+    root = lot.root()
+    return datacache.cached(('lot_global', root.id, is_anonymized(), today), lambda: _lot_global(root, today))
 
 
 def lot_dict(lot: Lots, local: bool = False, with_items: bool = False, today: date | None = None,
@@ -823,10 +839,15 @@ def lot_dict(lot: Lots, local: bool = False, with_items: bool = False, today: da
         # lot d'ou part sa vérif (Lots.verif_root) : les fronts y chargent la vérif en cascade (le VPS pour ses
         # armoires) ; un sac du B+ se verifie seul. Pas dans les listes (preload) : le detail du lot suffit
         data['verif_root'] = lot.verif_root().id
+    descendants: list[Lots] = []
+    sub_preload: LotPreload | None = None
+    if preload is None and (with_items or (lot.is_sealed and children)):
+        # sous-lots (en profondeur d'abord) lus en une fois, avec leurs items, exigences... (LotPreload)
+        descendants = lot.descendants(include_self=False)
+        sub_preload = LotPreload(descendants) if descendants else None
     if preload is None and lot.is_sealed and children:
         # lot scelle : valide jusqu'a la premiere peremption sous le scelle, sous-lots compris (comme lot_list)
-        sealed_items = [item for sub_lot in lot.descendants()
-                        for item in sub_lot.items.select_related('pack').filter(status=ItemStatus.ACTIVE)]
+        sealed_items = items + [item for sub_lot in descendants for item in sub_preload.items[sub_lot.id]]
         data['valid_until'] = _date(min((item.pack.peremption for item in sealed_items if item.pack.peremption),
                                         default=None))
     if preload is None:
@@ -839,10 +860,9 @@ def lot_dict(lot: Lots, local: bool = False, with_items: bool = False, today: da
         _add_items(data, lot, items, today)
         # sous-lots (en profondeur d'abord) : une verif du lot les couvre aussi
         data['descendants'] = []
-        for sub_lot in lot.descendants(include_self=False):
-            sub_items = list(sub_lot.items.select_related('pack__item_type').filter(status=ItemStatus.ACTIVE)
-                             .order_by('iid'))
-            row = _lot_core(sub_lot, today, sub_items)
+        for sub_lot in descendants:
+            sub_items = sub_preload.items[sub_lot.id]
+            row = _preloaded_core(sub_lot, today, sub_preload)
             row['depth'] = sub_lot.depth
             row['parent'] = sub_lot.parent_id  # repartition des items par lot (services.assign_items)
             # cache dans la vérif en cascade : les fronts remontent ses sous-lots dans son parent (parentIdOf)
@@ -851,18 +871,26 @@ def lot_dict(lot: Lots, local: bool = False, with_items: bool = False, today: da
             _add_items(row, sub_lot, sub_items, today)
             data['descendants'].append(row)
     if local:
-        data['verif_key'] = lot.verif_key
-        data['verif_key_expires'] = _date(lot.verif_key_expires)
-        data['private_url'] = public_url('verif', lot=lot_code(lot.id), key=lot.verif_key)
-        data['seal_url'] = public_url('seal', lot=lot_code(lot.id), s=lot.seal_code) if lot.is_sealed else ''
+        data.update(lot_local_fields(lot, preload))
+    return data
+
+
+def lot_local_fields(lot: Lots, preload: LotPreload | None = None) -> dict[str, Any]:
+    """Champs du detail d'un lot reserves au poste et aux roles gestion et admin (local=True de lot_dict) : cles et
+    URLs des etiquettes, contenu propre, etiquettes de comptage, repartition du referentiel."""
+    data: dict[str, Any] = {
+        'verif_key': lot.verif_key,
+        'verif_key_expires': _date(lot.verif_key_expires),
+        'private_url': public_url('verif', lot=lot_code(lot.id), key=lot.verif_key),
+        'seal_url': public_url('seal', lot=lot_code(lot.id), s=lot.seal_code) if lot.is_sealed else '',
         # etiquette d'ouverture, a ranger dans le lot scelle : la scanner ouvre le scelle
-        data['seal_open_url'] = (public_url('unseal', lot=lot_code(lot.id), c=lot.seal_open_code)
-                                 if lot.is_sealed and lot.seal_open_code else '')
-        data['own_content'] = lot_own_content(lot, preload)
-        if preload is None:
-            data['count_labels'] = count_labels(lot)
-        if preload is None:
-            data['distribution'] = lot_distribution(lot)  # repartition du referentiel entre ses sacs
+        'seal_open_url': (public_url('unseal', lot=lot_code(lot.id), c=lot.seal_open_code)
+                          if lot.is_sealed and lot.seal_open_code else ''),
+        'own_content': lot_own_content(lot, preload),
+    }
+    if preload is None:
+        data['count_labels'] = count_labels(lot)
+        data['distribution'] = lot_distribution(lot)  # repartition du referentiel entre ses sacs
     return data
 
 

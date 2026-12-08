@@ -1,8 +1,8 @@
 """Calculs lourds en lecture gardes en cache (voir datacache) et prechauffes pendant les temps morts du serveur.
 
 Chaque fonction ici rend le resultat d'un calcul lourd pour le jour, garde tant qu'aucune donnee qui compte n'a
-change : « État des lots » (web et poste), previsions de stock avec les minimums recommandes, minimums seuls,
-tableau de bord de la TECH. Les taches et l'À venir de la Gestion de la TECH sont gardes dans tasks.py. Toutes
+change : « État des lots » (web et poste), fiche d'un lot (lots/<id>/), previsions de stock avec les minimums
+recommandes, minimums seuls, tableau de bord de la TECH. Les taches et l'À venir de la Gestion de la TECH sont gardes dans tasks.py. Toutes
 sont enregistrees aupres de datacache.register : le thread de prechauffage (manage.py serve) les refait en
 arriere-plan quand les donnees ont change, pour qu'une page ouverte trouve son calcul deja fait.
 
@@ -19,6 +19,8 @@ from . import datacache
 
 if TYPE_CHECKING:
     from datetime import date
+
+    from .models import Lots
 
 
 def with_out(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -62,6 +64,24 @@ def lots_list(everything: bool = False, local: bool = True) -> list[dict[str, An
     return datacache.cached(('lots', everything, local, day), compute)
 
 
+def lot_detail(lot: Lots) -> dict[str, Any]:
+    """Fiche d'un lot (GET lots/<id>/, web et poste) sans ce qui depend de la requete : detail du lot avec ses items,
+    ses sous-lots et son lot global (serializers.lot_dict), depart qui le tient. Les noms des secouristes sont courts
+    sur l'API publique : une entree par API. La vue ajoute la vérif en cours (en memoire, jamais gardee), les champs
+    du poste et des roles gestion et admin (serializers.lot_local_fields) et le controle du scelle ou de la cle."""
+    from . import departs
+    from . import serializers as ser
+    from .idendity import is_anonymized
+    day = timezone.localdate()
+
+    def compute() -> dict[str, Any]:
+        data = ser.lot_dict(lot, with_items=True, today=day)
+        # bouton « Créer un départ avec ce lot » de la fiche, ou le depart qui le tient
+        data['departure'] = departs.lot_departure(lot)
+        return data
+    return datacache.cached(('lot_detail', lot.id, is_anonymized(), day), compute)
+
+
 def min_advice() -> dict[str, Any]:
     """Minimums recommandes de chaque type d'item (min_advice.advise), pour le jour."""
     from . import min_advice as advice
@@ -97,6 +117,19 @@ def dashboard() -> dict[str, Any]:
 def _warm_lots() -> None:
     lots_summary()
     lots_list(everything=False, local=True)
+
+
+@datacache.register
+def _warm_parent_lots() -> None:
+    """Fiches des lots qui ont des sous-lots (VPS, armoires, B+), les plus longues a calculer, pour le web (noms
+    courts) et pour le poste. Celle d'un sous-lot reprend ensuite le lot global deja calcule (serializers.lot_global)."""
+    from .idendity import anonymized
+    from .models import Lots
+    parents = set(Lots.objects.filter(active=True, parent__isnull=False).values_list('parent_id', flat=True))
+    for lot in Lots.objects.select_related('lot_type').filter(active=True, id__in=parents).order_by('id'):
+        with anonymized():
+            lot_detail(lot)  # web (API publique)
+        lot_detail(lot)      # poste
 
 
 @datacache.register

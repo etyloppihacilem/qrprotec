@@ -24,7 +24,8 @@ reassort, cle qui expire) reste a jour a quelques minutes pres, et le jour fait 
 Base en memoire (tests) ou autre moteur : pas de cache.
 
 Prechauffage (warm_loop, lance par manage.py serve) : les calculs enregistres par register() (voir precompute.py :
-etat des lots, taches, À venir, previsions, minimums recommandes, tableau de bord) sont refaits en arriere-plan
+etat des lots, fiches des lots parents, taches, À venir, previsions, minimums recommandes, tableau de bord ; et
+verif_cache.py : prechargement des verifs hors connexion) sont refaits en arriere-plan
 pendant les temps morts, des que les donnees ont change ou qu'une entree va expirer, pour qu'une page ouverte trouve
 son calcul deja fait. Une requete qui arrive pendant un calcul attend celui-ci au lieu de le refaire.
 """
@@ -277,6 +278,11 @@ def cached(key: tuple[Any, ...], compute: Callable[[], Any], max_age: float = MA
     Deux appels en meme temps pour la meme cle (une requete pendant que le prechauffage la calcule) ne la
     calculent qu'une fois : le second attend le premier. Pendant le prechauffage (warm_loop), une entree est
     refaite un peu avant d'expirer (WARM_MARGIN), pour que les requetes ne tombent jamais sur une entree perimee."""
+    if connection.in_atomic_block:
+        # dans une transaction : ce qu'elle a ecrit n'est pas encore valide, la generation lue par la connexion de
+        # surveillance ne le voit pas (on rendrait une entree d'avant l'ecriture, ou on garderait un calcul fait sur
+        # des donnees qui peuvent encore etre annulees)
+        return _timed(key, compute, 'uncached')
     version = data_version()
     warming = bool(getattr(_warming, 'active', False))
     if version is None:
