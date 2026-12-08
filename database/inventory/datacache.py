@@ -11,8 +11,9 @@ Ce qui compte comme un changement : la « generation » des donnees, un compteur
 n'importe quelle table, quel que soit le processus qui ecrit (serve, commandes cron, sauvegarde restauree) et meme
 par un QuerySet.update() ou du SQL brut. Aucune ecriture ne peut donc etre oubliee, sauf celles qu'on ignore
 expres (IGNORED) : sessions des appareils (ecrites a chaque requete du web), suivi de l'ergonomie, abonnements aux
-notifications, compteurs d'echecs de PIN, preferences d'affichage... Sans cette liste, la moindre page ouverte sur un
-telephone connecte suffisait a tout faire recalculer.
+notifications, compteurs d'echecs de PIN, preferences d'affichage, et les connexions notees au journal
+(IGNORED_ROWS)... Sans cette liste, la moindre page ouverte sur un telephone connecte suffisait a tout faire
+recalculer.
 
 Les declencheurs sont (re)poses apres chaque migrate (signal post_migrate) et verifies une fois par processus au
 premier usage du cache : une table ajoutee ou reconstruite par une migration retrouve les siens. Tant qu'ils ne sont
@@ -72,6 +73,14 @@ IGNORED: dict[str, frozenset[str] | None] = {
     }),
 }
 
+# Lignes dont l'ajout ou la suppression ne compte pas : condition SQL sur la ligne (NEW, OLD) qui dit qu'elle compte.
+# Les connexions sont notees au journal (Operation, kind login) : sans ce filtre, chaque connexion (poste ou
+# telephone) faisait tout recalculer. Seul le tableau de bord les compte (« connexions en 30 jours ») : il les voit
+# au plus MAX_AGE secondes plus tard.
+IGNORED_ROWS: dict[str, str] = {
+    'inventory_operation': "{row}.\"kind\" <> 'login'",
+}
+
 _lock = threading.Lock()
 _watcher: tuple[str, sqlite3.Connection] | None = None  # (chemin, connexion qui n'ecrit que les declencheurs)
 _checked: str | None = None                             # chemin dont les declencheurs sont verifies par ce processus
@@ -115,8 +124,11 @@ def expected_triggers(db: sqlite3.Connection) -> dict[str, str]:
         if ignored is None:
             continue
         quoted = _quote(table)
-        result[f'{TRIGGER_PREFIX}{table}_i'] = f'AFTER INSERT ON {quoted} {bump}'
-        result[f'{TRIGGER_PREFIX}{table}_d'] = f'AFTER DELETE ON {quoted} {bump}'
+        counts = IGNORED_ROWS.get(table)
+        when_new = f' WHEN {counts.format(row="NEW")}' if counts else ''
+        when_old = f' WHEN {counts.format(row="OLD")}' if counts else ''
+        result[f'{TRIGGER_PREFIX}{table}_i'] = f'AFTER INSERT ON {quoted}{when_new} {bump}'
+        result[f'{TRIGGER_PREFIX}{table}_d'] = f'AFTER DELETE ON {quoted}{when_old} {bump}'
         columns = [row[1] for row in db.execute(f'PRAGMA table_info({quoted})')]
         watched = [column for column in columns if column not in ignored]
         if not watched:
