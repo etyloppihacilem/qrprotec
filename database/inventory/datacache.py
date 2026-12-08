@@ -6,14 +6,20 @@ toutes les deux minutes, alors que les donnees dont ils dependent changent bien 
 portable (Python sur un coeur), la liste des taches coute plusieurs centaines de millisecondes : on la garde tant que
 rien n'a ete ecrit qui puisse la changer.
 
-Ce qui compte comme un changement : la « generation » des donnees, un compteur d'une petite table
-(GENERATION_TABLE) que des declencheurs SQLite (TRIGGER_PREFIX…) augmentent a chaque INSERT, UPDATE ou DELETE de
-n'importe quelle table, quel que soit le processus qui ecrit (serve, commandes cron, sauvegarde restauree) et meme
-par un QuerySet.update() ou du SQL brut. Aucune ecriture ne peut donc etre oubliee, sauf celles qu'on ignore
-expres (IGNORED) : sessions des appareils (ecrites a chaque requete du web), suivi de l'ergonomie, abonnements aux
-notifications, compteurs d'echecs de PIN, preferences d'affichage, et les connexions notees au journal
-(IGNORED_ROWS)... Sans cette liste, la moindre page ouverte sur un telephone connecte suffisait a tout faire
-recalculer.
+Ce qui compte comme un changement : la « generation » de chaque table, un compteur d'une petite table
+(GENERATION_TABLE, une ligne par table et '' pour toute la base) que des declencheurs SQLite (TRIGGER_PREFIX…)
+augmentent a chaque INSERT, UPDATE ou DELETE de la table, quel que soit le processus qui ecrit (serve, commandes
+cron, sauvegarde restauree) et meme par un QuerySet.update() ou du SQL brut. Aucune ecriture ne peut donc etre
+oubliee, sauf celles qu'on ignore expres (IGNORED) : sessions des appareils (ecrites a chaque requete du web), suivi
+de l'ergonomie, abonnements aux notifications, compteurs d'echecs de PIN, preferences d'affichage, et les connexions
+notees au journal (IGNORED_ROWS)... Sans cette liste, la moindre page ouverte sur un telephone connecte suffisait a
+tout faire recalculer.
+
+Chaque calcul ne depend que des tables qu'il lit : pendant le calcul, un execute_wrapper note les tables nommees
+par ses requetes SQL (et celles des entrees du cache qu'il reprend) ; l'entree garde leurs generations du debut du
+calcul. Une ecriture n'invalide donc que les calculs qui lisent sa table : une ligne du journal refait le tableau de
+bord (qui compte les operations), pas l'etat des lots. Une donnee lue hors du calcul (objet passe en argument) se
+declare par depends().
 
 Les declencheurs sont (re)poses apres chaque migrate (signal post_migrate) et verifies une fois par processus au
 premier usage du cache : une table ajoutee ou reconstruite par une migration retrouve les siens. Tant qu'ils ne sont
@@ -34,6 +40,7 @@ son calcul deja fait. Une requete qui arrive pendant un calcul attend celui-ci a
 from __future__ import annotations
 
 import logging
+import re
 import sqlite3
 import threading
 import time
@@ -51,7 +58,9 @@ SETTLE = 30.0        # ... une fois que rien n'a ete ecrit depuis SETTLE seconde
 QUIET = 1.0          # ... et qu'aucune requete n'est en cours ni depuis QUIET secondes
 COMPUTE_WAIT = 120.0  # attente au plus d'un calcul deja lance par un autre thread
 
-GENERATION_TABLE = 'qrprotec_cache_generation'
+GENERATION_TABLE = 'qrprotec_cache_generations'  # (name, gen) : une ligne par table, '' pour toute la base
+OLD_GENERATION_TABLE = 'qrprotec_cache_generation'  # une seule generation pour toute la base (avant 2026-12-08)
+ALL = ''  # generation de toute la base (warm_loop, data_version)
 TRIGGER_PREFIX = 'qrprotec_cache_'
 
 # Ecritures qui ne changent rien aux calculs gardes : None, toute la table ; sinon les colonnes dont la mise a jour
@@ -84,8 +93,9 @@ IGNORED_ROWS: dict[str, str] = {
 _lock = threading.Lock()
 _watcher: tuple[str, sqlite3.Connection] | None = None  # (chemin, connexion qui n'ecrit que les declencheurs)
 _checked: str | None = None                             # chemin dont les declencheurs sont verifies par ce processus
-_last: tuple[int, int] | None = None                    # (data_version, generation) lus en dernier
-_entries: dict[tuple[Any, ...], tuple[Any, float, Any]] = {}  # cle -> (version, instant, valeur)
+_last: tuple[int, dict[str, int]] | None = None         # (data_version, generations par table) lus en dernier
+# cle -> (version, instant, valeur) ; version : {table lue par le calcul: sa generation au debut du calcul}
+_entries: dict[tuple[Any, ...], tuple[Any, float, Any]] = {}
 # cle -> [fait par le prechauffage, deja servi a une requete, duree du calcul en ms] : calculs inutiles (vue Serveur)
 _usage: dict[tuple[Any, ...], list[Any]] = {}
 _computing: dict[tuple[Any, ...], threading.Event] = {}       # cles en cours de calcul -> fin du calcul
@@ -97,6 +107,8 @@ _stats: dict[str, dict[str, Any]] = {}  # nom du calcul (cle[0]) -> compteurs po
 _warm_stats: dict[str, Any] = {'passes': 0, 'last_at': None, 'last_ms': 0.0, 'total_ms': 0.0}
 COMPUTE_SAMPLES = 200         # durees de calcul gardees par calcul
 _track = threading.local()    # .counts [hits, computed] : calculs de la requete HTTP en cours (vue Serveur)
+_reads = threading.local()    # .stack : tables lues par chaque calcul en cours dans ce thread (le plus interne a la fin)
+_IDENTIFIER = re.compile(r'"([^"]+)"')
 logger = logging.getLogger(__name__)
 
 
@@ -114,25 +126,29 @@ def _quote(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
+def watched_tables(db: sqlite3.Connection) -> list[str]:
+    """Tables dont les ecritures comptent : toutes sauf celles ignorees en entier (IGNORED) et celles du cache."""
+    return [row[0] for row in db.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN (?, ?) "
+        "ORDER BY name", (GENERATION_TABLE, OLD_GENERATION_TABLE)) if IGNORED.get(row[0], frozenset()) is not None]
+
+
 def expected_triggers(db: sqlite3.Connection) -> dict[str, str]:
     """Declencheurs voulus pour le schema actuel de la base : nom -> CREATE TRIGGER (tel que SQLite le garde)."""
-    tables = [row[0] for row in db.execute(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != ? "
-        "ORDER BY name", (GENERATION_TABLE,))]
-    bump = f'BEGIN UPDATE {GENERATION_TABLE} SET gen = gen + 1; END'
     result: dict[str, str] = {}
-    for table in tables:
+    for table in watched_tables(db):
         ignored = IGNORED.get(table, frozenset())
-        if ignored is None:
-            continue
         quoted = _quote(table)
+        # generation de la table et de toute la base
+        name = table.replace("'", "''")
+        bump = f"BEGIN UPDATE {GENERATION_TABLE} SET gen = gen + 1 WHERE name IN ('{ALL}', '{name}'); END"
         counts = IGNORED_ROWS.get(table)
         when_new = f' WHEN {counts.format(row="NEW")}' if counts else ''
         when_old = f' WHEN {counts.format(row="OLD")}' if counts else ''
         result[f'{TRIGGER_PREFIX}{table}_i'] = f'AFTER INSERT ON {quoted}{when_new} {bump}'
         result[f'{TRIGGER_PREFIX}{table}_d'] = f'AFTER DELETE ON {quoted}{when_old} {bump}'
         columns = [row[1] for row in db.execute(f'PRAGMA table_info({quoted})')]
-        watched = [column for column in columns if column not in ignored]
+        watched = [column for column in columns if column not in (ignored or ())]
         if not watched:
             continue
         of = f" OF {', '.join(_quote(column) for column in watched)}" if ignored else ''
@@ -153,13 +169,15 @@ def install_triggers(db: sqlite3.Connection) -> bool:
         return False
     db.execute('BEGIN IMMEDIATE')
     try:
-        db.execute(f'CREATE TABLE IF NOT EXISTS {GENERATION_TABLE} (id INTEGER PRIMARY KEY, gen INTEGER NOT NULL)')
-        db.execute(f'INSERT OR IGNORE INTO {GENERATION_TABLE} (id, gen) VALUES (1, 0)')
+        db.execute(f'CREATE TABLE IF NOT EXISTS {GENERATION_TABLE} (name TEXT PRIMARY KEY, gen INTEGER NOT NULL)')
+        db.executemany(f'INSERT OR IGNORE INTO {GENERATION_TABLE} (name, gen) VALUES (?, 0)',
+                       [(ALL,)] + [(table,) for table in watched_tables(db)])
         for name in present:
             db.execute(f'DROP TRIGGER IF EXISTS {_quote(name)}')
+        db.execute(f'DROP TABLE IF EXISTS {OLD_GENERATION_TABLE}')
         for sql in expected.values():
             db.execute(sql)
-        # tout ce qui a pu s'ecrire sans declencheur (migration, table reconstruite) : nouvelle generation
+        # tout ce qui a pu s'ecrire sans declencheur (migration, table reconstruite) : nouvelle generation partout
         db.execute(f'UPDATE {GENERATION_TABLE} SET gen = gen + 1')
         db.execute('COMMIT')
     except BaseException:
@@ -194,9 +212,10 @@ def ensure_triggers() -> None:
             _watcher, _checked = None, None
 
 
-def data_version() -> int | None:
-    """Numero qui change a chaque ecriture validee dans la base qui peut changer un calcul garde (hors IGNORED),
-    None si on ne peut pas le savoir."""
+def generations() -> dict[str, int] | None:
+    """Generation de chaque table surveillee ('' : toute la base), qui change a chaque ecriture validee qui compte
+    (hors IGNORED) ; None si on ne peut pas le savoir. Sans declencheurs, {'': nombre negatif} qui change a chaque
+    ecriture : tout calcul en depend (voir cached)."""
     global _watcher, _checked, _last
     path = _database_path()
     if path is None:
@@ -213,18 +232,62 @@ def data_version() -> int | None:
                     pass  # base verrouillee ou en lecture seule : on reessaiera, data_version seul en attendant
                 version = db.execute('PRAGMA data_version').fetchone()[0]
             if _checked != path:
-                return -1 - version  # pas de declencheurs : toute ecriture compte (negatif, jamais une generation)
+                return {ALL: -1 - version}  # pas de declencheurs : toute ecriture compte (negatif)
             if _last is not None and _last[0] == version:
                 return _last[1]  # rien d'ecrit par une autre connexion depuis la derniere lecture
-            generation = db.execute(f'SELECT gen FROM {GENERATION_TABLE} WHERE id = 1').fetchone()
-            if generation is None:
+            gens = dict(db.execute(f'SELECT name, gen FROM {GENERATION_TABLE}').fetchall())
+            if ALL not in gens:
                 _checked = None
-                return -1 - version
-            _last = (version, generation[0])
-            return generation[0]
+                return {ALL: -1 - version}
+            _last = (version, gens)
+            return gens
         except sqlite3.Error:
             _watcher, _checked, _last = None, None, None
             return None
+
+
+def data_version() -> int | None:
+    """Numero qui change a chaque ecriture validee dans la base qui peut changer un calcul garde (hors IGNORED),
+    None si on ne peut pas le savoir."""
+    gens = generations()
+    return None if gens is None else gens[ALL]
+
+
+def _is_current(version: dict[str, int], gens: dict[str, int]) -> bool:
+    """Aucune des tables dont depend une entree n'a ete ecrite depuis son calcul."""
+    return all(gens.get(table) == generation for table, generation in version.items())
+
+
+def depends(*tables: str) -> None:
+    """Le calcul en cours (et ceux qui l'appellent) depend aussi de ces tables, lues hors du calcul (objet passe en
+    argument, deja lu par la vue)."""
+    for reads in getattr(_reads, 'stack', None) or []:
+        reads.update(tables)
+
+
+def _note_reads(execute: Callable[..., Any], sql: str, params: Any, many: bool, context: dict[str, Any]) -> Any:
+    """execute_wrapper : tables nommees par chaque requete SQL du calcul (Django met tous les noms de tables entre
+    guillemets ; une colonne ou un alias qui ne sont pas une table ne gene pas, ils ne sont jamais ecrits)."""
+    names = set(_IDENTIFIER.findall(sql))
+    for reads in getattr(_reads, 'stack', None) or []:
+        reads.update(names)
+    return execute(sql, params, many, context)
+
+
+def _compute_reading(compute: Callable[[], Any]) -> tuple[Any, set[str]]:
+    """compute() et les tables qu'il lit (requetes SQL, et tables des entrees du cache qu'il reprend)."""
+    stack = getattr(_reads, 'stack', None)
+    if stack is None:
+        stack = _reads.stack = []
+    reads: set[str] = set()
+    stack.append(reads)
+    try:
+        if len(stack) == 1:
+            with connection.execute_wrapper(_note_reads):
+                return compute(), reads
+        return compute(), reads
+    finally:
+        stack.pop()
 
 
 def _stat(key: tuple[Any, ...]) -> dict[str, Any]:
@@ -311,9 +374,9 @@ def cached(key: tuple[Any, ...], compute: Callable[[], Any], max_age: float = MA
         # surveillance ne le voit pas (on rendrait une entree d'avant l'ecriture, ou on garderait un calcul fait sur
         # des donnees qui peuvent encore etre annulees)
         return _timed(key, compute, 'uncached')[0]
-    version = data_version()
+    gens = generations()
     warming = bool(getattr(_warming, 'active', False))
-    if version is None:
+    if gens is None:
         return _timed(key, compute, 'uncached')[0]
     limit = max_age - WARM_MARGIN if warming else max_age
     waited = False
@@ -321,7 +384,8 @@ def cached(key: tuple[Any, ...], compute: Callable[[], Any], max_age: float = MA
         now = time.monotonic()
         with _lock:
             entry = _entries.get(key)
-            if entry is not None and entry[0] == version and now - entry[1] < limit:
+            if entry is not None and _is_current(entry[0], gens) and now - entry[1] < limit:
+                depends(*entry[0])  # un calcul qui reprend celui-ci depend des memes tables
                 if not warming:
                     _stat(key)['waits' if waited else 'hits'] += 1
                     _tracked(not waited)  # attendu d'un autre thread : la requete a attendu le calcul
@@ -337,9 +401,13 @@ def cached(key: tuple[Any, ...], compute: Callable[[], Any], max_age: float = MA
             return _timed(key, compute, 'uncached')[0]
         waited = True
         limit = max_age  # tout juste calcule : bon pour ce qui attendait, meme pendant le prechauffage
+        gens = generations() or gens
     try:
-        value, elapsed = _timed(key, compute, 'warm' if warming else 'misses')
-        # la version lue AVANT le calcul : une ecriture pendant le calcul fera recalculer la prochaine fois
+        (value, reads), elapsed = _timed(key, lambda: _compute_reading(compute), 'warm' if warming else 'misses')
+        # generations lues AVANT le calcul, des seules tables qu'il a lues : une ecriture pendant le calcul fera
+        # recalculer la prochaine fois, une ecriture dans une autre table ne change rien. Sans declencheurs, toute
+        # ecriture compte.
+        version = {ALL: gens[ALL]} if gens[ALL] < 0 else {table: gens[table] for table in reads if table in gens}
         with _lock:
             for old in [old for old, (_, at, _) in _entries.items() if now - at > 2 * MAX_AGE]:
                 del _entries[old]  # cles des jours passes
@@ -472,6 +540,11 @@ def stats() -> dict[str, Any]:
     calcul en arriere-plan (warm_ms) et temps inutile (wasted_ms : calcul du prechauffage refait ou oublie avant
     qu'une requete s'en serve)."""
     with _lock:
+        # tables lues par chaque calcul (entrees en cache), sans le prefixe des tables de l'application
+        tables: dict[str, set[str]] = {}
+        for key, (version, _, _) in _entries.items():
+            tables.setdefault(str(key[0]) if key else '', set()).update(
+                table.removeprefix('inventory_') for table in version if table != ALL)
         rows = []
         for name, stat in sorted(_stats.items()):
             durations = sorted(stat['durations'])
@@ -487,6 +560,7 @@ def stats() -> dict[str, Any]:
                 # arriere-plan : temps de calcul du prechauffage, dont celui de calculs refaits (ou oublies) avant
                 # d'avoir servi a une seule requete
                 'warm_ms': stat['warm_ms'], 'wasted': stat['wasted'], 'wasted_ms': stat['wasted_ms'],
+                'tables': sorted(tables.get(name, ())),  # une ecriture dans l'une d'elles le fait refaire
             })
         hits = sum(row['hits'] for row in rows)
         served = sum(row['requests'] for row in rows)

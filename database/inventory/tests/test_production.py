@@ -150,14 +150,18 @@ class ConcurrencyTests(TransactionTestCase):
         self.assertIsNotNone(datacache.data_version())
         calls: list[int] = []
 
+        def compute() -> int:
+            calls.append(1)
+            return models.Operation.objects.count()  # depend du journal
+
         def warm() -> None:
-            datacache.cached(('essai',), lambda: calls.append(1))
+            datacache.cached(('essai',), compute)
 
         with mock.patch.object(datacache, '_warmers', [warm]):
             datacache.warm_once()
             models.Operation.objects.create(by='M:M001', kind=models.OperationKind.LOT, summary='Lot modifié')
             datacache.warm_once()  # le 1er calcul n'a servi a personne
-            datacache.cached(('essai',), lambda: calls.append(1))  # servi par le cache
+            datacache.cached(('essai',), compute)  # servi par le cache
             models.Operation.objects.create(by='M:M001', kind=models.OperationKind.LOT, summary='Lot modifié')
             datacache.warm_once()  # le 2e a servi : pas inutile
         self.assertEqual(len(calls), 3)
@@ -167,6 +171,25 @@ class ConcurrencyTests(TransactionTestCase):
         self.assertEqual(datacache.stats()['wasted'], 1)
         datacache.clear()
         datacache._stats.clear()
+
+    def test_write_invalidates_only_what_reads_its_table(self) -> None:
+        """Chaque calcul garde depend des seules tables qu'il lit (generation par table) : une ligne du journal
+        refait le tableau de bord, qui le lit, mais pas l'etat des lots ; un item change refait les deux."""
+        from .. import dashboard, datacache, precompute
+        datacache.clear()
+        self.assertIsNotNone(datacache.data_version())
+        precompute.lots_summary(), precompute.dashboard()  # 1er appel : peut ecrire (ligne des reglages)
+        datacache.clear()
+        precompute.lots_summary(), precompute.dashboard()
+        with mock.patch.object(dashboard, 'compute', wraps=dashboard.compute) as board, \
+                mock.patch.object(precompute, 'with_out', wraps=precompute.with_out) as lot_list:
+            models.Operation.objects.create(by='M:M001', kind=models.OperationKind.LOT, summary='Lot modifié')
+            precompute.lots_summary(), precompute.dashboard()
+            self.assertEqual((board.call_count, lot_list.call_count), (1, 0))
+            self.create(self.compresses, self.today + timedelta(days=100), 1)
+            precompute.lots_summary(), precompute.dashboard()
+            self.assertEqual((board.call_count, lot_list.call_count), (2, 1))
+        datacache.clear()
 
     def test_cache_ignores_session_writes(self) -> None:
         """La generation des donnees ne bouge pas pour les ecritures sans effet sur les calculs gardes (preferences,
