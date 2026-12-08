@@ -21,12 +21,12 @@ Une bouteille jamais relevee compte comme bonne (dans le vert) tant qu'on ne l'a
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from django.db.models import Q
 from django.utils import timezone
 
-from .models import ItemStatus, Items, ItemType, Lots
+from .models import ItemStatus, Items, ItemType, Lots, default_gauge_zones
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -42,17 +42,80 @@ class GaugeVerdict:
 
 
 GAUGE_UNIT = 'bar'
+# couleurs possibles d'une zone du cadran (ItemType.gauge_zones) et ce qu'elles valent pour le verdict : le blanc d'un
+# cadran (au-dessus du vert, bouteille pleine) compte comme le vert, l'orange comme le jaune
+GAUGE_STATE = {'red': 'red', 'orange': 'yellow', 'yellow': 'yellow', 'green': 'green', 'white': 'green'}
+MAX_ZONES = 8
+MAX_TICKS = 24
+
+
+def zones(item_type: ItemType) -> list[dict[str, Any]]:
+    """Zones du cadran du type, dans l'ordre depuis 0 (par defaut rouge / jaune / vert)."""
+    value = item_type.gauge_zones
+    if isinstance(value, list) and value:
+        return value
+    return default_gauge_zones()
+
+
+def zone_color(item_type: ItemType, level: int | None) -> str:
+    """Couleur de la zone ou tombe une pression ('' : jamais relevee)."""
+    if level is None:
+        return ''
+    found = zones(item_type)
+    for entry in found:
+        if level < int(entry['to']):
+            return str(entry['color'])
+    return str(found[-1]['color'])
 
 
 def zone(item_type: ItemType, level: int | None) -> str:
     """'red', 'yellow' ou 'green' d'une pression sur le cadran du type ('' : jamais relevee)."""
-    if level is None:
-        return ''
-    if level < item_type.gauge_red:
-        return 'red'
-    if level < item_type.gauge_yellow:
-        return 'yellow'
-    return 'green'
+    color = zone_color(item_type, level)
+    return GAUGE_STATE.get(color, 'green') if color else ''
+
+
+def parse_zones(value: object) -> list[dict[str, Any]]:
+    """Zones envoyees par le poste : [{"to": bar, "color": couleur}], fins strictement croissantes depuis 0."""
+    if not isinstance(value, list) or not value:
+        raise ValueError('gauge_zones : liste de zones [{"to": bar, "color": couleur}] attendue')
+    if len(value) > MAX_ZONES:
+        raise ValueError(f'Jauge : {MAX_ZONES} zones au plus')
+    result: list[dict[str, Any]] = []
+    previous = 0
+    for entry in value:
+        if not isinstance(entry, dict) or entry.get('color') not in GAUGE_STATE:
+            raise ValueError('Jauge : couleur de zone inconnue (' + ', '.join(GAUGE_STATE) + ')')
+        raw = entry.get('to')
+        try:
+            if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
+                raise TypeError
+            end = int(raw)
+        except (TypeError, ValueError):
+            raise ValueError('Jauge : fin de zone attendue (bar)') from None
+        if end <= previous or end > 1000:
+            raise ValueError('Jauge : chaque zone doit finir après la précédente (entre 1 et 1000 bar)')
+        result.append({'to': end, 'color': entry['color']})
+        previous = end
+    return result
+
+
+def parse_ticks(value: object, maximum: int) -> list[int]:
+    """Graduations chiffrees choisies (bar), de 0 au maximum du cadran, triees sans doublons ; [] : automatiques."""
+    if value in (None, ''):
+        return []
+    if isinstance(value, str):
+        value = [part for part in value.replace(';', ' ').replace(',', ' ').split() if part]
+    if not isinstance(value, list):
+        raise ValueError('gauge_ticks : liste de graduations (bar) attendue')
+    try:
+        ticks = sorted({int(tick) for tick in value})
+    except (TypeError, ValueError):
+        raise ValueError('Jauge : graduations en nombres entiers de bar') from None
+    if len(ticks) > MAX_TICKS:
+        raise ValueError(f'Jauge : {MAX_TICKS} graduations au plus')
+    if ticks and (ticks[0] < 0 or ticks[-1] > maximum):
+        raise ValueError(f'Jauge : graduations entre 0 et {maximum} bar (maximum du cadran)')
+    return ticks
 
 
 def parse_level(item_type: ItemType, value: object) -> int:
@@ -103,11 +166,12 @@ def refresh(overrides: dict[str, str | None] | None = None, instances: Iterable[
     overrides : {iid: id du lot ou None (stock)} ou compter une bouteille au lieu de son lot actuel (bouteilles
     scannees pendant une vérif, pas encore rangees). instances : items deja charges dont le verdict est aussi mis a
     jour en memoire. Renvoie les items dont le verdict a change (enregistre)."""
+    from .services import gas_units
     overrides = overrides or {}
     type_ids = set(ItemType.objects.filter(gauge=True).values_list('type', flat=True))
     if not type_ids:
         return []
-    items = list(Items.objects.select_related('pack__item_type')
+    items = list(Items.objects.select_related('pack__item_type__group')
                  .filter(Q(status=ItemStatus.ACTIVE) | Q(iid__in=list(overrides)), pack__item_type_id__in=type_ids))
     if not items:
         return []
@@ -178,7 +242,11 @@ def refresh(overrides: dict[str, str | None] | None = None, instances: Iterable[
             if wanted and filled >= wanted:
                 break
             kept.append(item)
-            filled += item.pack.item_type.fills if item.pack.item_type_id != key[2] else 1
+            if item.pack.item_type_id == key[2]:
+                filled += 1
+            else:  # O2 en unites : gaz restant de la bouteille (sa contenance tant qu'elle n'est pas relevee)
+                gas = gas_units(item)
+                filled += item.pack.item_type.fills if gas is None else gas
         for item in good[len(kept):]:
             if bottle_zone(item) == 'yellow':
                 verdicts[item.iid] = GaugeVerdict.EXTRA  # jaune en plus de ce qui est attendu : a sortir

@@ -12,6 +12,7 @@
 #include "../../core/plural.hpp"
 #include "../../core/search.hpp"
 #include "../unsaved.hpp"
+#include "../gauge_dial.hpp"
 #include "../pile_link.hpp"
 #include "../widgets.hpp"
 #include "imgui_stdlib.h"
@@ -870,6 +871,13 @@ class InventoryWindow final : public AppWindow {
         ImGui::EndTable();
       }
       ImGui::SeparatorText(editing_type_.empty() ? "Nouveau type d'item" : "Modifier le type");
+      // formulaire dans sa propre zone qui defile : la liste des types reste en haut (Hippolyte, 2026-12-08)
+      ImGui::BeginChild("type_form", ImVec2(0, 0));
+      draw_type_form(app);
+      ImGui::EndChild();
+    }
+
+    void draw_type_form(App &app) {
       ImGui::BeginDisabled(!editing_type_.empty());
       ImGui::SetNextItemWidth(120.0f);
       input_limited("Code (6 caractères)", form_code_, 6, nullptr, 0, true);
@@ -1034,12 +1042,13 @@ class InventoryWindow final : public AppWindow {
         type_saved_ = body; // formulaire tel que charge (apres les bornes des champs) : rien de modifie
       if (editing_type_.empty()) {
         // type parent : l'unite est facultative (sans unite, chaque item d'un sous-type compte pour 1)
-        ImGui::BeginDisabled(form_code_.size() != 6 || form_name_.empty() || name_taken || code_taken || tear_and_tasks);
+        ImGui::BeginDisabled(form_code_.size() != 6 || form_name_.empty() || name_taken || code_taken || tear_and_tasks
+                             || (form_gauge_ && !gauge_zones_valid()));
         if (primary_button("Créer le type"))
           save_type(app);
         ImGui::EndDisabled();
       } else {
-        ImGui::BeginDisabled(form_name_.empty() || name_taken || tear_and_tasks);
+        ImGui::BeginDisabled(form_name_.empty() || name_taken || tear_and_tasks || (form_gauge_ && !gauge_zones_valid()));
         if (primary_button("Enregistrer")) {
           // enregistrement du type seul (le message objet perdu a son propre bouton)
           app.api.patch("/api/item-types/" + url_encode(editing_type_) + "/", body, [this, &app, body](const ApiResult &result) {
@@ -1080,12 +1089,11 @@ class InventoryWindow final : public AppWindow {
         return;
       ImGui::Indent();
       const float width = ImGui::GetFontSize() * 7.0f;
-      ImGui::SetNextItemWidth(width);
-      ImGui::InputInt("Rouge sous (bar)", &form_gauge_red_, 5, 50);
-      ImGui::SetNextItemWidth(width);
-      ImGui::InputInt("Jaune sous (bar)", &form_gauge_yellow_, 5, 50);
-      ImGui::SetNextItemWidth(width);
-      ImGui::InputInt("Maximum du cadran (bar)", &form_gauge_max_, 5, 50);
+      draw_gauge_zones();
+      ImGui::SetNextItemWidth(ImGui::GetFontSize() * 16.0f);
+      input_limited("Graduations affichées (bar)", form_gauge_ticks_, 120, "Ex : 0 50 100 200 315");
+      help_marker("Les nombres écrits sur le cadran de la bouteille, séparés par des espaces (ex : 0 50 100 200 315). "
+                  "Vide : une graduation tous les 50 bar environ.");
       ImGui::SetNextItemWidth(width);
       ImGui::InputInt("Angle du 0 (degrés)", &form_gauge_start_, 5, 45);
       help_marker("Angles comme sur une horloge : 0 en haut, 90 à droite, 180 en bas, 270 à gauche. L'aiguille va "
@@ -1113,68 +1121,83 @@ class InventoryWindow final : public AppWindow {
         ImGui::TextDisabled("Pleine à %d bar : %.2f m³ (%.0f L) d'O2.", form_gauge_fill_,
                             form_gauge_volume_ * static_cast< float >(form_gauge_fill_) / 1000.0f,
                             form_gauge_volume_ * static_cast< float >(form_gauge_fill_));
-      form_gauge_max_    = std::clamp(form_gauge_max_, 1, 1000);
-      form_gauge_red_    = std::clamp(form_gauge_red_, 0, form_gauge_max_);
-      form_gauge_yellow_ = std::clamp(form_gauge_yellow_, form_gauge_red_, form_gauge_max_);
       form_gauge_start_  = ((form_gauge_start_ % 360) + 360) % 360;
       form_gauge_end_    = ((form_gauge_end_ % 360) + 360) % 360;
       form_gauge_volume_ = std::clamp(form_gauge_volume_, 0.0f, 100.0f);
-      ImGui::TextDisabled("Comme le manomètre de la bouteille : rouge de 0 à %d, jaune jusqu'à %d, vert au-dessus.",
-                          form_gauge_red_, form_gauge_yellow_);
-      draw_gauge_preview();
+      draw_gauge_dial(form_gauge_zones_, gauge_ticks(form_ticks(), gauge_max_of(form_gauge_zones_)), form_gauge_start_,
+                      form_gauge_end_, ImGui::GetFontSize() * 11.0f, gauge_max_of(form_gauge_zones_));
       ImGui::Unindent();
     }
 
-    // Apercu du cadran tel que le web l'affiche (angles, zones, graduations) : a comparer au manometre de la bouteille
-    void draw_gauge_preview() const {
-      const float  font   = ImGui::GetFontSize();
-      const float  side   = font * 11.0f;
-      const ImVec2 origin = ImGui::GetCursorScreenPos();
-      ImGui::Dummy(ImVec2(side, side));
-      ImDrawList  *draw   = ImGui::GetWindowDrawList();
-      const ImVec2 center(origin.x + side / 2.0f, origin.y + side / 2.0f);
-      const float  radius = side * 0.40f;
-      const int    max    = std::max(1, form_gauge_max_);
-      int          sweep  = ((form_gauge_end_ - form_gauge_start_) % 360 + 360) % 360;
-      if (sweep == 0)
-        sweep = 360;
-      // angle ImGui (radians depuis la droite, sens horaire a l'ecran) d'une pression
-      const auto angle = [&](int value) {
-        const float clock = static_cast< float >(form_gauge_start_)
-                            + static_cast< float >(sweep) * static_cast< float >(std::clamp(value, 0, max))
-                                  / static_cast< float >(max);
-        return (clock - 90.0f) * 3.14159265f / 180.0f;
-      };
-      const auto at = [&](int value, float r) {
-        return ImVec2(center.x + r * std::cos(angle(value)), center.y + r * std::sin(angle(value)));
-      };
-      draw->AddCircleFilled(center, side * 0.49f, IM_COL32(255, 255, 255, 255), 64);
-      draw->AddCircle(center, side * 0.49f, IM_COL32(170, 170, 170, 255), 64, 1.5f);
-      const auto arc = [&](int from, int to, ImU32 color) {
-        if (to <= from)
-          return;
-        draw->PathArcTo(center, radius, angle(from), angle(to), 48);
-        draw->PathStroke(color, 0, side * 0.1f);
-      };
-      arc(0, form_gauge_red_, IM_COL32(211, 47, 47, 255));
-      arc(form_gauge_red_, form_gauge_yellow_, IM_COL32(249, 198, 35, 255));
-      arc(form_gauge_yellow_, max, IM_COL32(46, 157, 70, 255));
-      int step = 1000;
-      for (const int candidate : { 5, 10, 20, 25, 50, 100, 200, 250, 500 })
-        if (max / candidate <= 8) {
-          step = candidate;
-          break;
+    // Zones de couleur du cadran, dans l'ordre depuis 0 (ItemType.gauge_zones) : chacune finit a une pression, la
+    // derniere au maximum du cadran. Ex : bouteille Oyan, rouge jusqu'a 50, jaune 100, vert 200, blanc 315.
+    void draw_gauge_zones() {
+      ImGui::TextUnformatted("Zones du cadran, depuis 0");
+      help_marker("Dans l'ordre du cadran de la bouteille, chaque zone finit à une pression (bar) ; la dernière finit "
+                  "au maximum du cadran. Le blanc (au-dessus du vert sur certaines bouteilles) compte comme le vert, "
+                  "l'orange comme le jaune. Rouge : à remplacer ; jaune : à remplacer sauf si la règle du type de lot "
+                  "l'accepte.");
+      int remove = -1, from = 0;
+      for (int i = 0; i < static_cast< int >(form_gauge_zones_.size()); ++i) {
+        GaugeZone &zone = form_gauge_zones_[i];
+        ImGui::PushID(i);
+        int color = gauge_color_index(zone.color);
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 11.0f);
+        if (ImGui::BeginCombo("##color", kGaugeColors[color].name)) {
+          for (int c = 0; c < static_cast< int >(std::size(kGaugeColors)); ++c)
+            if (ImGui::Selectable(kGaugeColors[c].name, c == color))
+              zone.color = kGaugeColors[c].code;
+          ImGui::EndCombo();
         }
-      for (int value = 0; value <= max; value += step) {
-        draw->AddLine(at(value, radius * 0.80f), at(value, radius * 0.68f), IM_COL32(40, 40, 40, 255), 1.5f);
-        const std::string text = std::to_string(value);
-        const ImVec2      size = ImGui::CalcTextSize(text.c_str());
-        const ImVec2      pos  = at(value, radius * 0.50f);
-        draw->AddText(ImVec2(pos.x - size.x / 2.0f, pos.y - size.y / 2.0f), IM_COL32(40, 40, 40, 255), text.c_str());
+        ImGui::SameLine();
+        ImGui::Text("de %d à", from);
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);
+        ImGui::InputInt("bar##to", &zone.to, 5, 50);
+        zone.to = std::clamp(zone.to, 1, 1000);
+        if (form_gauge_zones_.size() > 1) {
+          ImGui::SameLine();
+          if (small_button("Retirer"))
+            remove = i;
+        }
+        if (zone.to <= from)
+          ImGui::TextColored(colors::red, "Cette zone doit finir après %d bar (la précédente).", from);
+        from = zone.to;
+        ImGui::PopID();
       }
-      // aiguille d'exemple au maximum : on voit ou il tombe
-      draw->AddLine(center, at(max, radius * 0.9f), IM_COL32(17, 17, 17, 255), 3.0f);
-      draw->AddCircleFilled(center, side * 0.04f, IM_COL32(17, 17, 17, 255));
+      if (remove >= 0)
+        form_gauge_zones_.erase(form_gauge_zones_.begin() + remove);
+      if (form_gauge_zones_.size() < 8 && small_button("Ajouter une zone"))
+        form_gauge_zones_.push_back({ std::min(1000, gauge_max_of(form_gauge_zones_) + 50), "white" });
+      ImGui::SameLine();
+      ImGui::TextDisabled("Maximum du cadran : %d bar", gauge_max_of(form_gauge_zones_));
+    }
+
+    bool gauge_zones_valid() const {
+      int from = 0;
+      for (const GaugeZone &zone : form_gauge_zones_) {
+        if (zone.to <= from)
+          return false;
+        from = zone.to;
+      }
+      return !form_gauge_zones_.empty();
+    }
+
+    // Graduations saisies (« 0 50 100 200 315 ») : nombres entiers, dans l'ordre, sans doublons
+    std::vector< int > form_ticks() const {
+      std::vector< int > ticks;
+      std::string        number;
+      for (const char c : form_gauge_ticks_ + " ") {
+        if (std::isdigit(static_cast< unsigned char >(c)))
+          number += c;
+        else if (!number.empty()) {
+          ticks.push_back(std::min(100000, std::atoi(number.c_str())));
+          number.clear();
+        }
+      }
+      std::sort(ticks.begin(), ticks.end());
+      ticks.erase(std::unique(ticks.begin(), ticks.end()), ticks.end());
+      return ticks;
     }
 
     // Objet qu'on peut perdre (ex : ordinateur) : la fiche ouverte par le scan de son etiquette affiche le message
@@ -1412,9 +1435,17 @@ class InventoryWindow final : public AppWindow {
       body["consumable"]        = !form_non_consumable_;
       body["lost_object"]       = form_lost_object_ && !form_to_check_;
       body["gauge"]             = form_gauge_ && !form_to_check_ && !form_unit_on_;
-      body["gauge_max"]         = form_gauge_max_;
-      body["gauge_red"]         = form_gauge_red_;
-      body["gauge_yellow"]      = form_gauge_yellow_;
+      body["gauge_zones"]       = Json::array();
+      for (const GaugeZone &zone : form_gauge_zones_) {
+        Json row     = Json::object();
+        row["to"]    = zone.to;
+        row["color"] = zone.color;
+        body["gauge_zones"].push_back(row);
+      }
+      body["gauge_ticks"] = Json::array();
+      for (const int tick : form_ticks())
+        if (tick <= gauge_max_of(form_gauge_zones_))
+          body["gauge_ticks"].push_back(tick);
       body["gauge_start_angle"] = form_gauge_start_;
       body["gauge_end_angle"]   = form_gauge_end_;
       body["gauge_volume"]      = static_cast< double >(form_gauge_volume_);
@@ -1465,8 +1496,8 @@ class InventoryWindow final : public AppWindow {
                   { "counted", "Item compté" }, { "count_storage", "Rangé au stock dans" },
                   { "label_style", "Style d'étiquette" }, { "consumable", "Consommable" },
                   { "lost_object", "Message objet perdu sur sa fiche" },
-                  { "gauge", "Jauge de pression" }, { "gauge_max", "Maximum de la jauge" },
-                  { "gauge_red", "Jauge : rouge sous" }, { "gauge_yellow", "Jauge : jaune sous" },
+                  { "gauge", "Jauge de pression" }, { "gauge_zones", "Zones de la jauge" },
+                  { "gauge_ticks", "Graduations de la jauge" },
                   { "gauge_start_angle", "Jauge : angle du 0" }, { "gauge_end_angle", "Jauge : angle du maximum" },
                   { "gauge_volume", "Volume de la bouteille" },
                   { "web_search_hidden", "Masqué des recherches du web" }, { "depart_show", "Au départ" },
@@ -1593,9 +1624,10 @@ class InventoryWindow final : public AppWindow {
       form_non_consumable_ = !item_type["consumable"].boolean(true);
       form_lost_object_    = item_type["lost_object"].boolean();
       form_gauge_          = item_type["gauge"].boolean();
-      form_gauge_max_      = item_type["gauge_max"].integer(315);
-      form_gauge_red_      = item_type["gauge_red"].integer(50);
-      form_gauge_yellow_   = item_type["gauge_yellow"].integer(100);
+      form_gauge_zones_    = gauge_zones_of(item_type);
+      form_gauge_ticks_.clear();
+      for (const Json &tick : item_type["gauge_ticks"].items())
+        form_gauge_ticks_ += (form_gauge_ticks_.empty() ? "" : " ") + std::to_string(tick.integer());
       form_gauge_start_    = item_type["gauge_start_angle"].integer(225);
       form_gauge_end_      = item_type["gauge_end_angle"].integer(135);
       form_gauge_volume_   = static_cast< float >(item_type["gauge_volume"].num(0.0));
@@ -1639,9 +1671,8 @@ class InventoryWindow final : public AppWindow {
       form_non_consumable_ = false;
       form_lost_object_    = false;
       form_gauge_          = false;
-      form_gauge_max_      = 315;
-      form_gauge_red_      = 50;
-      form_gauge_yellow_   = 100;
+      form_gauge_zones_    = default_gauge_zones();
+      form_gauge_ticks_.clear();
       form_gauge_start_    = 225;
       form_gauge_end_      = 135;
       form_gauge_volume_   = 0.0f;
@@ -2654,9 +2685,8 @@ class InventoryWindow final : public AppWindow {
     bool        form_non_consumable_ = false;
     bool        form_lost_object_    = false; // message « objet perdu » sur la fiche (ItemType.lost_object)
     bool        form_gauge_          = false; // jauge de pression (bouteille d'O2, ItemType.gauge)
-    int         form_gauge_max_      = 315;   // maximum du cadran (bar)
-    int         form_gauge_red_      = 50;    // rouge sous (bar)
-    int         form_gauge_yellow_   = 100;   // jaune sous (bar)
+    std::vector< GaugeZone > form_gauge_zones_ = default_gauge_zones(); // zones de couleur depuis 0 (bar)
+    std::string form_gauge_ticks_;            // graduations affichees, « 0 50 100 200 315 » (vide : automatiques)
     int         form_gauge_start_    = 225;   // angle du 0 (degres d'horloge)
     int         form_gauge_end_      = 135;   // angle du maximum
     float       form_gauge_volume_   = 0.0f;  // volume en eau de la bouteille (L, 0 : inconnu)

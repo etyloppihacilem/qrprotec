@@ -206,8 +206,8 @@ ITEM_TYPE_FIELDS = {
     'default_subtype': 'sous-type par défaut', 'lost_object': 'message objet perdu',
     'web_search_hidden': 'masqué des recherches du web',
     'depart_show': 'au départ',
-    'gauge': 'jauge', 'gauge_max': 'maximum de la jauge', 'gauge_red': 'seuil rouge de la jauge',
-    'gauge_yellow': 'seuil jaune de la jauge', 'gauge_start_angle': 'angle du 0 de la jauge',
+    'gauge': 'jauge', 'gauge_zones': 'zones de la jauge', 'gauge_ticks': 'graduations de la jauge',
+    'gauge_start_angle': 'angle du 0 de la jauge',
     'gauge_end_angle': 'angle du maximum de la jauge', 'gauge_volume': 'volume de la bouteille',
 }
 LOT_TYPE_FIELDS = {'name': 'nom', 'description': 'description', 'storage': 'rangement', 'unique': 'lot unique',
@@ -238,16 +238,20 @@ def parse_gauge_rules(value: Any) -> dict[str, int]:
 
 
 def apply_gauge(item_type: ItemType, data: dict[str, Any]) -> None:
-    """Champs de la jauge d'un type d'item (gauge, gauge_max, gauge_red, gauge_yellow) : seuils croissants dans le
-    cadran. Seulement pour un item avec etiquette. A enregistrer ensuite (save)."""
+    """Champs de la jauge d'un type d'item (gauge, gauge_zones, gauge_ticks, angles, volume) : zones de couleur dans
+    l'ordre depuis 0, la derniere finissant au maximum du cadran. Seulement pour un item avec etiquette. A enregistrer
+    ensuite (save)."""
     if 'gauge' in data:
         item_type.gauge = bool(data['gauge'])
-    if 'gauge_max' in data:
-        item_type.gauge_max = parse_int(data['gauge_max'], 'gauge_max', 1, 1000)
-    if 'gauge_red' in data:
-        item_type.gauge_red = parse_int(data['gauge_red'], 'gauge_red', 0, 1000)
-    if 'gauge_yellow' in data:
-        item_type.gauge_yellow = parse_int(data['gauge_yellow'], 'gauge_yellow', 0, 1000)
+    try:
+        if 'gauge_zones' in data:
+            item_type.gauge_zones = gauges.parse_zones(data['gauge_zones'])
+            item_type.gauge_max = int(item_type.gauge_zones[-1]['to'])
+        if 'gauge_ticks' in data or 'gauge_zones' in data:
+            item_type.gauge_ticks = gauges.parse_ticks(data.get('gauge_ticks', item_type.gauge_ticks),
+                                                       item_type.gauge_max)
+    except ValueError as exc:
+        raise ApiError(str(exc)) from None
     if 'gauge_start_angle' in data:
         item_type.gauge_start_angle = parse_int(data['gauge_start_angle'], 'gauge_start_angle', 0, 359)
     if 'gauge_end_angle' in data:
@@ -262,8 +266,6 @@ def apply_gauge(item_type: ItemType, data: dict[str, Any]) -> None:
         item_type.gauge_volume = volume
     if item_type.gauge and not item_type.physical:
         raise ApiError("Un item sans étiquette n'a pas de jauge")
-    if item_type.gauge and not item_type.gauge_red <= item_type.gauge_yellow <= item_type.gauge_max:
-        raise ApiError('Jauge : il faut rouge ≤ jaune ≤ maximum du cadran')
 
 
 def apply_referentiel(lot_type: LotType, data: dict[str, Any]) -> None:

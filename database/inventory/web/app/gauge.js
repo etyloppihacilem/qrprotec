@@ -10,8 +10,27 @@ const GAUGE_STEP = 5; // bar
 const GAUGE_FLOWS = [15, 12, 9, 6, 3, 1];
 let gaugePopup = null; // {entry, scan, level}
 
-const gaugeZone = (info, level) => level == null ? '' : level < info.gauge_red ? 'red'
-  : level < info.gauge_yellow ? 'yellow' : 'green';
+// Zones de couleur du cadran (ItemType.gauge_zones), dans l'ordre depuis 0 : [{to, color}] ; ce qu'elles valent pour
+// le verdict (gauges.GAUGE_STATE) : le blanc d'un cadran (au-dessus du vert) compte comme le vert, l'orange comme le jaune
+const GAUGE_STATE = { red: 'red', orange: 'yellow', yellow: 'yellow', green: 'green', white: 'green' };
+const GAUGE_COLORS = { red: '#d32f2f', orange: '#ef7d1a', yellow: '#f9c623', green: '#2e9d46', white: '#fff' };
+const gaugeZones = (info) => (info.gauge_zones && info.gauge_zones.length ? info.gauge_zones
+  : [{ to: 50, color: 'red' }, { to: 100, color: 'yellow' }, { to: info.gauge_max || 315, color: 'green' }]);
+function gaugeZone(info, level) {
+  if (level == null) return '';
+  const zones = gaugeZones(info);
+  const found = zones.find((zone) => level < zone.to) || zones[zones.length - 1];
+  return GAUGE_STATE[found.color] || 'green';
+}
+// debut du vert (aiguille proposee quand la bouteille n'a jamais ete relevee)
+function gaugeGreenFrom(info) {
+  let from = 0;
+  for (const zone of gaugeZones(info)) {
+    if (GAUGE_STATE[zone.color] === 'green') return from;
+    from = zone.to;
+  }
+  return Math.round(info.gauge_max / 2 / GAUGE_STEP) * GAUGE_STEP;
+}
 const GAUGE_ZONE_TEXT = { red: 'Dans le rouge', yellow: 'Dans le jaune', green: 'Dans le vert' };
 
 // Cadran du type (ItemType.gauge_start_angle / gauge_end_angle) : angles d'horloge (0 en haut, sens horaire), du 0
@@ -26,37 +45,50 @@ function gaugePoint(info, level, radius) {
   return [100 + radius * Math.cos(angle), 100 + radius * Math.sin(angle)];
 }
 
-function gaugeArc(info, from, to, color) {
+function gaugeArc(info, from, to, color, width) {
   if (to <= from) return '';
   const [x1, y1] = gaugePoint(info, from, 80);
   const [x2, y2] = gaugePoint(info, to, 80);
   const large = (to - from) / info.gauge_max * gaugeSweep(info) > 180 ? 1 : 0;
   return `<path d="M${x1.toFixed(1)} ${y1.toFixed(1)} A80 80 0 ${large} 1 ${x2.toFixed(1)} ${y2.toFixed(1)}" `
-    + `stroke="${color}" stroke-width="22" fill="none"/>`;
+    + `stroke="${color}" stroke-width="${width}" fill="none"/>`;
 }
 
-// Graduations : un pas rond (10, 25, 50, 100...) pour 4 a 8 graduations
+// Graduations : celles choisies au poste (ItemType.gauge_ticks, comme sur la bouteille), sinon un pas rond (10, 25,
+// 50, 100...) pour 4 a 8 graduations
 function gaugeTickStep(max) {
   for (const step of [5, 10, 20, 25, 50, 100, 200, 250, 500]) if (max / step <= 8) return step;
   return 1000;
 }
 
-function gaugeSvg(info) {
+function gaugeTicks(info) {
+  if (info.gauge_ticks && info.gauge_ticks.length) return info.gauge_ticks.filter((tick) => tick <= info.gauge_max);
   const ticks = [];
   const step = gaugeTickStep(info.gauge_max);
-  for (let level = 0; level <= info.gauge_max; level += step) {
+  for (let level = 0; level <= info.gauge_max; level += step) ticks.push(level);
+  return ticks;
+}
+
+function gaugeSvg(info) {
+  const ticks = gaugeTicks(info).map((level) => {
     const [x1, y1] = gaugePoint(info, level, 66);
     const [x2, y2] = gaugePoint(info, level, 58);
     const [tx, ty] = gaugePoint(info, level, 46);
-    ticks.push(`<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#333" stroke-width="2"/>`
-      + `<text x="${tx.toFixed(1)}" y="${(ty + 4).toFixed(1)}" text-anchor="middle" font-size="11" fill="#333">${level}</text>`);
-  }
+    return `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#333" stroke-width="2"/>`
+      + `<text x="${tx.toFixed(1)}" y="${(ty + 4).toFixed(1)}" text-anchor="middle" font-size="11" fill="#333">${level}</text>`;
+  });
+  // zones dans l'ordre, sur un fond gris qui borde aussi une zone blanche
+  let from = 0;
+  const arcs = gaugeZones(info).map((zone) => {
+    const arc = gaugeArc(info, from, Math.min(zone.to, info.gauge_max), GAUGE_COLORS[zone.color] || '#2e9d46', 18);
+    from = zone.to;
+    return arc;
+  });
   // « bar » a l'oppose du milieu de la course (dans le trou du cadran)
   const [ux, uy] = gaugePoint(info, info.gauge_max / 2, -50);
   return `<svg viewBox="0 0 200 200" class="gauge-dial" role="img" aria-label="Jauge de pression">`
     + `<circle cx="100" cy="100" r="98" fill="#fff" stroke="#bbb" stroke-width="2"/>`
-    + gaugeArc(info, 0, info.gauge_red, '#d32f2f') + gaugeArc(info, info.gauge_red, info.gauge_yellow, '#f9c623')
-    + gaugeArc(info, info.gauge_yellow, info.gauge_max, '#2e9d46') + ticks.join('')
+    + gaugeArc(info, 0, info.gauge_max, '#999', 22) + arcs.join('') + ticks.join('')
     + `<text x="${ux.toFixed(1)}" y="${(uy + 4).toFixed(1)}" text-anchor="middle" font-size="12" fill="#555">bar</text>`
     + `<line class="gauge-needle" x1="100" y1="100" x2="100" y2="100" stroke="#111" stroke-width="5" stroke-linecap="round"/>`
     + `<circle cx="100" cy="100" r="9" fill="#111"/></svg>`;
@@ -118,10 +150,20 @@ function gaugeEstimator(item) {
   const box = el('div', { class: 'gauge-dial-box' });
   const value = el('div', { class: 'gauge-value' });
   const table = el('div', { class: 'gauge-autonomy' });
+  const text = el('span');
+  // ↺ : aiguille remise au dernier releve (derniere vérif), apres l'avoir deplacee pour estimer
+  const reset = item.gauge_level == null ? null : el('button', {
+    type: 'button', class: 'gauge-reset', title: `Remettre à la valeur de la dernière vérif (${item.gauge_level} bar)`,
+    'aria-label': `Remettre à la valeur de la dernière vérif (${item.gauge_level} bar)`,
+    onclick: () => { draw(item.gauge_level); update(item.gauge_level); },
+  }, `↺ ${item.gauge_level} bar`);
+  value.append(text);
+  if (reset) value.append(reset);
   const update = (level) => {
     const zone = gaugeZone(item, level);
     value.className = 'gauge-value ' + zone;
-    value.textContent = level == null ? 'Touchez le cadran là où est l\'aiguille' : `${level} bar · ${GAUGE_ZONE_TEXT[zone]}`;
+    text.textContent = level == null ? 'Touchez le cadran là où est l\'aiguille' : `${level} bar · ${GAUGE_ZONE_TEXT[zone]}`;
+    if (reset) reset.hidden = level === item.gauge_level;
     const liters = gaugeLiters(item, level);
     if (liters == null) {
       table.replaceChildren(el('p', { class: 'hint' }, item.gauge_volume ? ''
@@ -134,7 +176,7 @@ function gaugeEstimator(item) {
         ...gaugeAutonomy(liters).map((row) => el('tr', {}, el('td', {}, `${row.flow} L/min`), el('td', {}, row.text)))),
       el('p', { class: 'hint' }, 'Estimation sans réserve de sécurité : gardez de la marge.'));
   };
-  mountGaugeDial(box, item, item.gauge_level, update);
+  const draw = mountGaugeDial(box, item, item.gauge_level, update);
   update(item.gauge_level);
   return el('div', { class: 'gauge-estimator' }, box, value, table);
 }
@@ -170,7 +212,7 @@ for (const [id, delta] of [['#gauge-minus', -GAUGE_STEP], ['#gauge-plus', GAUGE_
   $(id).addEventListener('click', () => {
     if (!gaugePopup) return;
     const info = gaugePopup.entry.info;
-    const start = gaugePopup.level == null ? (info.gauge_level != null ? info.gauge_level : info.gauge_yellow) : gaugePopup.level + delta;
+    const start = gaugePopup.level == null ? (info.gauge_level != null ? info.gauge_level : gaugeGreenFrom(info)) : gaugePopup.level + delta;
     gaugePopup.level = Math.min(info.gauge_max, Math.max(0, start));
     drawGauge();
   });

@@ -17,8 +17,8 @@ class GaugeTests(ApiTestCase):
         code, body = self.call('POST', '/api/item-types/', {'type': 'bouo2x', 'name': 'Bouteille O2', 'gauge': True,
                                                             'consumable': False})
         self.assertEqual(code, 201, body)
-        self.assertEqual((body['gauge'], body['gauge_max'], body['gauge_red'], body['gauge_yellow']),
-                         (True, 315, 50, 100))
+        self.assertEqual((body['gauge'], body['gauge_max'], [zone['to'] for zone in body['gauge_zones']]),
+                         (True, 315, [50, 100, 315]))
         self.o2 = ItemType.objects.get(type='bouo2x')
         self.vps_type = LotType.objects.create(type='vpsxxx', name='VPS')
         LotRequirements.objects.create(lot_type=self.vps_type, item_type=self.o2, quantity=3)
@@ -43,8 +43,9 @@ class GaugeTests(ApiTestCase):
     def test_zones(self) -> None:
         self.assertEqual([gauges.zone(self.o2, level) for level in (None, 0, 49, 50, 99, 100, 315)],
                          ['', 'red', 'red', 'yellow', 'yellow', 'green', 'green'])
-        code, body = self.call('PATCH', '/api/item-types/bouo2x/', {'gauge_red': 120})
-        self.assertEqual(code, 400, body)  # rouge au-dessus du jaune
+        bad = [{'to': 120, 'color': 'red'}, {'to': 100, 'color': 'yellow'}]
+        code, body = self.call('PATCH', '/api/item-types/bouo2x/', {'gauge_zones': bad})
+        self.assertEqual(code, 400, body)  # zones dans le desordre
 
     def test_without_rule_all_green(self) -> None:
         a, b, c = self.bottles
@@ -143,7 +144,8 @@ class GaugeTests(ApiTestCase):
         o2 = ItemType.objects.create(type='oxygen', name='O2', unit='L')
         ItemType.objects.filter(type='bouo2x').update(group=o2, fills=1000)
         other = ItemType.objects.create(type='bouo2y', name='Bouteille O2 B', gauge=True, gauge_max=200,
-                                        gauge_red=30, gauge_yellow=60, group=o2, fills=1000, consumable=False)
+                                        gauge_zones=[{'to': 30, 'color': 'red'}, {'to': 60, 'color': 'yellow'},
+                                                     {'to': 200, 'color': 'green'}], group=o2, fills=1000, consumable=False)
         LotRequirements.objects.filter(lot_type=self.vps_type).delete()
         LotRequirements.objects.create(lot_type=self.vps_type, item_type=o2, quantity=3000)
         Items.objects.filter(iid=c).delete()
@@ -155,3 +157,65 @@ class GaugeTests(ApiTestCase):
         # plus aucune dans le vert : la plus vide en part de son cadran (b : 70/315, c : 50/200) a remplacer
         self.verif({a: 80, b: 70, c: 50})
         self.assertEqual(self.verdicts(), {a: '', b: GaugeVerdict.GREEN_MIN, c: ''})
+
+    def test_custom_zones_and_ticks(self) -> None:
+        """Cadran de la bouteille Oyan : rouge, jaune, vert jusqu'a 200, blanc jusqu'a 315 (compte comme le vert) ;
+        graduations choisies."""
+        a, b, c = self.bottles
+        zones = [{'to': 50, 'color': 'red'}, {'to': 100, 'color': 'yellow'}, {'to': 200, 'color': 'green'},
+                 {'to': 315, 'color': 'white'}]
+        code, body = self.call('PATCH', '/api/item-types/bouo2x/', {'gauge_zones': zones,
+                                                                     'gauge_ticks': '0, 50; 100 200 315 100'})
+        self.assertEqual(code, 200, body)
+        self.assertEqual((body['gauge_max'], body['gauge_ticks'], body['gauge_zones'][-1]),
+                         (315, [0, 50, 100, 200, 315], {'to': 315, 'color': 'white'}))
+        self.assertEqual([gauges.zone(ItemType.objects.get(type='bouo2x'), level)
+                          for level in (49, 99, 150, 250, 315)], ['red', 'yellow', 'green', 'green', 'green'])
+        self.assertTrue(self.verif({a: 250, b: 300, c: 180})['complete'])
+        code, body = self.call('GET', f'/api/items/{a}/')
+        self.assertEqual(body['gauge_zone'], 'green')
+        cases: tuple[dict[str, Any], ...] = ({'gauge_ticks': [0, 400]}, {'gauge_zones': [{'to': 50, 'color': 'pink'}]},
+                    {'gauge_zones': []}, {'gauge_zones': [{'to': 300, 'color': 'red'}]})
+        for bad in cases:
+            self.assertEqual(self.call('PATCH', '/api/item-types/bouo2x/', bad)[0], 400, bad)  # 300 < graduation 315
+
+    def test_parent_type_from_existing_bottles(self) -> None:
+        """Comme au poste : type parent « O2 » cree a part (sans unite), bouteilles existantes rattachees, nouvelle
+        marque creee dessous ; le contenu du VPS et sa regle visent le parent."""
+        a, b, c = self.bottles
+        code, body = self.call('POST', '/api/item-types/', {'type': 'oxygen', 'name': 'O2', 'is_group': True})
+        self.assertEqual(code, 201, body)
+        code, body = self.call('PATCH', '/api/item-types/bouo2x/', {'is_group': True})
+        self.assertEqual(code, 400, body)  # deja des bouteilles : pas parent lui-meme
+        code, body = self.call('PATCH', '/api/item-types/bouo2x/', {'group': 'oxygen', 'is_group': False, 'unit': ''})
+        self.assertEqual((code, body['group']), (200, 'oxygen'), body)
+        code, body = self.call('POST', '/api/item-types/', {'type': 'bouo2y', 'name': 'Bouteille O2 B', 'gauge': True,
+                                                            'group': 'oxygen', 'consumable': False})
+        self.assertEqual((code, body['group'], body['gauge']), (201, 'oxygen', True), body)
+        LotRequirements.objects.filter(lot_type=self.vps_type).update(item_type_id='oxygen')
+        code, body = self.call('PATCH', '/api/lot-types/vpsxxx/', {'gauge_rules': {'oxygen': 1}})
+        self.assertEqual(code, 200, body)
+        self.assertTrue(self.verif({a: 80, b: 70, c: 150})['complete'])
+
+    def test_o2_counted_by_remaining_gas(self) -> None:
+        """« 1 m³ d'O2 » des recommandations (Hippolyte, 2026-12-08) : type parent O2 en L, chaque bouteille y compte
+        pour le gaz qui lui reste (pression × volume), pas pour sa contenance ; jamais relevee : sa contenance."""
+        a, b, c = self.bottles
+        o2 = ItemType.objects.create(type='oxygen', name='O2', unit='L', is_group=True)
+        ItemType.objects.filter(type='bouo2x').update(group=o2, fills=1000, gauge_volume=5)
+        Items.objects.filter(iid=c).delete()
+        LotRequirements.objects.filter(lot_type=self.vps_type).delete()
+        LotRequirements.objects.create(lot_type=self.vps_type, item_type=o2, quantity=1000)
+        self.rule_type('oxygen', 1)
+        report = self.verif({a: 110, b: 60})  # 550 + 300 = 850 L
+        self.assertFalse(report['complete'], report)
+        row = services.requirements_status(Lots.objects.get(pk=self.vps.pk))[0]
+        self.assertEqual((row['present'], row['required']), (850, 1000))
+        self.assertEqual(services.lacking_text(row), '150 L de O2 (1 × Bouteille O2)')
+        self.assertTrue(self.verif({a: 150, b: 60})['complete'])  # 750 + 300 = 1050 L
+        self.assertEqual(services.amount_text(1000, 'L', 'O2'), '1000 L (1 m³) de O2')
+        self.assertEqual(services.amount_text(1250, 'L', 'O2'), '1250 L (1,25 m³) de O2')
+
+    def rule_type(self, type_id: str, count: int) -> None:
+        code, body = self.call('PATCH', '/api/lot-types/vpsxxx/', {'gauge_rules': {type_id: count}})
+        self.assertEqual(code, 200, body)
