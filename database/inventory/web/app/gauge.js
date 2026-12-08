@@ -119,11 +119,29 @@ function mountGaugeDial(box, info, level, onChange) {
     needle.setAttribute('x2', x.toFixed(1));
     needle.setAttribute('y2', y.toFixed(1));
   };
+  // seul l'anneau du cadran (zones, graduations) place l'aiguille ; ailleurs (centre, coins), le doigt fait defiler la
+  // page (Hippolyte, 2026-12-08). Un glisser commence sur l'anneau continue ensuite partout.
+  const onRing = (event) => {
+    const rect = svg.getBoundingClientRect();
+    const x = (event.clientX - rect.left) / rect.width * 200 - 100;
+    const y = (event.clientY - rect.top) / rect.height * 200 - 100;
+    const radius = Math.hypot(x, y);
+    return radius >= 52 && radius <= 100;
+  };
   let dragging = false;
   const pick = (event) => { const value = gaugeFromPointer(info, svg, event); draw(value); onChange(value); };
-  box.onpointerdown = (event) => { dragging = true; box.setPointerCapture(event.pointerId); pick(event); };
+  box.onpointerdown = (event) => {
+    if (!onRing(event)) return;
+    dragging = true;
+    box.setPointerCapture(event.pointerId);
+    pick(event);
+  };
   box.onpointermove = (event) => { if (dragging) pick(event); };
   box.onpointerup = box.onpointercancel = () => { dragging = false; };
+  // toucher l'anneau bloque le defilement (touch-action: pan-y laisse defiler ailleurs)
+  box.addEventListener('touchstart', (event) => {
+    if (event.touches.length === 1 && onRing(event.touches[0])) event.preventDefault();
+  }, { passive: false });
   draw(level);
   return draw;
 }
