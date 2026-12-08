@@ -80,11 +80,10 @@ def percentile(values: list[float], fraction: float) -> float:
 
 
 def summary(durations: Iterable[float]) -> dict[str, Any]:
-    """Nombre, moyenne, mediane, p95, p99, pire et moyenne des 5 % les plus lents, en ms."""
+    """Nombre, moyenne, mediane, p95, p99 et pire, en ms."""
     values = sorted(durations)
     if not values:
-        return {'count': 0, 'mean': 0.0, 'median': 0.0, 'p95': 0.0, 'p99': 0.0, 'max': 0.0, 'worst5_mean': 0.0}
-    worst = values[int(len(values) * 0.95):] or values[-1:]
+        return {'count': 0, 'mean': 0.0, 'median': 0.0, 'p95': 0.0, 'p99': 0.0, 'max': 0.0}
     return {
         'count': len(values),
         'mean': sum(values) / len(values),
@@ -92,7 +91,6 @@ def summary(durations: Iterable[float]) -> dict[str, Any]:
         'p95': percentile(values, 0.95),
         'p99': percentile(values, 0.99),
         'max': values[-1],
-        'worst5_mean': sum(worst) / len(worst),
     }
 
 

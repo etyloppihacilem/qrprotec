@@ -458,8 +458,8 @@ Les chiffres sont gardés en mémoire depuis son dernier démarrage (une semaine
 à chaque redémarrage.
 
 - **Temps de réponse** de l'API sur 1 h, 24 h ou 7 jours : la **médiane** (la moitié des requêtes répondent
-  plus vite), la moyenne, le **p95** (« 95 % des requêtes en moins de… », seules 5 % sont plus lentes), la
-  moyenne des 5 % les plus lentes, le p99 et la requête la plus lente, à part pour le web (téléphones) et
+  plus vite), la moyenne, le **p95** (« 95 % des requêtes en moins de… », seules 5 % sont plus lentes), le
+  p99 et la requête la plus lente, à part pour le web (téléphones) et
   les postes. Le p95 n'est donné qu'à partir de 20 requêtes et le p99 de 100 (avant, ils ne seraient que la
   plus lente). Le préchargement des vérifs hors connexion, fait en arrière-plan sans personne qui attend, est
   compté à part, hors de ces chiffres. En vert sous 300 ms, en orange jusqu'à 1 s, en rouge au-delà. Les **erreurs serveur** (code
