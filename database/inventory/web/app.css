@@ -1787,16 +1787,19 @@ button.sbx-lot .hint { font-size: .78rem; }
 .sbx-since.used b { color: var(--red); }
 
 /* Recherche d'un item ou d'un lot (search.js) : la camera prend tout l'ecran, « Recherche de … » en haut, ce qui est
-   lu en bas. Trouve : cadre et viseur rouges, « TROUVÉ » en grand (la video reste visible : on voit lequel c'est). */
+   lu en bas. Trouve : cadre et viseur de la couleur de l'etat de ce qu'on a trouve (--found : vert, orange, rouge),
+   « TROUVÉ » en grand (la video reste visible : on voit lequel c'est). */
+#search { --found: var(--green); }
+#search.found-warn { --found: var(--orange); }
+#search.found-bad { --found: var(--red); }
 #search { position: fixed; inset: 0; z-index: 55; background: #000; color: #fff; height: var(--app-h); overflow: hidden; }
 #search[hidden] { display: none; }
 #search-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 #search-viewfinder { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 #search-viewfinder span { width: min(70vw, calc(var(--app-h) * .38)); aspect-ratio: 1; border-radius: 18px;
-  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .3); border: 3px solid rgba(255, 255, 255, .9); transition: border-color .15s; }
-#search.found #search-viewfinder span { border: 6px solid var(--red); box-shadow: 0 0 0 100vmax rgba(209, 29, 29, .28); }
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .12); border: 3px solid rgba(255, 255, 255, .75); transition: border-color .15s; }
 #search.other #search-viewfinder span { border-color: rgba(255, 255, 255, .5); }
-#search::after { content: ''; position: absolute; inset: 0; pointer-events: none; border: 0 solid var(--red); transition: border-width .15s; }
+#search::after { content: ''; position: absolute; inset: 0; pointer-events: none; border: 0 solid var(--found); transition: border-width .15s; }
 #search.found::after { border-width: 12px; }
 #search-head { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: flex-start; gap: 10px;
   padding: calc(10px + env(safe-area-inset-top)) 12px 14px; background: linear-gradient(rgba(0, 0, 0, .8), rgba(0, 0, 0, 0)); }
@@ -1809,7 +1812,7 @@ button.sbx-lot .hint { font-size: .78rem; }
 #search-torch { flex: none; }
 #search-found { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(calc(min(35vw, var(--app-h) * .19) + 14px));
   display: flex; flex-direction: column; align-items: center; pointer-events: none; text-align: center; padding: 0 16px; }
-#search-found b { background: var(--red); color: #fff; font-size: 2.6rem; font-weight: 800; letter-spacing: .06em;
+#search-found b { background: var(--found); color: #fff; font-size: 2.6rem; font-weight: 800; letter-spacing: .06em;
   padding: 4px 22px; border-radius: 12px; box-shadow: 0 4px 18px rgba(0, 0, 0, .4); animation: search-pop .25s ease-out; }
 #search-found span { margin-top: 6px; background: rgba(0, 0, 0, .6); padding: 4px 10px; border-radius: 8px; font-size: .95rem; }
 @keyframes search-pop { from { transform: scale(.6); } to { transform: scale(1); } }
@@ -1824,7 +1827,22 @@ button.sbx-lot .hint { font-size: .78rem; }
 #search-start[hidden] { display: none; }
 #search-start .big { display: inline-flex; align-items: center; gap: 8px; }
 body.search-open #flash { z-index: 58; }
-#flash.found { background: var(--red); animation: blink .8s steps(1) 1; }
+/* suivi : cadre sur la bonne etiquette (couleur de son etat), autres etiquettes lues en pointilles, fleche au bord */
+#search-marks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+#search-marks polygon { fill: none; stroke-linejoin: round; }
+#search-marks .other { stroke: #fff; stroke-width: 3; stroke-dasharray: 8 6; filter: drop-shadow(0 0 2px rgba(0, 0, 0, .9)); }
+#search-marks .hit { stroke: var(--green); stroke-width: 7; fill: rgba(31, 143, 58, .18); filter: drop-shadow(0 0 6px rgba(0, 0, 0, .6)); }
+#search-marks .hit.warn { stroke: var(--orange); fill: rgba(232, 130, 12, .18); }
+#search-marks .hit.bad { stroke: var(--red); fill: rgba(209, 29, 29, .18); }
+#search-arrow { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center;
+  pointer-events: none; text-shadow: 0 1px 4px rgba(0, 0, 0, .8); }
+#search-arrow[hidden] { display: none; }
+#search-arrow span { font-size: 3rem; line-height: 1; color: #fff; animation: search-nudge .7s ease-in-out infinite alternate; }
+#search-arrow small { font-weight: 700; font-size: .95rem; }
+@keyframes search-nudge { from { opacity: .55; } to { opacity: 1; } }
+#flash.found-ok { background: var(--green); animation: blink .8s steps(1) 1; }
+#flash.found-warn { background: var(--orange); animation: blink .8s steps(1) 1; }
+#flash.found-bad { background: var(--red); animation: blink .8s steps(1) 1; }
 body.search-open #toast { bottom: calc(120px + env(safe-area-inset-bottom)); }
 
 /* bouton « Chercher … » (fiches, echanges) */
