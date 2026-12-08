@@ -119,14 +119,16 @@ function mountGaugeDial(box, info, level, onChange) {
     needle.setAttribute('x2', x.toFixed(1));
     needle.setAttribute('y2', y.toFixed(1));
   };
-  // seul l'anneau du cadran (zones, graduations) place l'aiguille ; ailleurs (centre, coins), le doigt fait defiler la
-  // page (Hippolyte, 2026-12-08). Un glisser commence sur l'anneau continue ensuite partout.
+  // seule la part du cadran que l'aiguille peut balayer (du 0 au maximum, chiffres compris) la place ; ailleurs (le
+  // trou du cadran, ou est ecrit « bar », et les coins), le doigt fait defiler la page (Hippolyte, 2026-12-08). Un
+  // glisser commence dans la part balayee continue ensuite partout.
   const onRing = (event) => {
     const rect = svg.getBoundingClientRect();
     const x = (event.clientX - rect.left) / rect.width * 200 - 100;
     const y = (event.clientY - rect.top) / rect.height * 200 - 100;
-    const radius = Math.hypot(x, y);
-    return radius >= 52 && radius <= 100;
+    if (Math.hypot(x, y) > 100) return false;
+    const clock = Math.atan2(y, x) * 180 / Math.PI + 90;
+    return (((clock - gaugeStart(info)) % 360) + 360) % 360 <= gaugeSweep(info);
   };
   let dragging = false;
   const pick = (event) => { const value = gaugeFromPointer(info, svg, event); draw(value); onChange(value); };
