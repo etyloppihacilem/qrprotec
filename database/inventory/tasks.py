@@ -42,6 +42,7 @@ from django.utils import timezone
 
 from . import consumables
 from . import counted
+from . import datacache
 from . import forecast as stock_forecast
 from . import label_prints
 from . import min_advice
@@ -823,8 +824,14 @@ def _consumable_tasks(today: date) -> list[dict[str, Any]]:
 
 def todo(today: date | None = None, consumables_tasks: bool = False) -> dict[str, Any]:
     """Taches a faire, par categorie dans l'ordre de priorite, la plus urgente en tete de chaque categorie.
-    consumables_tasks : bobines et rubans a commander (fronts du poste, pas le web)."""
+    consumables_tasks : bobines et rubans a commander (fronts du poste, pas le web).
+    Gardees d'un appel a l'autre le meme jour tant que rien n'est ecrit qui puisse les changer (voir datacache) : le
+    resultat est partage, ne pas le modifier."""
     today = today or timezone.localdate()
+    return datacache.cached(('todo', today, consumables_tasks), lambda: _todo(today, consumables_tasks))
+
+
+def _todo(today: date, consumables_tasks: bool) -> dict[str, Any]:
     lots = Lots.objects.select_related('lot_type').filter(active=True).order_by('lot_type__name', 'name')
     rows = ser.lot_list(lots, today=today)
     orders = open_orders()
@@ -1056,8 +1063,13 @@ def events(today: date | None = None, days: int = EVENTS_DAYS) -> dict[str, Any]
     departs prevus, etiquettes cles et badges qui expirent, commandes recommandees. Un evenement par
     ligne, par date croissante (le retard en tete) ; a date egale, le plus grave d'abord. Pas les cartes d'invites : ce ne sont pas des
     echeances (onglet Cartes d'invités des Utilisateurs).
-    groups : a la fin, replies, les peremptions par mois (« Péremptions de décembre : 34 »)."""
+    groups : a la fin, replies, les peremptions par mois (« Péremptions de décembre : 34 »).
+    Gardes comme les taches (voir datacache) : le resultat est partage, ne pas le modifier."""
     today = today or timezone.localdate()
+    return datacache.cached(('events', today, days), lambda: _events(today, days))
+
+
+def _events(today: date, days: int) -> dict[str, Any]:
     lots = Lots.objects.select_related('lot_type').filter(active=True).order_by('lot_type__name', 'name')
     rows = ser.lot_list(lots, today=today)
     result = (_maintenance_events(today, days) + _lot_maintenance_events(today, days) + _list_events(today, days)

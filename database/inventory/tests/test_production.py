@@ -107,6 +107,52 @@ class ConcurrencyTests(TransactionTestCase):
         self.assertEqual((code, count(body)), (200, 2))
         datacache.clear()
 
+    def test_cache_ignores_session_writes(self) -> None:
+        """La generation des donnees ne bouge pas pour les ecritures sans effet sur les calculs gardes (preferences,
+        echecs de PIN, derniere utilisation d'un poste), mais bouge pour toute autre ecriture, meme par
+        QuerySet.update(), et pour un save() complet d'une table en partie ignoree."""
+        from .. import datacache
+        datacache.ensure_triggers()
+        version = datacache.data_version()
+        self.assertIsNotNone(version)
+        assert version is not None
+        self.assertGreaterEqual(version, 0)  # declencheurs en place : generation, pas data_version seul
+        Secouristes.objects.filter(pk=self.user.pk).update(web_prefs={'info': True}, pin_failures=2)
+        Secouristes.objects.filter(pk=self.user.pk).update(scanner_volume=3)
+        self.assertEqual(datacache.data_version(), version)
+        Secouristes.objects.filter(pk=self.user.pk).update(role='gestion')
+        changed = datacache.data_version()
+        self.assertNotEqual(changed, version)
+        self.user.refresh_from_db()
+        self.user.save()  # save() complet : toutes les colonnes, compte
+        self.assertNotEqual(datacache.data_version(), changed)
+        changed = datacache.data_version()
+        Items.objects.filter(pk__in=[item.pk for item in self.create(self.compresses, self.today, 1)]).update(
+            missed_verifs=1)
+        self.assertNotEqual(datacache.data_version(), changed)
+        # deja en place : rien a reposer (pas d'ecriture, pas de nouvelle generation)
+        self.assertFalse(datacache.install_triggers(datacache._connection(datacache._database_path() or '')))
+
+    def test_tasks_cached_until_relevant_write(self) -> None:
+        """Liste des taches de la Gestion de la TECH : calculee une fois, gardee malgre les ecritures ignorees,
+        recalculee apres une ecriture qui peut la changer."""
+        from .. import datacache
+        from .. import tasks
+        from ..models import TechTodo
+        datacache.clear()
+        self.assertIsNotNone(datacache.data_version())
+        tasks.todo()  # premier appel : peut creer la ligne des reglages du serveur (une ecriture)
+        with mock.patch.object(tasks, '_todo', wraps=tasks._todo) as compute:
+            first = tasks.todo()
+            Secouristes.objects.filter(pk=self.operator.pk).update(web_prefs={'x': 1})
+            self.assertIs(tasks.todo(), first)
+            self.assertEqual(compute.call_count, 1)
+            TechTodo.objects.create(title='Changer les piles', created_by='test')
+            second = tasks.todo()
+            self.assertEqual(compute.call_count, 2)
+            self.assertIn('Changer les piles', [row['title'] for row in second['tasks']])
+        datacache.clear()
+
     def test_parallel_wrong_pins_are_all_counted(self) -> None:
         admin = Secouristes(matricule='A001', nom='Ad', prenom='Min', role='admin')
         admin.renew_key()
