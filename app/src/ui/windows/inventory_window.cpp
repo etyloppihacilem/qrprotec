@@ -19,6 +19,7 @@
 #include "windows.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <cctype>
 #include <cstdio>
@@ -1085,12 +1086,95 @@ class InventoryWindow final : public AppWindow {
       ImGui::InputInt("Jaune sous (bar)", &form_gauge_yellow_, 5, 50);
       ImGui::SetNextItemWidth(width);
       ImGui::InputInt("Maximum du cadran (bar)", &form_gauge_max_, 5, 50);
+      ImGui::SetNextItemWidth(width);
+      ImGui::InputInt("Angle du 0 (degrés)", &form_gauge_start_, 5, 45);
+      help_marker("Angles comme sur une horloge : 0 en haut, 90 à droite, 180 en bas, 270 à gauche. L'aiguille va "
+                  "du 0 au maximum dans le sens des aiguilles d'une montre. Réglez-les pour que l'aperçu ressemble "
+                  "au manomètre de la bouteille (chaque marque de bouteille est un type d'item, avec son cadran).");
+      ImGui::SetNextItemWidth(width);
+      ImGui::InputInt("Angle du maximum (degrés)", &form_gauge_end_, 5, 45);
+      ImGui::SetNextItemWidth(width);
+      ImGui::InputFloat("Volume de la bouteille (L)", &form_gauge_volume_, 0.5f, 1.0f, "%.1f");
+      help_marker("Volume en eau inscrit sur la bouteille (ex : 5 L). O2 restant ≈ pression × volume (5 L à 200 bar : "
+                  "1 m³, soit 1000 L), d'où l'autonomie à chaque débit sur la fiche de l'item. 0 : inconnu.");
+      // bouteille marquee en m³ d'O2 (contenance pleine) : le volume en eau s'en deduit avec la pression de remplissage
+      ImGui::SetNextItemWidth(width);
+      ImGui::InputFloat("ou contenance (m³)", &form_gauge_m3_, 0.1f, 0.5f, "%.2f");
+      ImGui::SameLine();
+      ImGui::SetNextItemWidth(width);
+      ImGui::InputInt("à (bar)", &form_gauge_fill_, 10, 50);
+      form_gauge_fill_ = std::clamp(form_gauge_fill_, 1, 1000);
+      ImGui::SameLine();
+      if (button("Calculer le volume") && form_gauge_m3_ > 0.0f && form_gauge_fill_ > 0)
+        form_gauge_volume_ = std::round(form_gauge_m3_ * 1000.0f / static_cast< float >(form_gauge_fill_) * 10.0f) / 10.0f;
+      help_marker("Si la bouteille indique sa contenance en m³ d'O2 (ex : 1 m³ à 200 bar), le volume en eau vaut "
+                  "contenance × 1000 / pression de remplissage (1 m³ à 200 bar : 5 L).");
+      if (form_gauge_volume_ > 0.0f)
+        ImGui::TextDisabled("Pleine à %d bar : %.2f m³ (%.0f L) d'O2.", form_gauge_fill_,
+                            form_gauge_volume_ * static_cast< float >(form_gauge_fill_) / 1000.0f,
+                            form_gauge_volume_ * static_cast< float >(form_gauge_fill_));
       form_gauge_max_    = std::clamp(form_gauge_max_, 1, 1000);
       form_gauge_red_    = std::clamp(form_gauge_red_, 0, form_gauge_max_);
       form_gauge_yellow_ = std::clamp(form_gauge_yellow_, form_gauge_red_, form_gauge_max_);
+      form_gauge_start_  = ((form_gauge_start_ % 360) + 360) % 360;
+      form_gauge_end_    = ((form_gauge_end_ % 360) + 360) % 360;
+      form_gauge_volume_ = std::clamp(form_gauge_volume_, 0.0f, 100.0f);
       ImGui::TextDisabled("Comme le manomètre de la bouteille : rouge de 0 à %d, jaune jusqu'à %d, vert au-dessus.",
                           form_gauge_red_, form_gauge_yellow_);
+      draw_gauge_preview();
       ImGui::Unindent();
+    }
+
+    // Apercu du cadran tel que le web l'affiche (angles, zones, graduations) : a comparer au manometre de la bouteille
+    void draw_gauge_preview() const {
+      const float  font   = ImGui::GetFontSize();
+      const float  side   = font * 11.0f;
+      const ImVec2 origin = ImGui::GetCursorScreenPos();
+      ImGui::Dummy(ImVec2(side, side));
+      ImDrawList  *draw   = ImGui::GetWindowDrawList();
+      const ImVec2 center(origin.x + side / 2.0f, origin.y + side / 2.0f);
+      const float  radius = side * 0.40f;
+      const int    max    = std::max(1, form_gauge_max_);
+      int          sweep  = ((form_gauge_end_ - form_gauge_start_) % 360 + 360) % 360;
+      if (sweep == 0)
+        sweep = 360;
+      // angle ImGui (radians depuis la droite, sens horaire a l'ecran) d'une pression
+      const auto angle = [&](int value) {
+        const float clock = static_cast< float >(form_gauge_start_)
+                            + static_cast< float >(sweep) * static_cast< float >(std::clamp(value, 0, max))
+                                  / static_cast< float >(max);
+        return (clock - 90.0f) * 3.14159265f / 180.0f;
+      };
+      const auto at = [&](int value, float r) {
+        return ImVec2(center.x + r * std::cos(angle(value)), center.y + r * std::sin(angle(value)));
+      };
+      draw->AddCircleFilled(center, side * 0.49f, IM_COL32(255, 255, 255, 255), 64);
+      draw->AddCircle(center, side * 0.49f, IM_COL32(170, 170, 170, 255), 64, 1.5f);
+      const auto arc = [&](int from, int to, ImU32 color) {
+        if (to <= from)
+          return;
+        draw->PathArcTo(center, radius, angle(from), angle(to), 48);
+        draw->PathStroke(color, 0, side * 0.1f);
+      };
+      arc(0, form_gauge_red_, IM_COL32(211, 47, 47, 255));
+      arc(form_gauge_red_, form_gauge_yellow_, IM_COL32(249, 198, 35, 255));
+      arc(form_gauge_yellow_, max, IM_COL32(46, 157, 70, 255));
+      int step = 1000;
+      for (const int candidate : { 5, 10, 20, 25, 50, 100, 200, 250, 500 })
+        if (max / candidate <= 8) {
+          step = candidate;
+          break;
+        }
+      for (int value = 0; value <= max; value += step) {
+        draw->AddLine(at(value, radius * 0.80f), at(value, radius * 0.68f), IM_COL32(40, 40, 40, 255), 1.5f);
+        const std::string text = std::to_string(value);
+        const ImVec2      size = ImGui::CalcTextSize(text.c_str());
+        const ImVec2      pos  = at(value, radius * 0.50f);
+        draw->AddText(ImVec2(pos.x - size.x / 2.0f, pos.y - size.y / 2.0f), IM_COL32(40, 40, 40, 255), text.c_str());
+      }
+      // aiguille d'exemple au maximum : on voit ou il tombe
+      draw->AddLine(center, at(max, radius * 0.9f), IM_COL32(17, 17, 17, 255), 3.0f);
+      draw->AddCircleFilled(center, side * 0.04f, IM_COL32(17, 17, 17, 255));
     }
 
     // Objet qu'on peut perdre (ex : ordinateur) : la fiche ouverte par le scan de son etiquette affiche le message
@@ -1331,6 +1415,9 @@ class InventoryWindow final : public AppWindow {
       body["gauge_max"]         = form_gauge_max_;
       body["gauge_red"]         = form_gauge_red_;
       body["gauge_yellow"]      = form_gauge_yellow_;
+      body["gauge_start_angle"] = form_gauge_start_;
+      body["gauge_end_angle"]   = form_gauge_end_;
+      body["gauge_volume"]      = static_cast< double >(form_gauge_volume_);
       body["web_search_hidden"] = form_web_search_hidden_;
       body["depart_show"]       = form_depart_show_;
       body["tasks"]             = Json::array();
@@ -1380,6 +1467,8 @@ class InventoryWindow final : public AppWindow {
                   { "lost_object", "Message objet perdu sur sa fiche" },
                   { "gauge", "Jauge de pression" }, { "gauge_max", "Maximum de la jauge" },
                   { "gauge_red", "Jauge : rouge sous" }, { "gauge_yellow", "Jauge : jaune sous" },
+                  { "gauge_start_angle", "Jauge : angle du 0" }, { "gauge_end_angle", "Jauge : angle du maximum" },
+                  { "gauge_volume", "Volume de la bouteille" },
                   { "web_search_hidden", "Masqué des recherches du web" }, { "depart_show", "Au départ" },
                   { "tasks", "Tâches à la vérif" }, { "revision_months", "Révision tous les (mois)" },
                   { "revision_usable", "Utilisable si la révision est en retard" },
@@ -1507,6 +1596,9 @@ class InventoryWindow final : public AppWindow {
       form_gauge_max_      = item_type["gauge_max"].integer(315);
       form_gauge_red_      = item_type["gauge_red"].integer(50);
       form_gauge_yellow_   = item_type["gauge_yellow"].integer(100);
+      form_gauge_start_    = item_type["gauge_start_angle"].integer(225);
+      form_gauge_end_      = item_type["gauge_end_angle"].integer(135);
+      form_gauge_volume_   = static_cast< float >(item_type["gauge_volume"].num(0.0));
       form_web_search_hidden_ = item_type["web_search_hidden"].boolean();
       form_depart_show_       = item_type["depart_show"].str("normal");
       form_to_check_       = !item_type["physical"].boolean(true);
@@ -1550,6 +1642,9 @@ class InventoryWindow final : public AppWindow {
       form_gauge_max_      = 315;
       form_gauge_red_      = 50;
       form_gauge_yellow_   = 100;
+      form_gauge_start_    = 225;
+      form_gauge_end_      = 135;
+      form_gauge_volume_   = 0.0f;
       form_web_search_hidden_ = false;
       form_depart_show_       = "normal";
       form_to_check_       = false;
@@ -2562,6 +2657,11 @@ class InventoryWindow final : public AppWindow {
     int         form_gauge_max_      = 315;   // maximum du cadran (bar)
     int         form_gauge_red_      = 50;    // rouge sous (bar)
     int         form_gauge_yellow_   = 100;   // jaune sous (bar)
+    int         form_gauge_start_    = 225;   // angle du 0 (degres d'horloge)
+    int         form_gauge_end_      = 135;   // angle du maximum
+    float       form_gauge_volume_   = 0.0f;  // volume en eau de la bouteille (L, 0 : inconnu)
+    float       form_gauge_m3_       = 0.0f;  // contenance en m³ (aide au calcul du volume, pas enregistree)
+    int         form_gauge_fill_     = 200;   // pression de remplissage pour la contenance (bar)
     bool        form_web_search_hidden_ = false; // masque des recherches du web (ItemType.web_search_hidden)
     std::string form_depart_show_       = "normal"; // « Au départ » (ItemType.depart_show)
     bool        form_to_check_       = false; // item sans etiquette (ItemType.physical faux)
