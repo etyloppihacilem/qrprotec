@@ -52,6 +52,18 @@ class ServerStatsTests(ApiTestCase):
         self.assertEqual((week['total']['count'], week['client_errors']), (2, 0))
         self.assertEqual([row['route'] for row in week['endpoints']], ['api/b/', 'api/a/'])  # le plus lent d'abord
 
+    def test_background_preload_counted_apart(self) -> None:
+        """Le prechargement du cache de verif hors connexion (en arriere-plan, personne n'attend) est compte a part,
+        hors des chiffres d'ensemble et des requetes les plus lentes."""
+        self.call('POST', '/api/verifs/cache/', {'buckets': {}}, local=False)
+        self.call('GET', '/api/health/', local=False)
+        report = server_stats.requests_report('1h')
+        self.assertEqual(report['total']['count'], 1)
+        self.assertEqual(report['sides']['fond']['count'], 1)
+        self.assertEqual([row['route'] for row in report['slowest']], ['api/health/'])
+        self.assertEqual(report['endpoints'][-1]['route'], 'api/verifs/cache/')
+        self.assertTrue(report['endpoints'][-1]['background'])
+
     def test_report_admins_only(self) -> None:
         user = {'matricule': 'M001', 'key': self.user.new_key}
         code, _ = self.call('POST', '/api/debug/server/', {'user': user}, local=False)

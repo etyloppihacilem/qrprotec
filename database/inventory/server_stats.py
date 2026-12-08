@@ -4,7 +4,7 @@ calculs lourds (datacache), machine.
 Temps de reponse : ServerStatsMiddleware (premier de MIDDLEWARE) chronometre chaque requete /api/ et la garde en
 memoire (les MAX_REQUESTS dernieres, sur MAX_AGE au plus), avec sa route Django (« api/lots/<int:lot_id>/ ») pour
 regrouper les appels d'un meme point d'entree, le cote qui l'a faite (web : API publique ; poste : API locale ou
-distante) et son code HTTP. Rien n'est ecrit en base : les chiffres repartent de zero au redemarrage du serveur, et
+distante ; fond : prechargement en arriere-plan, BACKGROUND_ROUTES, hors des chiffres d'ensemble) et son code HTTP. Rien n'est ecrit en base : les chiffres repartent de zero au redemarrage du serveur, et
 ne coutent qu'un append par requete.
 
 Les statistiques donnent la moyenne, mais surtout la mediane (la requete « typique ») et le 95e centile (p95 : 95 %
@@ -35,6 +35,13 @@ PERIODS = {'1h': 3600, '24h': 86400, '7j': 7 * 86400}
 ENDPOINTS_MAX = 15      # points d'entree montres (les plus lents d'abord, au p95)
 SLOWEST_MAX = 10        # requetes les plus lentes montrees
 HOURS = 24              # barres heure par heure
+P95_MIN = 20            # requetes qu'il faut pour qu'un p95 dise autre chose que « la plus lente »
+P99_MIN = 100           # ... et pour un p99
+
+# Requetes faites en arriere-plan, sans personne qui attend la reponse (prechargement du cache de verif hors
+# connexion, web et poste) : comptees a part (cote 'fond'), hors des chiffres d'ensemble, pour qu'une grosse
+# requete de fond ne fasse pas croire que les pages sont lentes.
+BACKGROUND_ROUTES = frozenset({'api/verifs/cache/'})
 
 # noms des calculs du cache (datacache.cached, premier element de la cle)
 CACHE_LABELS: dict[str, str] = {
@@ -99,6 +106,7 @@ def requests_report(period: str = '24h', now: float | None = None) -> dict[str, 
             _requests.popleft()
         rows = [row for row in _requests if row[0] >= since]
         day = [row for row in _requests if row[0] >= now - HOURS * 3600]
+    foreground = [row for row in rows if row[3] != 'fond']
     by_side: defaultdict[str, list[float]] = defaultdict(list)
     by_route: defaultdict[str, list[float]] = defaultdict(list)
     route_errors: defaultdict[str, int] = defaultdict(int)
@@ -114,18 +122,25 @@ def requests_report(period: str = '24h', now: float | None = None) -> dict[str, 
     endpoints = []
     for route, durations in by_route.items():
         stats = summary(durations)
-        endpoints.append({'route': route, 'total': sum(durations), 'errors': route_errors[route], **stats})
-    endpoints.sort(key=lambda row: (-row['p95'], -row['total']))
-    slowest = sorted(rows, key=lambda row: -row[1])[:SLOWEST_MAX]
+        endpoints.append({'route': route, 'total': sum(durations), 'errors': route_errors[route],
+                          'background': route in BACKGROUND_ROUTES, **stats})
+    # le plus lent d'abord : p95 s'il y a assez d'appels, sinon le pire (meme valeur que montre le front) ; les
+    # requetes de fond apres les autres
+    endpoints.sort(key=lambda row: (row['background'], -(row['p95'] if row['count'] >= P95_MIN else row['max']),
+                                    -row['total']))
+    slowest = sorted(foreground, key=lambda row: -row[1])[:SLOWEST_MAX]
     hours: list[list[float]] = [[] for _ in range(HOURS)]
-    for at, duration, *_rest in day:
+    for at, duration, _route, side, _status in day:
+        if side == 'fond':
+            continue
         index = HOURS - 1 - int((now - at) // 3600)
         if 0 <= index < HOURS:
             hours[index].append(duration)
     return {
         'period': period if period in PERIODS else '24h',
         'started': STARTED,
-        'total': summary(row[1] for row in rows),
+        'total': summary(row[1] for row in foreground),  # sans les requetes de fond (BACKGROUND_ROUTES)
+        'p95_min': P95_MIN, 'p99_min': P99_MIN,
         'sides': {side: summary(durations) for side, durations in by_side.items()},
         'errors': errors,
         'client_errors': client_errors,
@@ -221,5 +236,7 @@ class ServerStatsMiddleware:
             from .middleware import ROLE_ENVIRON_KEY
             match = request.resolver_match
             route = match.route if match is not None and match.route else '(adresse inconnue)'
-            side = 'web' if request.META.get(ROLE_ENVIRON_KEY, settings.QRPROTEC['DEFAULT_API_ROLE']) == 'public' else 'poste'
+            side = ('fond' if route in BACKGROUND_ROUTES
+                    else 'web' if request.META.get(ROLE_ENVIRON_KEY, settings.QRPROTEC['DEFAULT_API_ROLE']) == 'public'
+                    else 'poste')
             record(route, side, status, (time.perf_counter() - start) * 1000)
