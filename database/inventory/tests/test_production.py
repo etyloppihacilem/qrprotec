@@ -107,6 +107,40 @@ class ConcurrencyTests(TransactionTestCase):
         self.assertEqual((code, count(body)), (200, 2))
         datacache.clear()
 
+    def test_lot_detail_cached_and_warmed(self) -> None:
+        """Fiches prechauffees (web et poste) : celle d'un lot parent, et celle d'un sac qui se verifie seul (reprise
+        par le prechargement hors connexion, prechauffe lui aussi), servies sans rien recalculer ; une ecriture par
+        une autre connexion fait tout recalculer."""
+        from .. import datacache, verif_cache
+        child = Lots(lot_type=self.lot_type, name='Sac B', created_by='test', parent=self.lot)
+        child.save()
+        datacache.clear()
+        self.assertIsNotNone(datacache.data_version())
+        datacache.warm_once()
+        datacache.warm_once()  # la 1re passe a pu ecrire (ligne des reglages du serveur) : tout est refait une fois
+        poste = {**LOCAL, 'HTTP_X_QRPROTEC_SESSION': self.operator_session}
+        with mock.patch.object(ser, 'lot_dict', wraps=ser.lot_dict) as lot_dict, \
+                mock.patch.object(ser, '_lot_global', wraps=ser._lot_global) as lot_global, \
+                mock.patch.object(verif_cache, '_records', wraps=verif_cache._records) as records:
+            web, local, sub_lot, cache = self.parallel([
+                ('GET', f'/api/lots/{self.lot.id}/', {}, {}), ('GET', f'/api/lots/{self.lot.id}/', {}, poste),
+                ('GET', f'/api/lots/{child.id}/', {}, {}), ('POST', '/api/verifs/cache/', {'buckets': {}}, {})])
+            self.assertEqual((lot_dict.call_count, lot_global.call_count, records.call_count), (0, 0, 0))
+        self.assertEqual([code for code, _ in (web, local, sub_lot, cache)], [200] * 4)
+        self.assertEqual([row['name'] for row in web[1]['descendants']], ['Sac B'])
+        self.assertNotIn('verif_key', web[1])  # cles des lots : poste et roles gestion et admin seulement
+        self.assertEqual(local[1]['verif_key'], Lots.objects.get(id=self.lot.id).verif_key)
+        self.assertEqual(sub_lot[1]['global']['id'], self.lot.id)
+        self.assertIn(f'l:{self.lot.id}', {key for bucket in cache[1]['buckets'].values() for key in bucket['records']})
+        # une ecriture : la fiche suivante est recalculee, a jour
+        items = self.create(self.compresses, self.today + timedelta(days=100), 2)
+        code, _ = self.parallel([('POST', f'/api/lots/{child.id}/verif/', {'items': [item.iid for item in items]},
+                                  poste)])[0]
+        self.assertEqual(code, 200)
+        code, body = self.parallel([('GET', f'/api/lots/{self.lot.id}/', {}, {})])[0]
+        self.assertEqual(body['descendants'][0]['item_count'], 2)
+        datacache.clear()
+
     def test_cache_ignores_session_writes(self) -> None:
         """La generation des donnees ne bouge pas pour les ecritures sans effet sur les calculs gardes (preferences,
         echecs de PIN, derniere utilisation d'un poste), mais bouge pour toute autre ecriture, meme par
@@ -378,6 +412,24 @@ class QueryCountTests(ApiTestCase):
         after = [self.count('POST', '/api/lots/summary/', {}, local=False), self.count('GET', '/api/lots/'),
                  self.count('POST', '/api/tasks/summary/', badge, local=False)]
         self.assertEqual(before, after)
+
+    def test_lot_detail_reads_tree_at_once(self) -> None:
+        """Fiche d'un sous-lot : le lot global (etat de tous ses lots) est lu en quelques requetes pour tout l'arbre
+        (LotPreload), pas une quinzaine par sous-lot."""
+        child = Lots(lot_type=self.lot_type, name='Sac B', created_by='test', parent=self.lot)
+        child.save()
+        self.count('GET', f'/api/lots/{child.id}/')
+
+        def siblings(count: int) -> None:
+            for index in range(count):
+                sibling = Lots(lot_type=self.lot_type, name=f'Sac {index}', created_by='test', parent=self.lot)
+                sibling.save()
+                Items.objects.filter(pk__in=[item.pk for item in self.create(
+                    self.compresses, self.today + timedelta(days=100), 2)]).update(location=sibling)
+        siblings(2)
+        before = self.count('GET', f'/api/lots/{child.id}/')
+        siblings(6)
+        self.assertEqual(self.count('GET', f'/api/lots/{child.id}/'), before)
 
     def test_users_list_reads_settings_once(self) -> None:
         for index in range(5):

@@ -470,9 +470,11 @@ Les chiffres sont gardés en mémoire depuis son dernier démarrage (une semaine
   sous-lots et d'items, temps, SQL. Dépliez **Requêtes les plus lentes** pour l'heure exacte de chacune.
 - **Machine** : version, depuis quand le serveur tourne, mémoire, processeur, taille de la base, disque libre
   (avertissement sous 10 %).
-- **Cache** : part des demandes de calculs lourds (tâches, À venir, état des lots, prévisions, minimums,
-  tableau de bord) servies toutes prêtes, et pour chaque calcul le temps qu'il prend quand il faut le refaire.
-  Le préchauffage les refait pendant les temps morts, 30 s après la dernière écriture.
+- **Cache** : part des demandes de calculs lourds (tâches, À venir, état des lots, fiches des lots, prévisions,
+  minimums, tableau de bord, préchargement des vérifs hors connexion) servies toutes prêtes, et pour chaque
+  calcul le temps qu'il prend quand il faut le refaire. Le préchauffage les refait pendant les temps morts,
+  30 s après la dernière écriture : les fiches des lots qui ont des sous-lots (VPS, armoires, B+) sont
+  toujours prêtes, celle d'un sac reprend l'état de son lot global déjà calculé.
 - **Ergonomie** : les écrans du web à revoir, ci-dessous.
 
 ## Écrans du web à revoir (suivi de l'ergonomie)
