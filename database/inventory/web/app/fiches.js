@@ -354,6 +354,7 @@ function renderLotFiche(body, lot) {
       + (canSeeStock() ? ' (à répartir au poste : fiche du lot, onglet Répartition).' : '.')) : '',
     lotReportsBlock(lot),
     reportButton({ lot: lot.id, lotName: lot.name, label: lot.name }),
+    lotSearchButtons(lot),
     current ? el('p', {}, `▶ Vérif en cours sur ce téléphone : ${nb(state.scanned.length, 'scan')}.`) : '',
     ...ficheRestockParts(lot, current),
     lot.is_sealed && !sealIntact ? el('p', { class: 'seal-no-verif' }, `🔒 Scellé${full && lot.seal_number ? ' n°' + lot.seal_number : ''}`
@@ -432,6 +433,14 @@ function renderLotFiche(body, lot) {
     ontoggle: (event) => { fiche.contentOpen = event.target.open; } }, el('summary', {}, 'Contenu'), ...content));
   body.replaceChildren(...parts);
   ficheHeadScroll();
+}
+
+// Recherche a la camera (search.js) : ce lot parmi d'autres, et ses items a remplacer parmi le reste de son contenu
+function lotSearchButtons(lot) {
+  const replace = lotItemsToReplace(lot);
+  return el('div', { class: 'search-row' }, searchButton('Chercher ce lot', () => searchLot(lot)),
+    replace.length ? searchButton(`Chercher ${replace.length > 1 ? `les ${replace.length} items` : 'l\'item'} à remplacer`,
+      () => searchLotItems(lot, replace)) : '');
 }
 
 // En-tete de la fiche pendant le defilement : quand le cadre d'etat passe sous le nom du lot (colle en haut), la bulle
@@ -786,6 +795,9 @@ function renderItemFiche(body, item) {
     item.reported && !item.unusable ? el('p', { class: 'hint' }, '✔ Problème connu du TECH : vous pouvez l\'utiliser.') : '',
     reportsBlock((item.reports || []).map((report) => ({ report }))),
     maintenanceButtons(item),
+    // retrouver cet item-la parmi d'autres (search.js), meme signale disparu ; pas un item supprime
+    item.status !== 'deleted' ? el('div', { class: 'search-row' },
+      searchButton('Chercher cet item', () => searchItem(item))) : '',
     reportButton({ item: item.iid, label: withId(item.type_name, item.iid), lot: item.location, lotName: item.location_name }),
     el('dl', { class: 'facts' },
       item.disabled ? fact('Désactivé', item.disabled_reason || '–', el('div', { class: 'sub' },

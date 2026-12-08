@@ -35,6 +35,8 @@ async function handleScan(raw) {
   // popup « Passer a … » ignoree : le scan suivant vaut « Passer sans valider », puis il est traite
   if (leavePopup) { leavePopup('skip'); await new Promise((resolve) => setTimeout(resolve, 50)); }
   if (window.douchette && window.douchette.matches(raw)) { window.douchette.show(); return; }
+  // recherche d'un item ou d'un lot ouverte (search.js) : le code dit seulement si c'est le bon, rien d'autre
+  if (searchOpen()) { searchCode(raw); return; }
   // code d'action rapide des postes (qrprotec:poste/..., ex. rouleau en place) : sans effet sur le telephone
   if (/^\s*qrprotec:poste\//i.test(raw)) return;
   const scan = parseCode(raw);
