@@ -571,6 +571,13 @@ void App::verif_timing(Json &body) const {
   if (!started.empty())
     body["started_at"] = started;
   body["scanned_at"] = scanned;
+  // pressions relevees sur la jauge des bouteilles envoyees ("gauges" : {iid: bar}), enregistrees par le serveur
+  // avant de juger les lots (gauges.py)
+  Json gauges = Json::object();
+  for (const ScanEntry &entry : stack.entries())
+    if (entry.scan.kind == ScanKind::Item && entry.gauge >= 0 && sent.count(entry.scan.id))
+      gauges[entry.scan.id] = entry.gauge;
+  body["gauges"] = gauges;
 }
 
 std::vector< VerifPlanLot > App::plan_verif() const {

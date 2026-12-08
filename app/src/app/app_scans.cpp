@@ -105,8 +105,23 @@ void App::handle_scan(const std::string &code, ScanSource source) {
     finish_tasks(false);
   // item a taches rescanne : un administrateur valide toutes ses taches en scannant deux fois de suite son
   // etiquette, sinon la fenetre des taches se rouvre
+  // jauge d'une bouteille ouverte : la rescanner la laisse ouverte, un autre code la laisse non validee
+  if (gauge_.entry_id) {
+    const ScanEntry *open = stack.find(gauge_.entry_id);
+    if (scan.kind == ScanKind::Item && open && open->scan.id == scan.id) {
+      notify(open->title + " : placez le curseur de la jauge puis OK pour valider cette bouteille.");
+      return;
+    }
+    finish_gauge(false);
+  }
   if (scan.kind == ScanKind::Item) {
     ScanEntry *existing = stack.find_item(scan.id);
+    // bouteille scannee dont la pression n'est pas encore relevee : sa jauge se rouvre
+    if (existing && existing->tasks_pending && existing->data["gauge"].boolean() && existing->gauge < 0) {
+      feedback.task(source, settings);
+      open_gauge(existing->id);
+      return;
+    }
     if (existing && existing->tasks_pending) {
       if (same_item && user && user->admin()) {
         finish_tasks(true);
@@ -353,6 +368,13 @@ void App::item_resolved(int entry_id, const Json &resolved, ScanSource source) {
   }
   if (item["reported"].boolean())
     alert_reports("item:" + item["iid"].str(), "Item signalé : " + item["type_name"].str(), item["reports"], source);
+  // bouteille (jauge) scannee pendant une vérif : comptee seulement une fois sa pression relevee sur la jauge
+  if (item["gauge"].boolean() && entry->gauge < 0 && verif.active) {
+    entry->tasks_pending = true;
+    feedback.task(source, settings);
+    open_gauge(entry_id);
+    return;
+  }
   // item a taches perime ou desactive : a remplacer, ses taches n'ont plus de sens. L'ecran clignote en rouge
   // (deja fait au scan ou plus haut), sans fenetre des taches, et l'item compte comme un perime.
   if (item["tasks"].size() > 0 && entry->expired)
@@ -364,6 +386,186 @@ void App::item_resolved(int entry_id, const Json &resolved, ScanSource source) {
       feedback.task(source, settings);
     open_tasks(entry_id);
   }
+}
+
+void App::open_gauge(int entry_id) {
+  gauge_.open_pending = true;
+  if (gauge_.entry_id == entry_id)
+    return; // deja ouverte : le curseur reste ou il est
+  gauge_.entry_id = entry_id;
+  gauge_.level    = -1;
+}
+
+void App::finish_gauge(bool done) {
+  ScanEntry *entry = stack.find(gauge_.entry_id);
+  const int  level = gauge_.level;
+  gauge_           = GaugePopup{};
+  if (!entry)
+    return;
+  if (!done || level < 0) {
+    notify(entry->title + " : bouteille non validée, placez le curseur de la jauge puis OK (rescannez-la pour "
+                          "reprendre).",
+           true);
+    return;
+  }
+  entry->gauge         = level;
+  entry->tasks_pending = false;
+  entry->detail        = std::to_string(level) + " bar - " + entry->detail;
+  const int entry_id   = entry->id;
+  // autres bouteilles deja relevees dans cette vérif et ou elles sont comptees : le serveur juge la regle du lot
+  Json places = Json::object();
+  for (const ScanEntry &other : stack.entries())
+    if (other.scan.kind == ScanKind::Item && other.gauge >= 0 && other.id != entry_id)
+      places[other.scan.id] = other.place.empty() ? verif_level() : other.place;
+  Json body;
+  body["level"]  = level;
+  body["lot"]    = entry->place.empty() ? verif_level() : entry->place;
+  body["places"] = places;
+  api.post("/api/items/" + url_encode(entry->scan.id) + "/gauge/", body, [this, entry_id, level](const ApiResult &result) {
+    if (result.ok) {
+      gauge_saved(entry_id, result.data);
+      return;
+    }
+    ScanEntry *saved = stack.find(entry_id);
+    if (!saved)
+      return;
+    // hors connexion : le rouge se voit tout de suite, la regle du lot est jugee a l'envoi de la vérif
+    if (result.status != 0)
+      notify("Jauge non enregistrée : " + result.error + " (la pression part avec la vérif).", true);
+    if (level < saved->data["gauge_red"].integer(50)) {
+      saved->expired = true;
+      notify(saved->title + " dans le rouge (" + std::to_string(level)
+               + " bar) : presque vide, à remplacer par une bouteille pleine.",
+             true);
+    }
+  });
+  // item a taches (rare pour une bouteille) : ses taches ensuite
+  if (entry->data["tasks"].size() > 0 && !entry->tasks_done && !entry->expired) {
+    entry->tasks_pending = true;
+    open_tasks(entry_id);
+  }
+}
+
+// Reponse du serveur a une pression relevee : la bouteille (a remplacer ou non, avec son conseil) et les autres
+// bouteilles dont le verdict a change (la plus vide du lot quand la regle n'est plus tenue)
+void App::gauge_saved(int entry_id, const Json &data) {
+  std::vector< std::string > advice;
+  const auto apply = [&](ScanEntry &target, const Json &item) {
+    const bool was   = target.expired;
+    target.data      = item;
+    target.expired   = item["expired"].boolean();
+    if (target.expired && !was)
+      feedback.error(ScanSource::Manual, settings);
+    if (!item["gauge_advice"].str().empty())
+      advice.push_back(item["gauge_advice"].str());
+  };
+  if (ScanEntry *entry = stack.find(entry_id))
+    apply(*entry, data["item"]);
+  for (const Json &row : data["changed"].items())
+    if (ScanEntry *other = stack.find_item(row["iid"].str()))
+      apply(*other, row);
+    else if (!row["gauge_advice"].str().empty())
+      advice.push_back(row["gauge_advice"].str());
+  for (const std::string &line : advice)
+    notify(line, true);
+  if (advice.empty() && stack.find(entry_id))
+    notify(data["item"]["type_name"].str() + " : " + std::to_string(data["item"]["gauge_level"].integer()) + " bar, "
+           + (data["item"]["gauge_zone"].str() == "green" ? "dans le vert." : "dans le jaune, accepté."));
+}
+
+// Barre de la jauge : rouge, jaune puis vert de gauche a droite (0 a gauge_max bar), graduee tous les 50 bar. Un
+// clic ou un glisser place le curseur (arrondi a 5 bar), les fleches gauche / droite l'ajustent.
+static void gauge_bar(const Json &item, int &level) {
+  const int    max    = std::max(1, item["gauge_max"].integer(315));
+  const int    red    = item["gauge_red"].integer(50);
+  const int    yellow = item["gauge_yellow"].integer(100);
+  const float  font   = ImGui::GetFontSize();
+  const ImVec2 size(font * 30.0f, font * 2.2f);
+  const ImVec2 origin = ImGui::GetCursorScreenPos();
+  ImGui::InvisibleButton("##gauge", ImVec2(size.x, size.y + font * 1.6f));
+  const auto x_of = [&](int value) { return origin.x + size.x * static_cast< float >(value) / static_cast< float >(max); };
+  if (ImGui::IsItemActive()) {
+    const float ratio = std::clamp((ImGui::GetIO().MousePos.x - origin.x) / size.x, 0.0f, 1.0f);
+    level             = std::min(max, static_cast< int >(std::lround(ratio * static_cast< float >(max) / 5.0f)) * 5);
+  }
+  if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow) || ImGui::IsKeyPressed(ImGuiKey_RightArrow)) {
+    const int step = ImGui::IsKeyPressed(ImGuiKey_LeftArrow) ? -5 : 5;
+    level          = std::clamp((level < 0 ? item["gauge_level"].integer(yellow) : level + step), 0, max);
+  }
+  ImDrawList *draw = ImGui::GetWindowDrawList();
+  const float bottom = origin.y + size.y;
+  draw->AddRectFilled(ImVec2(x_of(0), origin.y), ImVec2(x_of(red), bottom), IM_COL32(211, 47, 47, 255));
+  draw->AddRectFilled(ImVec2(x_of(red), origin.y), ImVec2(x_of(yellow), bottom), IM_COL32(249, 198, 35, 255));
+  draw->AddRectFilled(ImVec2(x_of(yellow), origin.y), ImVec2(x_of(max), bottom), IM_COL32(46, 157, 70, 255));
+  draw->AddRect(origin, ImVec2(x_of(max), bottom), ImGui::GetColorU32(ImGuiCol_Border));
+  for (int value = 0; value <= max; value += 50) {
+    const float x = x_of(value);
+    draw->AddLine(ImVec2(x, bottom), ImVec2(x, bottom + font * 0.35f), ImGui::GetColorU32(ImGuiCol_Text));
+    const std::string text  = std::to_string(value);
+    const float       width = ImGui::CalcTextSize(text.c_str()).x;
+    draw->AddText(ImVec2(std::clamp(x - width / 2.0f, origin.x, x_of(max) - width), bottom + font * 0.4f),
+                  ImGui::GetColorU32(ImGuiCol_Text), text.c_str());
+  }
+  if (level >= 0) {
+    const float x = x_of(level);
+    draw->AddRectFilled(ImVec2(x - 2.5f, origin.y - font * 0.3f), ImVec2(x + 2.5f, bottom + font * 0.3f),
+                        IM_COL32(17, 17, 17, 255));
+    draw->AddTriangleFilled(ImVec2(x - font * 0.5f, origin.y - font * 0.75f), ImVec2(x + font * 0.5f, origin.y - font * 0.75f),
+                            ImVec2(x, origin.y - font * 0.1f), IM_COL32(17, 17, 17, 255));
+  }
+}
+
+void App::draw_gauge_modal() {
+  static const char *kTitle = "Jauge de la bouteille###gauge";
+  if (gauge_.open_pending) {
+    gauge_.open_pending = false;
+    if (!ImGui::IsPopupOpen(kTitle))
+      ImGui::OpenPopup(kTitle);
+  }
+  const ImGuiViewport *viewport = ImGui::GetMainViewport();
+  ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+  if (!ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+    return;
+  const ScanEntry *entry = stack.find(gauge_.entry_id);
+  if (!entry || !entry->tasks_pending) {
+    ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+    return;
+  }
+  const Json &item = entry->data;
+  ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.4f);
+  ImGui::TextUnformatted(entry->title.c_str());
+  ImGui::PopFont();
+  ImGui::TextDisabled("%s", entry->scan.id.c_str());
+  ImGui::TextUnformatted("Placez le curseur comme l'aiguille du manomètre de la bouteille, puis OK.");
+  ImGui::Dummy(ImVec2(0, ImGui::GetFontSize() * 0.8f));
+  gauge_bar(item, gauge_.level);
+  if (gauge_.level < 0) {
+    ImGui::TextDisabled("Cliquez sur la barre là où est l'aiguille (flèches ← → pour ajuster).");
+  } else {
+    const bool   red    = gauge_.level < item["gauge_red"].integer(50);
+    const bool   yellow = !red && gauge_.level < item["gauge_yellow"].integer(100);
+    const ImVec4 color  = red ? colors::red : yellow ? colors::orange : colors::green;
+    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.3f);
+    ImGui::TextColored(color, "%d bar · %s", gauge_.level, red ? "dans le rouge" : yellow ? "dans le jaune" : "dans le vert");
+    ImGui::PopFont();
+  }
+  if (!item["gauge_level"].is_null())
+    ImGui::TextDisabled("Dernier relevé : %d bar", item["gauge_level"].integer());
+  ImGui::Separator();
+  bool close = false, done = false;
+  ImGui::BeginDisabled(gauge_.level < 0);
+  if (button("OK", ImVec2(ImGui::GetFontSize() * 10.0f, 0)) || (gauge_.level >= 0 && enter_pressed()))
+    close = done = true;
+  ImGui::EndDisabled();
+  ImGui::SameLine();
+  if (button("Annuler", ImVec2(ImGui::GetFontSize() * 8.0f, 0)) || escape_pressed())
+    close = true;
+  if (close)
+    ImGui::CloseCurrentPopup();
+  ImGui::EndPopup();
+  if (close)
+    finish_gauge(done);
 }
 
 void App::open_tasks(int entry_id) {

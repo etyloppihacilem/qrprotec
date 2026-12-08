@@ -223,7 +223,7 @@ class ScanWindow final : public AppWindow {
           else if (entry->state == EntryState::Pending)
             ImGui::TextDisabled("...");
           else if (entry->tasks_pending)
-            ImGui::TextColored(colors::orange, "Tâches");
+            ImGui::TextColored(colors::orange, entry->data["gauge"].boolean() && entry->gauge < 0 ? "Jauge" : "Tâches");
           else
             ImGui::TextColored(colors::green, "OK");
           // gestion et admins : fiche de l'item (Stock > Items : remettre en stock, decouper, desactiver...) ou du

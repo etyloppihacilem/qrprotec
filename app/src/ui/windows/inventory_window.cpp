@@ -974,6 +974,7 @@ class InventoryWindow final : public AppWindow {
                   "perdu, et rejoint le stock quand il y est scanné ou remis en stock à la main. Sorti du stock sans lot, il reste « sorti » jusqu'à son retour. Dans un rangement du "
                   "stock, il manque comme les autres items.");
       ImGui::EndDisabled();
+      draw_gauge();
       draw_lost_object(app);
       ImGui::Checkbox("Masqué des recherches du web", &form_web_search_hidden_);
       help_marker("Ex : sérum phy (mL), qu'on ne choisit jamais à la main. Le type n'est plus proposé par les "
@@ -1062,6 +1063,34 @@ class InventoryWindow final : public AppWindow {
       ImGui::EndDisabled();
       if (!editing_type_.empty())
         draw_archive_type(app);
+    }
+
+    // Jauge de pression (bouteille d'O2, gauges.py du serveur) : a la vérif, la pression lue sur le manometre est
+    // relevee sur une jauge vert / jaune / rouge, et une bouteille trop vide est a remplacer
+    void draw_gauge() {
+      ImGui::BeginDisabled(form_to_check_ || form_unit_on_);
+      ImGui::Checkbox("Jauge de pression (bouteille d'O2)", &form_gauge_);
+      ImGui::EndDisabled();
+      help_marker("À la vérif, scanner un item de ce type ouvre une jauge vert / jaune / rouge : le secouriste y "
+                  "place le curseur comme l'aiguille du manomètre de la bouteille, puis valide avec OK. Dans le "
+                  "rouge, la bouteille est à remplacer ; dans le jaune aussi, sauf si la règle du type de lot "
+                  "l'accepte (ex : VPS, au moins 1 bouteille dans le vert, les autres peuvent être dans le jaune).");
+      if (!form_gauge_ || form_to_check_ || form_unit_on_)
+        return;
+      ImGui::Indent();
+      const float width = ImGui::GetFontSize() * 7.0f;
+      ImGui::SetNextItemWidth(width);
+      ImGui::InputInt("Rouge sous (bar)", &form_gauge_red_, 5, 50);
+      ImGui::SetNextItemWidth(width);
+      ImGui::InputInt("Jaune sous (bar)", &form_gauge_yellow_, 5, 50);
+      ImGui::SetNextItemWidth(width);
+      ImGui::InputInt("Maximum du cadran (bar)", &form_gauge_max_, 5, 50);
+      form_gauge_max_    = std::clamp(form_gauge_max_, 1, 1000);
+      form_gauge_red_    = std::clamp(form_gauge_red_, 0, form_gauge_max_);
+      form_gauge_yellow_ = std::clamp(form_gauge_yellow_, form_gauge_red_, form_gauge_max_);
+      ImGui::TextDisabled("Comme le manomètre de la bouteille : rouge de 0 à %d, jaune jusqu'à %d, vert au-dessus.",
+                          form_gauge_red_, form_gauge_yellow_);
+      ImGui::Unindent();
     }
 
     // Objet qu'on peut perdre (ex : ordinateur) : la fiche ouverte par le scan de son etiquette affiche le message
@@ -1298,6 +1327,10 @@ class InventoryWindow final : public AppWindow {
       body["label_style"]       = kLabelStyles[form_label_style_];
       body["consumable"]        = !form_non_consumable_;
       body["lost_object"]       = form_lost_object_ && !form_to_check_;
+      body["gauge"]             = form_gauge_ && !form_to_check_ && !form_unit_on_;
+      body["gauge_max"]         = form_gauge_max_;
+      body["gauge_red"]         = form_gauge_red_;
+      body["gauge_yellow"]      = form_gauge_yellow_;
       body["web_search_hidden"] = form_web_search_hidden_;
       body["depart_show"]       = form_depart_show_;
       body["tasks"]             = Json::array();
@@ -1345,6 +1378,8 @@ class InventoryWindow final : public AppWindow {
                   { "counted", "Item compté" }, { "count_storage", "Rangé au stock dans" },
                   { "label_style", "Style d'étiquette" }, { "consumable", "Consommable" },
                   { "lost_object", "Message objet perdu sur sa fiche" },
+                  { "gauge", "Jauge de pression" }, { "gauge_max", "Maximum de la jauge" },
+                  { "gauge_red", "Jauge : rouge sous" }, { "gauge_yellow", "Jauge : jaune sous" },
                   { "web_search_hidden", "Masqué des recherches du web" }, { "depart_show", "Au départ" },
                   { "tasks", "Tâches à la vérif" }, { "revision_months", "Révision tous les (mois)" },
                   { "revision_usable", "Utilisable si la révision est en retard" },
@@ -1468,6 +1503,10 @@ class InventoryWindow final : public AppWindow {
       form_label_style_ = label_style_index(item_type["label_style"].str());
       form_non_consumable_ = !item_type["consumable"].boolean(true);
       form_lost_object_    = item_type["lost_object"].boolean();
+      form_gauge_          = item_type["gauge"].boolean();
+      form_gauge_max_      = item_type["gauge_max"].integer(315);
+      form_gauge_red_      = item_type["gauge_red"].integer(50);
+      form_gauge_yellow_   = item_type["gauge_yellow"].integer(100);
       form_web_search_hidden_ = item_type["web_search_hidden"].boolean();
       form_depart_show_       = item_type["depart_show"].str("normal");
       form_to_check_       = !item_type["physical"].boolean(true);
@@ -1507,6 +1546,10 @@ class InventoryWindow final : public AppWindow {
       form_label_style_ = 0;
       form_non_consumable_ = false;
       form_lost_object_    = false;
+      form_gauge_          = false;
+      form_gauge_max_      = 315;
+      form_gauge_red_      = 50;
+      form_gauge_yellow_   = 100;
       form_web_search_hidden_ = false;
       form_depart_show_       = "normal";
       form_to_check_       = false;
@@ -2515,6 +2558,10 @@ class InventoryWindow final : public AppWindow {
     int         form_label_style_ = 0; // index dans kLabelStyles
     bool        form_non_consumable_ = false;
     bool        form_lost_object_    = false; // message « objet perdu » sur la fiche (ItemType.lost_object)
+    bool        form_gauge_          = false; // jauge de pression (bouteille d'O2, ItemType.gauge)
+    int         form_gauge_max_      = 315;   // maximum du cadran (bar)
+    int         form_gauge_red_      = 50;    // rouge sous (bar)
+    int         form_gauge_yellow_   = 100;   // jaune sous (bar)
     bool        form_web_search_hidden_ = false; // masque des recherches du web (ItemType.web_search_hidden)
     std::string form_depart_show_       = "normal"; // « Au départ » (ItemType.depart_show)
     bool        form_to_check_       = false; // item sans etiquette (ItemType.physical faux)
