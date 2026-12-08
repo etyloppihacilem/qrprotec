@@ -22,7 +22,10 @@ namespace qrprotec {
 // (sachet de 25 mL, flacon de 50 mL), chacun pour ses unites (ligne de requirements : unit, fills {sous-type: unites}).
 // Attendus d'un lot que remplit un item de ce type, avec ses unites (services.row_weights) : son propre type (1), et
 // le type a unites dont il est un sous-type.
-std::vector< std::pair< std::string, int > > row_weights(const Json &requirements, const std::string &type);
+// gas : O2 restant (L) d'une bouteille relevee (< 0 : aucun), qui compte pour lui dans un type parent a unites au lieu
+// de sa contenance (services.gas_units)
+std::vector< std::pair< std::string, int > > row_weights(const Json &requirements, const std::string &type,
+                                                         long gas = -1);
 // Attendu principal parmi row_weights : le type a unites s'il y en a un, sinon le type lui-meme (services.main_row)
 std::pair< std::string, int > main_row(const std::vector< std::pair< std::string, int > > &weights,
                                        const std::string                                &type);
@@ -47,6 +50,7 @@ struct VerifPlanScan {
     std::string type;    // type d'item (6 premiers caracteres de l'iid)
     std::string place;   // lot de la derniere etiquette scannee avant lui (vide : aucune)
     bool        expired = false; // perime, ou signale inutilisable / desactive au scan
+    long        gas     = -1;    // bouteille d'O2 relevee : gaz restant (L, pression × volume), -1 : aucun
 };
 
 // Repartition des items scannes entre les lots d'une verif, sans etat du poste : App::plan_verif lui donne les lots

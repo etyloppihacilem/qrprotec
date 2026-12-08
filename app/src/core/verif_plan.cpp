@@ -9,10 +9,11 @@
 #include "verif_plan.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace qrprotec {
 
-std::vector< std::pair< std::string, int > > row_weights(const Json &requirements, const std::string &type) {
+std::vector< std::pair< std::string, int > > row_weights(const Json &requirements, const std::string &type, long gas) {
   std::vector< std::pair< std::string, int > > result;
   for (const Json &row : requirements.items()) {
     if (row["check"].boolean())
@@ -20,7 +21,9 @@ std::vector< std::pair< std::string, int > > row_weights(const Json &requirement
     if (row["type"].str() == type)
       result.emplace_back(type, 1);
     else if (row["fills"].contains(type))
-      result.emplace_back(row["type"].str(), std::max(1, row["fills"][type].integer(1)));
+      result.emplace_back(row["type"].str(), !row["unit"].str().empty() && gas >= 0
+                                               ? static_cast< int >(gas)
+                                               : std::max(1, row["fills"][type].integer(1)));
   }
   return result;
 }
@@ -84,16 +87,16 @@ std::vector< VerifPlanLot > plan_verif(const std::vector< const Json * > &lots, 
   if (plan.empty())
     return plan;
   // attendus du lot que remplit un item de ce type, en unites pour un type a unites (200 mL de serum phy)
-  const auto weights_in = [&](const std::string &id, const std::string &type) {
+  const auto weights_in = [&](const std::string &id, const std::string &type, long gas = -1) {
     std::vector< std::pair< std::string, int > > result;
-    for (const auto &weight : row_weights(*rows_of[id], type))
+    for (const auto &weight : row_weights(*rows_of[id], type, gas))
       if (required[id].count(weight.first))
         result.push_back(weight);
     return result;
   };
   // l'item remplit un manque du lot : il y est compte
-  const auto take = [&](const std::string &id, const std::string &type) {
-    const auto weights = weights_in(id, type);
+  const auto take = [&](const std::string &id, const std::string &type, long gas) {
+    const auto weights = weights_in(id, type, gas);
     bool       useful  = false;
     for (const auto &weight : weights)
       useful = useful || deficit[id][weight.first] > 0;
@@ -137,7 +140,7 @@ std::vector< VerifPlanLot > plan_verif(const std::vector< const Json * > &lots, 
         found != location_of.end() && (!cascade || item.place.empty() || under(found->second, item.place))) {
       target[item.iid] = found->second;
       if (!item.expired)
-        take(found->second, item.type);
+        take(found->second, item.type, item.gas);
     } else {
       newcomers.push_back(item);
     }
@@ -159,7 +162,7 @@ std::vector< VerifPlanLot > plan_verif(const std::vector< const Json * > &lots, 
     std::string choice;
     if (!item.expired)
       for (const std::string &id : candidates)
-        if (take(id, item.type)) {
+        if (take(id, item.type, item.gas)) {
           choice = id;
           break;
         }
@@ -180,7 +183,7 @@ std::vector< VerifPlanLot > plan_verif(const std::vector< const Json * > &lots, 
       continue;
     }
     // par attendu, en unites pour un type a unites (le sous-type compte aussi pour lui-meme)
-    auto weights = weights_in(id, item.type);
+    auto weights = weights_in(id, item.type, item.gas);
     if (weights.empty())
       weights.emplace_back(item.type, 1);
     for (const auto &weight : weights)
@@ -250,9 +253,14 @@ std::vector< BrokenLot > broken_by_moves(const std::vector< const Json * >      
           continue;
         const std::string iid       = item["iid"].str();
         const std::string item_type = item["type"].str().empty() ? iid.substr(0, 6) : item["type"].str();
-        const int         units     = item_type == type             ? 1
-                                    : row["fills"].contains(item_type) ? std::max(1, static_cast< int >(row["fills"][item_type].integer(1)))
-                                                                     : 0;
+        // bouteille d'O2 relevee : son gaz restant (gauge_liters) dans un type parent a unites
+        const long gas   = item["gauge_liters"].is_number() ? std::lround(item["gauge_liters"].num()) : -1;
+        const int  units = item_type == type ? 1
+                           : row["fills"].contains(item_type)
+                             ? (!row["unit"].str().empty() && gas >= 0
+                                  ? static_cast< int >(gas)
+                                  : std::max(1, static_cast< int >(row["fills"][item_type].integer(1))))
+                             : 0;
         before += units;
         if (!taken.count(iid))
           after += units;

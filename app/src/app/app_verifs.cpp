@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <iterator>
@@ -274,6 +275,18 @@ std::string unit_suffix(const Json &row) {
 }
 
 std::string amount_text(int count, const std::string &unit, const std::string &name) {
+  // O2 en L : aussi en m³ des 1000 L, comme les recommandations (« 1000 L (1 m³) de O2 », services.amount_text)
+  if (unit == "L" && std::abs(count) >= 1000) {
+    char cubic[32];
+    std::snprintf(cubic, sizeof(cubic), "%.2f", count / 1000.0);
+    std::string text = cubic;
+    while (!text.empty() && text.back() == '0')
+      text.pop_back();
+    if (!text.empty() && text.back() == '.')
+      text.pop_back();
+    std::replace(text.begin(), text.end(), '.', ',');
+    return std::to_string(count) + " L (" + text + " m³) de " + name;
+  }
   return unit.empty() ? std::to_string(count) + " × " + name : std::to_string(count) + " " + unit + " de " + name;
 }
 
@@ -611,13 +624,23 @@ std::vector< VerifPlanLot > App::plan_verif() const {
     } else if (entry.data["unusable"].boolean() || entry.data["disabled"].boolean())
       unusable.insert(entry.scan.id);
   }
+  // bouteilles d'O2 : gaz restant (L) = pression relevee pendant la vérif (sinon la derniere) × volume
+  std::map< std::string, long > gas_of;
+  for (const ScanEntry &entry : stack.entries()) {
+    const int level = entry.gauge >= 0 ? entry.gauge : entry.data["gauge_level"].is_null() ? -1
+                                                                                          : entry.data["gauge_level"].integer();
+    if (entry.scan.kind == ScanKind::Item && entry.data["gauge"].boolean() && entry.data["gauge_volume"].num() > 0.0
+        && level >= 0)
+      gas_of[entry.scan.id] = std::lround(level * entry.data["gauge_volume"].num());
+  }
   const Date                   today = this->today();
   std::vector< VerifPlanScan > scanned;
   for (const std::string &iid : stack.iids()) {
     const ParsedScan parsed = parse_scan(iid);
     const auto       place  = place_of.find(iid);
+    const auto       gas    = gas_of.find(iid);
     scanned.push_back({ iid, parsed.item_type, place == place_of.end() ? std::string() : place->second,
-                        is_expired(parsed, today) || unusable.count(iid) > 0 });
+                        is_expired(parsed, today) || unusable.count(iid) > 0, gas == gas_of.end() ? -1 : gas->second });
   }
   return qrprotec::plan_verif(lots, scanned, verif.checked, verif_cascade(), verif.counts);
 }

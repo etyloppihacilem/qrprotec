@@ -35,15 +35,21 @@ function countsMap(entries) {
 // Attendus d'un lot que remplit un item de ce type, avec ses unites : [[attendu, unites]]. Un item compte pour son
 // type (1) et pour le type a unites dont il est un sous-type (« 200 mL de sérum phy » : un flacon de 50 mL en
 // compte 50) : meme regle que le serveur (services.row_weights)
-function rowWeights(rows, type) {
+// gas : O2 restant (L) d'une bouteille relevee, qui compte pour lui dans un type parent a unites au lieu de sa
+// contenance (services.gas_units)
+function rowWeights(rows, type, gas = null) {
   const result = [];
   for (const row of rows || []) {
     if (row.check) continue;
     if (row.type === type) result.push([row.type, 1]);
-    else if (row.fills && row.fills[type]) result.push([row.type, row.fills[type]]);
+    else if (row.fills && row.fills[type]) result.push([row.type, row.unit && gas != null ? gas : row.fills[type]]);
   }
   return result;
 }
+// O2 restant (L) d'une bouteille a jauge : pression (relevee pendant la vérif, sinon la derniere) × volume ; null sans
+// volume ou jamais relevee (elle compte alors pour sa contenance)
+const gasOf = (info, level) => (info && info.gauge && info.gauge_volume && level != null
+  ? Math.round(level * info.gauge_volume) : null);
 // Attendu principal d'un item : celui de son type a unites s'il y en a un, sinon son type (services.main_row)
 const mainRow = (weights, type) => weights.find(([row]) => row !== type) || [type, 1];
 
@@ -93,9 +99,9 @@ function planVerif(lots, entries, { cascade = false, full = false } = {}) {
   const deficit = Object.fromEntries(lots.map((lot) => [lot.id, { ...required[lot.id] }]));
   const rowsOf = Object.fromEntries(lots.map((lot) => [lot.id, lot.requirements || []]));
   // l'item remplit un manque du lot (en unites pour un type a unites) : il y est compte
-  const weightsIn = (id, type) => rowWeights(rowsOf[id], type).filter(([row]) => row in required[id]);
-  const take = (id, type) => {
-    const weights = weightsIn(id, type);
+  const weightsIn = (id, type, gas = null) => rowWeights(rowsOf[id], type, gas).filter(([row]) => row in required[id]);
+  const take = (id, type, gas = null) => {
+    const weights = weightsIn(id, type, gas);
     if (!weights.some(([row]) => deficit[id][row] > 0)) return false;
     for (const [row, units] of weights) deficit[id][row] -= units;
     return true;
@@ -111,7 +117,8 @@ function planVerif(lots, entries, { cascade = false, full = false } = {}) {
     const info = entry.info;
     const discardable = !!entry.expired && !(entry.kind === 'item' && info && (info.revision_late || info.disinfection_late)
       && !info.outdated && !info.unusable && !info.disabled);
-    for (const iid of iids) scanned.push({ iid, type, expired: !!entry.expired, discardable, place: entry.place || '' });
+    const gas = entry.kind === 'item' ? gasOf(info, entry.gauge != null ? entry.gauge : info && info.gauge_level) : null;
+    for (const iid of iids) scanned.push({ iid, type, expired: !!entry.expired, discardable, place: entry.place || '', gas });
     if (type && entry.info && entry.info.type_name) typeNames[type] = entry.info.type_name;
   }
   // lot parent de chaque lot de la vérif : un item venu du stock va dans le lot de la derniere etiquette scannee
@@ -129,7 +136,7 @@ function planVerif(lots, entries, { cascade = false, full = false } = {}) {
     // vérif en cascade : un item scanne dans un lot qui ne le contient pas y a ete trouve, il y va
     if (where && (!cascade || !(item.place in parentOf) || under(where, item.place))) {
       target[item.iid] = where;
-      if (!item.expired) take(where, item.type);
+      if (!item.expired) take(where, item.type, item.gas);
     } else newcomers.push(item);
   }
   newcomers.sort((a, b) => (a.expired - b.expired) || (a.iid < b.iid ? -1 : a.iid > b.iid ? 1 : 0));
@@ -137,7 +144,7 @@ function planVerif(lots, entries, { cascade = false, full = false } = {}) {
     const scope = lots.map((lot) => lot.id).filter((id) => !(item.place in parentOf) || under(id, item.place));
     const candidates = scope.filter((id) => weightsIn(id, item.type).length > 0);
     let choice = null;
-    if (!item.expired) choice = candidates.find((id) => take(id, item.type)) || null;
+    if (!item.expired) choice = candidates.find((id) => take(id, item.type, item.gas)) || null;
     target[item.iid] = choice || candidates[0] || scope[0];
   }
   // added : items frais qui n'etaient dans aucun lot de la verif (stock, autre lot), par type, pour les « + x ».
@@ -148,7 +155,7 @@ function planVerif(lots, entries, { cascade = false, full = false } = {}) {
     if (!row) continue;
     row.touched += 1;
     if (item.expired) continue;
-    const weights = weightsIn(row.lot.id, item.type);
+    const weights = weightsIn(row.lot.id, item.type, item.gas);
     for (const [type, units] of weights.length ? weights : [[item.type, 1]]) row.fresh[type] = (row.fresh[type] || 0) + units;
     const [main, units] = mainRow(weights, item.type);
     if (locationOf[item.iid] !== row.lot.id) row.added[main] = (row.added[main] || 0) + units;
@@ -194,7 +201,7 @@ function brokenByMoves(lots, moved, { full = false } = {}) {
       let after = 0;
       for (const item of lot.items || []) {
         if (item.expired || (item.optional && !full)) continue;
-        const units = rowWeights([row], item.type).reduce((sum, [, weight]) => sum + weight, 0);
+        const units = rowWeights([row], item.type, item.gauge_liters).reduce((sum, [, weight]) => sum + weight, 0);
         before += units;
         if (!taken.has(item.iid)) after += units;
       }
@@ -206,4 +213,4 @@ function brokenByMoves(lots, moved, { full = false } = {}) {
 }
 
 // node (tests) : module CommonJS ; navigateur : script classique, fonctions partagees avec les autres scripts
-if (typeof module !== 'undefined' && module.exports) module.exports = { planVerif, rowWeights, mainRow, checkedMap, countsMap, brokenByMoves };
+if (typeof module !== 'undefined' && module.exports) module.exports = { planVerif, rowWeights, gasOf, mainRow, checkedMap, countsMap, brokenByMoves };

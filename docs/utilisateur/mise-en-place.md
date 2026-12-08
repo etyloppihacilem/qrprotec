@@ -121,13 +121,22 @@ Conseils :
   un item ordinaire.
 - **Jauge de pression (bouteille d'O2)** : à la vérif, scanner une bouteille ouvre une jauge
   rouge / jaune / vert (cadran sur le web, barre au poste) où le secouriste place l'aiguille comme
-  sur le manomètre de la bouteille, puis valide avec OK. Seuils réglables (par défaut rouge sous
-  50 bar, jaune sous 100 bar, cadran jusqu'à 315 bar). Une bouteille dans le rouge est à remplacer
+  sur le manomètre de la bouteille, puis valide avec OK. Le cadran se règle comme celui de la
+  bouteille : **zones de couleur** dans l'ordre depuis 0 (ex : rouge jusqu'à 50 bar, jaune 100, vert
+  200, blanc 315 ; la dernière finit au maximum du cadran, le blanc compte comme le vert et l'orange
+  comme le jaune), **graduations** écrites sur le cadran (ex : 0 50 100 200 315), angle du 0 et du
+  maximum, et volume de la bouteille (O2 restant et autonomie sur la fiche de l'item, avec un bouton
+  ↺ pour revenir au dernier relevé). Une bouteille dans le rouge est à remplacer
   (comme un périmé, sans être jetée : elle part au remplissage). Dans le jaune, elle l'est aussi,
   sauf si le type de lot a une **règle des jauges** : « au moins N dans le vert » (ex : VPS, 1 :
   2 bouteilles dans le jaune sont acceptées si une 3e est dans le vert). La règle vaut pour le lot
   et ses sous-lots ; si elle n'est plus tenue, la bouteille la plus vide est à remplacer, et le
   message le dit au scan.
+  **O2 en quantité** (« 1 m³ d'O2 » des recommandations) : créez un type parent « O2 » avec l'unité
+  **L**, et rattachez-y chaque marque de bouteille comme sous-type (« Remplit » : sa contenance pleine
+  en L, ex : 1000 pour 1 m³). Dans le contenu attendu, mettez 1000 L (affiché « 1000 L (1 m³) »). Une
+  bouteille relevée compte pour l'O2 qui lui reste (pression × volume), une bouteille jamais relevée
+  pour sa contenance.
 - **Étiquette** : le style des étiquettes des items de ce type.
   - **QR code** (par défaut) : le QR contient l'adresse de l'item, l'appareil photo d'un téléphone
     ouvre sa fiche web.

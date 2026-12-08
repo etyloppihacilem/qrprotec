@@ -197,6 +197,35 @@ std::vector< std::string > broken_checks() {
     return errors;
 }
 
+// « 1 m³ d'O2 » (Hippolyte, 2026-12-08) : type parent O2 en L, chaque bouteille y compte pour son gaz restant
+// (pression × volume), pas sa contenance ; meme cas que web.test.js
+std::vector< std::string > gas_checks() {
+    std::vector< std::string > errors;
+    std::string                error;
+    const Json lots = Json::parse(R"([
+        {"id": "V", "requirements": [{"type": "OXYGEN", "required": 1000, "unit": "L", "fills": {"BOUO2X": 1000}}],
+         "items": [{"iid": "BOUO2X1", "type": "BOUO2X", "gauge_liters": 800},
+                   {"iid": "BOUO2X2", "type": "BOUO2X", "gauge_liters": 400}]}
+    ])", &error);
+    if (!error.empty())
+        return { "gaz : " + error };
+    const std::vector< const Json * > all = { &lots[0] };
+    const auto complete = [&](long first, long second) {
+        return plan_verif(all, { { "BOUO2X1", "BOUO2X", "V", false, first }, { "BOUO2X2", "BOUO2X", "V", false, second } },
+                          {}, true)[0].complete;
+    };
+    if (complete(550, 300))
+        errors.push_back("gaz : 850 L comptes complets pour 1000 L");
+    if (!complete(750, 300))
+        errors.push_back("gaz : 1050 L comptes incomplets");
+    if (!complete(-1, -1))
+        errors.push_back("gaz : bouteilles jamais relevees non comptees a leur contenance");
+    const auto broken = broken_by_moves(all, { { "BOUO2X2", "V" } });
+    if (broken.size() != 1 || broken[0].rows.size() != 1 || broken[0].rows[0].missing != 200)
+        errors.push_back("gaz : broken_by_moves ne compte pas le gaz restant");
+    return errors;
+}
+
 } // namespace
 
 int main() {
@@ -220,6 +249,11 @@ int main() {
     for (const std::string &message : broken)
         std::cout << "         " << message << "\n";
     failures += !broken.empty();
+    const std::vector< std::string > gas = gas_checks();
+    std::cout << (gas.empty() ? "ok     " : "ECHEC  ") << "gaz restant (O2)\n";
+    for (const std::string &message : gas)
+        std::cout << "         " << message << "\n";
+    failures += !gas.empty();
     if (files.empty()) {
         std::cout << "aucun scenario dans " << QRPROTEC_SCENARIOS_DIR << "\n";
         return 1;
