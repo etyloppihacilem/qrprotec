@@ -84,6 +84,7 @@ _last_request = 0.0           # fin (ou debut) de la derniere requete, time.mono
 _stats: dict[str, dict[str, Any]] = {}  # nom du calcul (cle[0]) -> compteurs pour la vue « Serveur »
 _warm_stats: dict[str, Any] = {'passes': 0, 'last_at': None, 'last_ms': 0.0, 'total_ms': 0.0}
 COMPUTE_SAMPLES = 200         # durees de calcul gardees par calcul
+_track = threading.local()    # .counts [hits, computed] : calculs de la requete HTTP en cours (vue Serveur)
 logger = logging.getLogger(__name__)
 
 
@@ -221,9 +222,38 @@ def _stat(key: tuple[Any, ...]) -> dict[str, Any]:
     return stat
 
 
-def _count(key: tuple[Any, ...], what: str) -> None:
+def track_start() -> None:
+    """Debut d'une requete HTTP (server_stats.ServerStatsMiddleware) : compte ses calculs trouves dans le cache et
+    ceux faits pendant la requete."""
+    _track.counts = [0, 0]
+
+
+def track_end() -> tuple[int, int]:
+    """(trouves dans le cache, calcules) depuis track_start() dans ce thread."""
+    counts = getattr(_track, 'counts', None) or [0, 0]
+    _track.counts = None
+    return counts[0], counts[1]
+
+
+def _tracked(hit: bool) -> None:
+    counts = getattr(_track, 'counts', None)
+    if counts is not None:
+        counts[0 if hit else 1] += 1
+
+
+def note(name: str, hit: bool, ms: float | None = None) -> None:
+    """Un cache tenu ailleurs (verif_cache, garde quelques secondes) compte dans la vue Serveur comme les autres :
+    `hit` resultat repris tel quel, sinon calcule en `ms` millisecondes."""
+    _tracked(hit)
     with _lock:
-        _stat(key)[what] += 1
+        stat = _stat((name,))
+        if hit:
+            stat['hits'] += 1
+        else:
+            stat['misses'] += 1
+            if ms is not None:
+                stat['durations'].append(ms)
+                stat['last_ms'], stat['last_at'] = ms, time.time()
 
 
 def _timed(key: tuple[Any, ...], compute: Callable[[], Any], what: str) -> Any:
@@ -231,6 +261,8 @@ def _timed(key: tuple[Any, ...], compute: Callable[[], Any], what: str) -> Any:
     start = time.perf_counter()
     value = compute()
     elapsed = (time.perf_counter() - start) * 1000
+    if what != 'warm':
+        _tracked(False)
     with _lock:
         stat = _stat(key)
         stat[what] += 1
@@ -258,6 +290,7 @@ def cached(key: tuple[Any, ...], compute: Callable[[], Any], max_age: float = MA
             if entry is not None and entry[0] == version and now - entry[1] < limit:
                 if not warming:
                     _stat(key)['waits' if waited else 'hits'] += 1
+                    _tracked(not waited)  # attendu d'un autre thread : la requete a attendu le calcul
                 return entry[2]
             running = _computing.get(key)
             if running is None:

@@ -21,7 +21,7 @@ import threading
 import time
 from collections import defaultdict, deque
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from django.http import HttpRequest
     from django.http.response import HttpResponseBase
 
-MAX_REQUESTS = 100_000  # requetes gardees en memoire (environ 10 Mo au plus)
+MAX_REQUESTS = 50_000   # requetes gardees en memoire (une vingtaine de Mo au plus)
 MAX_AGE = 7 * 86400     # ... et pas plus vieilles qu'une semaine
 PERIODS = {'1h': 3600, '24h': 86400, '7j': 7 * 86400}
 ENDPOINTS_MAX = 15      # points d'entree montres (les plus lents d'abord, au p95)
@@ -37,6 +37,8 @@ SLOWEST_MAX = 10        # requetes les plus lentes montrees
 HOURS = 24              # barres heure par heure
 P95_MIN = 20            # requetes qu'il faut pour qu'un p95 dise autre chose que « la plus lente »
 P99_MIN = 100           # ... et pour un p99
+PARAMS_MAX = 10         # valeurs des parametres montrees par point d'entree (les plus lentes)
+PARAM_KEYS = ('lot_id', 'iid', 'pack_id', 'type_code', 'depart_id', 'verif_id')  # parametres d'URL detailles
 
 # Requetes faites en arriere-plan, sans personne qui attend la reponse (prechargement du cache de verif hors
 # connexion, web et poste) : comptees a part (cote 'fond'), hors des chiffres d'ensemble, pour qu'une grosse
@@ -52,18 +54,36 @@ CACHE_LABELS: dict[str, str] = {
     'stock_forecast': 'Prévisions',
     'min_advice': 'Minimums recommandés',
     'dashboard': 'Tableau de bord',
+    'verifs_cache': 'Préchargement hors connexion (gardé 10 s)',
 }
 
 STARTED = time.time()
 _lock = threading.Lock()
-# (instant, duree en ms, route, cote, code HTTP)
-_requests: deque[tuple[float, float, str, str, int]] = deque(maxlen=MAX_REQUESTS)
 
 
-def record(route: str, side: str, status: int, duration_ms: float, at: float | None = None) -> None:
+class Req(NamedTuple):
+    """Une requete de l'API : ce qu'elle a coute et pourquoi (parametres, SQL, cache)."""
+    at: float          # instant (time.time())
+    ms: float          # duree
+    route: str         # route Django, « api/lots/<str:lot_id>/ »
+    side: str          # 'web', 'poste' ou 'fond'
+    status: int        # code HTTP
+    param: str = ''    # parametre d'URL detaille, « lot_id=VPS1 » (PARAM_KEYS), '' sinon
+    queries: int = 0   # requetes SQL
+    sql_ms: float = 0.0
+    hits: int = 0      # calculs lourds trouves dans le cache (datacache.track)
+    computed: int = 0  # ... calcules pendant la requete (absents ou perimes, ou attendus d'un autre thread)
+
+
+_requests: deque[Req] = deque(maxlen=MAX_REQUESTS)
+
+
+def record(route: str, side: str, status: int, duration_ms: float, at: float | None = None, param: str = '',
+           queries: int = 0, sql_ms: float = 0.0, hits: int = 0, computed: int = 0) -> None:
     """Note une requete de l'API (ServerStatsMiddleware)."""
     with _lock:
-        _requests.append((time.time() if at is None else at, duration_ms, route, side, status))
+        _requests.append(Req(time.time() if at is None else at, duration_ms, route, side, status, param, queries,
+                             sql_ms, hits, computed))
 
 
 def clear() -> None:
@@ -94,58 +114,130 @@ def summary(durations: Iterable[float]) -> dict[str, Any]:
     }
 
 
+def _group(reqs: list[Req]) -> dict[str, Any]:
+    """Chiffres d'un groupe de requetes : temps, erreurs, SQL et cache par requete en moyenne."""
+    durations = [row.ms for row in reqs]
+    count = len(reqs)
+    return {
+        **summary(durations),
+        'total': sum(durations),
+        'errors': sum(1 for row in reqs if row.status >= 500),
+        'queries': sum(row.queries for row in reqs) / count,  # requetes SQL en moyenne
+        'queries_max': max(row.queries for row in reqs),
+        'sql_ms': sum(row.sql_ms for row in reqs) / count,
+        'hits': sum(row.hits for row in reqs),          # calculs du cache trouves tout prets
+        'computed': sum(row.computed for row in reqs),  # ... calcules pendant ces requetes
+    }
+
+
+def _labels(params: Iterable[str]) -> dict[str, str]:
+    """Noms lisibles des parametres : lot (nom, nombre de sous-lots et d'items), item (type), autre tel quel."""
+    from .models import ItemStatus, Items, Lots
+    by_key: defaultdict[str, set[str]] = defaultdict(set)
+    for param in params:
+        if '=' in param:
+            key, value = param.split('=', 1)
+            by_key[key].add(value)
+    labels: dict[str, str] = {}
+    lot_ids = by_key.get('lot_id', set())
+    if lot_ids:
+        lots = {lot.id: lot for lot in Lots.objects.filter(id__in=lot_ids)}
+        tree = list(Lots.objects.filter(active=True).values_list('id', 'parent_id'))
+        children: defaultdict[str | None, list[str]] = defaultdict(list)
+        for lot_id, parent_id in tree:
+            children[parent_id].append(lot_id)
+        counts: defaultdict[str | None, int] = defaultdict(int)
+        for lot_id in Items.objects.filter(status=ItemStatus.ACTIVE).values_list('location_id', flat=True):
+            counts[lot_id] += 1
+        for lot_id, lot in lots.items():
+            todo, seen, items = [lot_id], set(), 0
+            while todo:
+                current = todo.pop()
+                if current in seen:
+                    continue
+                seen.add(current)
+                items += counts[current]
+                todo.extend(children[current])
+            subs = len(seen) - 1
+            labels[f'lot_id={lot_id}'] = (f'{lot.name} · {subs} sous-lot{"s" if subs > 1 else ""}'
+                                          f' · {items} item{"s" if items > 1 else ""}' if subs
+                                          else f'{lot.name} · {items} item{"s" if items > 1 else ""}')
+    iids = by_key.get('iid', set())
+    if iids:
+        for item in Items.objects.select_related('pack__item_type').filter(iid__in=iids):
+            labels[f'iid={item.iid}'] = item.pack.item_type.name
+    return labels
+
+
+def _add_params(endpoints: list[dict[str, Any]], by_route: dict[str, list[Req]]) -> None:
+    """Detail par valeur de parametre (lot, item...) des points d'entree qui en ont : les plus lentes d'abord."""
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for endpoint in endpoints:
+        by_param: defaultdict[str, list[Req]] = defaultdict(list)
+        for row in by_route[endpoint['route']]:
+            if row.param:
+                by_param[row.param].append(row)
+        rows = [{'param': param, **_group(reqs)} for param, reqs in by_param.items()]
+        rows.sort(key=lambda row: (-row['max'], -row['total']))
+        endpoint['params_count'] = len(rows)
+        groups[endpoint['route']] = endpoint['params'] = rows[:PARAMS_MAX]
+    labels = _labels(row['param'] for rows in groups.values() for row in rows)
+    for rows in groups.values():
+        for row in rows:
+            row['label'] = labels.get(row['param'], '')
+
+
 def requests_report(period: str = '24h', now: float | None = None) -> dict[str, Any]:
     """Temps de reponse de l'API sur la periode ('1h', '24h', '7j') : ensemble, web / poste, points d'entree les plus
     lents, requetes les plus lentes, heure par heure sur 24 h."""
     now = time.time() if now is None else now
     since = now - PERIODS.get(period, PERIODS['24h'])
     with _lock:
-        while _requests and _requests[0][0] < now - MAX_AGE:
+        while _requests and _requests[0].at < now - MAX_AGE:
             _requests.popleft()
-        rows = [row for row in _requests if row[0] >= since]
-        day = [row for row in _requests if row[0] >= now - HOURS * 3600]
-    foreground = [row for row in rows if row[3] != 'fond']
+        rows = [row for row in _requests if row.at >= since]
+        day = [row for row in _requests if row.at >= now - HOURS * 3600]
+    foreground = [row for row in rows if row.side != 'fond']
     by_side: defaultdict[str, list[float]] = defaultdict(list)
-    by_route: defaultdict[str, list[float]] = defaultdict(list)
-    route_errors: defaultdict[str, int] = defaultdict(int)
+    by_route: defaultdict[str, list[Req]] = defaultdict(list)
     errors = client_errors = 0
-    for _at, duration, route, side, status in rows:
-        by_side[side].append(duration)
-        by_route[route].append(duration)
-        if status >= 500:
+    for row in rows:
+        by_side[row.side].append(row.ms)
+        by_route[row.route].append(row)
+        if row.status >= 500:
             errors += 1
-            route_errors[route] += 1
-        elif status >= 400:
+        elif row.status >= 400:
             client_errors += 1
     endpoints = []
-    for route, durations in by_route.items():
-        stats = summary(durations)
-        endpoints.append({'route': route, 'total': sum(durations), 'errors': route_errors[route],
-                          'background': route in BACKGROUND_ROUTES, **stats})
+    for route, reqs in by_route.items():
+        endpoints.append({'route': route, 'background': route in BACKGROUND_ROUTES, **_group(reqs)})
     # le plus lent d'abord : p95 s'il y a assez d'appels, sinon le pire (meme valeur que montre le front) ; les
     # requetes de fond apres les autres
     endpoints.sort(key=lambda row: (row['background'], -(row['p95'] if row['count'] >= P95_MIN else row['max']),
                                     -row['total']))
-    slowest = sorted(foreground, key=lambda row: -row[1])[:SLOWEST_MAX]
+    endpoints = endpoints[:ENDPOINTS_MAX]
+    _add_params(endpoints, by_route)
+    slowest = sorted(foreground, key=lambda row: -row.ms)[:SLOWEST_MAX]
     hours: list[list[float]] = [[] for _ in range(HOURS)]
-    for at, duration, _route, side, _status in day:
-        if side == 'fond':
+    for row in day:
+        if row.side == 'fond':
             continue
-        index = HOURS - 1 - int((now - at) // 3600)
+        index = HOURS - 1 - int((now - row.at) // 3600)
         if 0 <= index < HOURS:
-            hours[index].append(duration)
+            hours[index].append(row.ms)
     return {
         'period': period if period in PERIODS else '24h',
         'started': STARTED,
-        'total': summary(row[1] for row in foreground),  # sans les requetes de fond (BACKGROUND_ROUTES)
+        'total': summary(row.ms for row in foreground),  # sans les requetes de fond (BACKGROUND_ROUTES)
         'p95_min': P95_MIN, 'p99_min': P99_MIN,
         'sides': {side: summary(durations) for side, durations in by_side.items()},
         'errors': errors,
         'client_errors': client_errors,
-        'endpoints': endpoints[:ENDPOINTS_MAX],
-        'endpoints_count': len(endpoints),
-        'slowest': [{'at': at, 'ms': duration, 'route': route, 'side': side, 'status': status}
-                    for at, duration, route, side, status in slowest],
+        'endpoints': endpoints,
+        'endpoints_count': len(by_route),
+        'slowest': [{'at': row.at, 'ms': row.ms, 'route': row.route, 'side': row.side, 'status': row.status,
+                     'param': row.param, 'label': _labels([row.param]).get(row.param, ''), 'queries': row.queries,
+                     'sql_ms': row.sql_ms, 'hits': row.hits, 'computed': row.computed} for row in slowest],
         'hours': [{'count': len(values), 'median': percentile(sorted(values), 0.5),
                    'p95': percentile(sorted(values), 0.95)} for values in hours],
     }
@@ -222,13 +314,21 @@ class ServerStatsMiddleware:
     def __call__(self, request: HttpRequest) -> HttpResponseBase:
         if not request.path_info.startswith('/api/'):
             return self.get_response(request)
+        from django.db import connection
+
+        from . import datacache
+        sql = _SqlCounter()
+        datacache.track_start()
         start = time.perf_counter()
         status = 500
         try:
-            response = self.get_response(request)
+            with connection.execute_wrapper(sql):
+                response = self.get_response(request)
             status = response.status_code
             return response
         finally:
+            elapsed = (time.perf_counter() - start) * 1000
+            hits, computed = datacache.track_end()
             from django.conf import settings
 
             from .middleware import ROLE_ENVIRON_KEY
@@ -237,4 +337,23 @@ class ServerStatsMiddleware:
             side = ('fond' if route in BACKGROUND_ROUTES
                     else 'web' if request.META.get(ROLE_ENVIRON_KEY, settings.QRPROTEC['DEFAULT_API_ROLE']) == 'public'
                     else 'poste')
-            record(route, side, status, (time.perf_counter() - start) * 1000)
+            kwargs = match.kwargs if match is not None else {}
+            param = next((f'{key}={kwargs[key]}' for key in PARAM_KEYS if key in kwargs), '')
+            record(route, side, status, elapsed, param=param[:80], queries=sql.count, sql_ms=sql.ms, hits=hits,
+                   computed=computed)
+
+
+class _SqlCounter:
+    """connection.execute_wrapper : compte les requetes SQL d'une requete HTTP et leur duree."""
+
+    def __init__(self) -> None:
+        self.count = 0
+        self.ms = 0.0
+
+    def __call__(self, execute: Callable[..., Any], sql: str, params: Any, many: bool, context: dict[str, Any]) -> Any:
+        start = time.perf_counter()
+        try:
+            return execute(sql, params, many, context)
+        finally:
+            self.count += 1
+            self.ms += (time.perf_counter() - start) * 1000

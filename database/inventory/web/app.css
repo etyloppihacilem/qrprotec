@@ -653,7 +653,7 @@ button.task-row.soon { border-color: var(--yellow-line); background: var(--yello
 .order-check .order-qty { width: 80px; padding: 4px 6px; font: inherit; }
 .placed-head { margin: 10px 0 2px; color: var(--muted); font-weight: 600; font-size: .9rem; }
 .placed-row .order-check { margin-top: 0; font-weight: 400; }
-.upcoming-toggle .fold-box { display: inline-block; width: 18px; height: 18px; box-sizing: border-box; border: 1.5px solid var(--muted);
+.upcoming-toggle .fold-box, .server-endpoint .fold-box { display: inline-block; width: 18px; height: 18px; box-sizing: border-box; border: 1.5px solid var(--muted);
   border-radius: 3px; font-size: 15px; font-weight: 700; line-height: 15px; text-align: center; }
 .revise-btn { display: block; width: 100%; margin: 8px 0; padding: 10px 14px; }
 
@@ -967,6 +967,12 @@ button > .icon { vertical-align: -0.2em; margin-right: 6px; }
 .server-endpoint.bad { border-color: var(--red-line); }
 .server-endpoint-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .server-endpoint-head code { font-size: .85rem; overflow-wrap: anywhere; }
+button.server-endpoint { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.server-endpoint .fold-box { margin-right: 6px; font-family: system-ui, sans-serif; vertical-align: -2px; }
+.server-params { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; cursor: default; }
+.server-param { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.server-param.warn { border-color: var(--orange-line); }
+.server-param.bad { border-color: var(--red-line); }
 .server-machine { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0 0 10px; }
 .server-machine dt { color: var(--muted); }
 .server-machine dd { margin: 0; }

@@ -63,6 +63,26 @@ class ServerStatsTests(ApiTestCase):
         self.assertEqual(report['endpoints'][-1]['route'], 'api/verifs/cache/')
         self.assertTrue(report['endpoints'][-1]['background'])
 
+    def test_lot_parameter_sql_and_cache_detailed(self) -> None:
+        """Chaque requete garde son parametre (lot, item), ses requetes SQL et son usage du cache : le detail par
+        lot dit son nom, ses sous-lots et ses items."""
+        child = Lots(lot_type=self.lot_type, name='Sac B', created_by='test', parent=self.lot)
+        child.save()
+        Items.objects.filter(pk__in=[item.pk for item in self.create(self.compresses, self.today, 2)]).update(location=child)
+        self.call('GET', f'/api/lots/{self.lot.id}/')
+        self.call('GET', f'/api/lots/{child.id}/')
+        self.call('GET', f'/api/lots/{child.id}/')
+        report = server_stats.requests_report('1h')
+        endpoint = next(row for row in report['endpoints'] if row['route'] == 'api/lots/<str:lot_id>/')
+        self.assertEqual((endpoint['count'], endpoint['params_count']), (3, 2))
+        self.assertGreater(endpoint['queries'], 0)
+        by_param = {row['param']: row for row in endpoint['params']}
+        self.assertEqual(by_param[f'lot_id={child.id}']['count'], 2)
+        self.assertEqual(by_param[f'lot_id={self.lot.id}']['label'], 'Sac A · 1 sous-lot · 2 items')
+        self.assertEqual(by_param[f'lot_id={child.id}']['label'], 'Sac B · 2 items')
+        # fiche d'un lot : pas de cache des calculs (en base de test en memoire, aucun de toute facon)
+        self.assertEqual((endpoint['hits'], endpoint['computed']), (0, 0))
+
     def test_report_admins_only(self) -> None:
         user = {'matricule': 'M001', 'key': self.user.new_key}
         code, _ = self.call('POST', '/api/debug/server/', {'user': user}, local=False)
