@@ -116,7 +116,8 @@ def dashboard() -> dict[str, Any]:
 @datacache.register
 def _warm_lots() -> None:
     lots_summary()
-    lots_list(everything=False, local=True)
+    lots_list(everything=False, local=True)   # poste, roles gestion et admin (cles des lots)
+    lots_list(everything=False, local=False)  # poste au lancement, personne de connecte (ou secouriste)
 
 
 @datacache.register

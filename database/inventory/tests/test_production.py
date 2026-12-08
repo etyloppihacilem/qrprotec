@@ -199,8 +199,11 @@ class ConcurrencyTests(TransactionTestCase):
         with mock.patch.object(dashboard, 'compute', wraps=dashboard.compute) as board, \
                 mock.patch.object(tasks, '_todo', wraps=tasks._todo) as todo, \
                 mock.patch.object(ser, 'lot_list', wraps=ser.lot_list) as lot_list:
-            code, body = self.parallel([('POST', '/api/lots/summary/', {}, {})])[0]
-            self.assertEqual(code, 200)
+            poste = {**LOCAL, 'HTTP_X_QRPROTEC_SESSION': self.operator_session}
+            # web, puis poste au lancement (personne de connecte) et connecte en admin
+            results = self.parallel([('POST', '/api/lots/summary/', {}, {}), ('GET', '/api/lots/', {}, LOCAL),
+                                     ('GET', '/api/lots/', {}, poste)])
+            self.assertEqual([code for code, _ in results], [200] * 3)
             precompute.dashboard()
             precompute.stock_forecast()
             tasks.todo()
