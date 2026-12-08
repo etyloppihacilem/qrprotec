@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from .common import *  # noqa: F401,F403
 from .public import *  # noqa: F401,F403
-from .. import precompute
+from .. import gauges, precompute
 
 if TYPE_CHECKING:
     from django.http.response import HttpResponse
@@ -82,6 +82,9 @@ def _create_item_type(request: Request, data: dict[str, Any], code: str, name: s
     )
     if any(key in data for key in ('is_group', 'unit', 'group', 'fills', 'default_subtype')):
         apply_units(item_type, data)
+        item_type.save()
+    if any(key.startswith('gauge') for key in data):
+        apply_gauge(item_type, data)
         item_type.save()
     journal.record(OperationKind.CATALOG, front_identity(request), f"type d'item créé : {item_type}", type=code)
     return Response(ser.item_type_dict(item_type), status=status.HTTP_201_CREATED)
@@ -175,7 +178,10 @@ def item_type_detail(request: Request, type_code: str) -> Response:
                                    + ". Retirez-le de ces lots d'abord.")
             item_type.archived = archived
         apply_units(item_type, data)
+        apply_gauge(item_type, data)
         item_type.save()
+        if any(key.startswith('gauge') for key in data):
+            gauges.refresh()  # seuils changes : verdict des bouteilles recalcule
         for kind, fields in MAINTENANCE.items():
             if item_type.has_maintenance(kind) and not had[kind]:
                 # revision ou desinfection activee : premiere echeance des items deja la dans la periodicite, sauf date
@@ -200,11 +206,50 @@ ITEM_TYPE_FIELDS = {
     'default_subtype': 'sous-type par défaut', 'lost_object': 'message objet perdu',
     'web_search_hidden': 'masqué des recherches du web',
     'depart_show': 'au départ',
+    'gauge': 'jauge', 'gauge_max': 'maximum de la jauge', 'gauge_red': 'seuil rouge de la jauge',
+    'gauge_yellow': 'seuil jaune de la jauge',
 }
 LOT_TYPE_FIELDS = {'name': 'nom', 'description': 'description', 'storage': 'rangement', 'unique': 'lot unique',
                    'seal_required': 'scellé obligatoire', 'archived': 'archivage', 'referentiel': 'référentiel',
                    'part_of': 'rangement de', 'depart_show': 'au départ', 'depart_no_scan': 'pris sans scanner au départ',
-                   'verif_whole': 'se vérifie en entier'}
+                   'verif_whole': 'se vérifie en entier', 'gauge_rules': 'règle des jauges'}
+
+
+def parse_gauge_rules(value: Any) -> dict[str, int]:
+    """Regle des jauges d'un type de lot : {type d'item a jauge: minimum dans le vert} (gauges.py). Un minimum
+    vide ou nul retire la regle de ce type."""
+    if value in (None, ''):
+        return {}
+    if not isinstance(value, dict):
+        raise ApiError("gauge_rules : {type d'item: nombre dans le vert} attendu")
+    rules: dict[str, int] = {}
+    for code, count in value.items():
+        if count in (None, ''):
+            continue
+        item_type = ItemType.objects.filter(type=str(code)).first()
+        if item_type is None or not item_type.gauge:
+            raise ApiError(f"Règle des jauges : {code} n'est pas un type d'item à jauge")
+        number = parse_int(count, 'gauge_rules', 0, 99)
+        if number > 0:
+            rules[item_type.type] = number
+    return rules
+
+
+def apply_gauge(item_type: ItemType, data: dict[str, Any]) -> None:
+    """Champs de la jauge d'un type d'item (gauge, gauge_max, gauge_red, gauge_yellow) : seuils croissants dans le
+    cadran. Seulement pour un item avec etiquette. A enregistrer ensuite (save)."""
+    if 'gauge' in data:
+        item_type.gauge = bool(data['gauge'])
+    if 'gauge_max' in data:
+        item_type.gauge_max = parse_int(data['gauge_max'], 'gauge_max', 1, 1000)
+    if 'gauge_red' in data:
+        item_type.gauge_red = parse_int(data['gauge_red'], 'gauge_red', 0, 1000)
+    if 'gauge_yellow' in data:
+        item_type.gauge_yellow = parse_int(data['gauge_yellow'], 'gauge_yellow', 0, 1000)
+    if item_type.gauge and not item_type.physical:
+        raise ApiError("Un item sans étiquette n'a pas de jauge")
+    if item_type.gauge and not item_type.gauge_red <= item_type.gauge_yellow <= item_type.gauge_max:
+        raise ApiError('Jauge : il faut rouge ≤ jaune ≤ maximum du cadran')
 
 
 def apply_referentiel(lot_type: LotType, data: dict[str, Any]) -> None:
@@ -634,7 +679,8 @@ def stock_forecast(request: Request) -> Response:
 def stock_verif(request: Request) -> Response:
     require_front(request, GESTION)
     identity = operation_identity(request)
-    return Response(services.perform_verif(None, iid_list(request.data), identity))
+    return Response(services.perform_verif(None, iid_list(request.data), identity,
+                                           gauge_levels=gauge_map(request.data)))
 
 
 @api_view(['GET'])
@@ -726,6 +772,7 @@ def lot_types(request: Request) -> Response:
             depart_show=parse_depart_show(data.get('depart_show')),
             depart_no_scan=bool(data.get('depart_no_scan', False)),
             verif_whole=bool(data.get('verif_whole', data.get('depart_no_scan', False))),
+            gauge_rules=parse_gauge_rules(data.get('gauge_rules')),
         )
         apply_referentiel(lot_type, data)
         lot_type.type = code
@@ -786,6 +833,8 @@ def lot_type_detail(request: Request, type_code: str) -> Response:
             lot_type.depart_no_scan = bool(data['depart_no_scan'])
         if 'verif_whole' in data:
             lot_type.verif_whole = bool(data['verif_whole'])
+        if 'gauge_rules' in data:
+            lot_type.gauge_rules = parse_gauge_rules(data['gauge_rules'])
         if 'referentiel' in data or 'part_of' in data:
             apply_referentiel(lot_type, data)
         storage = bool(data.get('storage', lot_type.storage))
@@ -843,6 +892,8 @@ def lot_type_detail(request: Request, type_code: str) -> Response:
                 lot_type.save()
         else:
             lot_type.save()
+        if 'gauge_rules' in data:
+            gauges.refresh()  # regle changee : verdict des bouteilles recalcule
         journal.record(OperationKind.CATALOG, front_identity(request),
                        f'type de lot modifié : {lot_type} ({changed_fields(data, LOT_TYPE_FIELDS)})',
                        type=lot_type.type, fields=sorted(data.keys()))

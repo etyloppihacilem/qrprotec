@@ -383,6 +383,15 @@ class ItemType(models.Model):
     # Masque des barres de recherche du web (liste de materiel, reassort note, etiquettes demandees) : type qu'on n'y
     # choisit jamais (ex : serum phy unite (mL)). Il reste partout ailleurs : etat des stocks, lots, verifs, poste.
     web_search_hidden = models.BooleanField(default=False)
+    # Jauge de pression (Hippolyte, 2026-12-08, bouteilles d'O2) : a la vérif, scanner l'item ouvre une jauge virtuelle
+    # (cadran de 0 a gauge_max bar, rouge sous gauge_red, jaune sous gauge_yellow, vert au-dessus) ou le secouriste
+    # place l'aiguille comme sur le manometre de la bouteille et valide (Items.gauge_level). Une bouteille dans le
+    # rouge est a remplacer ; dans le jaune, seulement si la regle du lot ne l'accepte pas (LotType.gauge_rules,
+    # gauges.py).
+    gauge = models.BooleanField(default=False)
+    gauge_max = models.PositiveIntegerField(default=315)
+    gauge_red = models.PositiveIntegerField(default=50)
+    gauge_yellow = models.PositiveIntegerField(default=100)
     # « Au départ » (DepartShow) : mis en avant, normal (recherche) ou masque de l'ecran du depart
     depart_show = models.CharField(max_length=8, choices=DepartShow.choices, default=DepartShow.NORMAL)
     # « Ignorer la valeur recommandée » du minimum en stock (min_advice, Hippolyte 2026-12-05) : sens ignore ('low' :
@@ -545,6 +554,12 @@ class Items(models.Model):
     disinfected_by = models.CharField(max_length=64, blank=True, default='')
     # ligne de commande fournisseur d'ou vient l'item (reception d'une commande, voir purchases.py) : son prix d'achat
     order_line = models.ForeignKey('StockOrder', on_delete=models.SET_NULL, null=True, blank=True, related_name='items')
+    # jauge (ItemType.gauge) : derniere pression relevee (bar, None : jamais relevee), quand et par qui, et verdict de
+    # gauges.refresh (GaugeVerdict, '' : bonne) : une bouteille a remplacer ne compte plus dans son lot
+    gauge_level = models.PositiveIntegerField(null=True, blank=True)
+    gauge_at = models.DateTimeField(null=True, blank=True)
+    gauge_by = models.CharField(max_length=64, blank=True, default='')
+    gauge_replace = models.CharField(max_length=8, blank=True, default='')
 
     @property
     def item_type(self) -> ItemType:
@@ -580,7 +595,8 @@ class Items(models.Model):
     def needs_replacement(self, today: date | None = None) -> bool:
         """Perime, signale inutilisable, desactive ou revision/desinfection en retard bloquante : ne compte plus dans
         son lot et doit etre remplace."""
-        return self.unusable or self.disabled or self.is_expired(today) or self.maintenance_blocked(today)
+        return (self.unusable or self.disabled or self.is_expired(today) or self.maintenance_blocked(today)
+                or bool(self.gauge_replace))
 
     def touch(self, user: str, context: SeenWhile, now: datetime | None = None) -> None:
         self.last_seen = now or timezone.now()
@@ -641,6 +657,11 @@ class LotType(models.Model):
     # lance la vérif en cascade de tout le VPS. Decoche (B+, simple raccourci pour deux sacs) : scanner un sac = la
     # vérif de ce sac seul, sans parler du B+ (Lots.verif_root).
     verif_whole = models.BooleanField(default=False)
+    # Regle des jauges (Hippolyte, 2026-12-08 : « dans le VPS, on accepte 2 bouteilles d'O2 dans le jaune si une 3e est
+    # dans le vert ») : {type d'item a jauge: N}, dans un lot de ce type et ses sous-lots, au moins N items de ce type
+    # dans le vert, les autres peuvent etre dans le jaune. Sans regle (ni sur le lot ni sur un lot parent), toutes
+    # doivent etre dans le vert. Voir gauges.py.
+    gauge_rules = models.JSONField(default=dict, blank=True)
 
     def __str__(self) -> str:
         return f"{self.name} ({self.type})"
@@ -1586,6 +1607,8 @@ class VerifItem(models.Model):
     # item a taches scanne : taches cochees (le front ne compte l'item qu'une fois toutes ses taches cochees), gardees
     # telles qu'elles etaient ce jour-la (rapport d'etat)
     tasks = models.JSONField(default=list, blank=True)
+    # item a jauge scanne : pression relevee pendant cette vérif (bar), None : pas de releve
+    gauge_level = models.PositiveIntegerField(null=True, blank=True)
 
 
 class MovementKind(models.TextChoices):

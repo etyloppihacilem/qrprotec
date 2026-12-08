@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 from django.utils import timezone
 
 from .idendity import SOURCE_VERIFIED, identity_name, is_anonymized
-from . import datacache, packs
+from . import datacache, gauges, packs
 from .journal import plural
 from .models import MAINTENANCE, PIN_OPTIONAL_ROLES, PUSH_TYPES, WEB_PREFS, ItemStatus, ItemType, LotType, Role, STOCK_LOT_TYPE, STORAGE_KIND_DEFAULT, Verifs, custom_order_key, item_code, lot_code, pack_code, qrprotec_setting
 from .reports import item_reports, lot_reports, pack_reports, summary as report_summary
@@ -101,6 +101,31 @@ def item_type_dict(item_type: ItemType) -> dict[str, Any]:
         # jamais propose par les barres de recherche du web (liste de materiel, reassort note, etiquettes demandees)
         'web_search_hidden': item_type.web_search_hidden,
         'depart_show': item_type.depart_show,  # « Au départ » : mis en avant, normal ou masque (departs.py)
+        # jauge de pression (bouteille d'O2, gauges.py) : cadran de 0 a gauge_max bar, rouge sous gauge_red, jaune
+        # sous gauge_yellow
+        'gauge': item_type.gauge,
+        'gauge_max': item_type.gauge_max,
+        'gauge_red': item_type.gauge_red,
+        'gauge_yellow': item_type.gauge_yellow,
+    }
+
+
+def gauge_fields(item: Items, lot: Lots | None = None) -> dict[str, Any]:
+    """Champs de la jauge d'un item (vides pour un item sans jauge). lot : ou la bouteille est comptee (vérif)."""
+    item_type = item.pack.item_type
+    if not item_type.gauge:
+        return {'gauge': False}
+    return {
+        'gauge': True,
+        'gauge_max': item_type.gauge_max,
+        'gauge_red': item_type.gauge_red,
+        'gauge_yellow': item_type.gauge_yellow,
+        'gauge_level': item.gauge_level,
+        'gauge_zone': gauges.zone(item_type, item.gauge_level),
+        'gauge_at': _date(item.gauge_at),
+        'gauge_by': _who(item.gauge_by),
+        'gauge_replace': item.gauge_replace,
+        'gauge_advice': gauges.advice(item, lot),
     }
 
 
@@ -158,6 +183,8 @@ def item_dict(item: Items, today: date | None = None) -> dict[str, Any]:
         # desactive (rappel produit, non-conformite) : invalide comme un perime, a remplacer
         'disabled': item.disabled,
         'disabled_reason': item.disabled_reason,
+        # jauge (bouteille d'O2, gauges.py) : cadran, derniere pression relevee et sa zone, verdict et conseil
+        **gauge_fields(item),
         'disabled_at': _date(item.disabled_at),
         'disabled_by': _who(item.disabled_by),
         'status': item.status,
@@ -364,6 +391,8 @@ def lot_type_dict(lot_type: LotType) -> dict[str, Any]:
         'depart_show': lot_type.depart_show,        # « Au départ » (departs.py)
         'depart_no_scan': lot_type.depart_no_scan,  # pris sans scanner au départ (VPS)
         'verif_whole': lot_type.verif_whole,  # se vérifie en entier (VPS), voir Lots.verif_root
+        # regle des jauges {type a jauge: minimum dans le vert} pour ce lot et ses sous-lots (gauges.py)
+        'gauge_rules': dict(lot_type.gauge_rules or {}),
         'lot': lot.id if lot else '',
         'lot_count': lot_type.lots_set.count(),
         'locations': list(lot_type.locations or []),
@@ -481,6 +510,7 @@ REPLACE_CASES: dict[str, tuple[str, str]] = {
     'disabled': ('désactivé', 'désactivés'),
     'revision': ('en retard de révision', 'en retard de révision'),
     'disinfection': ('en retard de désinfection', 'en retard de désinfection'),
+    'gauge': ('à remplir', 'à remplir'),
 }
 
 
@@ -495,6 +525,8 @@ def replace_case(item: Items, today: date) -> str:
     for kind, fields in MAINTENANCE.items():
         if item.maintenance_late(kind, today) and not getattr(item.item_type, fields['usable']):
             return kind
+    if item.gauge_replace:
+        return 'gauge'
     return 'disabled'
 
 

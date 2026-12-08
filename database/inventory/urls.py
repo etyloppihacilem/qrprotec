@@ -41,6 +41,7 @@ public_patterns = [
     path('items/out/', views.items_out),         # avant items/<iid>/
     path('items/<str:iid>/', views.item_detail),
     path('items/<str:iid>/revision/', views.item_revision),
+    path('items/<str:iid>/gauge/', views.item_gauge),
     path('items/<str:iid>/maintenance/date/', views.item_maintenance_date),
     path('lots/summary/', views.lots_summary),
     path('lots/batch/', views.lots_batch),   # avant lots/<id>/

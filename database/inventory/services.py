@@ -22,7 +22,7 @@ from django.db import transaction
 from django.db.models import Count, F, Q
 from django.utils import timezone
 
-from . import counted, datacache, journal, movements, notifications, packs, webpush
+from . import counted, datacache, gauges, journal, movements, notifications, packs, webpush
 from .idendity import ANONYMOUS_OPENING, SOURCE_DECLARED, parse_identity, short_identity_name
 from .models import (
     ItemMovement, ItemRevision, ItemStatus, Items, ItemsPacks, ItemType, LotContent, LotRequirements, Lots, LotType, LotTypeSlot, MovementKind,
@@ -1060,7 +1060,7 @@ def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str,
                   strict: bool = False, checked: dict[str, list[str]] | None = None, now: datetime | None = None,
                   started: datetime | None = None, scan_times: dict[str, datetime] | None = None,
                   item_counts: dict[str, dict[str, int]] | None = None, labels: list[str] | None = None,
-                  debug_scan: bool = False) -> dict[str, Any]:
+                  debug_scan: bool = False, gauge_levels: dict[str, int] | None = None) -> dict[str, Any]:
     """Verifie un lot, plusieurs lots d'un meme lot global, ou le stock (lot None), a partir des iids scannes.
 
     - lot peut etre un lot ou une liste de lots : chaque lot est verifie avec ses sous-lots ;
@@ -1108,6 +1108,9 @@ def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str,
     - started : debut de la verif (Verifs.started), scan_times : {iid: heure du scan} (VerifItem.scanned_at, et
       dernier passage de l'item), heures de l'appareil recalees (views.device_times). Jamais apres now ; un scan
       plus tot que started avance le debut.
+    - gauge_levels : {iid: bar} pressions relevees sur la jauge des bouteilles scannees (ItemType.gauge, gauges.py),
+      enregistrees avant tout calcul : une bouteille trop vide est a remplacer comme un perime (sans etre jetee),
+      d'apres la regle du lot (LotType.gauge_rules).
     """
     now = now or timezone.now()
     scan_times = {iid: min(at, now) for iid, at in (scan_times or {}).items()}
@@ -1132,6 +1135,18 @@ def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str,
         unknown = [iid for iid in requested if iid not in scanned_ids]
         # etiquette de paquet ouvert dont un item est scanne seul : le paquet a ete ouvert (packs.py)
         packs.break_open_labels(sorted(scanned_ids), now)
+        # bouteilles (jauge) : pressions relevees enregistrees, verdicts recalcules la ou elles ont ete scannees
+        bottles = [item for item in scanned if item.pack.item_type.gauge]
+        readings: dict[str, int] = {}
+        for item in bottles:
+            if item.iid in (gauge_levels or {}):
+                try:
+                    readings[item.iid] = gauges.parse_level(item.pack.item_type, (gauge_levels or {})[item.iid])
+                except ValueError:
+                    continue
+                gauges.record(item, readings[item.iid], identity, scan_times.get(item.iid) or now)
+        if bottles:
+            gauges.refresh({item.iid: (places or {}).get(item.iid, item.location_id) for item in bottles}, scanned)
 
         # Lots scelles intacts (etiquette du scelle scannee) : eux et leurs sous-lots sont mis de cote
         intact: list[Lots] = []
@@ -1173,6 +1188,9 @@ def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str,
             # un seul lot verifie avec ses sous-lots : vérif en cascade des fronts (plusieurs lots : vérif groupee)
             cascade = not isinstance(lot, (list, tuple)) or len(lot) == 1
             target = assign_items(group, scanned, today, places, cascade, strict)
+        if bottles:
+            # verdicts recalcules dans les lots ou les bouteilles vont (la plus vide d'un lot qui en recoit une pleine)
+            gauges.refresh({item.iid: target[item.iid] for item in bottles}, scanned + not_seen)
 
         # Detection des remplacements, par lot et par type. Un perime (inutilisable, desactive) scanne est retire du
         # lot, a jeter, des que le lot a son minimum d'items frais de ce type (meme deja presents avant la verif) ;
@@ -1306,7 +1324,7 @@ def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str,
                 report['replaced'].append(item.iid)
                 counts[destination]['replaced'] += 1
                 entries.append(VerifItem(verif=verif, item=item, result=VerifResult.REPLACED, expired=expired,
-                                         scanned_at=seen_at, tasks=done_tasks))
+                                         scanned_at=seen_at, tasks=done_tasks, gauge_level=readings.get(item.iid)))
             else:
                 item.status = ItemStatus.ACTIVE
                 if group is not None:
@@ -1322,7 +1340,7 @@ def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str,
                     # signale inutilisable ou desactive : a remplacer (compte aussi dans expired)
                     report['unusable'].append(item.iid)
                 entries.append(VerifItem(verif=verif, item=item, result=VerifResult.PRESENT, expired=expired,
-                                         scanned_at=seen_at, tasks=done_tasks))
+                                         scanned_at=seen_at, tasks=done_tasks, gauge_level=readings.get(item.iid)))
         for item in not_seen:
             expired = item.needs_replacement(today)
             verif = verifs[item.location_id if group is not None else None]
@@ -1351,6 +1369,8 @@ def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str,
         by_iid_location = {item.iid: item.location_id for item in not_seen}
         newly_missing = [item for item in not_seen if item.status == ItemStatus.MISSING and item.iid not in was_missing]
         VerifItem.objects.bulk_create(entries)
+        if bottles or any(item.pack.item_type.gauge for item in not_seen):
+            gauges.refresh()  # bouteilles rangees, remplacees ou disparues : verdicts a jour
 
         lots_report = []
         complete = True

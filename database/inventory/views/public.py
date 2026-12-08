@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from .common import *  # noqa: F401,F403
 from .common import _permission_call
-from .. import precompute, tech_todos
+from .. import gauges, precompute, tech_todos
 from ..models import MAINTENANCE, TechTodo, code_prefix
 from ..restock_notes import verif_on
 from ..version import release_version
@@ -709,6 +709,42 @@ def item_revision(request: Request, iid: str) -> Response:
 
 @api_view(['POST'])
 @handle_errors
+def item_gauge(request: Request, iid: str) -> Response:
+    """Pression relevee sur la jauge d'une bouteille (ItemType.gauge, gauges.py), pendant une vérif : {"user",
+    "level": bar, "lot": lot ou elle est comptee (facultatif, sinon son lot), "places": {iid: lot} autres bouteilles
+    deja scannees dans cette vérif}. Tout secouriste connecte. Renvoie la bouteille ("item", avec son conseil
+    gauge_advice) et les autres bouteilles dont le verdict a change ("changed" : la plus vide a remplacer...)."""
+    identity = operation_identity(request)
+    item = get_object_or_404(Items.objects.select_related('pack__item_type', 'location__lot_type'), iid=iid)
+    if not item.pack.item_type.gauge:
+        raise ApiError("Cet item n'a pas de jauge")
+    data = request.data
+    try:
+        level = gauges.parse_level(item.pack.item_type, data.get('level'))
+    except ValueError as exc:
+        raise ApiError(str(exc))
+    places = data.get('places') or {}
+    if not isinstance(places, dict):
+        raise ApiError('places : {iid: lot} attendu')
+    lot_id = str(data.get('lot') or '') or None
+    lot = Lots.objects.select_related('lot_type', 'parent').filter(id=lot_id, active=True).first() if lot_id else None
+    overrides: dict[str, str | None] = {str(key): str(value) or None for key, value in places.items()}
+    if lot is not None:
+        overrides[item.iid] = lot.id
+    with transaction.atomic():
+        gauges.record(item, level, identity)
+        changed = gauges.refresh(overrides, [item])
+    lots = {lot_row.id: lot_row for lot_row in Lots.objects.select_related('lot_type', 'parent')
+            .filter(id__in=[value for value in overrides.values() if value])}
+    return Response({
+        'item': {**ser.item_dict(item), **ser.gauge_fields(item, lot)},
+        'changed': [{**ser.item_dict(other), **ser.gauge_fields(other, lots.get(overrides.get(other.iid) or ''))}
+                    for other in changed if other.iid != item.iid],
+    })
+
+
+@api_view(['POST'])
+@handle_errors
 def item_maintenance_date(request: Request, iid: str) -> Response:
     """Date de revision ou de desinfection saisie a la main (roles gestion et admin, web ou poste), sans entretien
     fait : {"user", "kind", "last_done": derniere faite (facultatif), "next_due": prochaine (par defaut last_done + la
@@ -1063,7 +1099,8 @@ def lot_verif(request: Request, lot_id: str) -> Response:
                                     places=place_map(request.data), sealed=sealed,
                                     strict=bool(request.data.get('full')), checked=checked_map(request.data),
                                     item_counts=counts_map(request.data), labels=label_list(request.data),
-                                    debug_scan=bool(request.data.get('debug_scan')))
+                                    debug_scan=bool(request.data.get('debug_scan')),
+                                    gauge_levels=gauge_map(request.data))
     return Response(report)
 
 
@@ -1116,7 +1153,8 @@ def verifs(request: Request) -> Response:
                                     checked=checked_map(request.data), now=when,
                                     started=started, scan_times=scan_times, item_counts=counts_map(request.data),
                                     labels=label_list(request.data, team['labels'] if team else ()),
-                                    debug_scan=bool(request.data.get('debug_scan')) or bool(team and team['debug']))
+                                    debug_scan=bool(request.data.get('debug_scan')) or bool(team and team['debug']),
+                                    gauge_levels=gauge_map(request.data))
     report['participants'] = [ser._who(value) for value in [identity, *participants]]
     if team and step:
         live.hub.step(team, report, iids, final=bool(request.data.get('finish')))
