@@ -8,8 +8,10 @@ tous les types d'items, puis ne redemandent que ce qui a changé.
 Le cache est fait d'enregistrements (« i:<iid> » item, « l:<id> » lot, « p:<id> » paquet fermé, « t:<code> » type
 d'item) répartis en BUCKETS seaux selon leur clé. Le front envoie l'empreinte de chacun de ses seaux ; le serveur
 renvoie seulement les seaux dont l'empreinte a changé, avec tout leur contenu (un enregistrement absent d'un seau
-renvoyé a disparu). Sans empreinte, tout est renvoyé. Rien n'est gardé côté serveur entre deux appels : plusieurs
-processus (API publique, locale, distante) répondent pareil.
+renvoyé a disparu). Sans empreinte, tout est renvoyé. Le calcul (enregistrements et empreintes) est gardé dans le
+cache des calculs lourds (datacache) tant que rien d'utile n'est écrit, et refait en arrière-plan pendant les temps
+morts : un front qui charge son cache n'attend plus plusieurs secondes. Les fiches des lots y sont reprises du cache
+des fiches (precompute.lot_detail).
 
 Les items d'un lot n'y sont que par leur iid (« items », « missing_items ») : le front les reprend dans les
 enregistrements d'items, avec « optional » (items facultatifs dans ce lot). Les clés des lots et les codes des
@@ -20,18 +22,17 @@ from __future__ import annotations
 
 import hashlib
 import json
-import threading
-import time
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from django.db.models import Q
 from django.utils import timezone
 
-from . import datacache
+from . import datacache, precompute
 from . import serializers as ser
-from .idendity import is_anonymized
+from .idendity import anonymized, is_anonymized
 from .models import ItemStatus, ItemType, Items, Lots, SealedPacks
+from .restock_notes import verif_on
 
 if TYPE_CHECKING:
     from datetime import date
@@ -42,12 +43,6 @@ BUCKETS = 256
 GONE_DAYS = 365
 # paquets ouverts depuis plus longtemps : leur etiquette n'est plus scannee
 OPENED_PACK_DAYS = 180
-# plusieurs fronts qui chargent ou se mettent a jour en meme temps : le meme calcul resert quelques secondes (le
-# detail d'un item scanne, lui, est toujours redemande au serveur)
-REUSE_SECONDS = 10
-
-_lock = threading.Lock()
-_last = {'at': 0.0, 'records': None, 'anonymized': None}
 
 
 def _item_records(today: date) -> dict[str, Any]:
@@ -66,7 +61,7 @@ def _strip_items(row: dict[str, Any]) -> dict[str, Any]:
     return row
 
 
-def _lot_records(today: date) -> dict[str, Any]:
+def _lot_records() -> dict[str, Any]:
     """Lots globaux et lots seuls, avec tous leurs sous-lots (« descendants ») : le front trouve un sous-lot dans
     l'arbre de son lot global, la vérif se fait toujours depuis le lot global (loadLot)."""
     records = {}
@@ -87,11 +82,12 @@ def _lot_records(today: date) -> dict[str, Any]:
 
     roots = [lot for lot in lots if not whole_above(lot)]
     for lot in roots:
-        # meme detail que lots/<id>/ (views.lot_detail), sans cle ni depart : la fiche reste en ligne
-        data = ser.lot_dict(lot, with_items=True, today=today)
+        # meme detail que lots/<id>/ (views.lot_detail), sans cle ni depart : la fiche reste en ligne. Repris du cache
+        # de la fiche (precompute.lot_detail, prechauffe pour les lots parents), copie avant d'en retirer les items
+        data = {key: value for key, value in precompute.lot_detail(lot).items() if key != 'departure'}
+        data['verif_live'] = verif_on(lot)
         _strip_items(data)
-        for row in data.get('descendants', []):
-            _strip_items(row)
+        data['descendants'] = [_strip_items(dict(row)) for row in data.get('descendants', [])]
         records[f'l:{lot.id}'] = data
     return records
 
@@ -108,27 +104,38 @@ def _type_records() -> dict[str, Any]:
     return {f't:{item_type.type}': ser.item_type_dict(item_type) for item_type in ItemType.objects.all()}
 
 
-def build() -> Any:
+def _records() -> dict[str, Any]:
     """Tous les enregistrements du cache, {cle: valeur}."""
-    with _lock:
-        now = time.monotonic()
-        # noms courts sur l'API publique, complets sur l'API locale ou distante : pas le meme calcul
-        anonymous = is_anonymized()
-        if (_last['records'] is not None and _last['anonymized'] == anonymous
-                and now - _last['at'] < REUSE_SECONDS):
-            datacache.note('verifs_cache', True)
-            return _last['records']
-        today = timezone.localdate()
-        records = {**_type_records(), **_item_records(today), **_pack_records(), **_lot_records(today)}
-        _last.update(at=time.monotonic(), records=records, anonymized=anonymous)
-        datacache.note('verifs_cache', False, (time.monotonic() - now) * 1000)  # vue Serveur, onglet Cache
-        return records
+    today = timezone.localdate()
+    return {**_type_records(), **_item_records(today), **_pack_records(), **_lot_records()}
+
+
+def build() -> dict[str, Any]:
+    """Tous les enregistrements du cache, {cle: valeur}, garde tant que rien d'utile n'est ecrit (datacache)."""
+    return _snapshot()[1]
+
+
+def _snapshot() -> tuple[dict[int, Any], dict[str, Any]]:
+    """(snapshot, enregistrements), gardes en cache (datacache) tant que rien d'utile n'est ecrit et prechauffes
+    pendant les temps morts : plusieurs fronts qui chargent leur cache ou se mettent a jour reprennent le meme calcul
+    au lieu de le refaire (plusieurs secondes sur la borne). Noms courts sur l'API publique, complets sur l'API
+    locale ou distante : une entree par API."""
+    def compute() -> tuple[dict[int, Any], dict[str, Any]]:
+        records = _records()
+        return snapshot(records), records
+    return datacache.cached(('verifs_cache', is_anonymized(), timezone.localdate()), compute)
+
+
+@datacache.register
+def _warm() -> None:
+    with anonymized():
+        _snapshot()  # web (API publique)
+    _snapshot()      # postes
 
 
 def forget() -> None:
     """Prochain build() recalcule tout (tests, apres une ecriture)."""
-    with _lock:
-        _last.update(at=0.0, records=None)
+    datacache.clear()
 
 
 def bucket_of(key: str) -> int:
@@ -162,7 +169,7 @@ def diff(known: dict[str, str] | None) -> dict[str, Any]:
 
     {"version": empreinte de tout le cache, "generated": date, "buckets": {seau: {"hash", "records"}}, "count"}"""
     known = known if isinstance(known, dict) else {}
-    buckets = snapshot(build())
+    buckets = _snapshot()[0]
     changed = {}
     total = hashlib.sha1()
     for index in range(BUCKETS):
