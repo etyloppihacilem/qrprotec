@@ -2,8 +2,15 @@
  *
  * Demande d'Hippolyte (2026-12-08) : trouver un item precis (echanges de la Gestion de la TECH, fiche d'un item) ou
  * un lot precis (fiche d'un lot) parmi d'autres. Un scanner en plein ecran, rien d'autre : il dit seulement si
- * l'etiquette devant la camera est la bonne. Trouve : bip, ecran rouge et « TROUVÉ » ; une autre etiquette : « Pas
- * celui-ci » et ce que c'est, sans rien enregistrer (ce n'est pas une vérif, aucun scan ne part au serveur).
+ * l'etiquette devant la camera est la bonne. Trouve : bip et « TROUVÉ », ecran de la couleur de l'etat de ce qu'on a
+ * trouve (vert valide, orange a surveiller, rouge a remplacer : Hippolyte, 2026-12-08 « c'est bien de trouver, ça
+ * devrait être vert ») ; une autre etiquette : « Pas celui-ci » et ce que c'est, sans rien enregistrer (ce n'est pas
+ * une vérif, aucun scan ne part au serveur).
+ *
+ * Suivi du bon code parmi plusieurs (Hippolyte, 2026-12-08 « go pour le suivi ») : toute l'image est lue (pas seulement
+ * le viseur), un cadre de la couleur de l'etat suit la bonne etiquette sur la video ; les autres etiquettes lues sont
+ * entourees en pointilles. Sortie de l'ecran, une fleche au bord montre de quel cote elle est partie. Le viseur sert
+ * encore a viser une etiquette pour savoir ce que c'est (« Pas celui-ci »).
  *
  * Camera a part (sa propre video et son lecteur CameraScan) : la camera du scanner est arretee tant que la recherche
  * est ouverte (camera.js cameraShouldRun). Une entree d'historique : le retour du telephone la ferme. Les codes qui
@@ -13,10 +20,15 @@
 
 const SEARCH_HOLD_MS = 1500;   // « TROUVÉ » garde a l'ecran tant que l'etiquette a ete vue il y a moins de 1,5 s
 const SEARCH_REPEAT_MS = 2500; // une meme autre etiquette ne refait son petit bruit qu'apres 2,5 s
+const TRACK_HOLD_MS = 600;     // cadre garde tel quel si la bonne etiquette echappe une image (reflet, bouge)
+const TRACK_FADE_MS = 600;     // puis il s'efface
+const ARROW_MS = 5000;         // fleche « par là » pendant 5 s apres l'avoir perdue pres d'un bord
 
-// targets : [{ kind: 'item' | 'lot', id, label }] ; found : ids trouves ; status : searching | found | other
+// targets : [{ kind: 'item' | 'lot', id, label, level: 'ok' | 'warn' | 'bad' }] ; found : ids trouves ; status : searching | found | other
 const search = { open: false, title: '', sub: '', targets: [], found: new Set(), status: 'searching', current: null,
-  seenAt: 0, other: '', otherAt: 0, stream: null, reader: null, wakeLock: null, opening: null, error: '', torch: false };
+  seenAt: 0, other: '', otherAt: 0, stream: null, reader: null, wakeLock: null, opening: null, error: '', torch: false,
+  // suivi : track = { corners (ecran, cible), shown (ecran, affiches, lisses), at, level } ; others : autres codes lus
+  track: null, others: [], othersAt: 0, frame: 0, parsed: new Map() };
 
 function searchOpen() { return search.open; }
 
@@ -25,7 +37,7 @@ function openSearch({ title, sub = '', targets }) {
   if (!targets || !targets.length) return;
   unlockAudio();
   Object.assign(search, { open: true, title, sub, targets, found: new Set(), status: 'searching', current: null,
-    seenAt: 0, other: '', otherAt: 0, error: '' });
+    seenAt: 0, other: '', otherAt: 0, error: '', track: null, others: [], othersAt: 0 });
   if (!$('#search')) buildSearch();
   document.body.classList.add('search-open');
   $('#search').hidden = false;
@@ -33,6 +45,7 @@ function openSearch({ title, sub = '', targets }) {
   syncCamera(); // camera du scanner rendue avant d'ouvrir celle-ci
   renderSearch();
   searchCamera();
+  if (!search.frame) search.frame = requestAnimationFrame(drawTrack);
 }
 
 // fermee par le retour du navigateur (login.js popstate) ou par la fleche (appBack, qui y revient)
@@ -49,6 +62,8 @@ function buildSearch() {
   const node = el('section', { id: 'search', role: 'dialog', 'aria-modal': 'true', hidden: '' },
     el('video', { id: 'search-video', playsinline: '', muted: '' }),
     el('div', { id: 'search-viewfinder' }, el('span', {})),
+    document.createElementNS(SVG_NS, 'svg'),
+    el('div', { id: 'search-arrow', hidden: '' }, el('span', {}, '➜'), el('small', {}, 'par là')),
     el('header', { id: 'search-head' },
       el('button', { type: 'button', id: 'search-back', 'aria-label': 'Fermer la recherche',
         onclick: () => appBack(closeSearch) }, '←'),
@@ -58,6 +73,8 @@ function buildSearch() {
     el('div', { id: 'search-found', 'aria-live': 'assertive' }),
     el('footer', { id: 'search-status', 'aria-live': 'polite' }),
     el('div', { id: 'search-start', hidden: '' }));
+  const marks = node.querySelector('svg');
+  marks.id = 'search-marks';
   document.body.append(node);
   // la video ne doit jamais avoir de son (iOS : lecture en ligne sans plein ecran)
   const video = $('#search-video');
@@ -98,7 +115,7 @@ function searchCode(raw) {
     search.current = target;
     search.seenAt = now;
     search.status = 'found';
-    if (fresh) feedback.found();
+    if (fresh) feedback.found(target.level || 'ok');
   } else if (search.status !== 'found' || now - search.seenAt > SEARCH_HOLD_MS) {
     // une autre etiquette juste a cote d'une trouvee ne cache pas « TROUVÉ » tout de suite
     const text = searchDescribe(scan);
@@ -128,6 +145,9 @@ function renderSearch() {
     search.sub ? el('span', {}, search.sub) : '');
   const root = $('#search');
   root.classList.toggle('found', search.status === 'found');
+  for (const level of ['ok', 'warn', 'bad']) {
+    root.classList.toggle('found-' + level, search.status === 'found' && (search.current.level || 'ok') === level);
+  }
   root.classList.toggle('other', search.status === 'other');
   $('#search-found').replaceChildren(...(search.status === 'found' ? [el('b', {}, 'TROUVÉ'),
     count > 1 ? el('span', {}, search.current.label) : ''] : []));
@@ -135,13 +155,117 @@ function renderSearch() {
   if (search.status === 'other') line = el('div', { class: 'search-other' }, '✘ Pas celui-ci', el('small', {}, search.other));
   else if (count > 1 && found === count) line = el('div', { class: 'search-done' }, `✔ Tout est trouvé (${found}/${count})`);
   else if (search.status === 'found') line = el('div', { class: 'search-done' }, count > 1 ? `✔ ${found}/${count} trouvés` : '✔ C\'est celui-ci');
-  else line = el('div', {}, 'Visez les étiquettes une à une', el('small', {}, 'Le téléphone sonne et l\'écran passe au rouge sur la bonne.'));
+  else line = el('div', {}, 'Visez les étiquettes une à une', el('small', {}, 'Le téléphone sonne et affiche « TROUVÉ » sur la bonne.'));
   $('#search-status').replaceChildren(line,
     count > 1 && found < count && search.status === 'searching' ? el('div', { class: 'search-progress' }, `${found}/${count} trouvés`) : '');
   const start = $('#search-start');
   start.hidden = !!search.stream || !!search.opening;
   start.replaceChildren(search.error ? el('p', {}, search.error) : '',
     el('button', { type: 'button', class: 'big', onclick: searchCamera }, icon('camera'), 'Démarrer la caméra'));
+}
+
+// ---- suivi du bon code sur l'image ----------------------------------------------------------------------------
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function parsedCode(text) {
+  if (!search.parsed.has(text)) {
+    if (search.parsed.size > 200) search.parsed.clear();
+    search.parsed.set(text, parseCode(text));
+  }
+  return search.parsed.get(text);
+}
+
+// coins a l'ecran d'un code lu (un carre autour de son centre si le decodeur n'a pas rendu ses coins)
+function screenCorners(code) {
+  const points = code.corners && code.corners.length === 4 ? code.corners : null;
+  if (points) return points.map((point) => search.reader.toScreen(point.x, point.y));
+  const center = search.reader.toScreen(code.x, code.y);
+  return [[-30, -30], [30, -30], [30, 30], [-30, 30]].map(([dx, dy]) => ({ x: center.x + dx, y: center.y + dy }));
+}
+
+const centerOf = (corners) => ({ x: corners.reduce((sum, p) => sum + p.x, 0) / corners.length,
+  y: corners.reduce((sum, p) => sum + p.y, 0) / corners.length });
+
+// Une image lue : la bonne etiquette est suivie ou qu'elle soit ; sinon, une etiquette dans le viseur dit ce qu'elle
+// est (« Pas celui-ci »). Les autres etiquettes de l'image sont entourees en pointilles.
+function searchFrame(codes) {
+  const now = Date.now();
+  const hits = [];
+  const others = [];
+  for (const code of codes) (searchMatch(parsedCode(code.text)) ? hits : others).push(code);
+  search.others = others.map(screenCorners);
+  search.othersAt = now;
+  if (hits.length) {
+    // plusieurs bonnes etiquettes (echange de 2 items) : on garde celle deja suivie, sinon la plus proche du centre
+    const ref = search.track && now - search.track.at < TRACK_HOLD_MS + TRACK_FADE_MS ? centerOf(search.track.corners)
+      : { x: innerWidth / 2, y: innerHeight / 2 };
+    const scored = hits.map((code) => ({ code, corners: screenCorners(code) }));
+    const dist = (entry) => { const c = centerOf(entry.corners); return (c.x - ref.x) ** 2 + (c.y - ref.y) ** 2; };
+    scored.sort((a, b) => dist(a) - dist(b));
+    const best = scored[0];
+    const level = (searchMatch(parsedCode(best.code.text)) || {}).level || 'ok';
+    const keep = search.track && now - search.track.at < TRACK_HOLD_MS + TRACK_FADE_MS;
+    search.track = { corners: best.corners, shown: keep ? search.track.shown : best.corners.map((p) => ({ ...p })), at: now, level };
+    searchCode(best.code.text);
+    return;
+  }
+  const view = $('#search-viewfinder span').getBoundingClientRect();
+  const margin = 0.1 * view.width;
+  const aimed = others.find((code) => {
+    const c = centerOf(screenCorners(code));
+    return c.x >= view.left - margin && c.x <= view.right + margin && c.y >= view.top - margin && c.y <= view.bottom + margin;
+  });
+  if (aimed) searchCode(aimed.text);
+}
+
+function polygon(corners, cls) {
+  const node = document.createElementNS(SVG_NS, 'polygon');
+  node.setAttribute('points', corners.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
+  node.setAttribute('class', cls);
+  return node;
+}
+
+// Dessin a chaque image de l'ecran : le cadre glisse vers la derniere position lue (lisse entre deux lectures)
+function drawTrack() {
+  search.frame = 0;
+  if (!search.open) return;
+  const svg = $('#search-marks');
+  const now = Date.now();
+  const nodes = [];
+  if (now - search.othersAt < 400) for (const corners of search.others) nodes.push(polygon(corners, 'other'));
+  const track = search.track;
+  let arrow = null;
+  if (track) {
+    const age = now - track.at;
+    track.shown.forEach((point, index) => {
+      point.x += (track.corners[index].x - point.x) * 0.45;
+      point.y += (track.corners[index].y - point.y) * 0.45;
+    });
+    if (age < TRACK_HOLD_MS + TRACK_FADE_MS) {
+      const box = polygon(track.shown, 'hit ' + track.level);
+      box.style.opacity = age < TRACK_HOLD_MS ? '1' : String(1 - (age - TRACK_HOLD_MS) / TRACK_FADE_MS);
+      nodes.push(box);
+    }
+    // perdue pres d'un bord : fleche de ce cote
+    const c = centerOf(track.corners);
+    const dx = c.x - innerWidth / 2;
+    const dy = c.y - innerHeight / 2;
+    const edge = Math.max(Math.abs(dx) / (innerWidth / 2), Math.abs(dy) / (innerHeight / 2));
+    if (age > TRACK_HOLD_MS && age < ARROW_MS && edge > 0.55) arrow = Math.atan2(dy, dx);
+  }
+  svg.replaceChildren(...nodes);
+  const node = $('#search-arrow');
+  node.hidden = arrow === null;
+  if (arrow !== null) {
+    const rx = innerWidth / 2 - 56;
+    const ry = innerHeight / 2 - 110;
+    const k = Math.min(rx / Math.abs(Math.cos(arrow) || 1e-6), ry / Math.abs(Math.sin(arrow) || 1e-6));
+    node.style.left = `${innerWidth / 2 + Math.cos(arrow) * k}px`;
+    node.style.top = `${innerHeight / 2 + Math.sin(arrow) * k}px`;
+    node.firstChild.style.transform = `rotate(${arrow}rad)`;
+  }
+  search.frame = requestAnimationFrame(drawTrack);
 }
 
 // ---- camera de la recherche ----------------------------------------------------------------------------------
@@ -190,8 +314,8 @@ async function openSearchCamera() {
 async function searchLoop(media) {
   while (search.stream === media) {
     try {
-      const code = await search.reader.detect();
-      if (code && search.stream === media) searchCode(code);
+      const codes = await search.reader.detectAll();
+      if (search.stream === media) searchFrame(codes);
     } catch (e) { /* image illisible */ }
     searchIdle();
     await new Promise((resolve) => setTimeout(resolve, search.reader.delay()));
@@ -231,6 +355,13 @@ function searchButton(label, open) {
   return el('button', { type: 'button', class: 'search-btn', onclick: open }, icon('search'), label);
 }
 
+// etat d'un item pour la couleur de « TROUVÉ » (meme regle que le bandeau de sa fiche)
+function itemLevel(item) {
+  if (item.disabled || item.unusable || item.outdated || item.expired) return 'bad';
+  const late = maintenanceList(item).some((m) => m.late);
+  return late || (item.status && item.status !== 'active') ? 'warn' : 'ok';
+}
+
 const searchDate = (date) => (!date ? 'non périssable'
   : `${parseDate(date) < today() ? 'périmé' : 'périme'} le ${fmtDate(date)}`);
 
@@ -238,13 +369,14 @@ const searchDate = (date) => (!date ? 'non périssable'
 function searchItem(item) {
   const where = item.last_location;
   openSearch({ title: item.type_name, sub: [searchDate(item.peremption), where ? `dans ${where.name}` : ''].filter(Boolean).join(' · '),
-    targets: [{ kind: 'item', id: item.iid, label: item.type_name }] });
+    targets: [{ kind: 'item', id: item.iid, label: item.type_name, level: itemLevel(item) }] });
 }
 
 // fiche d'un lot : ce lot-la (son etiquette ou celle de son scelle)
 function searchLot(lot) {
   const parent = (lot.path || []).filter((row) => !row.hidden).pop();
-  openSearch({ title: lot.name, sub: parent ? `dans ${parent.name}` : '', targets: [{ kind: 'lot', id: lot.id, label: lot.name }] });
+  openSearch({ title: lot.name, sub: parent ? `dans ${parent.name}` : '', targets: [{ kind: 'lot', id: lot.id, label: lot.name,
+    level: lotHeadStatus(lot).kind }] });
 }
 
 // fiche d'un lot : les items a remplacer (perimes, desactives, inutilisables) du lot et de ses sous-lots
@@ -259,7 +391,7 @@ function searchLotItems(lot, items) {
   const one = items.length === 1 ? items[0] : null;
   openSearch({ title: one ? `${one.type_name} à remplacer` : `${items.length} items à remplacer`,
     sub: (one ? `${searchDate(one.peremption)} · ` : '') + `dans ${one ? one.lotName : lot.name}`,
-    targets: items.map((item) => ({ kind: 'item', id: item.iid,
+    targets: items.map((item) => ({ kind: 'item', id: item.iid, level: 'bad',
       label: `${item.type_name} (${searchDate(item.peremption)}${item.lotName !== lot.name ? `, ${item.lotName}` : ''})` })) });
 }
 
@@ -272,5 +404,6 @@ function searchTransfer(group, move, back) {
   const label = `${move.type_name} (${searchDate(date)})`;
   openSearch({ title: `${iids.length > 1 ? iids.length + ' × ' : ''}${move.type_name}`,
     sub: `${searchDate(date)} · ${place.id ? 'dans ' + place.path : 'dans le stock'}`,
-    targets: iids.map((iid) => ({ kind: 'item', id: iid, label })) });
+    // echange : ce sont les bons items a deplacer, encore valides
+    targets: iids.map((iid) => ({ kind: 'item', id: iid, label, level: 'ok' })) });
 }
