@@ -218,6 +218,16 @@ function serverCacheParts(cache) {
     ? `Préchauffage aux temps morts : ${warm.passes} fois, la dernière ${fmtDateTime(epochDate(warm.last_at))}. `
       + `Les calculs sont refaits ${Math.round(cache.settle)} s après la dernière écriture, et toutes les ${Math.round(cache.max_age / 60)} min au plus.`
     : 'Pas encore de préchauffage depuis le démarrage du serveur.'));
+  if (cache.warm_ms) {
+    // temps de calcul en arriere-plan (personne n'attend), et la part refaite avant d'avoir servi a une requete
+    const share = cache.wasted_ms / cache.warm_ms;
+    const level = share > 0.5 ? 'bad' : share > 0.2 ? 'warn' : 'ok';
+    parts.push(el('p', { class: 'server-lead ' + level },
+      el('b', {}, `${fmtMsFine(cache.warm_ms)} de calcul en arrière-plan, dont ${fmtMsFine(cache.wasted_ms)} inutiles`),
+      el('span', { class: 'hint' }, 'Calculs du préchauffage, faits sans requête en attente. Inutiles : '
+        + `${nb(cache.wasted, 'calcul refait', 'calculs refaits')} (ou oublié) avant qu'une seule page s'en serve`
+        + ` (${fmtPercent(share)} du temps).`)));
+  }
   if (!cache.computations.length) return parts;
   parts.push(el('h3', {}, 'Calculs'));
   parts.push(el('p', { class: 'hint' }, 'Pour chaque calcul : part des demandes servies par le cache, et le temps qu\'il prend quand il faut le refaire.'));
@@ -231,7 +241,10 @@ function serverCacheParts(cache) {
     if (row.misses) served.push(`${row.misses} ${pl(row.misses, 'calcul')} pendant la requête`);
     if (row.waits) served.push(`${row.waits} en attente d'un calcul en cours`);
     if (row.uncached) served.push(`${row.uncached} sans cache`);
-    if (row.warm) served.push(`${nb(row.warm, 'préchauffage')}`);
+    if (row.warm) {
+      served.push(`${nb(row.warm, 'préchauffage')} (${fmtMsFine(row.warm_ms)} en arrière-plan`
+        + (row.wasted ? `, dont ${row.wasted} ${pl(row.wasted, 'inutile')} : ${fmtMsFine(row.wasted_ms)})` : ')'));
+    }
     return el('div', { class: 'server-endpoint ' + level },
       el('div', { class: 'server-endpoint-head' }, el('b', {}, row.label), el('span', { class: 'server-ms ' + level }, fmtPercent(row.hit_rate))),
       el('div', { class: 'hint' }, served.join(' · ')),
