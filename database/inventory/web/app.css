@@ -629,6 +629,10 @@ ul.tasks input { width: 22px; height: 22px; flex: none; }
 .gauge-value.yellow { color: #7a5b00; border-color: #f9c623; }
 .gauge-value.green { color: #1b6b30; border-color: #2e9d46; }
 #gauge-ok:disabled { opacity: .45; }
+.fiche-gauge { margin-top: 14px; }
+.gauge-autonomy p { margin: 8px 0 4px; }
+table.gauge-flows { width: 100%; border-collapse: collapse; }
+table.gauge-flows th, table.gauge-flows td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); }
 #replace-item .replace-banner { background: var(--red); color: #fff; font-weight: 700; padding: 8px 12px; border-radius: 8px; margin: 8px 0; }
 ul.tasks-facts { margin: 0; padding-left: 18px; }
 #revision-ok:disabled, #maintenance-ok:disabled { opacity: .45; }

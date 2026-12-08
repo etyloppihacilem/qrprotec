@@ -5,76 +5,148 @@
 // bouteille est a remplacer (dans le rouge, ou la plus vide quand la regle du lot n'est plus tenue, ex : VPS, 2 dans
 // le jaune si une 3e est dans le vert). Hors connexion : seul le rouge est connu tout de suite, le reste a l'envoi.
 
-const GAUGE_SWEEP = 270; // degres du cadran, de 0 (en bas a gauche) au maximum (en bas a droite)
 const GAUGE_STEP = 5; // bar
+// debits d'O2 courants en secourisme (L/min) : autonomie estimee de la bouteille a chacun
+const GAUGE_FLOWS = [15, 12, 9, 6, 3, 1];
 let gaugePopup = null; // {entry, scan, level}
 
 const gaugeZone = (info, level) => level == null ? '' : level < info.gauge_red ? 'red'
   : level < info.gauge_yellow ? 'yellow' : 'green';
 const GAUGE_ZONE_TEXT = { red: 'Dans le rouge', yellow: 'Dans le jaune', green: 'Dans le vert' };
 
+// Cadran du type (ItemType.gauge_start_angle / gauge_end_angle) : angles d'horloge (0 en haut, sens horaire), du 0
+// au maximum dans le sens des aiguilles d'une montre, comme le manometre de la bouteille
+const gaugeStart = (info) => (info.gauge_start_angle == null ? 225 : info.gauge_start_angle);
+const gaugeSweep = (info) => ((((info.gauge_end_angle == null ? 135 : info.gauge_end_angle) - gaugeStart(info)) % 360) + 360) % 360 || 360;
+
 // Point du cadran a `level` bar, a `radius` du centre (cadran de 200 × 200, centre 100,100)
 function gaugePoint(info, level, radius) {
-  const angle = (135 + GAUGE_SWEEP * Math.min(Math.max(level, 0), info.gauge_max) / info.gauge_max) * Math.PI / 180;
+  const clock = gaugeStart(info) + gaugeSweep(info) * Math.min(Math.max(level, 0), info.gauge_max) / info.gauge_max;
+  const angle = (clock - 90) * Math.PI / 180;
   return [100 + radius * Math.cos(angle), 100 + radius * Math.sin(angle)];
 }
 
 function gaugeArc(info, from, to, color) {
+  if (to <= from) return '';
   const [x1, y1] = gaugePoint(info, from, 80);
   const [x2, y2] = gaugePoint(info, to, 80);
-  const large = (to - from) / info.gauge_max * GAUGE_SWEEP > 180 ? 1 : 0;
+  const large = (to - from) / info.gauge_max * gaugeSweep(info) > 180 ? 1 : 0;
   return `<path d="M${x1.toFixed(1)} ${y1.toFixed(1)} A80 80 0 ${large} 1 ${x2.toFixed(1)} ${y2.toFixed(1)}" `
     + `stroke="${color}" stroke-width="22" fill="none"/>`;
 }
 
+// Graduations : un pas rond (10, 25, 50, 100...) pour 4 a 8 graduations
+function gaugeTickStep(max) {
+  for (const step of [5, 10, 20, 25, 50, 100, 200, 250, 500]) if (max / step <= 8) return step;
+  return 1000;
+}
+
 function gaugeSvg(info) {
   const ticks = [];
-  for (let level = 0; level <= info.gauge_max; level += 50) {
+  const step = gaugeTickStep(info.gauge_max);
+  for (let level = 0; level <= info.gauge_max; level += step) {
     const [x1, y1] = gaugePoint(info, level, 66);
     const [x2, y2] = gaugePoint(info, level, 58);
     const [tx, ty] = gaugePoint(info, level, 46);
     ticks.push(`<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#333" stroke-width="2"/>`
       + `<text x="${tx.toFixed(1)}" y="${(ty + 4).toFixed(1)}" text-anchor="middle" font-size="11" fill="#333">${level}</text>`);
   }
+  // « bar » a l'oppose du milieu de la course (dans le trou du cadran)
+  const [ux, uy] = gaugePoint(info, info.gauge_max / 2, -50);
   return `<svg viewBox="0 0 200 200" class="gauge-dial" role="img" aria-label="Jauge de pression">`
     + `<circle cx="100" cy="100" r="98" fill="#fff" stroke="#bbb" stroke-width="2"/>`
     + gaugeArc(info, 0, info.gauge_red, '#d32f2f') + gaugeArc(info, info.gauge_red, info.gauge_yellow, '#f9c623')
     + gaugeArc(info, info.gauge_yellow, info.gauge_max, '#2e9d46') + ticks.join('')
-    + `<text x="100" y="150" text-anchor="middle" font-size="12" fill="#555">bar</text>`
-    + `<line id="gauge-needle" x1="100" y1="100" x2="100" y2="100" stroke="#111" stroke-width="5" stroke-linecap="round"/>`
+    + `<text x="${ux.toFixed(1)}" y="${(uy + 4).toFixed(1)}" text-anchor="middle" font-size="12" fill="#555">bar</text>`
+    + `<line class="gauge-needle" x1="100" y1="100" x2="100" y2="100" stroke="#111" stroke-width="5" stroke-linecap="round"/>`
     + `<circle cx="100" cy="100" r="9" fill="#111"/></svg>`;
+}
+
+// Pression a l'endroit touche du cadran (angle autour du centre), arrondie a GAUGE_STEP
+function gaugeFromPointer(info, svg, event) {
+  const box = svg.getBoundingClientRect();
+  const x = (event.clientX - box.left) / box.width * 200 - 100;
+  const y = (event.clientY - box.top) / box.height * 200 - 100;
+  const clock = Math.atan2(y, x) * 180 / Math.PI + 90;
+  const offset = (((clock - gaugeStart(info)) % 360) + 360) % 360;
+  const sweep = gaugeSweep(info);
+  // trou du cadran (entre le maximum et le 0) : au plus proche des deux bouts
+  const ratio = offset <= sweep ? offset / sweep : (offset - sweep < (360 - sweep) / 2 ? 1 : 0);
+  return Math.min(info.gauge_max, Math.round(ratio * info.gauge_max / GAUGE_STEP) * GAUGE_STEP);
+}
+
+// Cadran interactif dans `box` : appui ou glisser place l'aiguille, onChange(level) a chaque changement
+function mountGaugeDial(box, info, level, onChange) {
+  box.innerHTML = gaugeSvg(info);
+  const svg = box.querySelector('svg');
+  const needle = svg.querySelector('.gauge-needle');
+  const draw = (value) => {
+    needle.style.visibility = value == null ? 'hidden' : '';
+    if (value == null) return;
+    const [x, y] = gaugePoint(info, value, 74);
+    needle.setAttribute('x2', x.toFixed(1));
+    needle.setAttribute('y2', y.toFixed(1));
+  };
+  let dragging = false;
+  const pick = (event) => { const value = gaugeFromPointer(info, svg, event); draw(value); onChange(value); };
+  box.onpointerdown = (event) => { dragging = true; box.setPointerCapture(event.pointerId); pick(event); };
+  box.onpointermove = (event) => { if (dragging) pick(event); };
+  box.onpointerup = box.onpointercancel = () => { dragging = false; };
+  draw(level);
+  return draw;
+}
+
+// Gaz restant (L) : pression × volume en eau de la bouteille, sans reserve de securite (gauges.remaining_liters)
+const gaugeLiters = (info, level) => (level == null || !info.gauge_volume ? null : Math.round(level * info.gauge_volume));
+
+function fmtMinutes(minutes) {
+  if (minutes < 60) return `${Math.floor(minutes)} min`;
+  const h = Math.floor(minutes / 60);
+  const m = Math.floor(minutes % 60);
+  return `${h} h ${String(m).padStart(2, '0')}`;
+}
+
+// Autonomie estimee a chaque debit courant : [{flow, text}]
+const gaugeAutonomy = (liters) => GAUGE_FLOWS.map((flow) => ({ flow, text: fmtMinutes(liters / flow) }));
+
+// Estimation d'autonomie sur la fiche de l'item (sans connexion, rien d'enregistre) : l'aiguille part du dernier
+// releve, on la place comme sur le manometre et l'on lit le gaz restant et l'autonomie a chaque debit
+function gaugeEstimator(item) {
+  const box = el('div', { class: 'gauge-dial-box' });
+  const value = el('div', { class: 'gauge-value' });
+  const table = el('div', { class: 'gauge-autonomy' });
+  const update = (level) => {
+    const zone = gaugeZone(item, level);
+    value.className = 'gauge-value ' + zone;
+    value.textContent = level == null ? 'Touchez le cadran là où est l\'aiguille' : `${level} bar · ${GAUGE_ZONE_TEXT[zone]}`;
+    const liters = gaugeLiters(item, level);
+    if (liters == null) {
+      table.replaceChildren(el('p', { class: 'hint' }, item.gauge_volume ? ''
+        : 'Volume de la bouteille inconnu : le TECH peut le renseigner au poste (type d\'item) pour estimer l\'autonomie.'));
+      return;
+    }
+    table.replaceChildren(
+      el('p', {}, el('b', {}, `≈ ${liters} L d'O2 restants`), ` (${item.gauge_volume} L × ${level} bar)`),
+      el('table', { class: 'gauge-flows' }, el('tr', {}, el('th', {}, 'Débit'), el('th', {}, 'Autonomie')),
+        ...gaugeAutonomy(liters).map((row) => el('tr', {}, el('td', {}, `${row.flow} L/min`), el('td', {}, row.text)))),
+      el('p', { class: 'hint' }, 'Estimation sans réserve de sécurité : gardez de la marge.'));
+  };
+  mountGaugeDial(box, item, item.gauge_level, update);
+  update(item.gauge_level);
+  return el('div', { class: 'gauge-estimator' }, box, value, table);
 }
 
 function drawGauge() {
   const { entry, level } = gaugePopup;
   const info = entry.info;
-  const needle = $('#gauge-needle');
-  const placed = level != null;
-  needle.style.visibility = placed ? '' : 'hidden';
-  if (placed) {
-    const [x, y] = gaugePoint(info, level, 74);
-    needle.setAttribute('x2', x.toFixed(1));
-    needle.setAttribute('y2', y.toFixed(1));
-  }
+  gaugePopup.draw(level);
   const zone = gaugeZone(info, level);
   const value = $('#gauge-value');
   value.className = 'gauge-value ' + zone;
-  value.textContent = placed ? `${level} bar · ${GAUGE_ZONE_TEXT[zone]}` : 'Touchez le cadran là où est l\'aiguille';
-  $('#gauge-ok').disabled = !placed;
-}
-
-// Pression a l'endroit touche du cadran (angle autour du centre), arrondie a GAUGE_STEP
-function gaugeFromPointer(event) {
-  const svg = $('#gauge-dial').querySelector('svg');
-  const box = svg.getBoundingClientRect();
-  const x = (event.clientX - box.left) / box.width * 200 - 100;
-  const y = (event.clientY - box.top) / box.height * 200 - 100;
-  let angle = Math.atan2(y, x) * 180 / Math.PI - 135;
-  while (angle < -45) angle += 360;
-  const info = gaugePopup.entry.info;
-  // trou du bas (entre le maximum et 0) : au plus proche des deux bouts
-  const ratio = angle > GAUGE_SWEEP ? (angle > GAUGE_SWEEP + 45 ? 0 : 1) : Math.max(angle, 0) / GAUGE_SWEEP;
-  return Math.min(info.gauge_max, Math.round(ratio * info.gauge_max / GAUGE_STEP) * GAUGE_STEP);
+  const liters = gaugeLiters(info, level);
+  value.textContent = level == null ? 'Touchez le cadran là où est l\'aiguille'
+    : `${level} bar · ${GAUGE_ZONE_TEXT[zone]}` + (liters != null ? ` · ≈ ${liters} L` : '');
+  $('#gauge-ok').disabled = level == null;
 }
 
 function openGauge(entry) {
@@ -84,27 +156,13 @@ function openGauge(entry) {
   $('#gauge-sub').textContent = idText(entry.iid);
   $('#gauge-last').textContent = info.gauge_level != null
     ? `Dernier relevé : ${info.gauge_level} bar${info.gauge_at ? ' ' + fmtOn(info.gauge_at) : ''}` : '';
-  $('#gauge-dial').innerHTML = gaugeSvg(info);
+  gaugePopup.draw = mountGaugeDial($('#gauge-dial'), info, null, (level) => { gaugePopup.level = level; drawGauge(); });
   drawGauge();
   showInfo('task', 'Jauge : ' + info.type_name, 'Placez l\'aiguille comme sur le manomètre de la bouteille, puis OK.');
   const dialog = $('#gauge');
   if (!dialog.open) dialog.showModal();
 }
 
-let gaugeDragging = false;
-$('#gauge-dial').addEventListener('pointerdown', (event) => {
-  if (!gaugePopup) return;
-  gaugeDragging = true;
-  event.currentTarget.setPointerCapture(event.pointerId);
-  gaugePopup.level = gaugeFromPointer(event);
-  drawGauge();
-});
-$('#gauge-dial').addEventListener('pointermove', (event) => {
-  if (!gaugePopup || !gaugeDragging) return;
-  gaugePopup.level = gaugeFromPointer(event);
-  drawGauge();
-});
-for (const name of ['pointerup', 'pointercancel']) $('#gauge-dial').addEventListener(name, () => { gaugeDragging = false; });
 for (const [id, delta] of [['#gauge-minus', -GAUGE_STEP], ['#gauge-plus', GAUGE_STEP]]) {
   $(id).addEventListener('click', () => {
     if (!gaugePopup) return;

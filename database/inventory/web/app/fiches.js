@@ -825,6 +825,11 @@ function renderItemFiche(body, item) {
       ]),
       (item.tasks || []).length ? fact('Tâches à la vérif', el('ul', { class: 'tasks-facts' }, ...item.tasks.map((task) => el('li', {}, task)))) : [],
       item.deleted_reason ? fact('Raison', item.deleted_reason) : []),
+    // bouteille d'O2 : gaz restant et autonomie aux debits courants, aiguille a placer (sans connexion, rien
+    // d'enregistre : gauge.js)
+    item.gauge ? el('div', { class: 'fiche-gauge' }, el('h3', {}, 'Autonomie de la bouteille'),
+      el('p', { class: 'hint' }, 'Placez l\'aiguille comme sur le manomètre pour estimer l\'O2 restant.'),
+      gaugeEstimator(item)) : '',
     where ? '' : el('p', { class: 'sub' }, "Aucun lot connu pour cet objet : il n'y a pas de vérif à lancer."),
   );
 }
