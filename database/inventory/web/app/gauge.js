@@ -99,6 +99,9 @@ function mountGaugeDial(box, info, level, onChange) {
 // Gaz restant (L) : pression × volume en eau de la bouteille, sans reserve de securite (gauges.remaining_liters)
 const gaugeLiters = (info, level) => (level == null || !info.gauge_volume ? null : Math.round(level * info.gauge_volume));
 
+// O2 en m³ (comme sur les bouteilles) et en litres : « 0,7 m³ (700 L) »
+const fmtGas = (liters) => `${(liters / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} m³ (${liters} L)`;
+
 function fmtMinutes(minutes) {
   if (minutes < 60) return `${Math.floor(minutes)} min`;
   const h = Math.floor(minutes / 60);
@@ -126,7 +129,7 @@ function gaugeEstimator(item) {
       return;
     }
     table.replaceChildren(
-      el('p', {}, el('b', {}, `≈ ${liters} L d'O2 restants`), ` (${item.gauge_volume} L × ${level} bar)`),
+      el('p', {}, el('b', {}, `≈ ${fmtGas(liters)} d'O2 restants`), ` (${item.gauge_volume} L × ${level} bar)`),
       el('table', { class: 'gauge-flows' }, el('tr', {}, el('th', {}, 'Débit'), el('th', {}, 'Autonomie')),
         ...gaugeAutonomy(liters).map((row) => el('tr', {}, el('td', {}, `${row.flow} L/min`), el('td', {}, row.text)))),
       el('p', { class: 'hint' }, 'Estimation sans réserve de sécurité : gardez de la marge.'));
@@ -145,7 +148,7 @@ function drawGauge() {
   value.className = 'gauge-value ' + zone;
   const liters = gaugeLiters(info, level);
   value.textContent = level == null ? 'Touchez le cadran là où est l\'aiguille'
-    : `${level} bar · ${GAUGE_ZONE_TEXT[zone]}` + (liters != null ? ` · ≈ ${liters} L` : '');
+    : `${level} bar · ${GAUGE_ZONE_TEXT[zone]}` + (liters != null ? ` · ≈ ${fmtGas(liters)}` : '');
   $('#gauge-ok').disabled = level == null;
 }
 
