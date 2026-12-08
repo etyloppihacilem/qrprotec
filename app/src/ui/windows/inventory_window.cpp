@@ -914,12 +914,15 @@ class InventoryWindow final : public AppWindow {
         ImGui::Unindent();
       }
       draw_unit_fields(app);
-      // item sans etiquette : rien de ce qui suit ne le concerne (sauf les taches, affichees sous la case) ; type a unites :
-      // seulement son minimum (en unites)
-      ImGui::BeginDisabled(form_to_check_);
+      // item sans etiquette : rien de ce qui suit ne le concerne (sauf les taches, affichees sous la case), sauf s'il est
+      // compte : il a un stock (estime), donc un minimum et des paquets a la commande ; type a unites : seulement son
+      // minimum (en unites)
+      const bool no_stock = form_to_check_ && !form_counted_;
+      ImGui::BeginDisabled(no_stock);
       ImGui::SetNextItemWidth(150.0f);
-      ImGui::InputInt(form_unit_on_ && !form_unit_.empty() ? ("Quantité minimale en stock (" + form_unit_ + ")").c_str()
-                                    : "Quantité minimale en stock",
+      const bool min_in_unit = form_unit_on_ && !form_to_check_ && !form_unit_.empty();
+      ImGui::InputInt(min_in_unit ? ("Quantité minimale en stock (" + form_unit_ + ")").c_str()
+                                  : "Quantité minimale en stock",
                       &form_min_);
       // minimum recommande (Stock > Minimums) : previsions chargees a la demande si cette fenetre ne l'a pas fait
       if (!editing_type_.empty() && !min_advice_asked_ && !app.catalog.forecast["min_advice"].is_object()
@@ -940,9 +943,14 @@ class InventoryWindow final : public AppWindow {
         help_marker(((*advice)["summary"].str() + "\nDétail : Stock > Minimums.").c_str());
       }
       ImGui::EndDisabled();
-      ImGui::BeginDisabled(form_to_check_ || form_unit_on_);
+      ImGui::BeginDisabled(no_stock || (form_unit_on_ && !form_to_check_));
       ImGui::SetNextItemWidth(150.0f);
       ImGui::InputInt("Items par paquet (réception)", &form_pack_size_);
+      if (form_to_check_ && form_counted_)
+        help_marker("Commande d'un item compté : la quantité recommandée est arrondie au paquet, et la réception "
+                    "ajoute au stock estimé le nombre d'items reçus.");
+      ImGui::EndDisabled();
+      ImGui::BeginDisabled(form_to_check_ || form_unit_on_);
       ImGui::Checkbox("Périssable (date de péremption obligatoire)", &form_perishable_);
       ImGui::SetNextItemWidth(200.0f);
       ImGui::Combo("Étiquette", &form_label_style_, kLabelStyleNames, IM_ARRAYSIZE(kLabelStyleNames));
