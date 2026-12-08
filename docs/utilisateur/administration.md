@@ -478,7 +478,11 @@ Les chiffres sont gardés en mémoire depuis son dernier démarrage (une semaine
   passé en arrière-plan (sans personne qui attend) et la part **inutile** : des calculs du préchauffage refaits
   (une écriture est arrivée) avant qu'une seule page s'en soit servie. Chaque calcul n'est refait qu'après une
   écriture dans une des tables qu'il lit, listées sous lui (une ligne du journal refait le tableau de bord, pas
-  l'état des lots) ; une connexion ne refait rien. Le préchauffage tourne dans des processus à part
+  l'état des lots) ; une connexion ne refait que le tableau de bord (connexions en 30 jours). Sans écriture, un
+  calcul sert jusqu'à minuit, sauf ce qui change à une heure précise : un départ pas clos 24 h après être parti,
+  un crédit de confiance du réassort qui se termine, une demande d'impression qui expire, « depuis 3h » d'un
+  signalement ; le calcul est alors refait à cette heure-là (« Refait aussi … » sous lui). Les chiffres « en 30
+  jours » du tableau de bord comptent depuis minuit, 30 jours aujourd'hui compris. Le préchauffage tourne dans des processus à part
   (`QRPROTEC_CACHE_WORKERS`, 2 par défaut sur une machine à plus de 2 processeurs logiques) : il ne ralentit pas
   les pages, et une page qui a besoin d'un calcul en cours attend son résultat au lieu de le refaire.
 - **Ergonomie** : les écrans du web à revoir, ci-dessous.

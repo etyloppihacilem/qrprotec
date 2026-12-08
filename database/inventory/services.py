@@ -22,7 +22,7 @@ from django.db import transaction
 from django.db.models import Count, F, Q
 from django.utils import timezone
 
-from . import counted, journal, movements, notifications, packs, webpush
+from . import counted, datacache, journal, movements, notifications, packs, webpush
 from .idendity import ANONYMOUS_OPENING, SOURCE_DECLARED, parse_identity, short_identity_name
 from .models import (
     ItemMovement, ItemRevision, ItemStatus, Items, ItemsPacks, ItemType, LotContent, LotRequirements, Lots, LotType, LotTypeSlot, MovementKind,
@@ -150,6 +150,7 @@ def restock_credit(lot: Lots, settings_row: ServerSettings | None = None) -> dic
     items_left = settings_row.restock_credit_items - lot.restocked_items
     if left < 0 or items_left < 0 or timezone.now() > until:
         return None
+    datacache.until(until)  # etat d'un lot garde en cache : le credit se termine a cette heure-la
     return {'outings_left': left, 'items_left': items_left, 'until': until}
 
 

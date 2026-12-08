@@ -246,11 +246,18 @@ class ConcurrencyTests(TransactionTestCase):
         Items.objects.filter(pk__in=[item.pk for item in self.create(self.compresses, self.today, 1)]).update(
             missed_verifs=1)
         self.assertNotEqual(datacache.data_version(), changed)
-        # connexion notee au journal : rien a recalculer ; toute autre operation compte
+        # connexion notee au journal : ni le journal ni toute la base, sa generation a elle (tableau de bord) ;
+        # toute autre operation compte
         changed = datacache.data_version()
+        gens = datacache.generations()
+        assert gens is not None
         login = models.Operation.objects.create(by='M:M001', kind=models.OperationKind.LOGIN, summary='Connexion')
         login.delete()
+        after = datacache.generations()
+        assert after is not None
         self.assertEqual(datacache.data_version(), changed)
+        self.assertEqual(after['inventory_operation'], gens['inventory_operation'])
+        self.assertEqual(after[datacache.LOGINS], gens[datacache.LOGINS] + 2)
         models.Operation.objects.create(by='M:M001', kind=models.OperationKind.LOT, summary='Lot modifié')
         self.assertNotEqual(datacache.data_version(), changed)
         # deja en place : rien a reposer (pas d'ecriture, pas de nouvelle generation)
@@ -278,7 +285,8 @@ class ConcurrencyTests(TransactionTestCase):
 
     def test_warm_once_prefills_heavy_reads(self) -> None:
         """Le prechauffage calcule d'avance l'etat des lots, les taches, l'À venir, les previsions et le tableau de
-        bord : la requete suivante ne recalcule rien. Il refait une entree qui expire bientot, pas une entree neuve."""
+        bord : la requete suivante ne recalcule rien. Il refait une entree qui arrive bientot a son echeance (until),
+        jamais une entree sans echeance, si vieille soit-elle."""
         import time
         from .. import dashboard, datacache, precompute, tasks
         datacache.clear()
@@ -300,11 +308,94 @@ class ConcurrencyTests(TransactionTestCase):
             self.assertEqual((board.call_count, todo.call_count, lot_list.call_count), (0, 0, 0))
             datacache.warm_once()  # rien de change ni n'expire bientot : rien a refaire
             self.assertEqual(board.call_count, 0)
-            entry = next(key for key in datacache._entries if key[0] == 'dashboard')
-            version, _, value = datacache._entries[entry]
-            datacache._entries[entry] = (version, time.monotonic() - datacache.MAX_AGE + 60, value)  # expire dans 1 min
+            entry = datacache._entries[next(key for key in datacache._entries if key[0] == 'dashboard')]
+            entry.expires = None
+            with mock.patch.object(time, 'time', return_value=time.time() + 86400 / 2):  # 12 h plus tard
+                datacache.warm_once()
+            self.assertEqual(board.call_count, 0)
+            entry.expires = time.time() + 60  # echeance dans 1 min
             datacache.warm_once()
             self.assertEqual(board.call_count, 1)
+        datacache.clear()
+
+    def test_cache_until_expires_entry_and_callers(self) -> None:
+        """Un calcul qui change a une heure precise (until) expire a ce moment-la, et ceux qui le reprennent aussi ;
+        un moment passe ne compte pas."""
+        import time
+        from .. import datacache
+        datacache.clear()
+        self.assertIsNotNone(datacache.data_version())
+        calls: list[str] = []
+        moment = time.time() + 3600
+
+        def inner() -> int:
+            calls.append('inner')
+            list(Lots.objects.all()[:1])
+            datacache.until(moment)
+            datacache.until(time.time() - 10)  # deja passe : ignore
+            return 1
+
+        def outer() -> int:
+            calls.append('outer')
+            return datacache.cached(('test_inner',), inner) + 1
+
+        self.assertEqual(datacache.cached(('test_outer',), outer), 2)
+        self.assertEqual(datacache.cached(('test_outer',), outer), 2)
+        self.assertEqual(calls, ['outer', 'inner'])
+        self.assertEqual(datacache._entries[('test_inner',)].expires, moment)
+        self.assertEqual(datacache._entries[('test_outer',)].expires, moment)
+        datacache.clear()
+        datacache.cached(('test_inner',), inner)  # deja en cache : l'appelant reprend son echeance
+        calls.clear()
+        datacache.cached(('test_outer',), outer)
+        self.assertEqual(datacache._entries[('test_outer',)].expires, moment)
+        with mock.patch.object(time, 'time', return_value=moment + 1):
+            datacache.cached(('test_outer',), outer)
+        self.assertEqual(calls, ['outer', 'outer', 'inner'])
+        datacache.clear()
+
+    def test_tasks_expire_when_depart_gets_late(self) -> None:
+        """Liste des taches : un depart parti il y a 23 h la fait refaire a ses 24 h (« Clore le départ »), sans
+        expiration avant."""
+        import time
+        from datetime import timedelta
+        from django.utils import timezone
+        from .. import datacache, tasks
+        datacache.clear()
+        self.assertIsNotNone(datacache.data_version())
+        left = timezone.now() - timedelta(hours=23)
+        models.Depart.objects.create(name='Poste', stage=models.DepartStage.OUT, left=left, left_by='M:M001',
+                                     created_by='M:M001')
+        tasks.todo()
+        first = tasks.todo()
+        entry = next(value for key, value in datacache._entries.items() if key[0] == 'todo')
+        self.assertAlmostEqual(entry.expires or 0, (left + timedelta(hours=tasks.DEPART_LATE_HOURS)).timestamp(), 1)
+        self.assertNotIn('Clore le départ « Poste »', [row['title'] for row in first['tasks']])
+        with mock.patch.object(time, 'time', return_value=(entry.expires or 0) + 1), \
+                mock.patch.object(timezone, 'now', return_value=left + timedelta(hours=24, seconds=1)):
+            later = tasks.todo()
+        self.assertIsNot(later, first)
+        self.assertIn('Clore le départ « Poste »', [row['title'] for row in later['tasks']])
+        datacache.clear()
+
+    def test_dashboard_counts_logins_without_other_recomputes(self) -> None:
+        """Une connexion refait le tableau de bord (connexions en 30 jours), pas la liste des taches."""
+        from .. import dashboard, datacache, precompute, tasks
+        datacache.clear()
+        self.assertIsNotNone(datacache.data_version())
+        for _ in range(2):  # le 1er appel peut ecrire (ligne des reglages du serveur) : le 2e recalcule alors
+            precompute.dashboard()
+            tasks.todo()
+        with mock.patch.object(dashboard, 'compute', wraps=dashboard.compute) as board, \
+                mock.patch.object(tasks, '_todo', wraps=tasks._todo) as todo:
+            precompute.dashboard()
+            tasks.todo()
+            models.Operation.objects.create(by='M:M001', kind=models.OperationKind.LOGIN, summary='Connexion')
+            data = precompute.dashboard()
+            tasks.todo()
+            self.assertEqual((board.call_count, todo.call_count), (1, 0))
+        tiles = [tile for part in data['sections'] for tile in part['tiles']]
+        self.assertIn('connexions en 30 jours', [tile['label'] for tile in tiles])
         datacache.clear()
 
     def test_request_cache_use_recorded(self) -> None:

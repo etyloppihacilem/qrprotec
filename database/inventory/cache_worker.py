@@ -9,8 +9,8 @@ Protocole, des objets pickle sur les tuyaux du processus (stdin, et une copie de
 processus va sur stderr, dans le journal) :
 - serveur -> processus : 'warm' (un passage de prechauffage) ;
 - processus -> serveur : ('start', cle) au debut d'un calcul (une requete qui en a besoin attend son resultat au
-  lieu de le refaire), ('done', cle, version, valeur, ms) a la fin, ('pass', ms, nombre de calculs refaits) a la fin
-  du passage.
+  lieu de le refaire), ('done', cle, version, valeur, ms, echeance) a la fin (echeance : datacache.until, ou None),
+  ('pass', ms, nombre de calculs refaits) a la fin du passage.
 
 Le processus lit la meme base et garde ses propres entrees : il sait ce qui est a refaire (donnees changees, entree
 qui expire bientot) comme le prechauffage d'avant. S'il ne demarre pas ou s'arrete, le serveur prechauffe lui-meme
@@ -177,7 +177,7 @@ def run_worker(commands: IO[bytes], results: IO[bytes], part: int = 0, parts: in
                 send(('done', key, *rest))
             except (pickle.PicklingError, TypeError, AttributeError):
                 logger.exception('Préchauffage du cache : résultat de %s non transmissible', key[0] if key else key)
-                send(('done', key, None, None, rest[-1]))
+                send(('done', key, None, None, rest[2]))  # rest : version, valeur, ms, echeance
         else:
             send((kind, key))
 

@@ -41,7 +41,7 @@ from typing import TYPE_CHECKING, Any
 from django.db.models import Count
 from django.utils import timezone
 
-from . import consumables, fun_stats, print_counts, purchases
+from . import consumables, datacache, fun_stats, print_counts, purchases
 from . import serializers as ser
 from .idendity import SOURCE_VERIFIED
 from .journal import pl, plural
@@ -206,6 +206,20 @@ def duration_text(delta: timedelta) -> str:
     return plural(round(days / 30), 'mois', 'mois')
 
 
+def duration_changes(delta: timedelta) -> timedelta:
+    """Temps avant que duration_text(delta) change, pour un délai qui court encore (« depuis 3h ») : le tableau de
+    bord gardé en cache est refait à ce moment-là (datacache.until)."""
+    seconds = delta.total_seconds()
+    # (fin de la tranche, unité arrondie) : minutes sous 1 h, heures sous 48 h, puis jours (les mois sont comptés
+    # sur les jours arrondis : ils ne peuvent changer qu'avec eux)
+    for end, unit in ((3600, 60), (48 * 3600, 3600), (None, 86400)):
+        if end is None or seconds < end:
+            # l'arrondi change a la demi-unite suivante, ou au passage a la tranche suivante
+            step = (int(seconds / unit + 0.5) + 0.5) * unit - seconds
+            return timedelta(seconds=max(1.0, min(step, end - seconds) if end is not None else step))
+    return timedelta(days=1)
+
+
 def euros(value: float | None) -> str:
     return '–' if value is None else purchases.euros(value)
 
@@ -240,7 +254,7 @@ def _lots_section(rows: list[dict[str, Any]], sessions: list[dict[str, Any]], hi
     if kinds['warn']:
         part['tiles'].append(tile(kinds['warn'], pl(kinds['warn'], 'lot orange', 'lots orange'),
                                   'vérif recommandée', 'warn'))
-    month_ago = timezone.now() - timedelta(days=30)
+    month_ago = datacache.days_ago(30)
     recent = sum(1 for session in sessions if session['at'] >= month_ago and not session['stock'])
     part['tiles'].append(tile(recent, pl(recent, 'vérif', 'vérifs') + ' en 30 jours',
                               f"{sum(1 for session in sessions if not session['stock'])} sur 12 mois"))
@@ -357,6 +371,7 @@ def _restock_section(rows: list[dict[str, Any]], start: datetime, since: datetim
     for lot_id, updated in RestockNote.objects.filter(lot__active=True).values_list('lot_id', 'updated'):
         todo[lot_id] = max(todo.get(lot_id, updated), updated)
     late = sum(1 for updated in todo.values() if now - updated > RESTOCK_LATE)
+    datacache.until(min((updated + RESTOCK_LATE for updated in todo.values()), default=None))  # passe en retard
     late_share = percent(late, len(lot_ids | set(todo)))
     if todo:
         part['tiles'].append(tile(len(todo), 'réassort à faire' if len(todo) == 1 else 'réassorts à faire',
@@ -469,7 +484,7 @@ def _extras(rows: list[dict[str, Any]]) -> list[tuple[int, dict[str, Any], str]]
 
 def _present_trend(lot_ids: list[str]) -> dict[str, str]:
     """Items présents à la première et à la dernière vérif complète de l'année : « 42 → 47 »."""
-    year_ago = timezone.now() - timedelta(days=365)
+    year_ago = datacache.days_ago(365)
     first: dict[str, int] = {}
     last: dict[str, int] = {}
     for lot_id, present in (Verifs.objects.filter(lot_id__in=lot_ids, complete=True, datetime__gte=year_ago)
@@ -621,6 +636,9 @@ def _reports_section(start: datetime, since: datetime, keys: list[str]) -> dict[
         part['tiles'].append(tile(duration_text(timedelta(seconds=statistics.median(delays))), 'pour résoudre',
                                   'médiane'))
     answerable = [report for report in year if report.updated or now - report.created > timedelta(hours=REPORT_ANSWER_HOURS)]
+    # signalement sans reponse qui depasse ses 48 h : compte dans le score a ce moment-la
+    datacache.until(min((report.created + timedelta(hours=REPORT_ANSWER_HOURS) for report in year
+                         if not report.updated), default=None))
     quick = sum(1 for report in answerable
                 if report.updated and report.updated - report.created <= timedelta(hours=REPORT_ANSWER_HOURS))
     fast = percent(quick, len(answerable))
@@ -635,6 +653,8 @@ def _reports_section(start: datetime, since: datetime, keys: list[str]) -> dict[
     if open_reports:
         oldest = open_reports[0]
         age = now - oldest.created
+        datacache.until(now + duration_changes(age))  # « depuis 3h » : refait quand le texte change
+        datacache.until(oldest.created + timedelta(days=30))  # passe au rouge
         part['lines'].append(line(f"Le plus ancien ouvert : {target_name(oldest)}, depuis {duration_text(age)}.",
                                   'bad' if age > timedelta(days=30) else 'warn'))
     part['charts'].append(chart('Signalements par mois', keys, [
@@ -678,8 +698,10 @@ def _lists_section(start: datetime, since: datetime, keys: list[str]) -> dict[st
     if urgent:
         part['tiles'].append(tile(urgent, pl(urgent, 'départ urgent', 'départs urgents'), 'sur 12 mois'))
     late = timedelta(hours=DEPART_LATE_HOURS)
-    since = timezone.now() - late
-    out = Depart.objects.filter(stage__in=(DepartStage.OUT, DepartStage.BACK), left__lt=since).count()
+    late_since = timezone.now() - late
+    out = Depart.objects.filter(stage__in=(DepartStage.OUT, DepartStage.BACK), left__lt=late_since).count()
+    # depart parti pas encore en retard : le devient a ses 24 h (pas clos, et dans le score des departs)
+    datacache.until(min((left + late for left, _, _ in history if left >= late_since), default=None))
     if out:
         part['tiles'].append(tile(out, pl(out, 'départ pas clos', 'départs pas clos'),
                                   f'partis depuis plus de {DEPART_LATE_HOURS} h', 'warn'))
@@ -695,7 +717,7 @@ def _lists_section(start: datetime, since: datetime, keys: list[str]) -> dict[st
     if used:
         part['tiles'].append(tile(len(used), pl(len(used), 'lot marqué utilisé', 'lots marqués utilisés'),
                                   'bouton de la fiche'))
-    due = [row for row in departs if row[0] < since]
+    due = [row for row in departs if row[0] < late_since]
     back = sum(1 for row in due if row[1] is not None and row[1] - row[0] <= late)
     closed = percent(back, len(due))
     score(part, 'Départs', closed, f'départs clos dans les {DEPART_LATE_HOURS} h après être partis',
@@ -740,8 +762,8 @@ def _software_section(start: datetime, since: datetime, sessions: list[dict[str,
                       ) -> dict[str, Any]:
     part = section('software', '💻', 'Utilisation du logiciel', 'Qui se sert de QRProtec, et comment : connexions, vérifs '
                    'hors connexion, annulations.')
-    now = timezone.now()
-    month_ago = now - timedelta(days=ACTIVE_DAYS)
+    datacache.depends(datacache.LOGINS)  # connexions notees au journal (generation a part, voir datacache.ROW_GROUPS)
+    month_ago = datacache.days_ago(ACTIVE_DAYS)
     people = {by for by in Operation.objects.filter(at__gte=month_ago, by__startswith=SOURCE_VERIFIED + ':')
               .values_list('by', flat=True).distinct()}
     for session in sessions:

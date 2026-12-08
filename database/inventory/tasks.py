@@ -720,6 +720,9 @@ def _periodic_tasks(today: date) -> list[dict[str, Any]]:
         tasks.append(row)
     # departs en poste partis et pas clos depuis 24 h (rares departs de plusieurs jours : jamais clos tout seuls)
     since = timezone.now() - timedelta(hours=DEPART_LATE_HOURS)
+    # liste gardee en cache : refaite quand le prochain depart parti atteint ses 24 h
+    datacache.until(min((left + timedelta(hours=DEPART_LATE_HOURS) for left in Depart.objects.filter(
+        stage__in=(DepartStage.OUT, DepartStage.BACK), left__gt=since).values_list('left', flat=True)), default=None))
     for depart in Depart.objects.filter(stage__in=(DepartStage.OUT, DepartStage.BACK),
                                         left__lte=since).order_by('left'):
         tasks.append(task('periodic', 'warn', f'Clore le départ « {depart.name} »',

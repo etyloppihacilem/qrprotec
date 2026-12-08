@@ -11,9 +11,9 @@ Ce qui compte comme un changement : la « generation » de chaque table, un comp
 augmentent a chaque INSERT, UPDATE ou DELETE de la table, quel que soit le processus qui ecrit (serve, commandes
 cron, sauvegarde restauree) et meme par un QuerySet.update() ou du SQL brut. Aucune ecriture ne peut donc etre
 oubliee, sauf celles qu'on ignore expres (IGNORED) : sessions des appareils (ecrites a chaque requete du web), suivi
-de l'ergonomie, abonnements aux notifications, compteurs d'echecs de PIN, preferences d'affichage, et les connexions
-notees au journal (IGNORED_ROWS)... Sans cette liste, la moindre page ouverte sur un telephone connecte suffisait a
-tout faire recalculer.
+de l'ergonomie, abonnements aux notifications, compteurs d'echecs de PIN, preferences d'affichage... Sans cette
+liste, la moindre page ouverte sur un telephone connecte suffisait a tout faire recalculer. Certaines lignes ont leur
+propre generation (ROW_GROUPS) : les connexions notees au journal ne refont que ce qui les compte (tableau de bord).
 
 Chaque calcul ne depend que des tables qu'il lit : pendant le calcul, un execute_wrapper note les tables nommees
 par ses requetes SQL (et celles des entrees du cache qu'il reprend) ; l'entree garde leurs generations du debut du
@@ -26,14 +26,16 @@ premier usage du cache : une table ajoutee ou reconstruite par une migration ret
 pas en place (base en lecture seule, verrou), on se rabat sur `PRAGMA data_version`, qui change a chaque ecriture
 validee par une autre connexion : moins de cache, jamais de donnee perimee.
 
-En plus, une entree ne vit que MAX_AGE secondes : ce qui depend de l'heure (depart en retard, credit de confiance du
-reassort, cle qui expire) reste a jour a quelques minutes pres, et le jour fait partie de la cle de chaque appelant.
+Le temps : le jour fait partie de la cle de chaque appelant (une entree sert jusqu'a minuit). Ce qui change a une
+heure precise sans que rien ne soit ecrit (depart pas clos 24 h apres etre parti, credit de confiance du reassort,
+demande d'impression qui expire, « depuis 3h ») se declare pendant le calcul par until(moment) : l'entree expire a
+ce moment-la, et le prechauffage la refait un peu avant (WARM_MARGIN). Rien d'autre ne la fait expirer.
 Base en memoire (tests) ou autre moteur : pas de cache.
 
 Prechauffage (warm_loop, lance par manage.py serve) : les calculs enregistres par register() (voir precompute.py :
 etat des lots, fiches des lots parents, taches, À venir, previsions, minimums recommandes, tableau de bord ; et
 verif_cache.py : prechargement des verifs hors connexion) sont refaits en arriere-plan
-pendant les temps morts, des que les donnees ont change ou qu'une entree va expirer, pour qu'une page ouverte trouve
+des que les donnees ont change, au changement de jour ou quand une entree arrive a son echeance (until), pour qu'une page ouverte trouve
 son calcul deja fait. Une requete qui arrive pendant un calcul attend celui-ci au lieu de le refaire.
 """
 
@@ -45,14 +47,17 @@ import sqlite3
 import threading
 import time
 from collections import deque
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from datetime import time as datetime_time
 from typing import Any
 from collections.abc import Callable, Iterable
 
 from django.conf import settings
 from django.db import connection
+from django.utils import timezone
 
-MAX_AGE = 600.0      # secondes : duree de vie d'une entree (ce qui depend de l'heure)
-WARM_MARGIN = 120.0  # le prechauffage refait une entree qui expire dans moins de WARM_MARGIN secondes
+WARM_MARGIN = 120.0  # le prechauffage refait une entree qui arrive a son echeance (until) dans moins de WARM_MARGIN s
 WARM_EVERY = 5.0     # le prechauffage regarde toutes les WARM_EVERY secondes s'il y a quelque chose a refaire
 SETTLE = 30.0        # ... une fois que rien n'a ete ecrit depuis SETTLE secondes (une verif en suit souvent une autre)
 QUIET = 1.0          # ... et qu'aucune requete n'est en cours ni depuis QUIET secondes
@@ -82,20 +87,38 @@ IGNORED: dict[str, frozenset[str] | None] = {
     }),
 }
 
-# Lignes dont l'ajout ou la suppression ne compte pas : condition SQL sur la ligne (NEW, OLD) qui dit qu'elle compte.
-# Les connexions sont notees au journal (Operation, kind login) : sans ce filtre, chaque connexion (poste ou
-# telephone) faisait tout recalculer. Seul le tableau de bord les compte (« connexions en 30 jours ») : il les voit
-# au plus MAX_AGE secondes plus tard.
-IGNORED_ROWS: dict[str, str] = {
-    'inventory_operation': "{row}.\"kind\" <> 'login'",
+# Lignes a part : leur ajout ou leur suppression n'augmente pas la generation de leur table (ni celle de toute la
+# base) mais une generation a elle (nom du groupe), dont un calcul depend par depends(). Condition SQL sur la ligne
+# (NEW, OLD). Les connexions sont notees au journal (Operation, kind login) : sans ce groupe, chaque connexion (poste
+# ou telephone) faisait refaire tout ce qui lit le journal ; seul le tableau de bord les compte (« connexions en 30
+# jours », secouristes actifs).
+LOGINS = 'inventory_operation:login'
+ROW_GROUPS: dict[str, tuple[str, str]] = {
+    'inventory_operation': ("{row}.\"kind\" = 'login'", LOGINS),
 }
 
 _lock = threading.Lock()
 _watcher: tuple[str, sqlite3.Connection] | None = None  # (chemin, connexion qui n'ecrit que les declencheurs)
 _checked: str | None = None                             # chemin dont les declencheurs sont verifies par ce processus
 _last: tuple[int, dict[str, int]] | None = None         # (data_version, generations par table) lus en dernier
-# cle -> (version, instant, valeur) ; version : {table lue par le calcul: sa generation au debut du calcul}
-_entries: dict[tuple[Any, ...], tuple[Any, float, Any]] = {}
+
+
+@dataclass
+class _Entry:
+    version: dict[str, int]  # {table lue par le calcul: sa generation au debut du calcul}
+    expires: float | None    # time.time() ou la valeur cesse d'etre juste (until), None : seulement sur ecriture
+    value: Any
+    day: date                # jour du calcul : les entrees des jours passes sont oubliees
+
+
+@dataclass
+class _Reading:
+    """Ce dont depend un calcul en cours : tables lues, et premier instant ou son resultat change tout seul."""
+    tables: set[str] = field(default_factory=set)
+    expires: float | None = None
+
+
+_entries: dict[tuple[Any, ...], _Entry] = {}
 # cle -> [fait par le prechauffage, deja servi a une requete, duree du calcul en ms] : calculs inutiles (vue Serveur)
 _usage: dict[tuple[Any, ...], list[Any]] = {}
 _computing: dict[tuple[Any, ...], threading.Event] = {}       # cles en cours de calcul -> fin du calcul
@@ -112,7 +135,7 @@ _stats: dict[str, dict[str, Any]] = {}  # nom du calcul (cle[0]) -> compteurs po
 _warm_stats: dict[str, Any] = {'passes': 0, 'last_at': None, 'last_ms': 0.0, 'total_ms': 0.0}
 COMPUTE_SAMPLES = 200         # durees de calcul gardees par calcul
 _track = threading.local()    # .counts [hits, computed] : calculs de la requete HTTP en cours (vue Serveur)
-_reads = threading.local()    # .stack : tables lues par chaque calcul en cours dans ce thread (le plus interne a la fin)
+_reads = threading.local()    # .stack : _Reading de chaque calcul en cours dans ce thread (le plus interne a la fin)
 _IDENTIFIER = re.compile(r'"([^"]+)"')
 logger = logging.getLogger(__name__)
 
@@ -147,11 +170,15 @@ def expected_triggers(db: sqlite3.Connection) -> dict[str, str]:
         # generation de la table et de toute la base
         name = table.replace("'", "''")
         bump = f"BEGIN UPDATE {GENERATION_TABLE} SET gen = gen + 1 WHERE name IN ('{ALL}', '{name}'); END"
-        counts = IGNORED_ROWS.get(table)
-        when_new = f' WHEN {counts.format(row="NEW")}' if counts else ''
-        when_old = f' WHEN {counts.format(row="OLD")}' if counts else ''
+        group = ROW_GROUPS.get(table)
+        when_new = f' WHEN NOT ({group[0].format(row="NEW")})' if group else ''
+        when_old = f' WHEN NOT ({group[0].format(row="OLD")})' if group else ''
         result[f'{TRIGGER_PREFIX}{table}_i'] = f'AFTER INSERT ON {quoted}{when_new} {bump}'
         result[f'{TRIGGER_PREFIX}{table}_d'] = f'AFTER DELETE ON {quoted}{when_old} {bump}'
+        if group:  # lignes du groupe : sa generation seule
+            own = f"BEGIN UPDATE {GENERATION_TABLE} SET gen = gen + 1 WHERE name = '{group[1]}'; END"
+            result[f'{TRIGGER_PREFIX}{table}_gi'] = f'AFTER INSERT ON {quoted} WHEN {group[0].format(row="NEW")} {own}'
+            result[f'{TRIGGER_PREFIX}{table}_gd'] = f'AFTER DELETE ON {quoted} WHEN {group[0].format(row="OLD")} {own}'
         columns = [row[1] for row in db.execute(f'PRAGMA table_info({quoted})')]
         watched = [column for column in columns if column not in (ignored or ())]
         if not watched:
@@ -176,7 +203,8 @@ def install_triggers(db: sqlite3.Connection) -> bool:
     try:
         db.execute(f'CREATE TABLE IF NOT EXISTS {GENERATION_TABLE} (name TEXT PRIMARY KEY, gen INTEGER NOT NULL)')
         db.executemany(f'INSERT OR IGNORE INTO {GENERATION_TABLE} (name, gen) VALUES (?, 0)',
-                       [(ALL,)] + [(table,) for table in watched_tables(db)])
+                       [(ALL,)] + [(table,) for table in watched_tables(db)]
+                       + [(group,) for _, group in ROW_GROUPS.values()])
         for name in present:
             db.execute(f'DROP TRIGGER IF EXISTS {_quote(name)}')
         db.execute(f'DROP TABLE IF EXISTS {OLD_GENERATION_TABLE}')
@@ -266,25 +294,49 @@ def _is_current(version: dict[str, int], gens: dict[str, int]) -> bool:
 def depends(*tables: str) -> None:
     """Le calcul en cours (et ceux qui l'appellent) depend aussi de ces tables, lues hors du calcul (objet passe en
     argument, deja lu par la vue)."""
-    for reads in getattr(_reads, 'stack', None) or []:
-        reads.update(tables)
+    for reading in getattr(_reads, 'stack', None) or []:
+        reading.tables.update(tables)
+
+
+def until(moment: datetime | float | None) -> None:
+    """Le resultat du calcul en cours (et de ceux qui l'appellent) change tout seul a ce moment-la (datetime, ou
+    time.time()), sans que rien ne soit ecrit : un depart devient « pas clos depuis 24 h », un credit de confiance
+    se termine... L'entree expire alors. Un moment passe ne compte pas (le calcul l'a deja vu passer). Hors d'un
+    calcul garde, rien."""
+    if moment is None:
+        return
+    at = moment.timestamp() if isinstance(moment, datetime) else float(moment)
+    if at <= time.time():
+        return
+    for reading in getattr(_reads, 'stack', None) or []:
+        if reading.expires is None or at < reading.expires:
+            reading.expires = at
+
+
+def days_ago(days: int) -> datetime:
+    """Debut (minuit) de la fenetre des `days` derniers jours, aujourd'hui compris : un calcul qui compte « en 30
+    jours » ne change alors qu'a minuit ou sur une ecriture (une fenetre glissante a l'heure pres changerait sans
+    rien qui l'invalide)."""
+    start = timezone.localdate() - timedelta(days=days - 1)
+    return datetime.combine(start, datetime_time(), tzinfo=timezone.get_current_timezone())
 
 
 def _note_reads(execute: Callable[..., Any], sql: str, params: Any, many: bool, context: dict[str, Any]) -> Any:
     """execute_wrapper : tables nommees par chaque requete SQL du calcul (Django met tous les noms de tables entre
     guillemets ; une colonne ou un alias qui ne sont pas une table ne gene pas, ils ne sont jamais ecrits)."""
     names = set(_IDENTIFIER.findall(sql))
-    for reads in getattr(_reads, 'stack', None) or []:
-        reads.update(names)
+    for reading in getattr(_reads, 'stack', None) or []:
+        reading.tables.update(names)
     return execute(sql, params, many, context)
 
 
-def _compute_reading(compute: Callable[[], Any]) -> tuple[Any, set[str]]:
-    """compute() et les tables qu'il lit (requetes SQL, et tables des entrees du cache qu'il reprend)."""
+def _compute_reading(compute: Callable[[], Any]) -> tuple[Any, _Reading]:
+    """compute() et ce dont il depend : tables qu'il lit (requetes SQL, et tables des entrees du cache qu'il
+    reprend), moment ou il change tout seul (until)."""
     stack = getattr(_reads, 'stack', None)
     if stack is None:
         stack = _reads.stack = []
-    reads: set[str] = set()
+    reads = _Reading()
     stack.append(reads)
     try:
         if len(stack) == 1:
@@ -368,12 +420,18 @@ def _drop_usage(key: tuple[Any, ...]) -> None:
         stat['wasted_ms'] += usage[2]
 
 
-def cached(key: tuple[Any, ...], compute: Callable[[], Any], max_age: float = MAX_AGE) -> Any:
-    """Valeur de compute() pour cette cle, recalculee seulement si une donnee qui compte a change (ou apres
-    max_age secondes). La valeur rendue est partagee : l'appelant ne doit pas la modifier.
+def _fresh(entry: _Entry, gens: dict[str, int], margin: float = 0.0) -> bool:
+    """Entree toujours juste : rien d'ecrit dans ses tables, pas encore a son echeance (moins `margin` secondes)."""
+    return _is_current(entry.version, gens) and (entry.expires is None or time.time() < entry.expires - margin)
+
+
+def cached(key: tuple[Any, ...], compute: Callable[[], Any]) -> Any:
+    """Valeur de compute() pour cette cle, recalculee seulement si une donnee qui compte a change (ou a l'echeance
+    declaree par le calcul, until). La valeur rendue est partagee : l'appelant ne doit pas la modifier.
     Deux appels en meme temps pour la meme cle (une requete pendant que le prechauffage la calcule) ne la
     calculent qu'une fois : le second attend le premier. Pendant le prechauffage (warm_loop), une entree est
-    refaite un peu avant d'expirer (WARM_MARGIN), pour que les requetes ne tombent jamais sur une entree perimee."""
+    refaite un peu avant son echeance (WARM_MARGIN), pour que les requetes ne tombent jamais sur une entree
+    perimee."""
     if connection.in_atomic_block:
         # dans une transaction : ce qu'elle a ecrit n'est pas encore valide, la generation lue par la connexion de
         # surveillance ne le voit pas (on rendrait une entree d'avant l'ecriture, ou on garderait un calcul fait sur
@@ -383,20 +441,20 @@ def cached(key: tuple[Any, ...], compute: Callable[[], Any], max_age: float = MA
     warming = bool(getattr(_warming, 'active', False))
     if gens is None:
         return _timed(key, compute, 'uncached')[0]
-    limit = max_age - WARM_MARGIN if warming else max_age
+    margin = WARM_MARGIN if warming else 0.0
     waited = False
     while True:
-        now = time.monotonic()
         with _lock:
             entry = _entries.get(key)
-            if entry is not None and _is_current(entry[0], gens) and now - entry[1] < limit:
-                depends(*entry[0])  # un calcul qui reprend celui-ci depend des memes tables
+            if entry is not None and _fresh(entry, gens, margin):
+                depends(*entry.version)  # un calcul qui reprend celui-ci depend des memes tables
+                until(entry.expires)     # ... et change en meme temps
                 if not warming:
                     _stat(key)['waits' if waited else 'hits'] += 1
                     _tracked(not waited)  # attendu d'un autre thread : la requete a attendu le calcul
                     if key in _usage:
                         _usage[key][1] = True
-                return entry[2]
+                return entry.value
             # calcul deja en cours ici, ou dans le processus de prechauffage : on attend son resultat
             running = _computing.get(key) or (None if warming else _remote.get(key))
             if running is None:
@@ -406,7 +464,7 @@ def cached(key: tuple[Any, ...], compute: Callable[[], Any], max_age: float = MA
         if not running.wait(COMPUTE_WAIT):
             return _timed(key, compute, 'uncached')[0]
         waited = True
-        limit = max_age  # tout juste calcule : bon pour ce qui attendait, meme pendant le prechauffage
+        margin = 0.0  # tout juste calcule : bon pour ce qui attendait, meme pendant le prechauffage
         gens = generations() or gens
     try:
         if warming and _export is not None:
@@ -415,22 +473,28 @@ def cached(key: tuple[Any, ...], compute: Callable[[], Any], max_age: float = MA
         # generations lues AVANT le calcul, des seules tables qu'il a lues : une ecriture pendant le calcul fera
         # recalculer la prochaine fois, une ecriture dans une autre table ne change rien. Sans declencheurs, toute
         # ecriture compte.
-        version = {ALL: gens[ALL]} if gens[ALL] < 0 else {table: gens[table] for table in reads if table in gens}
-        with _lock:
-            for old in [old for old, (_, at, _) in _entries.items() if now - at > 2 * MAX_AGE]:
-                del _entries[old]  # cles des jours passes
-                _drop_usage(old)
-            _drop_usage(key)
-            _entries[key] = (version, now, value)
-            # calcule pour une requete : servi tout de suite ; par le prechauffage : pas encore
-            _usage[key] = [warming, not warming, elapsed]
+        version = ({ALL: gens[ALL]} if gens[ALL] < 0
+                   else {table: gens[table] for table in reads.tables if table in gens})
+        _store(key, _Entry(version, reads.expires, value, timezone.localdate()), warming, elapsed)
         if warming and _export is not None:
-            _export('done', key, version, value, elapsed)
+            _export('done', key, version, value, elapsed, reads.expires)
         return value
     finally:
         with _lock:
             _computing.pop(key, None)
         mine.set()
+
+
+def _store(key: tuple[Any, ...], entry: _Entry, warming: bool, elapsed: float) -> None:
+    """Garde une entree tout juste calculee, et oublie celles des jours passes."""
+    with _lock:
+        for old in [old for old, kept in _entries.items() if kept.day < entry.day]:
+            del _entries[old]  # cles des jours passes
+            _drop_usage(old)
+        _drop_usage(key)
+        _entries[key] = entry
+        # calcule pour une requete : servi tout de suite ; par le prechauffage : pas encore
+        _usage[key] = [warming, not warming, elapsed]
 
 
 # ---- Resultats du processus de prechauffage (cache_worker), recus par le serveur ----
@@ -442,7 +506,8 @@ def remote_started(key: tuple[Any, ...]) -> None:
             _remote[key] = threading.Event()
 
 
-def remote_done(key: tuple[Any, ...], version: dict[str, int] | None, value: Any, elapsed: float) -> None:
+def remote_done(key: tuple[Any, ...], version: dict[str, int] | None, value: Any, elapsed: float,
+                expires: float | None = None) -> None:
     """Resultat d'un calcul du processus de prechauffage (version None : echec, rien a garder) : garde comme un
     calcul du prechauffage fait ici s'il est toujours a jour (rien d'ecrit depuis dans les tables qu'il lit), et
     reveille les requetes qui l'attendaient."""
@@ -454,10 +519,9 @@ def remote_done(key: tuple[Any, ...], version: dict[str, int] | None, value: Any
             stat['warm_ms'] += elapsed
             stat['durations'].append(elapsed)
             stat['last_ms'], stat['last_at'] = elapsed, time.time()
-            if gens is not None and _is_current(version, gens):
-                _drop_usage(key)
-                _entries[key] = (version, time.monotonic(), value)
-                _usage[key] = [True, False, elapsed]
+    if version is not None and gens is not None and _is_current(version, gens):
+        _store(key, _Entry(version, expires, value, timezone.localdate()), True, elapsed)
+    with _lock:
         event = _remote.pop(key, None)
     if event is not None:
         event.set()
@@ -628,9 +692,13 @@ def stats() -> dict[str, Any]:
     with _lock:
         # tables lues par chaque calcul (entrees en cache), sans le prefixe des tables de l'application
         tables: dict[str, set[str]] = {}
-        for key, (version, _, _) in _entries.items():
-            tables.setdefault(str(key[0]) if key else '', set()).update(
-                table.removeprefix('inventory_') for table in version if table != ALL)
+        expires: dict[str, float] = {}  # prochaine echeance (until) de chaque calcul
+        for key, entry in _entries.items():
+            name = str(key[0]) if key else ''
+            tables.setdefault(name, set()).update(table.removeprefix('inventory_') for table in entry.version
+                                                  if table != ALL)
+            if entry.expires is not None:
+                expires[name] = min(expires.get(name, entry.expires), entry.expires)
         rows = []
         for name, stat in sorted(_stats.items()):
             durations = sorted(stat['durations'])
@@ -647,6 +715,7 @@ def stats() -> dict[str, Any]:
                 # d'avoir servi a une seule requete
                 'warm_ms': stat['warm_ms'], 'wasted': stat['wasted'], 'wasted_ms': stat['wasted_ms'],
                 'tables': sorted(tables.get(name, ())),  # une ecriture dans l'une d'elles le fait refaire
+                'expires': expires.get(name),  # refait a cette heure-la sans ecriture (until), None : a minuit
             })
         hits = sum(row['hits'] for row in rows)
         served = sum(row['requests'] for row in rows)
@@ -655,7 +724,7 @@ def stats() -> dict[str, Any]:
             'hits': hits, 'requests': served, 'hit_rate': hits / served if served else None,
             'triggers': _checked is not None,  # declencheurs en place (sinon repli sur PRAGMA data_version)
             'entries': len(_entries),
-            'max_age': MAX_AGE, 'settle': SETTLE,
+            'settle': SETTLE,
             'warm': dict(_warm_stats),
             'warm_ms': sum(row['warm_ms'] for row in rows),
             'wasted': sum(row['wasted'] for row in rows),
