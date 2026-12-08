@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any
 from django.db.models import Q
 from django.utils import timezone
 
+from . import datacache
 from . import serializers as ser
 from .idendity import is_anonymized
 from .models import ItemStatus, ItemType, Items, Lots, SealedPacks
@@ -115,10 +116,12 @@ def build() -> Any:
         anonymous = is_anonymized()
         if (_last['records'] is not None and _last['anonymized'] == anonymous
                 and now - _last['at'] < REUSE_SECONDS):
+            datacache.note('verifs_cache', True)
             return _last['records']
         today = timezone.localdate()
         records = {**_type_records(), **_item_records(today), **_pack_records(), **_lot_records(today)}
         _last.update(at=time.monotonic(), records=records, anonymized=anonymous)
+        datacache.note('verifs_cache', False, (time.monotonic() - now) * 1000)  # vue Serveur, onglet Cache
         return records
 
 

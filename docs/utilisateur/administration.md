@@ -464,8 +464,10 @@ Les chiffres sont gardés en mémoire depuis son dernier démarrage (une semaine
   plus lente). Le préchargement des vérifs hors connexion, fait en arrière-plan sans personne qui attend, est
   compté à part, hors de ces chiffres. En vert sous 300 ms, en orange jusqu'à 1 s, en rouge au-delà. Les **erreurs serveur** (code
   500) sont des bugs ou des pannes : le détail est dans le journal (`journalctl`).
-- **Les plus lents** : les points d'entrée de l'API classés par p95, avec leur nombre d'appels ; dépliez
-  **Requêtes les plus lentes** pour l'heure exacte de chacune.
+- **Les plus lents** : les points d'entrée de l'API classés du plus lent au plus rapide, avec leur nombre
+  d'appels, les requêtes SQL qu'ils font et leur usage du cache des calculs (« pas de cache » : tout est
+  recalculé à chaque appel). Touchez une ligne pour le détail par lot ou par item : nom du lot, nombre de
+  sous-lots et d'items, temps, SQL. Dépliez **Requêtes les plus lentes** pour l'heure exacte de chacune.
 - **Machine** : version, depuis quand le serveur tourne, mémoire, processeur, taille de la base, disque libre
   (avertissement sous 10 %).
 - **Cache** : part des demandes de calculs lourds (tâches, À venir, état des lots, prévisions, minimums,

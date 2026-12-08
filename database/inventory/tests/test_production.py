@@ -181,6 +181,19 @@ class ConcurrencyTests(TransactionTestCase):
             self.assertEqual(board.call_count, 1)
         datacache.clear()
 
+    def test_request_cache_use_recorded(self) -> None:
+        """Vue Serveur : chaque requete note les calculs lourds trouves dans le cache et ceux calcules pour elle."""
+        from .. import datacache, server_stats
+        datacache.clear()
+        server_stats.clear()
+        for _ in range(3):  # le 1er appel peut ecrire (ligne des reglages du serveur) : le 2e recalcule alors
+            self.parallel([('POST', '/api/lots/summary/', {}, {})])
+        rows = [row for row in server_stats._requests if row.route == 'api/lots/summary/']
+        self.assertEqual(((rows[0].hits, rows[0].computed), (rows[-1].hits, rows[-1].computed)), ((0, 1), (1, 0)))
+        self.assertGreater(rows[0].queries, rows[-1].queries)  # tout pret : bien moins de SQL
+        datacache.clear()
+        server_stats.clear()
+
     def test_warm_loop_warms_once_at_boot(self) -> None:
         """Au demarrage du serveur, le prechauffage part des le premier tour, sans attendre SETTLE secondes."""
         import threading

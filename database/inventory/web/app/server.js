@@ -18,6 +18,7 @@ const server = {
   period: '24h',
   tab: 'api',
   showSlowest: false,
+  openRoutes: new Set(), // points d'entree deplies (detail par lot, item...)
 };
 try {
   if (SERVER_TABS.some(([tab]) => tab === localStorage.getItem(SERVER_TAB_KEY))) server.tab = localStorage.getItem(SERVER_TAB_KEY);
@@ -62,6 +63,17 @@ function fmtBytes(bytes) {
 const fmtPercent = (rate) => (rate == null ? '–' : `${Math.round(100 * rate)} %`);
 const msLevel = (ms) => (ms >= SERVER_SLOW[1] ? 'bad' : ms >= SERVER_SLOW[0] ? 'warn' : 'ok');
 const epochDate = (seconds) => (seconds ? new Date(seconds * 1000) : null);
+
+// Ce qu'a coute une requete (ou un groupe, en moyenne) : SQL, et cache des calculs lourds (datacache) : « pas de
+// cache » quand la route n'y passe pas du tout, c'est-a-dire qu'elle recalcule tout a chaque appel
+function serverCostText(row) {
+  const parts = [`${(row.queries ?? 0).toLocaleString('fr-FR', { maximumFractionDigits: 0 })} requêtes SQL`
+    + (row.queries_max != null && row.queries_max > Math.round(row.queries) ? ` (jusqu'à ${row.queries_max})` : '')
+    + ` · ${fmtMsFine(row.sql_ms)} en SQL`];
+  if (!row.hits && !row.computed) parts.push('pas de cache');
+  else parts.push(`cache : ${row.hits} ${pl(row.hits, 'trouvé')}, ${row.computed} ${pl(row.computed, 'calculé')}`);
+  return parts.join(' · ');
+}
 
 function serverStat(value, label, level = '', title = '') {
   return el('div', { class: 'server-stat' + (level ? ' ' + level : ''), title: title || null },
@@ -126,11 +138,31 @@ function serverRequestsParts(data) {
     + `p95 à partir de ${req.p95_min} appels, sinon le pire.`));
   parts.push(el('div', { class: 'server-endpoints' }, ...req.endpoints.map((row) => {
     const [value, level] = key(row);
-    return el('div', { class: 'server-endpoint ' + (row.background ? '' : level) },
-      el('div', { class: 'server-endpoint-head' }, el('code', {}, row.route), el('span', { class: 'server-ms ' + (row.background ? '' : level) }, value)),
+    const params = row.params || [];
+    const open = server.openRoutes.has(row.route);
+    const head = el('div', { class: 'server-endpoint-head' },
+      el('code', {}, params.length ? el('span', { class: 'fold-box' }, open ? '−' : '+') : '', row.route),
+      el('span', { class: 'server-ms ' + (row.background ? '' : level) }, value));
+    const nodes = [head,
       el('div', { class: 'hint' }, [...(row.background ? ['en arrière-plan'] : []), nb(row.count, 'appel'), `médiane ${fmtMsFine(row.median)}`,
         ...(p95ok(row) ? [`pire ${fmtMsFine(row.max)}`] : []), `${fmtMsFine(row.total)} au total`,
-        ...(row.errors ? [nb(row.errors, 'erreur')] : [])].join(' · ')));
+        ...(row.errors ? [nb(row.errors, 'erreur')] : [])].join(' · ')),
+      el('div', { class: 'hint' }, serverCostText(row))];
+    if (open) {
+      nodes.push(el('div', { class: 'server-params' }, ...params.map((sub) => el('div', { class: 'server-param ' + msLevel(sub.max) },
+        el('div', { class: 'server-endpoint-head' }, el('span', {}, el('b', {}, sub.label || sub.param.replace(/^[a-z_]+=/, '')),
+          sub.label ? el('span', { class: 'hint' }, ` (${sub.param.replace(/^[a-z_]+=/, '')})`) : ''),
+        el('span', { class: 'server-ms ' + msLevel(sub.max) }, `pire ${fmtMsFine(sub.max)}`)),
+        el('div', { class: 'hint' }, `${nb(sub.count, 'appel')} · médiane ${fmtMsFine(sub.median)} · ${serverCostText(sub)}`))),
+      row.params_count > params.length ? el('p', { class: 'hint' }, `et ${row.params_count - params.length} autres, plus rapides`) : ''));
+    }
+    return el(params.length ? 'button' : 'div', { type: params.length ? 'button' : null,
+      class: 'server-endpoint ' + (row.background ? '' : level) + (params.length ? ' foldable' : ''), 'aria-expanded': params.length ? String(open) : null,
+      onclick: params.length ? (e) => {
+        if (e.target.closest('.server-params')) return;
+        if (open) server.openRoutes.delete(row.route); else server.openRoutes.add(row.route);
+        renderStock();
+      } : null }, ...nodes);
   })));
   if (req.slowest.length) {
     parts.push(el('button', { type: 'button', class: 'upcoming-toggle', 'aria-expanded': String(server.showSlowest),
@@ -139,7 +171,9 @@ function serverRequestsParts(data) {
     if (server.showSlowest) {
       parts.push(el('div', { class: 'server-endpoints' }, ...req.slowest.map((row) => el('div', { class: 'server-endpoint ' + msLevel(row.ms) },
         el('div', { class: 'server-endpoint-head' }, el('code', {}, row.route), el('span', { class: 'server-ms ' + msLevel(row.ms) }, fmtMsFine(row.ms))),
-        el('div', { class: 'hint' }, `${row.side === 'web' ? 'Web' : 'Poste'} · ${fmtDateTime(epochDate(row.at))}${row.status >= 400 ? ` · code ${row.status}` : ''}`)))));
+        row.param ? el('div', {}, el('b', {}, row.label || row.param.replace(/^[a-z_]+=/, ''))) : '',
+        el('div', { class: 'hint' }, `${row.side === 'web' ? 'Web' : 'Poste'} · ${fmtDateTime(epochDate(row.at))}${row.status >= 400 ? ` · code ${row.status}` : ''}`),
+        el('div', { class: 'hint' }, serverCostText(row))))));
     }
   }
   parts.push(el('p', { class: 'hint' }, `Chiffres gardés en mémoire depuis le démarrage du serveur (${since}), une semaine au plus.`));
