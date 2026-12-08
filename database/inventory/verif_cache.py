@@ -127,6 +127,7 @@ def _snapshot() -> tuple[dict[int, Any], dict[str, Any]]:
 
 
 @datacache.register
+@datacache.family('lots')  # reprend les fiches des lots (precompute.lot_detail)
 def _warm() -> None:
     with anonymized():
         _snapshot()  # web (API publique)

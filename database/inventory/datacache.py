@@ -46,7 +46,7 @@ import threading
 import time
 from collections import deque
 from typing import Any
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from django.conf import settings
 from django.db import connection
@@ -99,6 +99,11 @@ _entries: dict[tuple[Any, ...], tuple[Any, float, Any]] = {}
 # cle -> [fait par le prechauffage, deja servi a une requete, duree du calcul en ms] : calculs inutiles (vue Serveur)
 _usage: dict[tuple[Any, ...], list[Any]] = {}
 _computing: dict[tuple[Any, ...], threading.Event] = {}       # cles en cours de calcul -> fin du calcul
+# cles en cours de calcul dans le processus de prechauffage (cache_worker) -> arrivee du resultat
+_remote: dict[tuple[Any, ...], threading.Event] = {}
+# processus de prechauffage : appele au debut ('start', cle) et a la fin ('done', cle, version, valeur, ms) de chaque
+# calcul du prechauffage, pour envoyer le resultat au serveur
+_export: Callable[..., None] | None = None
 _warmers: list[Callable[[], Any]] = []
 _warming = threading.local()  # .active : ce thread prechauffe
 _in_flight = 0                # requetes HTTP en cours
@@ -392,7 +397,8 @@ def cached(key: tuple[Any, ...], compute: Callable[[], Any], max_age: float = MA
                     if key in _usage:
                         _usage[key][1] = True
                 return entry[2]
-            running = _computing.get(key)
+            # calcul deja en cours ici, ou dans le processus de prechauffage : on attend son resultat
+            running = _computing.get(key) or (None if warming else _remote.get(key))
             if running is None:
                 mine = _computing[key] = threading.Event()
                 break
@@ -403,6 +409,8 @@ def cached(key: tuple[Any, ...], compute: Callable[[], Any], max_age: float = MA
         limit = max_age  # tout juste calcule : bon pour ce qui attendait, meme pendant le prechauffage
         gens = generations() or gens
     try:
+        if warming and _export is not None:
+            _export('start', key)
         (value, reads), elapsed = _timed(key, lambda: _compute_reading(compute), 'warm' if warming else 'misses')
         # generations lues AVANT le calcul, des seules tables qu'il a lues : une ecriture pendant le calcul fera
         # recalculer la prochaine fois, une ecriture dans une autre table ne change rien. Sans declencheurs, toute
@@ -416,11 +424,61 @@ def cached(key: tuple[Any, ...], compute: Callable[[], Any], max_age: float = MA
             _entries[key] = (version, now, value)
             # calcule pour une requete : servi tout de suite ; par le prechauffage : pas encore
             _usage[key] = [warming, not warming, elapsed]
+        if warming and _export is not None:
+            _export('done', key, version, value, elapsed)
         return value
     finally:
         with _lock:
             _computing.pop(key, None)
         mine.set()
+
+
+# ---- Resultats du processus de prechauffage (cache_worker), recus par le serveur ----
+
+def remote_started(key: tuple[Any, ...]) -> None:
+    """Le processus de prechauffage commence ce calcul : une requete qui en a besoin attend son resultat."""
+    with _lock:
+        if key not in _remote:
+            _remote[key] = threading.Event()
+
+
+def remote_done(key: tuple[Any, ...], version: dict[str, int] | None, value: Any, elapsed: float) -> None:
+    """Resultat d'un calcul du processus de prechauffage (version None : echec, rien a garder) : garde comme un
+    calcul du prechauffage fait ici s'il est toujours a jour (rien d'ecrit depuis dans les tables qu'il lit), et
+    reveille les requetes qui l'attendaient."""
+    gens = generations() if version is not None else None
+    with _lock:
+        if version is not None:
+            stat = _stat(key)
+            stat['warm'] += 1
+            stat['warm_ms'] += elapsed
+            stat['durations'].append(elapsed)
+            stat['last_ms'], stat['last_at'] = elapsed, time.time()
+            if gens is not None and _is_current(version, gens):
+                _drop_usage(key)
+                _entries[key] = (version, time.monotonic(), value)
+                _usage[key] = [True, False, elapsed]
+        event = _remote.pop(key, None)
+    if event is not None:
+        event.set()
+
+
+def remote_pass(elapsed: float, recomputed: int) -> None:
+    """Fin d'un passage du processus de prechauffage."""
+    if recomputed:
+        with _lock:
+            _warm_stats['passes'] += 1
+            _warm_stats['last_at'], _warm_stats['last_ms'] = time.time(), elapsed
+            _warm_stats['total_ms'] += elapsed
+
+
+def remote_lost(keys: Iterable[tuple[Any, ...]]) -> None:
+    """Calculs commences par un processus de prechauffage qui n'arriveront pas (echec, processus arrete) : les
+    requetes qui les attendaient les font elles-memes."""
+    with _lock:
+        events = [event for event in (_remote.pop(key, None) for key in keys) if event is not None]
+    for event in events:
+        event.set()
 
 
 # ---- Prechauffage : calculs refaits en arriere-plan pendant les temps morts du serveur ----
@@ -452,7 +510,29 @@ def register(warmer: Callable[[], Any]) -> Callable[[], Any]:
     return warmer
 
 
-def warm_once(wait_idle: Callable[[], bool] | None = None) -> int:
+def family(name: str) -> Callable[[Callable[[], Any]], Callable[[], Any]]:
+    """Famille d'un calcul a prechauffer (a poser sous @register) : avec plusieurs processus de prechauffage
+    (cache_worker), une famille reste dans le meme processus, pour les calculs qui reprennent ceux d'un autre (le
+    prechargement hors connexion reprend les fiches des lots, qui reprennent l'etat de leur lot global)."""
+    def mark(warmer: Callable[[], Any]) -> Callable[[], Any]:
+        warmer.cache_family = name
+        return warmer
+    return mark
+
+
+def warmers_of(part: int, parts: int) -> list[Callable[[], Any]]:
+    """Calculs a prechauffer du processus `part` sur `parts` : les familles reparties a tour de role, dans l'ordre
+    d'enregistrement."""
+    families: list[str] = []
+    for warmer in _warmers:
+        name = getattr(warmer, 'cache_family', warmer.__qualname__)
+        if name not in families:
+            families.append(name)
+    return [warmer for warmer in _warmers
+            if families.index(getattr(warmer, 'cache_family', warmer.__qualname__)) % parts == part]
+
+
+def warm_once(wait_idle: Callable[[], bool] | None = None, warmers: list[Callable[[], Any]] | None = None) -> int:
     """Refait les calculs enregistres dont l'entree manque, est perimee ou expire bientot ; entre deux, attend que
     wait_idle() dise que le serveur est au repos (False : on arrete la pour cette fois). Rend le nombre de calculs
     passes en revue."""
@@ -463,7 +543,7 @@ def warm_once(wait_idle: Callable[[], bool] | None = None) -> int:
         before = sum(stat['warm'] for stat in _stats.values())
     _warming.active = True
     try:
-        for warmer in list(_warmers):
+        for warmer in list(_warmers if warmers is None else warmers):
             if wait_idle is not None and not wait_idle():
                 break
             try:
@@ -486,10 +566,12 @@ def warm_once(wait_idle: Callable[[], bool] | None = None) -> int:
     return done
 
 
-def warm_loop(stop: threading.Event | None = None) -> None:
+def warm_loop(stop: threading.Event | None = None, worker: Any = None) -> None:
     """Thread du serveur (manage.py serve) : une fois au demarrage (des le premier tour), puis toutes les WARM_EVERY
     secondes, si des donnees ont change (et plus rien ne s'ecrit depuis SETTLE secondes : fin d'une rafale
-    d'ecritures) ou qu'une entree expire bientot, refait les calculs enregistres, un par un, seulement quand aucune
+    d'ecritures) ou qu'une entree expire bientot, refait les calculs enregistres.
+    `worker` (cache_worker.Client) : les calculs sont faits par le processus de prechauffage, sur un autre coeur,
+    sans attendre que le serveur soit au repos ; s'il est indisponible, ici, un par un, seulement quand aucune
     requete n'est en cours."""
     stop = stop or threading.Event()
     # au demarrage : un premier prechauffage des le premier tour (WARM_EVERY), sans attendre SETTLE, pour que les
@@ -520,11 +602,15 @@ def warm_loop(stop: threading.Event | None = None) -> None:
             seen, changed_at = version, now
         if now - changed_at < SETTLE:
             continue
+        if worker is not None and worker.warm():
+            continue
         warm_once(wait_idle)
 
 
 def start_warm_loop() -> None:
-    threading.Thread(target=warm_loop, daemon=True, name='cache-warm').start()
+    from . import cache_worker
+    worker = cache_worker.Client() if cache_worker.count() else None
+    threading.Thread(target=warm_loop, args=(None, worker), daemon=True, name='cache-warm').start()
 
 
 def clear() -> None:

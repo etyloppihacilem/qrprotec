@@ -478,7 +478,9 @@ Les chiffres sont gardés en mémoire depuis son dernier démarrage (une semaine
   passé en arrière-plan (sans personne qui attend) et la part **inutile** : des calculs du préchauffage refaits
   (une écriture est arrivée) avant qu'une seule page s'en soit servie. Chaque calcul n'est refait qu'après une
   écriture dans une des tables qu'il lit, listées sous lui (une ligne du journal refait le tableau de bord, pas
-  l'état des lots) ; une connexion ne refait rien.
+  l'état des lots) ; une connexion ne refait rien. Le préchauffage tourne dans des processus à part
+  (`QRPROTEC_CACHE_WORKERS`, 2 par défaut sur une machine à plus de 2 processeurs logiques) : il ne ralentit pas
+  les pages, et une page qui a besoin d'un calcul en cours attend son résultat au lieu de le refaire.
 - **Ergonomie** : les écrans du web à revoir, ci-dessous.
 
 ## Écrans du web à revoir (suivi de l'ergonomie)

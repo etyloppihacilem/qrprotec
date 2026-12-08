@@ -116,6 +116,7 @@ def dashboard() -> dict[str, Any]:
 
 
 @datacache.register
+@datacache.family('lots')
 def _warm_lots() -> None:
     lots_summary()
     lots_list(everything=False, local=True)   # poste, roles gestion et admin (cles des lots)
@@ -123,6 +124,7 @@ def _warm_lots() -> None:
 
 
 @datacache.register
+@datacache.family('lots')
 def _warm_parent_lots() -> None:
     """Fiches des lots qui ont des sous-lots (VPS, armoires, B+), les plus longues a calculer, pour le web (noms
     courts) et pour le poste. Celle d'un sous-lot reprend ensuite le lot global deja calcule (serializers.lot_global)."""

@@ -24,7 +24,7 @@ class ConcurrencyTests(TransactionTestCase):
         cls.memory_connection = connections['default']
         cls.memory_connection.ensure_connection()
         cls.directory = tempfile.TemporaryDirectory()
-        path = f'{cls.directory.name}/test.sqlite3'
+        path = cls.path = f'{cls.directory.name}/test.sqlite3'
         with sqlite3.connect(path) as target:
             cls.memory_connection.connection.backup(target)  # schema deja migre
         target.close()
@@ -189,6 +189,38 @@ class ConcurrencyTests(TransactionTestCase):
             self.create(self.compresses, self.today + timedelta(days=100), 1)
             precompute.lots_summary(), precompute.dashboard()
             self.assertEqual((board.call_count, lot_list.call_count), (2, 1))
+        datacache.clear()
+
+    def test_worker_processes_warm_the_server_cache(self) -> None:
+        """Processus de prechauffage (cache_worker, deux ici) : ils calculent sur la meme base et renvoient chaque
+        resultat au serveur, dont les requetes trouvent tout pret ; leurs familles de calculs sont partagees."""
+        import os
+        from .. import cache_worker, dashboard, datacache, precompute
+        datacache.clear()
+        self.assertIsNotNone(datacache.data_version())
+        precompute.lots_summary()  # 1er appel : peut ecrire (ligne des reglages du serveur)
+        datacache.clear()
+        parts = [{warmer.__qualname__ for warmer in datacache.warmers_of(part, 2)} for part in range(2)]
+        self.assertFalse(parts[0] & parts[1])
+        self.assertEqual({'_warm_lots', '_warm_parent_lots', '_warm'} & parts[1], set())  # famille des lots ensemble
+        with mock.patch.dict(os.environ, {'QRPROTEC_DB_PATH': self.path, 'QRPROTEC_DEBUG': '1'}):
+            client = cache_worker.Client(parts=2)
+            try:
+                self.assertTrue(client.warm())
+                deadline = time.monotonic() + 120
+                while any(part.busy for part in client.parts) and time.monotonic() < deadline:
+                    time.sleep(0.1)
+                self.assertFalse(any(part.busy for part in client.parts))
+                with mock.patch.object(precompute, 'with_out', wraps=precompute.with_out) as lot_list, \
+                        mock.patch.object(dashboard, 'compute') as board:
+                    precompute.lots_summary()
+                    precompute.dashboard()
+                    self.assertEqual((lot_list.call_count, board.call_count), (0, 0))
+                names = {row['name']: row for row in datacache.stats()['computations']}
+                self.assertGreater(names['lots_summary']['warm'], 0)
+                self.assertGreater(names['dashboard']['warm'], 0)
+            finally:
+                client.stop()
         datacache.clear()
 
     def test_cache_ignores_session_writes(self) -> None:
