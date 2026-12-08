@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from .common import *  # noqa: F401,F403
 from .common import _permission_call
-from .. import tech_todos
+from .. import precompute, tech_todos
 from ..models import MAINTENANCE, TechTodo, code_prefix
 from ..version import release_version
 
@@ -1556,11 +1556,8 @@ def lots_summary(request: Request) -> Response:
     ne sont jamais renvoyees."""
     if request.data.get('user') is not None:
         badge_user(request)
-    today = timezone.localdate()
-    queryset = Lots.objects.select_related('lot_type').filter(active=True).order_by('lot_type__name', 'name')
-    # lots a traiter en haut ; garde tant que la base n'a pas change (voir datacache)
-    return Response(datacache.cached(('lots_summary', today), lambda: _with_out(
-        ser.lot_list(queryset, today=today, attention=True))))
+    # lots a traiter en haut ; garde et prechauffe tant que rien d'utile n'est ecrit (voir precompute)
+    return Response(precompute.lots_summary())
 
 
 @api_view(['POST'])
@@ -1605,21 +1602,7 @@ def lots_order(request: Request) -> Response:
                                                  else ': ' + ', '.join(lot.name for lot in ordered))[:200],
                    lot=parent)
     queryset = Lots.objects.select_related('lot_type').filter(active=True).order_by('lot_type__name', 'name')
-    return Response(_with_out(ser.lot_list(queryset, local=True)))  # meme liste que GET /api/lots/
-
-
-def _with_out(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """État des lots (web et poste) : `out_with` = nom du depart avec lequel le lot est en poste (parti, pas encore
-    clos ; sous-lots compris, avec leur lot), '' sinon."""
-    from .. import departs
-    out = departs.lots_out()
-    parents = {row['id']: row['parent'] for row in rows}
-    for row in rows:
-        lot_id, hops = row['id'], 0
-        while lot_id is not None and lot_id not in out and hops < 20:
-            lot_id, hops = parents.get(lot_id), hops + 1
-        row['out_with'] = out.get(lot_id, '') if lot_id is not None else ''
-    return rows
+    return Response(precompute.with_out(ser.lot_list(queryset, local=True)))  # meme liste que GET /api/lots/
 
 
 @api_view(['POST'])
@@ -1645,7 +1628,7 @@ def forecast_params(params: dict[str, Any] | QueryDict) -> dict[str, int | None]
 def stock_forecast_summary(request: Request) -> Response:
     """Previsions de stock en lecture seule pour le front web, reservees aux roles gestion et admin (badge)."""
     badge_user(request, (Role.GESTION, Role.ADMIN))
-    return Response({**forecast.forecast(**forecast_params(request.data)), 'min_advice': min_advice.advise()})
+    return Response(precompute.stock_forecast(**forecast_params(request.data)))
 
 
 @api_view(['POST'])
@@ -1698,7 +1681,7 @@ def min_advice_action(request: Request) -> Response:
     identity = operation_identity(request)
     item_type = get_object_or_404(ItemType, type=str(request.data.get('type', '')))
     action = str(request.data.get('action', ''))
-    row = next((row for row in min_advice.advise()['types'] if row['type'] == item_type.type), None)
+    row = next((row for row in precompute.min_advice()['types'] if row['type'] == item_type.type), None)
     if action in ('apply', 'set'):
         if action == 'apply':
             if row is None:
@@ -1730,7 +1713,7 @@ def min_advice_action(request: Request) -> Response:
         item_type.save(update_fields=['min_ignored_kind', 'min_ignored_value'])
     else:
         raise ApiError("Action inconnue")
-    return Response(min_advice.advise())
+    return Response(precompute.min_advice())
 
 
 @api_view(['POST'])
@@ -1811,7 +1794,7 @@ def dashboard_summary(request: Request) -> Response:
     """Tableau de bord de la TECH du front web (bouton de la Gestion de la TECH) : {"user"}. Roles gestion et admin,
     verifie ici. Noms courts seulement (API publique)."""
     connected_user(request, GESTION)
-    return Response(dashboard.compute())
+    return Response(precompute.dashboard())
 
 
 @api_view(['POST'])
@@ -1905,7 +1888,7 @@ def debug_guest_cards(request: Request) -> Response:
 def dashboard_view(request: Request) -> Response:
     """Tableau de bord de la TECH du poste (menu TECH), roles gestion et admin."""
     require_front(request, GESTION)
-    return Response(dashboard.compute())
+    return Response(precompute.dashboard())
 
 
 @api_view(['GET'])

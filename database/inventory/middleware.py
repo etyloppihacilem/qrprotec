@@ -19,6 +19,7 @@ from pathlib import Path
 from django.conf import settings
 from django.http import JsonResponse
 
+from . import datacache
 from .idendity import anonymized, names_cache
 
 if TYPE_CHECKING:
@@ -59,7 +60,12 @@ class RoleWSGIHandler:
         environ[ROLE_ENVIRON_KEY] = self.role
         if self.scheme:
             environ['wsgi.url_scheme'] = self.scheme
-        return self.application(environ, start_response)
+        # requete en cours : le prechauffage du cache attend la fin (temps morts seulement, voir datacache)
+        datacache.request_started()
+        try:
+            return self.application(environ, start_response)
+        finally:
+            datacache.request_finished()
 
 
 def local_access_error(remote_address: str, token_header: str) -> str | None:

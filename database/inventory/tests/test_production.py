@@ -153,6 +153,65 @@ class ConcurrencyTests(TransactionTestCase):
             self.assertIn('Changer les piles', [row['title'] for row in second['tasks']])
         datacache.clear()
 
+    def test_warm_once_prefills_heavy_reads(self) -> None:
+        """Le prechauffage calcule d'avance l'etat des lots, les taches, l'À venir, les previsions et le tableau de
+        bord : la requete suivante ne recalcule rien. Il refait une entree qui expire bientot, pas une entree neuve."""
+        import time
+        from .. import dashboard, datacache, precompute, tasks
+        datacache.clear()
+        self.assertIsNotNone(datacache.data_version())
+        datacache.warm_once()
+        datacache.warm_once()  # la 1re passe a pu ecrire (ligne des reglages du serveur) : tout est refait une fois
+        with mock.patch.object(dashboard, 'compute', wraps=dashboard.compute) as board, \
+                mock.patch.object(tasks, '_todo', wraps=tasks._todo) as todo, \
+                mock.patch.object(ser, 'lot_list', wraps=ser.lot_list) as lot_list:
+            code, body = self.parallel([('POST', '/api/lots/summary/', {}, {})])[0]
+            self.assertEqual(code, 200)
+            precompute.dashboard()
+            precompute.stock_forecast()
+            tasks.todo()
+            tasks.events()
+            self.assertEqual((board.call_count, todo.call_count, lot_list.call_count), (0, 0, 0))
+            datacache.warm_once()  # rien de change ni n'expire bientot : rien a refaire
+            self.assertEqual(board.call_count, 0)
+            entry = next(key for key in datacache._entries if key[0] == 'dashboard')
+            version, _, value = datacache._entries[entry]
+            datacache._entries[entry] = (version, time.monotonic() - datacache.MAX_AGE + 60, value)  # expire dans 1 min
+            datacache.warm_once()
+            self.assertEqual(board.call_count, 1)
+        datacache.clear()
+
+    def test_same_key_computed_once_when_concurrent(self) -> None:
+        """Une requete qui demande un calcul deja en cours (prechauffage) attend son resultat au lieu de le refaire."""
+        import threading
+        import time
+        from .. import datacache
+        datacache.clear()
+        self.assertIsNotNone(datacache.data_version())
+        calls: list[int] = []
+
+        def slow() -> int:
+            calls.append(1)
+            time.sleep(0.3)
+            return 42
+
+        results: list[int] = []
+        threads = [threading.Thread(target=lambda: results.append(datacache.cached(('slow',), slow)))
+                   for _ in range(3)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(10)
+        self.assertEqual((len(calls), results), (1, [42, 42, 42]))
+        datacache.clear()
+        # temps morts : pas de prechauffage pendant une requete ni juste apres
+        datacache.request_started()
+        self.assertFalse(datacache.idle(0))
+        self.assertFalse(datacache.warm_once(lambda: datacache.idle(0)))  # rien de lance tant qu'on n'est pas au repos
+        datacache.request_finished()
+        self.assertFalse(datacache.idle(60))
+        self.assertTrue(datacache.idle(0))
+
     def test_parallel_wrong_pins_are_all_counted(self) -> None:
         admin = Secouristes(matricule='A001', nom='Ad', prenom='Min', role='admin')
         admin.renew_key()

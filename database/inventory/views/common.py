@@ -43,7 +43,6 @@ from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from .. import datacache
 from .. import debug_codes
 from .. import counted
 from .. import forecast
