@@ -35,6 +35,7 @@ import logging
 import sqlite3
 import threading
 import time
+from collections import deque
 from typing import Any
 from collections.abc import Callable
 
@@ -80,6 +81,9 @@ _warmers: list[Callable[[], Any]] = []
 _warming = threading.local()  # .active : ce thread prechauffe
 _in_flight = 0                # requetes HTTP en cours
 _last_request = 0.0           # fin (ou debut) de la derniere requete, time.monotonic()
+_stats: dict[str, dict[str, Any]] = {}  # nom du calcul (cle[0]) -> compteurs pour la vue « Serveur »
+_warm_stats: dict[str, Any] = {'passes': 0, 'last_at': None, 'last_ms': 0.0, 'total_ms': 0.0}
+COMPUTE_SAMPLES = 200         # durees de calcul gardees par calcul
 logger = logging.getLogger(__name__)
 
 
@@ -207,6 +211,34 @@ def data_version() -> int | None:
             return None
 
 
+def _stat(key: tuple[Any, ...]) -> dict[str, Any]:
+    """Compteurs d'un calcul (appeler sous _lock)."""
+    name = str(key[0]) if key else ''
+    stat = _stats.get(name)
+    if stat is None:
+        stat = _stats[name] = {'hits': 0, 'misses': 0, 'waits': 0, 'uncached': 0, 'warm': 0,
+                               'durations': deque(maxlen=COMPUTE_SAMPLES), 'last_ms': 0.0, 'last_at': None}
+    return stat
+
+
+def _count(key: tuple[Any, ...], what: str) -> None:
+    with _lock:
+        _stat(key)[what] += 1
+
+
+def _timed(key: tuple[Any, ...], compute: Callable[[], Any], what: str) -> Any:
+    """compute() chronometre : 'misses' (calcul pour une requete), 'warm' (prechauffage) ou 'uncached'."""
+    start = time.perf_counter()
+    value = compute()
+    elapsed = (time.perf_counter() - start) * 1000
+    with _lock:
+        stat = _stat(key)
+        stat[what] += 1
+        stat['durations'].append(elapsed)
+        stat['last_ms'], stat['last_at'] = elapsed, time.time()
+    return value
+
+
 def cached(key: tuple[Any, ...], compute: Callable[[], Any], max_age: float = MAX_AGE) -> Any:
     """Valeur de compute() pour cette cle, recalculee seulement si une donnee qui compte a change (ou apres
     max_age secondes). La valeur rendue est partagee : l'appelant ne doit pas la modifier.
@@ -214,14 +246,18 @@ def cached(key: tuple[Any, ...], compute: Callable[[], Any], max_age: float = MA
     calculent qu'une fois : le second attend le premier. Pendant le prechauffage (warm_loop), une entree est
     refaite un peu avant d'expirer (WARM_MARGIN), pour que les requetes ne tombent jamais sur une entree perimee."""
     version = data_version()
+    warming = bool(getattr(_warming, 'active', False))
     if version is None:
-        return compute()
-    limit = max_age - WARM_MARGIN if getattr(_warming, 'active', False) else max_age
+        return _timed(key, compute, 'uncached')
+    limit = max_age - WARM_MARGIN if warming else max_age
+    waited = False
     while True:
         now = time.monotonic()
         with _lock:
             entry = _entries.get(key)
             if entry is not None and entry[0] == version and now - entry[1] < limit:
+                if not warming:
+                    _stat(key)['waits' if waited else 'hits'] += 1
                 return entry[2]
             running = _computing.get(key)
             if running is None:
@@ -229,10 +265,11 @@ def cached(key: tuple[Any, ...], compute: Callable[[], Any], max_age: float = MA
                 break
         # calcul deja en cours dans un autre thread : on attend son resultat au lieu de le refaire
         if not running.wait(COMPUTE_WAIT):
-            return compute()
+            return _timed(key, compute, 'uncached')
+        waited = True
         limit = max_age  # tout juste calcule : bon pour ce qui attendait, meme pendant le prechauffage
     try:
-        value = compute()
+        value = _timed(key, compute, 'warm' if warming else 'misses')
         # la version lue AVANT le calcul : une ecriture pendant le calcul fera recalculer la prochaine fois
         with _lock:
             for old in [old for old, (_, at, _) in _entries.items() if now - at > 2 * MAX_AGE]:
@@ -280,6 +317,9 @@ def warm_once(wait_idle: Callable[[], bool] | None = None) -> int:
     passes en revue."""
     from django.db import close_old_connections
     done = 0
+    start = time.perf_counter()
+    with _lock:
+        before = sum(stat['warm'] for stat in _stats.values())
     _warming.active = True
     try:
         for warmer in list(_warmers):
@@ -294,6 +334,14 @@ def warm_once(wait_idle: Callable[[], bool] | None = None) -> int:
             done += 1
     finally:
         _warming.active = False
+        elapsed = (time.perf_counter() - start) * 1000
+        with _lock:
+            recomputed = sum(stat['warm'] for stat in _stats.values()) - before
+        if recomputed:  # passage qui a refait au moins un calcul (les autres ne font que verifier)
+            with _lock:
+                _warm_stats['passes'] += 1
+                _warm_stats['last_at'], _warm_stats['last_ms'] = time.time(), elapsed
+                _warm_stats['total_ms'] += elapsed
     return done
 
 
@@ -334,4 +382,34 @@ def start_warm_loop() -> None:
 def clear() -> None:
     with _lock:
         _entries.clear()
+
+
+def stats() -> dict[str, Any]:
+    """Compteurs du cache pour la vue « Serveur » (depuis le demarrage du processus) : par calcul, appels servis
+    par le cache (hits), calculs faits pour une requete (misses : la page a attendu le calcul), requetes qui ont
+    attendu un calcul deja lance (waits), calculs du prechauffage (warm) ; durees de calcul ; prechauffage."""
+    with _lock:
+        rows = []
+        for name, stat in sorted(_stats.items()):
+            durations = sorted(stat['durations'])
+            served = stat['hits'] + stat['misses'] + stat['waits'] + stat['uncached']
+            rows.append({
+                'name': name, 'hits': stat['hits'], 'misses': stat['misses'], 'waits': stat['waits'],
+                'uncached': stat['uncached'], 'warm': stat['warm'], 'requests': served,
+                'hit_rate': stat['hits'] / served if served else None,
+                'compute_mean': sum(durations) / len(durations) if durations else 0.0,
+                'compute_median': durations[len(durations) // 2] if durations else 0.0,
+                'compute_max': durations[-1] if durations else 0.0,
+                'last_ms': stat['last_ms'], 'last_at': stat['last_at'],
+            })
+        hits = sum(row['hits'] for row in rows)
+        served = sum(row['requests'] for row in rows)
+        return {
+            'computations': rows,
+            'hits': hits, 'requests': served, 'hit_rate': hits / served if served else None,
+            'triggers': _checked is not None,  # declencheurs en place (sinon repli sur PRAGMA data_version)
+            'entries': len(_entries),
+            'max_age': MAX_AGE, 'settle': SETTLE,
+            'warm': dict(_warm_stats),
+        }
 

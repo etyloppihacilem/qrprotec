@@ -938,7 +938,39 @@ button > .icon { vertical-align: -0.2em; margin-right: 6px; }
 /* Outil de debug des codes (admins, 5 appuis sur « État des stocks ») */
 .debug-search { display: block; width: 100%; font: inherit; padding: 9px 12px; margin: 8px 0; border: 1px solid var(--line);
   border-radius: 10px; background: var(--panel); }
-/* Onglet UX de l'outil de debug (ux-report.js) : ecrans a revoir classes par friction */
+/* Vue Serveur de la Gestion de la TECH (server.js, admins) : temps de reponse, cache, machine */
+.server-tabs, .server-period { margin: 4px 0 10px; }
+.server-lead { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; margin: 4px 0 10px; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--panel); }
+.server-lead b { font-size: 1.1rem; }
+.server-lead.ok { border-color: var(--green-line); background: var(--green-bg); }
+.server-lead.warn { border-color: var(--orange-line); background: var(--orange-bg); }
+.server-lead.bad { border-color: var(--red-line); background: var(--red-bg); }
+.server-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 6px; margin: 0 0 10px; }
+.server-stat { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.server-stat b { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.server-stat span { font-size: .78rem; color: var(--muted); line-height: 1.2; }
+.server-stat.ok b { color: var(--green); }
+.server-stat.warn { border-color: var(--orange-line); }
+.server-stat.warn b { color: var(--orange); }
+.server-stat.bad { border-color: var(--red-line); }
+.server-stat.bad b { color: var(--red); }
+.server-sides { display: flex; flex-direction: column; gap: 6px; margin: 0 0 6px; }
+.server-side { padding: 0 2px; }
+.server-ms { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.server-ms.ok { color: var(--green); }
+.server-ms.warn { color: var(--orange); }
+.server-ms.bad { color: var(--red); }
+.server-endpoints { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; }
+.server-endpoint { padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.server-endpoint.warn { border-color: var(--orange-line); }
+.server-endpoint.bad { border-color: var(--red-line); }
+.server-endpoint-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.server-endpoint-head code { font-size: .85rem; overflow-wrap: anywhere; }
+.server-machine { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0 0 10px; }
+.server-machine dt { color: var(--muted); }
+.server-machine dd { margin: 0; }
+/* Onglet Ergonomie de la vue Serveur (ux-report.js) : ecrans a revoir classes par friction */
 .ux-settings { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; margin: 6px 0 10px; border: 1px solid var(--line);
   border-radius: 10px; background: var(--panel); }
 .ux-settings.on { border-color: var(--green-line); background: var(--green-bg); }

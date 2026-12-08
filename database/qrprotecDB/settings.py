@@ -177,6 +177,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    'inventory.server_stats.ServerStatsMiddleware',  # temps de reponse de l'API (vue Serveur de la Gestion de la TECH)
     'django.middleware.security.SecurityMiddleware',
     'inventory.middleware.NoIndexMiddleware',
     'inventory.middleware.ApiRoleMiddleware',

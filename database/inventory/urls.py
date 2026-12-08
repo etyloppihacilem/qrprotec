@@ -63,6 +63,7 @@ public_patterns = [
     path('debug/passkeys/', views.debug_passkeys),  # passkeys d'un secouriste, admins seulement
     path('debug/guest-cards/', views.debug_guest_cards),  # cartes d'invites, admins seulement
     path('debug/ux/', views.debug_ux),  # suivi de l'ergonomie du web : ecrans a revoir, reglages (admins)
+    path('debug/server/', views.debug_server),  # vue Serveur : temps de reponse, cache, machine (admins)
     path('ux/events/', views.ux_events),  # signaux du front web, seulement quand le suivi est active
     path('stats/fun/', views.fun_stats_view),  # gestion et admin (stats de l'AG)
     path('dashboard/summary/', views.dashboard_summary),  # gestion et admin (tableau de bord du web)

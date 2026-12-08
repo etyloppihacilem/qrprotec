@@ -8,7 +8,8 @@
 #
 # ######################################################################################################################
 
-"""Suivi de l'ergonomie du front web (voir ux_monitor.py) : envoi des signaux par le front, tableau des admins."""
+"""Suivi de l'ergonomie du front web (voir ux_monitor.py) : envoi des signaux par le front, tableau des admins. Etat du
+serveur (server_stats.py) pour la vue « Serveur » de la Gestion de la TECH."""
 
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ from typing import TYPE_CHECKING
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from .. import ux_monitor
+from .. import server_stats, ux_monitor
 from ..sessions import credentials_user
 from .common import ADMIN, ApiError, handle_errors, parse_int
 from .public import connected_user
@@ -26,7 +27,7 @@ from .public import connected_user
 if TYPE_CHECKING:
     from rest_framework.request import Request
 
-__all__ = ['ux_events', 'debug_ux']
+__all__ = ['ux_events', 'debug_ux', 'debug_server']
 
 # Evenements sans utilisateur connecte (ecran de connexion, etiquette scannee par un passant...) : l'API publique est
 # ouverte a tous, on en garde au plus ANON_MAX par heure (par processus) pour qu'elle ne remplisse pas la base.
@@ -78,3 +79,15 @@ def debug_ux(request: Request) -> Response:
         raise ApiError('action : report, settings ou clear')
     days = parse_int(data.get('days') or 30, 'days', 1, ux_monitor.RETENTION_MAX)
     return Response(ux_monitor.report(days, str(data.get('who') or '')[:16]))
+
+
+@api_view(['POST'])
+@handle_errors
+def debug_server(request: Request) -> Response:
+    """Vue « Serveur » de la Gestion de la TECH (admins seulement, verifie ici) : {"user", "period"?: "1h", "24h"
+    ou "7j"} -> temps de reponse de l'API, cache des calculs, machine (server_stats.report)."""
+    connected_user(request, ADMIN, sensitive=True)
+    period = str(request.data.get('period') or '24h')
+    if period not in server_stats.PERIODS:
+        raise ApiError('period : 1h, 24h ou 7j')
+    return Response(server_stats.report(period))

@@ -181,6 +181,36 @@ class ConcurrencyTests(TransactionTestCase):
             self.assertEqual(board.call_count, 1)
         datacache.clear()
 
+    def test_cache_stats_count_hits_and_compute_time(self) -> None:
+        """Vue « Serveur » : par calcul, demandes servies par le cache, calculs faits pendant une requete et leur
+        duree ; un calcul du prechauffage ne compte ni comme demande ni comme hit."""
+        from .. import datacache
+
+        def stat() -> dict[str, Any]:
+            return next((row for row in datacache.stats()['computations'] if row['name'] == 'stats_test'),
+                        {'hits': 0, 'misses': 0, 'warm': 0, 'requests': 0})
+
+        datacache.clear()
+        self.assertIsNotNone(datacache.data_version())
+        before = stat()
+        datacache.cached(('stats_test', 1), lambda: 1)
+        datacache.cached(('stats_test', 1), lambda: 1)
+        datacache.cached(('stats_test', 1), lambda: 1)
+        row = stat()
+        self.assertEqual((row['misses'] - before['misses'], row['hits'] - before['hits']), (1, 2))
+        self.assertGreaterEqual(row['compute_max'], 0)
+        self.assertIsNotNone(row['last_at'])
+        datacache._warming.active = True
+        try:
+            datacache.cached(('stats_test', 2), lambda: 2)
+            datacache.cached(('stats_test', 2), lambda: 2)
+        finally:
+            datacache._warming.active = False
+        after = stat()
+        self.assertEqual((after['warm'] - row['warm'], after['requests'], after['hits']), (1, row['requests'], row['hits']))
+        self.assertTrue(datacache.stats()['triggers'])
+        datacache.clear()
+
     def test_same_key_computed_once_when_concurrent(self) -> None:
         """Une requete qui demande un calcul deja en cours (prechauffage) attend son resultat au lieu de le refaire."""
         import threading

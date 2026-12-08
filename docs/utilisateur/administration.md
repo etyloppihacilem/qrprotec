@@ -451,10 +451,30 @@ pour l'écran d'un ordinateur : le téléphone sert à scanner.
   rouge en tête, « Vérif invalide » sur le lot). Rien ne le montre ailleurs. Le code-barres et le QR réduit
   d'un item ne contiennent que son iid : ils ne peuvent pas porter la marque.
 
+## Serveur : temps de réponse et cache
+
+Sur le web, **Gestion de la TECH > Serveur** (🖥️, admins seulement) montre comment se porte le serveur.
+Les chiffres sont gardés en mémoire depuis son dernier démarrage (une semaine au plus) : ils repartent de zéro
+à chaque redémarrage.
+
+- **Temps de réponse** de l'API sur 1 h, 24 h ou 7 jours : la **médiane** (la moitié des requêtes répondent
+  plus vite), la moyenne, le **p95** (« 95 % des requêtes en moins de… », seules 5 % sont plus lentes), la
+  moyenne des 5 % les plus lentes, le p99 et la requête la plus lente, à part pour le web (téléphones) et
+  les postes. En vert sous 300 ms, en orange jusqu'à 1 s, en rouge au-delà. Les **erreurs serveur** (code
+  500) sont des bugs ou des pannes : le détail est dans le journal (`journalctl`).
+- **Les plus lents** : les points d'entrée de l'API classés par p95, avec leur nombre d'appels ; dépliez
+  **Requêtes les plus lentes** pour l'heure exacte de chacune.
+- **Machine** : version, depuis quand le serveur tourne, mémoire, processeur, taille de la base, disque libre
+  (avertissement sous 10 %).
+- **Cache** : part des demandes de calculs lourds (tâches, À venir, état des lots, prévisions, minimums,
+  tableau de bord) servies toutes prêtes, et pour chaque calcul le temps qu'il prend quand il faut le refaire.
+  Le préchauffage les refait pendant les temps morts, 30 s après la dernière écriture.
+- **Ergonomie** : les écrans du web à revoir, ci-dessous.
+
 ## Écrans du web à revoir (suivi de l'ergonomie)
 
-Pour repérer les écrans du web qui ne sont pas clairs : outil de debug des codes du web (5 appuis rapides sur
-« État des stocks »), onglet **UX**, réservé aux admins.
+Pour repérer les écrans du web qui ne sont pas clairs : **Gestion de la TECH > Serveur**, onglet
+**Ergonomie**, réservé aux admins (avant dans l'outil de debug des codes).
 
 - **Désactivé par défaut** : rien n'est chargé ni enregistré sur les téléphones. Cochez **Suivi activé** pour
   commencer ; décochez pour arrêter (les pages ouvertes s'arrêtent d'elles-mêmes).
