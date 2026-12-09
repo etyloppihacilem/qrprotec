@@ -114,6 +114,17 @@ class RestockNotesTests(ApiTestCase):
         self.assertFalse(RestockNote.objects.filter(lot=self.lot).exists())
         self.assertEqual(Items.objects.filter(iid__in=[item.iid for item in self.inside], status=ItemStatus.ACTIVE).count(), 2)
 
+    def test_left_after_units(self) -> None:
+        # sérum attendu en mL (100 mL), rempli par des flacons de 10 mL et des sachets de 5 mL ; 2 flacons notés
+        rows = [{'type': 'serum0', 'required': 100, 'fills': {'flacon': 10, 'sachet': 5}},
+                {'type': 'compre', 'required': 4}]
+        self.assertEqual(restock_notes._left_after(rows, 'flacon', ['flacon'] * 8 + ['sachet'], {}), 2)  # 85 mL : 15 mL, 2 flacons
+        self.assertEqual(restock_notes._left_after(rows, 'flacon', ['flacon'] * 9, {'sachet': 2}), 0)
+        self.assertEqual(restock_notes._left_after(rows, 'sachet', ['flacon'] * 9, {}), 2)
+        self.assertEqual(restock_notes._left_after(rows, 'compre', ['compre'] * 3, {}), 1)
+        self.assertEqual(restock_notes._left_after(rows, 'compre', ['compre'] * 3, {'compre': 1}), 0)
+        self.assertIsNone(restock_notes._left_after(rows, 'gants0', [], {}))
+
     def test_restock_validated_empty_stays_in_recent(self) -> None:
         # réassort validé sans rien ranger : rien ne bouge, mais il est dans le suivi, incomplet
         self.note({'type': 'compre', 'add': 1})
