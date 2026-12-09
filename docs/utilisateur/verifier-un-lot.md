@@ -355,15 +355,15 @@ les téléphones et au poste.
   l'inventaire, les nouveaux comptés dans le lot. Un objet scanné qui n'était pas noté est ajouté
   normalement. Ce qui n'a pas pu être remis reste sur la liste (le lot passe rouge s'il lui manque
   quelque chose).
-- **Le réassort est une vérif où l'on ne scanne que ce qu'on ajoute.** À chaque scan, le téléphone
-  dit en grand **Ajouté au lot** (avec l'avancement du réassort, « Réassort : 1 / 2 Compresses ») ou
-  **Déjà dans le lot** : l'objet y était, il ne compte pas dans le réassort mais il est vu présent, et
-  le serveur ne le retire jamais comme utilisé (c'est forcément un autre qui a servi). Au poste, le
-  bandeau du réassort compte les items déjà dans le lot.
-- **Vous scannez tout le lot ?** Dès qu'on a scanné des objets déjà dans le lot, le bandeau dit
-  combien il en reste pour une vérif complète. Quand plus rien n'est attendu, le bandeau passe au vert
-  (« Lot complet ») et le bouton devient **Valider la vérif (lot complet)** : c'est enregistré comme
-  une vérif complète (lot vert, liste du réassort vidée), même si la liste notée n'est pas finie.
+- **Le réassort n'est pas une vérif : on ne scanne que ce qu'on ajoute.** Sur le téléphone, la liste
+  en bas de l'écran ne montre que ce qu'il reste à ranger, rangé par pochette (rouge : rien de rangé,
+  orange : en partie), avec un lien vers la liste de courses. À chaque scan, le téléphone dit en grand
+  **Ajouté au lot** (« Réassort : 1 / 2 Compresses ») ou **Déjà dans le lot** : l'objet y était (scanné
+  par erreur ou en passant), on reste en réassort, il est seulement noté vu et ne compte pas ; le
+  serveur ne le retire jamais comme utilisé (c'est forcément un autre qui a servi).
+- **Même en scannant tout le lot, le réassort reste un réassort** sur le téléphone : pour une vérif
+  complète, lancez **Faire la vérif**. Au poste, le bandeau du réassort compte encore les items déjà
+  dans le lot et propose **Valider la vérif (lot complet)** quand plus rien n'est attendu.
 - Le réassort n'est jamais une vérif en cascade : celui d'un sac du VPS ou d'un B+ s'ouvre sur ce lot
   seul, sans passer par le lot global, et chaque objet scanné va de lui-même dans le sac où il
   manque. Une fois le réassort validé (ou **← Quitter le réassort**), le téléphone quitte la vérif et
