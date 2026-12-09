@@ -106,9 +106,23 @@ tape toujours `@`, `#` ou `{`.
 **Quitter cette vérif** (menu **⋯**) abandonne la vérif sans rien enregistrer et revient à l'accueil.
 Les réglages ⚙ et la déconnexion sont sur l'accueil (ou touchez votre prénom en haut).
 
-La caméra occupe le tiers haut de l'écran. Avec **Réduire la caméra pendant le scan** cochée dans les réglages ⚙ (décochée
-par défaut), le bouton **↘** la réduit en vignette dans un coin, comme pendant un appel vidéo : la liste
-prend tout l'écran et le scan continue. Touchez la vignette pour la remettre en haut.
+La caméra occupe tout l'écran. En haut, une **île** noire : petite tant qu'aucun lot n'est scanné (elle
+montre aussi en passant ce que vous venez de scanner), elle grandit jusqu'à la fiche du lot quand vous
+scannez son étiquette. **Faire la vérif** range la fiche dans l'île, qui reste en haut avec le lot en
+cours et sa progression ; touchez-la pour l'ouvrir : progression de chaque pochette, ou, dans un lot qui
+en contient d'autres (VPS), la progression du lot qui le contient et les lots où passer (**Revenir à…**
+valide le lot en cours en partant, comme en scannant l'étiquette d'un autre lot).
+
+En bas, un **tiroir** monte avec la liste de ce qu'il faut scanner. Faites-le glisser par sa poignée (ou
+par le scan actuel) : tout en bas, il ne montre que le scan actuel (le type, combien sur combien, sa
+pochette et la progression du lot) ; au milieu, il prend un tiers de l'écran et laisse la place à la
+caméra ; en haut, deux tiers. Touchez la poignée pour le replier ou le déplier. La hauteur choisie est
+gardée sur le téléphone. La flèche **‹** en haut à gauche revient en arrière (la fiche d'où la vérif est
+partie, ou l'accueil).
+
+Avec **Réduire la caméra pendant le scan** cochée dans les réglages ⚙ (décochée par défaut), le bouton
+**↘** réduit la caméra en vignette dans un coin, comme pendant un appel vidéo : la liste prend tout l'écran
+et le scan continue. Touchez la vignette pour la remettre en haut.
 
 La liste en cours est conservée si la page se recharge ou si le téléphone se met en veille. Après
 **20 minutes sans scan**, une vérif en cours est oubliée au rechargement de la page ou à l'ouverture
@@ -149,7 +163,7 @@ L'adresse du site (ou le scan de votre carte avec l'appareil photo) ouvre la **p
   la vérif** la lance, avec la connexion et l'explication. Un lot scellé intact n'a pas de bouton de
   vérif : on ne le vérifie jamais tant que son scellé n'a pas été ouvert.
 - **Scanner** (gestion et admin seulement) : l'écran de scan universel, caméra prête (fiche d'un objet ou
-  d'un lot, vérif, réassort…). Le bouton 🏠 y ramène à l'accueil.
+  d'un lot, vérif, réassort…). La flèche ‹ en haut à gauche y ramène.
 - **Suivi des vérifs** : les vérifs **en cours, en direct** (lot, qui vérifie, objets scannés,
   reste à scanner) et les **dernières vérifs** enregistrées. Touchez une vérif terminée pour son
   compte rendu (chaque sous-lot vérifié sous son lot, avec son état), d'où les noms de lots ouvrent

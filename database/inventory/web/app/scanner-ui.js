@@ -1,0 +1,628 @@
+/* QRProtec - front web : scanner en plein ecran, l'ile du lot en haut et le tiroir de ce qu'il faut scanner en bas.
+ *
+ * Demande d'Hippolyte (2026-12-09) : le scanner (le meme pour « Vérifier un sac » et « Scanner ») prend tout l'ecran.
+ * - En haut, une ile (comme la « dynamic island » d'un iPhone) : petite tant qu'aucun lot n'est scanne. L'etiquette
+ *   d'un lot scannee, c'est elle qui grandit jusqu'a la fiche du lot en plein ecran. « Faire la vérif » : la fiche se
+ *   range dans l'ile, un peu plus grande qu'au repos, qui flotte en haut avec le lot en cours et sa progression.
+ *   Touchee, elle s'ouvre : progression du lot qui le contient, et les autres lots ou passer (a la place de l'ancien
+ *   bouton « Revenir … » de la vérif en cascade).
+ * - En bas, un tiroir, cache quand il n'y a rien a montrer : il monte avec la liste de ce qu'il faut scanner. On le
+ *   fait glisser entre trois hauteurs : le scan actuel seulement (le type, combien sur combien, sa pochette, la
+ *   progression du lot), un tiers de l'ecran (la camera garde la place) ou deux tiers (la liste, comme avant).
+ * L'idee : le lot se range en haut, ce qu'il reste a scanner est en bas, sans avoir a l'expliquer.
+ *
+ * Mise en page seulement : rien ne change dans la vérif elle-meme. Le reste du code appelle renderScanUi (render),
+ * scanUiInfo (showInfo), ficheMorphIn / ficheMorphOut (openFiche / closeFiche), islandPending (launchFromFiche) et
+ * searchMorphIn (openSearch). La camera reduite en bulle (reglage « Bulle de scan ») garde l'ancienne disposition.
+ */
+'use strict';
+
+const SHEET_EASE = 'cubic-bezier(.32, .72, 0, 1)'; // courbe des feuilles d'iOS : part vite, se pose en douceur
+const MORPH_MS = 560;
+const STORAGE_DRAWER = 'qrprotec.drawer';
+const DRAWER_SNAPS = ['peek', 'third', 'two'];
+const ISLAND_NOTE_MS = 3200;
+
+const scanUi = {
+  snap: 'two',          // hauteur choisie du tiroir : peek (scan actuel), third (1/3), two (2/3)
+  open: 'two',          // derniere hauteur ouverte (toucher la poignee en peek y revient)
+  drag: null,           // glisse en cours du tiroir
+  empty: true,          // tiroir cache (rien a montrer)
+  island: 'idle',       // idle | live | note | open
+  note: null,           // message passager de l'ile (tiroir cache) : { kind, title, sub }
+  noteTimer: 0,
+  pending: null,        // lot qui arrive (fiche refermee sur « Faire la vérif ») : { id, title, kicker }
+  infoEntry: null,      // scan dont parle le message du tiroir (dernier scan quand showInfo a ete appele)
+  morphing: false,
+  ficheShown: false,     // fiche a l'ecran au dernier changement des classes du body
+  hold: false,           // tiroir garde en bas un instant (il montera en meme temps que la fiche se range)
+};
+
+try {
+  const saved = localStorage.getItem(STORAGE_DRAWER);
+  if (DRAWER_SNAPS.includes(saved)) { scanUi.snap = saved; if (saved !== 'peek') scanUi.open = saved; }
+} catch (e) { /* stockage indisponible */ }
+
+const reduceMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const appHeight = () => window.innerHeight;
+
+// -- scanner a l'ecran ? (classe scan-ui du body, que tout le CSS de cette disposition suit) -------------------------
+
+// Le scanner est a l'ecran : ni l'accueil, ni une fiche, ni la liste de courses du reassort, ni une grande fenetre
+// qui prend la camera (connexion, choix du lot) ; la camera reduite en bulle garde l'ancienne disposition
+function scanUiShown() {
+  const body = document.body.classList;
+  return !body.contains('home-mode') && (!body.contains('fiche-open') || body.contains('fiche-morph'))
+    && !body.contains('restock-open') && !body.contains('login-gate') && !body.contains('lot-pick') && !body.contains('cam-mini');
+}
+
+function syncScanUi() {
+  const shown = scanUiShown();
+  const body = document.body.classList;
+  if (body.contains('scan-ui') !== shown) {
+    // arrivee sur le scanner (accueil, fiche fermee sans animation) : tiroir et ile poses d'emblee a leur place, sans
+    // glisser depuis l'ancienne disposition
+    if (shown && !scanUi.ficheShown) {
+      scanUi.empty = !state.lot && !allScanned().length;
+      body.add('scan-ui-enter');
+      layoutDrawer();
+      requestAnimationFrame(() => requestAnimationFrame(() => body.remove('scan-ui-enter')));
+    }
+    // fiche refermee : le tiroir reste en bas, il montera pendant que la fiche se range dans l'ile (ficheMorphOut)
+    if (shown && scanUi.ficheShown) scanUi.hold = true;
+    body.toggle('scan-ui', shown);
+  }
+  scanUi.ficheShown = body.contains('fiche-open');
+  if (!shown && scanUi.island === 'open') closeIsland(false);
+  if (shown) layoutDrawer();
+}
+// les classes du body changent partout (accueil, fiche, connexion...) : on les suit plutot que d'appeler partout
+new MutationObserver(syncScanUi).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+
+// -- progression -----------------------------------------------------------------------------------------------------
+
+// Attendus faits / attendus d'un lot (sans le facultatif). Un type a unites ou une case a cocher compte pour un. Vérif en
+// cascade : chaque sous-lot (pas facultatif) compte aussi pour un, fait quand il est valide ou scelle intact.
+function lotProgress(lot, plan) {
+  let done = 0;
+  let total = 0;
+  const { groups, sealed } = expectedGroups(lot, plan);
+  if (sealed) return { done: 1, total: 1 };
+  for (const group of groups) {
+    if (group.optional) continue;
+    if (group.check || group.counted) { total += 1; done += group.ticked ? 1 : 0; continue; }
+    if (group.isGroup && group.unit) { total += 1; done += group.units.missing ? 0 : 1; continue; }
+    total += group.row.required;
+    done += Math.min(group.scanned, group.row.required);
+  }
+  if (inCascade()) {
+    for (const child of childrenOf(lot.id)) {
+      if (lotOptional(child) && !state.done[child.id]) continue;
+      total += 1;
+      if (state.done[child.id] || plan.intact.has(child.id) || labeledIds().has(child.id) && child.label_only) done += 1;
+    }
+  }
+  return { done, total };
+}
+
+// Lot dont on montre la progression : celui ou l'on est (cascade), sinon tous les lots de la vérif ensemble
+function currentProgress(plan) {
+  if (inCascade()) return lotProgress(levelLot(), plan);
+  return sessionLots().reduce((sum, lot) => {
+    const part = lotProgress(lot, plan);
+    return { done: sum.done + part.done, total: sum.total + part.total };
+  }, { done: 0, total: 0 });
+}
+
+const ratioOf = ({ done, total }) => (total > 0 ? Math.min(1, done / total) : 1);
+
+// Anneau de progression (SVG) : vert une fois tout fait
+function progressRing(progress, size = 30) {
+  const ratio = ratioOf(progress);
+  const radius = size / 2 - 3;
+  const length = 2 * Math.PI * radius;
+  const ring = document.createElementNS(SVG_NS, 'svg');
+  ring.setAttribute('viewBox', `0 0 ${size} ${size}`);
+  ring.setAttribute('width', size);
+  ring.setAttribute('height', size);
+  ring.setAttribute('class', 'ring' + (ratio >= 1 ? ' full' : ''));
+  const circle = (cls, dash) => {
+    const node = document.createElementNS(SVG_NS, 'circle');
+    node.setAttribute('cx', size / 2); node.setAttribute('cy', size / 2); node.setAttribute('r', radius);
+    node.setAttribute('class', cls);
+    if (dash !== undefined) {
+      node.setAttribute('stroke-dasharray', `${length}`);
+      node.setAttribute('stroke-dashoffset', `${length * (1 - dash)}`);
+      node.setAttribute('transform', `rotate(-90 ${size / 2} ${size / 2})`);
+    }
+    return node;
+  };
+  ring.append(circle('track'), circle('fill', ratio));
+  return ring;
+}
+
+// Anneau deja a l'ecran : seule sa longueur change (elle s'anime), sinon un nouveau
+function setRing(box, progress, size = 30) {
+  const svg = box.querySelector('svg.ring');
+  if (!svg || svg.getAttribute('width') !== String(size)) { box.replaceChildren(progressRing(progress, size)); return; }
+  const ratio = ratioOf(progress);
+  const fill = svg.querySelector('.fill');
+  const length = parseFloat(fill.getAttribute('stroke-dasharray'));
+  fill.setAttribute('stroke-dashoffset', `${length * (1 - ratio)}`);
+  svg.classList.toggle('full', ratio >= 1);
+}
+
+// -- ile -------------------------------------------------------------------------------------------------------------
+
+// Ce que dit l'ile en vérif : « Vérif » (ou « Réassort »), le lot ou l'on est, et le lot qui le contient
+function islandLive() {
+  if (scanUi.pending && !(state.lot && lotById(scanUi.pending.id))) return { ...scanUi.pending, progress: null };
+  scanUi.pending = null;
+  if (!state.lot) {
+    const count = allScanned().length;
+    return count ? { kicker: 'Sans lot', title: nb(count, 'objet scanné', 'objets scannés'), progress: null } : null;
+  }
+  const level = inCascade() ? levelLot() : state.lot;
+  const parent = inCascade() && level.id !== state.lotId ? lotById(parentIdOf(level)) || state.lot : null;
+  const restock = state.restockMode === state.lotId || restockScanning();
+  const multi = !inCascade() && sessionLots().length > 1;
+  return {
+    kicker: (restock ? 'Réassort' : 'Vérif') + (parent ? ' · dans ' + parent.name : ''),
+    title: multi ? `${state.lot.name} + ${nb(sessionLots().length - 1, 'lot')}` : level.name,
+    progress: currentProgress(planSession()),
+  };
+}
+
+function renderIsland() {
+  const island = $('#island');
+  if (!island) return;
+  const live = islandLive();
+  const mode = scanUi.island === 'open' && live ? 'open' : scanUi.note ? 'note' : live ? 'live' : 'idle';
+  if (mode !== 'open' && scanUi.island === 'open') closeIsland(false);
+  scanUi.island = mode;
+  island.className = mode;
+  island.setAttribute('aria-expanded', String(mode === 'open'));
+  $('#island-idle-text').textContent = state.verifEntry ? "Scannez l'étiquette du sac" : 'Aucun lot scanné';
+  if (live) {
+    $('#island-kicker').textContent = live.kicker;
+    $('#island-title').textContent = live.title;
+    const ring = $('#island-ring');
+    if (live.progress) {
+      setRing(ring, live.progress);
+      ring.title = `${live.progress.done} sur ${live.progress.total}`;
+    } else ring.replaceChildren(el('span', { class: 'island-spinner' }));
+  }
+  if (scanUi.note) {
+    island.dataset.kind = scanUi.note.kind || '';
+    $('#island-note-title').textContent = scanUi.note.title;
+    $('#island-note-sub').textContent = scanUi.note.sub || '';
+  }
+  if (mode === 'open') renderIslandOpen();
+  document.body.classList.toggle('island-active', mode !== 'idle');
+}
+
+// Ile ouverte : la progression du lot qui contient celui ou l'on est (et du lot global), et les lots ou passer
+function renderIslandOpen() {
+  const box = $('#island-open');
+  const plan = planSession();
+  const rows = [];
+  const bar = (lot, label) => {
+    const progress = lotProgress(lot, plan);
+    return el('div', { class: 'island-bar' + (ratioOf(progress) >= 1 ? ' full' : '') },
+      el('div', { class: 'island-bar-head' }, el('span', {}, label), el('b', {}, `${progress.done}/${progress.total}`)),
+      el('div', { class: 'island-track' }, el('i', { style: `width:${ratioOf(progress) * 100}%` })));
+  };
+  if (!inCascade()) {
+    // lot seul : ses emplacements (pochettes), chacun avec sa progression
+    for (const lot of sessionLots()) {
+      const { groups } = expectedGroups(lot, plan);
+      const places = byPlace(groups.filter((group) => !group.optional), (group) => group.row.location);
+      if (sessionLots().length > 1) rows.push(bar(lot, lot.name));
+      if (places.length > 1) {
+        for (const { place, rows: list } of places) {
+          const need = list.reduce((sum, group) => sum + (group.check || group.counted || (group.isGroup && group.unit) ? 1 : group.row.required), 0);
+          const got = list.reduce((sum, group) => sum + (group.check || group.counted ? (group.ticked ? 1 : 0)
+            : group.isGroup && group.unit ? (group.units.missing ? 0 : 1) : Math.min(group.scanned, group.row.required)), 0);
+          const ratio = need ? Math.min(1, got / need) : 1;
+          rows.push(el('div', { class: 'island-bar small' + (ratio >= 1 ? ' full' : '') },
+            el('div', { class: 'island-bar-head' }, el('span', {}, '📍 ' + (place || 'Sans emplacement')), el('b', {}, `${got}/${need}`)),
+            el('div', { class: 'island-track' }, el('i', { style: `width:${ratio * 100}%` }))));
+        }
+      }
+    }
+    if (!rows.length) rows.push(el('p', { class: 'island-empty' }, 'Scannez les objets du lot : la liste est en bas.'));
+    box.replaceChildren(...rows);
+    return;
+  }
+  const level = levelLot();
+  const chain = [state.lot, ...state.path.map(lotById).filter(Boolean)];
+  // lots qui le contiennent, du plus proche au lot global
+  for (const lot of chain.slice(0, -1).reverse()) rows.push(bar(lot, 'Dans ' + lot.name));
+  // ou passer : le lot qui le contient, les lots a cote, ceux qu'il contient
+  const parent = level.id !== state.lotId ? lotById(parentIdOf(level)) || state.lot : null;
+  const targets = [];
+  if (parent) targets.push({ lot: parent, rel: 'up' });
+  if (parent) for (const lot of childrenOf(parent.id)) if (lot.id !== level.id) targets.push({ lot, rel: 'side' });
+  for (const lot of childrenOf(level.id)) targets.push({ lot, rel: 'down' });
+  if (targets.length) {
+    rows.push(el('div', { class: 'island-section' }, 'Changer de lot'));
+    rows.push(el('div', { class: 'island-lots' }, ...targets.map(({ lot, rel }) => {
+      const done = state.done[lot.id];
+      const progress = lotProgress(lot, plan);
+      const cls = done ? (done.complete || done.sealed ? 'ok' : 'bad') : plan.intact.has(lot.id) ? 'ok'
+        : touched(lot.id) ? 'partial' : 'todo';
+      return el('button', { type: 'button', class: 'island-lot ' + cls + ' ' + rel, onclick: (event) => { event.stopPropagation(); islandGoTo(lot.id); } },
+        el('span', { class: 'island-lot-icon', 'aria-hidden': 'true' }, rel === 'up' ? '↑' : rel === 'down' ? '↓' : '→'),
+        el('span', { class: 'island-lot-name' }, rel === 'up' ? `Revenir à ${lot.name}` : lot.name,
+          el('small', {}, done ? (done.complete || done.sealed ? 'Validé' : 'Validé incomplet')
+            : rel === 'up' ? (scopeEntries(scopeOf(level.id)).length ? `${level.name} est validé en partant` : `Rien de scanné dans ${level.name}`)
+              : cls === 'partial' ? 'Commencé' : cls === 'ok' ? 'Scellé intact' : 'À faire')),
+        rel !== 'up' ? progressRing(progress, 26) : null);
+    })));
+  }
+  box.replaceChildren(...rows);
+}
+
+function openIsland() {
+  if (scanUi.island !== 'live') return;
+  scanUi.island = 'open';
+  $('#island-scrim').hidden = false;
+  requestAnimationFrame(() => document.body.classList.add('island-open'));
+  renderIsland();
+  sizeIsland();
+}
+
+function closeIsland(rerender = true) {
+  if (scanUi.island !== 'open') return;
+  scanUi.island = 'live';
+  document.body.classList.remove('island-open');
+  const scrim = $('#island-scrim');
+  setTimeout(() => { if (scanUi.island !== 'open') scrim.hidden = true; }, 300);
+  if (rerender) renderIsland();
+  $('#island').style.removeProperty('--island-open-h');
+}
+
+// hauteur de l'ile ouverte : celle de son contenu (animee), dans la limite de l'ecran
+function sizeIsland() {
+  const island = $('#island');
+  const inner = $('#island-open');
+  // la ligne du lot (56 px) reste en haut, le contenu ouvert dessous
+  const height = Math.min(56 + inner.scrollHeight + 18, appHeight() * 0.72);
+  island.style.setProperty('--island-open-h', `${Math.ceil(height)}px`);
+}
+
+// Passer a un autre lot depuis l'ile : comme scanner son etiquette (joinVerif) ; un sous-lot du lot ou l'on est,
+// comme toucher sa ligne dans la liste. Le lot qui le contient : le lot ou l'on est est valide en partant (complet
+// sans question, incomplet : la fenetre « Passer à … ? » demande quoi faire), comme l'ancien bouton du bas.
+async function islandGoTo(id) {
+  closeIsland();
+  if (!inCascade() || id === levelId() || state.busy) return;
+  const lot = lotById(id);
+  if (!lot) return;
+  if (isUnder(id, levelId())) {
+    const done = state.done[id];
+    if (done && !await confirmDialog(`Refaire ${lot.name} ?`, `${lot.name} est déjà ${done.sealed ? 'constaté scellé' : 'validé'}.`, 'Le refaire')) return;
+    enterLevel(id);
+  } else {
+    const parentOfLevel = lotById(parentIdOf(levelLot()));
+    if (parentOfLevel && parentOfLevel.id === id && !scopeEntries(scopeOf(levelId())).length) {
+      goUp(); // rien scanne ici : on remonte sans rien valider
+      return;
+    }
+    const left = await leaveCompleteLevels(id, true);
+    if (left.stay) return;
+    if (levelId() !== id) enterLevel(id);
+    if (left.names.length) showInfo('ok', `📦 ${lot.name}`, `✔ ${left.names.join(', ')} : validé.`);
+    else showInfo('lot', `📦 ${lot.name}`, id === state.lotId ? `Scannez l'étiquette ${childrenDe(id)} pour y entrer.` : 'Scannez son contenu.');
+  }
+  feedback.info();
+  save();
+  render();
+}
+
+// Message du scan quand le tiroir est cache (rien en vérif) : l'ile le montre quelques secondes, puis revient
+function scanUiInfo(kind, title, lines) {
+  // dernier scan au moment du message : tant qu'il reste le dernier, le message parle de lui (le tiroir montre alors
+  // combien de ce type, et sa pochette) ; un message sur autre chose (lot, carte) apres lui l'efface
+  const scans = allScanned();
+  scanUi.infoEntry = kind === 'lot' || kind === 'empty' ? null : scans[scans.length - 1] || null;
+  if (!scanUiShown() || !scanUi.empty || kind === 'empty') return;
+  const sub = lines.filter((line) => typeof line === 'string').join(' · ');
+  scanUi.note = { kind, title, sub };
+  clearTimeout(scanUi.noteTimer);
+  scanUi.noteTimer = setTimeout(() => { scanUi.note = null; renderIsland(); }, ISLAND_NOTE_MS);
+  renderIsland();
+}
+
+// -- tiroir ----------------------------------------------------------------------------------------------------------
+
+// Hauteur d'une position du tiroir. peek : juste le scan actuel et les boutons du bas
+function snapHeight(snap) {
+  const height = appHeight();
+  const peek = peekHeight();
+  if (snap === 'peek') return peek;
+  if (snap === 'third') return Math.min(height * 0.85, Math.max(height / 3, peek + 110));
+  return Math.min(height * 0.85, Math.max(height * 2 / 3, peek + 220));
+}
+
+function peekHeight() {
+  const parts = ['#drawer-handle', '#scan-head', '#scan-place', '#scan-progress', '#actions'].map((id) => $(id)).filter(Boolean);
+  return parts.reduce((sum, node) => {
+    if (node.hidden) return sum;
+    const style = getComputedStyle(node);
+    return sum + node.offsetHeight + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0);
+  }, 0) + 4;
+}
+
+function layoutDrawer() {
+  const body = document.body;
+  const empty = scanUi.empty || scanUi.hold;
+  body.classList.toggle('drawer-empty', empty);
+  for (const snap of DRAWER_SNAPS) body.classList.toggle('drawer-' + snap, !empty && scanUi.snap === snap);
+  if (scanUi.drag) return;
+  // --sheet-h : hauteur du tiroir (gardee quand il est cache, il redescend tel quel) ; --drawer-h : la place qu'il
+  // prend a l'ecran (viseur, indication, messages au-dessus)
+  const height = Math.round(snapHeight(scanUi.snap));
+  body.style.setProperty('--sheet-h', `${height}px`);
+  body.style.setProperty('--drawer-h', `${empty ? 0 : height}px`);
+}
+
+function setSnap(snap) {
+  scanUi.snap = snap;
+  if (snap !== 'peek') scanUi.open = snap;
+  try { localStorage.setItem(STORAGE_DRAWER, snap); } catch (e) { /* stockage indisponible */ }
+  layoutDrawer();
+}
+
+// Tiroir glisse au doigt (poignee et scan actuel) : il suit le doigt, puis se pose sur la position la plus proche de
+// la ou il allait (vitesse comprise), comme une feuille d'iPhone. Toucher sans glisser : replie / deplie.
+function drawerPointerDown(event) {
+  if (!document.body.classList.contains('scan-ui') || scanUi.empty) return;
+  if (event.target.closest('button, a, input, select, textarea')) return;
+  const start = parseFloat(getComputedStyle(document.body).getPropertyValue('--drawer-h')) || snapHeight(scanUi.snap);
+  scanUi.drag = { y0: event.clientY, h0: start, height: start, moved: false, samples: [[event.timeStamp, event.clientY]], id: event.pointerId };
+  event.currentTarget.setPointerCapture(event.pointerId);
+}
+
+function drawerPointerMove(event) {
+  const drag = scanUi.drag;
+  if (!drag || drag.id !== event.pointerId) return;
+  const dy = drag.y0 - event.clientY;
+  if (!drag.moved && Math.abs(dy) < 6) return;
+  if (!drag.moved) { drag.moved = true; document.body.classList.add('drawer-dragging'); }
+  const min = snapHeight('peek');
+  const max = snapHeight('two');
+  let height = drag.h0 + dy;
+  // au-dela des bouts, le tiroir resiste (elastique) au lieu de s'arreter net
+  if (height > max) height = max + (height - max) * 0.25;
+  if (height < min) height = min - (min - height) * 0.25;
+  drag.height = height;
+  drag.samples.push([event.timeStamp, event.clientY]);
+  if (drag.samples.length > 6) drag.samples.shift();
+  document.body.style.setProperty('--drawer-h', `${Math.round(height)}px`);
+  document.body.style.setProperty('--sheet-h', `${Math.round(height)}px`);
+}
+
+function drawerPointerUp(event) {
+  const drag = scanUi.drag;
+  if (!drag || drag.id !== event.pointerId) return;
+  scanUi.drag = null;
+  document.body.classList.remove('drawer-dragging');
+  if (!drag.moved) {
+    setSnap(scanUi.snap === 'peek' ? scanUi.open : 'peek');
+    return;
+  }
+  const [t0, y0] = drag.samples[0];
+  const [t1, y1] = drag.samples[drag.samples.length - 1];
+  const velocity = t1 > t0 ? (y0 - y1) / (t1 - t0) : 0; // px/ms, positif vers le haut
+  const projected = drag.height + velocity * 180;
+  const best = DRAWER_SNAPS.reduce((a, b) => (Math.abs(snapHeight(b) - projected) < Math.abs(snapHeight(a) - projected) ? b : a));
+  setSnap(best);
+}
+
+// Ce qu'on vient de scanner, dans la tete du tiroir : combien de ce type sur combien, et sa pochette ; puis la
+// progression du lot. Rien de plus quand le message ne parle pas d'un scan (lot ouvert, carte...).
+function renderScanCard(plan) {
+  const count = $('#scan-count');
+  const place = $('#scan-place');
+  const scans = allScanned();
+  const entry = scanUi.infoEntry && scans[scans.length - 1] === scanUi.infoEntry ? scanUi.infoEntry : null;
+  let shown = null;
+  if (entry && !entry.error && (entry.kind === 'item' || entry.kind === 'pack') && state.lot && plan) {
+    const type = entry.kind === 'item' ? entry.iid.slice(0, 6) : entry.info && entry.info.type;
+    const lot = lotById(entry.place) || (inCascade() ? levelLot() : state.lot);
+    const { groups } = lot ? expectedGroups(lot, plan) : { groups: [] };
+    const group = groups.find((row) => row.row.type === type || Object.keys(row.row.fills || {}).includes(type));
+    if (group && !group.check) {
+      const unit = group.isGroup && group.unit;
+      shown = {
+        done: unit ? group.units.scanned : group.scanned + (group.extra || 0),
+        need: unit ? group.units.required : group.optional ? group.expected : group.row.required,
+        unit: unit ? ' ' + group.unit : '',
+        place: group.row.location || '',
+      };
+    }
+  }
+  count.hidden = !shown;
+  place.hidden = !shown || !shown.place;
+  if (shown) {
+    const text = `${shown.done}/${shown.need}`;
+    count.className = shown.done >= shown.need ? 'full' : '';
+    count.replaceChildren(el('b', {}, String(shown.done)), el('span', {}, `/${shown.need}${shown.unit}`));
+    // le compte qui change rebondit (comme un chiffre qui tombe)
+    if (count.dataset.text !== text && count.animate && !reduceMotion()) {
+      count.firstChild.animate([{ transform: 'translateY(-10px) scale(1.25)', opacity: 0 }, { transform: 'none', opacity: 1 }],
+        { duration: 420, easing: 'cubic-bezier(.34, 1.56, .64, 1)' });
+    }
+    count.dataset.text = text;
+    place.textContent = '📍 ' + shown.place;
+  }
+  const progressBox = $('#scan-progress');
+  progressBox.hidden = !state.lot;
+  if (state.lot && plan) {
+    const progress = currentProgress(plan);
+    const ratio = ratioOf(progress);
+    const name = inCascade() ? levelLot().name : sessionLots().length > 1 ? 'Les lots' : state.lot.name;
+    progressBox.classList.toggle('full', ratio >= 1);
+    progressBox.replaceChildren(
+      el('div', { class: 'scan-progress-track' }, el('i', { style: `width:${ratio * 100}%` })),
+      el('span', {}, ratio >= 1 ? `${name} : tout est scanné` : `${name} : ${progress.done} sur ${progress.total}`));
+  }
+}
+
+// Appele a chaque render()
+function renderScanUi() {
+  const plan = state.lot ? planSession() : null;
+  const wasEmpty = scanUi.empty;
+  scanUi.empty = !state.lot && !allScanned().length;
+  if (!scanUi.empty && scanUi.note) { scanUi.note = null; clearTimeout(scanUi.noteTimer); }
+  renderScanCard(plan);
+  renderIsland();
+  // le tiroir arrive : la liste monte du bas, ligne apres ligne
+  if (wasEmpty && !scanUi.empty && document.body.classList.contains('scan-ui') && !reduceMotion()) {
+    document.body.classList.add('drawer-enter');
+    setTimeout(() => document.body.classList.remove('drawer-enter'), 1100);
+  }
+  layoutDrawer();
+  const chip = $('#user-chip');
+  const name = state.user ? state.user.prenom : declared() ? state.declaredName : '';
+  chip.dataset.initial = name ? name.trim().charAt(0).toUpperCase() : '👤';
+  chip.setAttribute('aria-label', chip.textContent);
+  chip.title = chip.title || chip.textContent;
+}
+
+// -- image figee de la camera (pendant que la fiche s'ouvre ou se referme, la camera est coupee) -------------------
+
+function freezeCamera() {
+  const video = $('#video');
+  const canvas = $('#cam-freeze');
+  if (!canvas || !video.videoWidth) return;
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  try { canvas.getContext('2d').drawImage(video, 0, 0); } catch (e) { return; }
+  canvas.classList.add('shown');
+}
+
+function thawCamera() {
+  const canvas = $('#cam-freeze');
+  if (canvas) canvas.classList.remove('shown');
+}
+$('#video').addEventListener('playing', () => setTimeout(thawCamera, 120));
+
+// -- passages entre l'ile et la fiche --------------------------------------------------------------------------------
+
+// rectangle de l'ile (a l'ecran), ou celui qu'elle aura dans l'etat mode
+function islandRect(mode = scanUi.island) {
+  const width = window.innerWidth;
+  const top = (parseFloat(getComputedStyle($('#island')).top) || 8);
+  if (mode === 'idle') return { top, left: (width - 176) / 2, width: 176, height: 36, radius: 18 };
+  const islandWidth = Math.min(width - 116, 360);
+  return { top, left: (width - islandWidth) / 2, width: islandWidth, height: 56, radius: 22 };
+}
+
+const insetOf = (rect) => `inset(${rect.top}px ${window.innerWidth - rect.left - rect.width}px `
+  + `${appHeight() - rect.top - rect.height}px ${rect.left}px round ${rect.radius}px)`;
+
+// Fiche ouverte depuis le scanner (etiquette scannee) : c'est l'ile qui grandit jusqu'a la fiche en plein ecran
+function ficheMorphIn() {
+  if (!document.body.classList.contains('scan-ui') || reduceMotion()) return;
+  const fiche = $('#fiche');
+  if (!fiche.animate) return;
+  const from = islandRect();
+  freezeCamera();
+  scanUi.morphing = true;
+  document.body.classList.add('fiche-morph', 'fiche-entering');
+  const options = { duration: MORPH_MS, easing: SHEET_EASE };
+  const grow = fiche.animate([{ clipPath: insetOf(from) }, { clipPath: 'inset(0px 0px 0px 0px round 0px)' }], options);
+  fiche.querySelector('.morph-veil').animate([{ opacity: 1 }, { opacity: 0 }], { duration: MORPH_MS * 0.6, easing: 'ease-out' });
+  const parts = [...fiche.querySelectorAll('#fiche-bar, #fiche-body, #fiche-actions')];
+  parts.forEach((part, index) => part.animate([
+    { opacity: 0, transform: `translateY(${index === 2 ? 28 : -14}px) scale(.97)` },
+    { opacity: 1, transform: 'none' }], { duration: MORPH_MS, delay: 70 + index * 40, easing: SHEET_EASE, fill: 'backwards' }));
+  grow.finished.catch(() => {}).then(() => {
+    scanUi.morphing = false;
+    document.body.classList.remove('fiche-morph', 'fiche-entering');
+  });
+}
+
+// Fiche refermee vers le scanner (« Faire la vérif », retour) : elle se range dans l'ile, la liste monte du bas
+function ficheMorphOut() {
+  syncScanUi();
+  const release = () => { if (scanUi.hold) { scanUi.hold = false; layoutDrawer(); } };
+  if (!document.body.classList.contains('scan-ui') || reduceMotion()) { release(); return; }
+  const fiche = $('#fiche');
+  if (!fiche.animate) { release(); return; }
+  renderIsland();
+  const to = islandRect(scanUi.pending || state.lot ? 'live' : scanUi.island);
+  fiche.classList.add('leaving');
+  document.body.classList.add('island-landing');
+  // le tiroir part d'en bas et monte pendant que la fiche se range (meme s'il etait deja la avant la fiche)
+  scanUi.hold = true;
+  layoutDrawer();
+  setTimeout(() => { scanUi.hold = false; layoutDrawer(); }, 120);
+  const options = { duration: MORPH_MS, easing: SHEET_EASE, fill: 'forwards' };
+  const shrink = fiche.animate([{ clipPath: 'inset(0px 0px 0px 0px round 0px)' }, { clipPath: insetOf(to) }], options);
+  fiche.querySelector('.morph-veil').animate([{ opacity: 0 }, { opacity: 1 }], { duration: MORPH_MS * 0.55, delay: MORPH_MS * 0.08, easing: 'ease-out', fill: 'forwards' });
+  [...fiche.querySelectorAll('#fiche-bar, #fiche-body, #fiche-actions')].forEach((part) => part.animate([
+    { opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.94)' }], { duration: MORPH_MS * 0.5, easing: 'ease-in', fill: 'forwards' }));
+  shrink.finished.catch(() => {}).then(() => {
+    fiche.classList.remove('leaving');
+    fiche.getAnimations({ subtree: true }).forEach((animation) => animation.cancel());
+    document.body.classList.remove('island-landing');
+    const island = $('#island');
+    if (island.animate) island.animate([{ transform: 'translateX(-50%) scale(1.04)' }, { transform: 'translateX(-50%) scale(1)' }], { duration: 380, easing: 'cubic-bezier(.34, 1.56, .64, 1)' });
+  });
+}
+
+// « Faire la vérif » sur une fiche : l'ile montre deja le lot pendant qu'il se charge
+function islandPending(lot, kicker = 'Vérif') {
+  if (!lot) return;
+  scanUi.pending = { id: lot.id, title: lot.name, kicker };
+}
+
+// Recherche ouverte (search.js) depuis une fiche : son ecran grandit depuis le bouton « Chercher », l'ile de la
+// recherche tombe du haut
+function searchMorphIn(origin) {
+  const node = $('#search');
+  if (!node || !node.animate || reduceMotion()) return;
+  const rect = origin && origin.getBoundingClientRect ? origin.getBoundingClientRect() : null;
+  const from = rect && rect.width ? { top: rect.top, left: rect.left, width: rect.width, height: rect.height, radius: 12 }
+    : { top: appHeight() / 2 - 40, left: window.innerWidth / 2 - 40, width: 80, height: 80, radius: 40 };
+  node.animate([{ clipPath: insetOf(from) }, { clipPath: 'inset(0px 0px 0px 0px round 0px)' }], { duration: MORPH_MS, easing: SHEET_EASE });
+  const head = $('#search-island');
+  if (head) head.animate([{ opacity: 0, transform: 'translateY(-24px) scale(.8)' }, { opacity: 1, transform: 'none' }],
+    { duration: 620, delay: 160, easing: 'cubic-bezier(.34, 1.4, .5, 1)', fill: 'backwards' });
+}
+
+// dernier bouton touche (Safari ne donne pas le focus aux boutons) : d'ou part l'ecran de la recherche
+let pressedButton = null;
+document.addEventListener('pointerdown', (event) => { pressedButton = event.target.closest('button'); }, true);
+const lastPressed = () => (pressedButton && pressedButton.isConnected ? pressedButton : null);
+
+// -- branchements ----------------------------------------------------------------------------------------------------
+
+$('#island').addEventListener('click', (event) => {
+  if (event.target.closest('.island-open button')) return;
+  if (scanUi.island === 'open') closeIsland(); else openIsland();
+});
+$('#island').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); $('#island').click(); }
+  if (event.key === 'Escape') closeIsland();
+});
+$('#island-scrim').addEventListener('click', () => closeIsland());
+for (const id of ['#drawer-handle', '#scan-head', '#scan-place', '#scan-progress']) {
+  const node = $(id);
+  node.addEventListener('pointerdown', drawerPointerDown);
+  node.addEventListener('pointermove', drawerPointerMove);
+  node.addEventListener('pointerup', drawerPointerUp);
+  node.addEventListener('pointercancel', drawerPointerUp);
+}
+$('#drawer-handle').addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  event.preventDefault();
+  setSnap(scanUi.snap === 'peek' ? scanUi.open : 'peek');
+});
+window.addEventListener('resize', () => { if (document.body.classList.contains('scan-ui')) { layoutDrawer(); if (scanUi.island === 'open') sizeIsland(); } });
+// la tete du tiroir change de hauteur (message plus long) : la position « scan actuel » suit
+if (window.ResizeObserver) new ResizeObserver(() => { if (!scanUi.drag) layoutDrawer(); }).observe($('#scan-head'));
+syncScanUi();

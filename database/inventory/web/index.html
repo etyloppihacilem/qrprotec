@@ -105,15 +105,17 @@
   <!-- Tiers haut : zone de scan (reductible en vignette flottante) -->
   <section id="camera">
     <video id="video" playsinline muted></video>
+    <!-- derniere image de la camera, gardee pendant que la fiche s'ouvre ou se referme (web/app/scanner-ui.js) -->
+    <canvas id="cam-freeze" aria-hidden="true"></canvas>
     <div id="viewfinder"><span></span></div>
     <div id="topbar">
       <div class="chips">
-        <button id="go-home" class="chip icon" type="button" aria-label="Accueil" title="Accueil">🏠</button>
-        <button id="user-chip" class="chip" type="button">Non connecté</button>
+        <button id="go-home" class="chip icon" type="button" aria-label="Retour à l'accueil" title="Accueil"><span class="back-arrow" aria-hidden="true">‹</span><span class="home-emoji">🏠</span></button>
         <!-- vérif hors connexion : scans traites depuis le cache de vérif, envois mis en attente (web/app/offline.js, outbox) -->
         <button id="offline-chip" class="chip offline" type="button" role="status" hidden>Hors connexion</button>
       </div>
       <div class="chips">
+        <button id="user-chip" class="chip" type="button">Non connecté</button>
         <button id="torch" class="chip icon" type="button" hidden aria-label="Lampe">🔦</button>
         <button id="cam-mini" class="chip icon" type="button" aria-label="Réduire la caméra" title="Réduire la caméra dans un coin">↘</button>
       </div>
@@ -128,9 +130,29 @@
     </div>
   </section>
 
-  <!-- Reste de l'ecran : informations et listes -->
+  <!-- Ile en haut du scanner (web/app/scanner-ui.js) : petite sans lot, le lot en cours et sa progression en vérif,
+       ouverte au toucher (lot qui le contient, changer de lot) ; message passager quand le tiroir est cache -->
+  <div id="island-scrim" hidden></div>
+  <div id="island" class="idle" role="button" tabindex="0" aria-expanded="false" aria-label="Lot en cours">
+    <div class="island-idle"><span class="island-dot"></span><span id="island-idle-text">Aucun lot scanné</span></div>
+    <div class="island-live">
+      <div class="island-text"><small id="island-kicker"></small><b id="island-title"></b></div>
+      <span id="island-ring" class="island-ring"></span>
+    </div>
+    <div class="island-note"><span class="island-dot"></span><div class="island-text"><b id="island-note-title"></b><small id="island-note-sub"></small></div></div>
+    <div class="island-open"><div id="island-open" class="island-open-inner"></div></div>
+  </div>
+
+  <!-- Reste de l'ecran : informations et listes. Au scanner, un tiroir en bas (scanner-ui.js) : la poignee et le scan
+       actuel (#scan-head, #scan-progress) le font glisser entre le scan actuel, un tiers et deux tiers de l'ecran -->
   <section id="panel">
-    <div id="info" class="info empty">Scannez l'étiquette d'un lot, un objet ou votre carte de connexion.</div>
+    <div id="drawer-handle" role="button" tabindex="0" aria-label="Agrandir ou réduire la liste"><span></span></div>
+    <div id="scan-head">
+      <div id="info" class="info empty">Scannez l'étiquette d'un lot, un objet ou votre carte de connexion.</div>
+      <div id="scan-count" hidden></div>
+    </div>
+    <div id="scan-place" hidden></div>
+    <div id="scan-progress" hidden></div>
     <!-- Reassort d'une vérif incomplete, scan du reassort : ce qu'il reste a ranger, lot par lot (web/app/restock.js) -->
     <div id="restock-banner" class="restock-banner" hidden></div>
     <!-- « Faire le réassort » : ce qui a ete note en poste, a scanner en le remettant (web/app/restock-notes.js) -->
@@ -164,6 +186,8 @@
 
   <!-- Fiche d'un lot ou d'un item : page d'arrivee d'une etiquette ouverte avec l'appareil photo (sans le lecteur) -->
   <section id="fiche" hidden>
+    <!-- couleur de l'ile pendant que la fiche en sort ou s'y range (scanner-ui.js) -->
+    <div class="morph-veil" aria-hidden="true"></div>
     <header id="fiche-bar">
       <button id="fiche-back" class="chip" type="button">← Retour</button>
       <button id="fiche-home" class="chip" type="button">Accueil</button>
@@ -633,6 +657,7 @@
   <script src="web/app/gestion.js" defer></script>
   <script src="web/app/fiches.js" defer></script>
   <script src="web/app/search.js" defer></script>
+  <script src="web/app/scanner-ui.js" defer></script>
   <script src="web/app/reports.js" defer></script>
   <script src="web/app/restock-notes.js" defer></script>
   <script src="web/app/depart.js" defer></script>

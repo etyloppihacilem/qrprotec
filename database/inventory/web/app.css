@@ -1870,3 +1870,180 @@ body.search-open #toast { bottom: calc(120px + env(safe-area-inset-bottom)); }
 #fiche-search .search-btn { padding: 5px 10px; font-size: .85rem; font-weight: 600; }
 .transfer-move li { margin-bottom: 4px; }
 .transfer-move li .search-btn { margin: 4px 0 2px; padding: 5px 10px; font-size: .9rem; }
+
+/* ==== Scanner en plein ecran (web/app/scanner-ui.js) : la camera prend tout l'ecran, l'ile du lot flotte en haut,
+   le tiroir de ce qu'il faut scanner monte du bas. body.scan-ui : le scanner est a l'ecran (ni accueil, ni fiche, ni
+   grande fenetre de connexion, ni camera en bulle, qui garde l'ancienne disposition). ==== */
+:root { --sheet-ease: cubic-bezier(.32, .72, 0, 1); --spring: cubic-bezier(.34, 1.28, .5, 1);
+  --island-top: calc(env(safe-area-inset-top) + 8px); --island-ok: #30d158; --island-warn: #ff9f0a; --island-bad: #ff453a;
+  --island-blue: #0a84ff; }
+#island, #island-scrim, #drawer-handle, #scan-count, #scan-place, #scan-progress, #cam-freeze, #go-home .back-arrow { display: none; }
+
+/* camera et viseur : le viseur se centre dans ce que le tiroir laisse libre, et suit le tiroir quand il bouge */
+body.scan-ui #camera { display: block; position: fixed; inset: 0; height: auto; z-index: 0; }
+body.scan-ui #cam-freeze { display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+  opacity: 0; transition: opacity .4s ease; pointer-events: none; }
+body.scan-ui #cam-freeze.shown { opacity: 1; transition: none; }
+body.scan-ui #viewfinder { top: calc(var(--island-top) + 56px); bottom: var(--drawer-h, 0px); transition: bottom .5s var(--sheet-ease); }
+body.scan-ui #viewfinder span { width: min(66vw, 300px, calc((var(--app-h) - var(--drawer-h, 0px) - var(--island-top) - 56px) * .68));
+  transition: width .5s var(--sheet-ease), border-color .15s; }
+body.scan-ui #scan-hint { bottom: calc(var(--drawer-h, 0px) + 12px); transition: bottom .5s var(--sheet-ease); }
+body.scan-ui.drawer-dragging :is(#viewfinder, #viewfinder span, #scan-hint, #panel, #toast) { transition: none; }
+body.scan-ui #toast { bottom: calc(var(--drawer-h, 0px) + 14px); transition: opacity .2s, bottom .5s var(--sheet-ease); }
+
+/* boutons du haut : ronds, en verre ; retour a gauche, la personne connectee (initiale) et la lampe a droite */
+body.scan-ui #topbar { top: var(--island-top); left: 10px; right: 10px; align-items: flex-start; pointer-events: none; z-index: 31; }
+body.scan-ui #topbar .chips { flex-direction: column; gap: 10px; pointer-events: auto; }
+body.scan-ui #topbar .chips:first-child { align-items: flex-start; }
+body.scan-ui #topbar .chips:last-child { align-items: flex-end; }
+body.scan-ui #topbar :is(.chip.icon, #user-chip) { width: 40px; height: 40px; padding: 0; display: grid; place-items: center;
+  border-radius: 50%; background: rgba(28, 28, 30, .5); -webkit-backdrop-filter: blur(18px) saturate(170%);
+  backdrop-filter: blur(18px) saturate(170%); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .28), 0 4px 14px rgba(0, 0, 0, .2);
+  transition: transform .2s var(--spring), background .2s; }
+body.scan-ui #topbar :is(.chip.icon, #user-chip):active { transform: scale(.9); }
+body.scan-ui #topbar .chip.icon.on { background: #f5c518; color: #000; }
+body.scan-ui #go-home .back-arrow { display: block; font-size: 2.1rem; line-height: 1; margin: -5px 2px 0 0; font-weight: 300; }
+body.scan-ui #go-home .home-emoji { display: none; }
+body.scan-ui #user-chip { font-size: 0; }
+body.scan-ui #user-chip::after { content: attr(data-initial); font-size: 1.05rem; font-weight: 700; }
+body.scan-ui #user-chip.ok { background: rgba(20, 40, 75, .72); }
+/* pas connecte : bonhomme cerne d'orange (le texte « Non connecté » reste dans le titre et au toucher) */
+body.scan-ui #user-chip:not(.ok) { box-shadow: inset 0 0 0 2px var(--island-warn), 0 4px 14px rgba(0, 0, 0, .2); }
+body.scan-ui #offline-chip { pointer-events: auto; }
+
+/* ---- l'ile ---- */
+#island { --w: 176px; --h: 36px; --r: 18px; }
+#island.live, #island.note { --w: min(calc(100vw - 116px), 360px); --h: 56px; --r: 22px; }
+#island.open { --w: min(calc(100vw - 16px), 480px); --h: var(--island-open-h, 240px); --r: 30px; }
+body.scan-ui #island { display: block; position: fixed; z-index: 30; top: var(--island-top); left: 50%; width: var(--w);
+  height: var(--h); border-radius: var(--r); transform: translateX(-50%); background: #000; color: #fff; overflow: hidden;
+  cursor: pointer; outline: none; box-shadow: 0 10px 30px rgba(0, 0, 0, .3), inset 0 0 0 .5px rgba(255, 255, 255, .1);
+  transition: width .62s var(--spring), height .62s var(--spring), border-radius .62s var(--spring), opacity .2s; }
+body.scan-ui #island:focus-visible { box-shadow: 0 0 0 3px var(--island-blue), 0 10px 30px rgba(0, 0, 0, .3); }
+body.scan-ui #island.open { z-index: 33; cursor: default; }
+body:is(.fiche-entering, .island-landing) #island { opacity: 0; transition: none; }
+#island > div { position: absolute; left: 0; right: 0; top: 0; opacity: 0; pointer-events: none;
+  transition: opacity .28s ease, transform .5s var(--spring), filter .28s ease; filter: blur(4px); }
+.island-idle { height: 36px; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 14px;
+  font-size: .84rem; color: rgba(255, 255, 255, .82); white-space: nowrap; transform: scale(.85); }
+.island-live { height: 56px; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 20px; transform: scale(.9); }
+.island-note { height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 18px; transform: translateY(-8px) scale(.94); }
+.island-open { top: 56px !important; bottom: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 14px 12px; transform: translateY(-10px); }
+#island.idle .island-idle, #island:is(.live, .open) .island-live, #island.note .island-note,
+#island.open .island-open { opacity: 1; transform: none; filter: none; }
+#island.open .island-open { pointer-events: auto; transition-delay: .1s; }
+.island-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #8e8e93; }
+#island.idle .island-dot { animation: island-breathe 2.4s ease-in-out infinite; }
+@keyframes island-breathe { 0%, 100% { opacity: .35; transform: scale(.8); } 50% { opacity: 1; transform: scale(1); } }
+#island.note[data-kind="ok"] .island-dot { background: var(--island-ok); }
+#island.note[data-kind="bad"] .island-dot { background: var(--island-bad); }
+#island.note[data-kind="warn"] .island-dot { background: var(--island-warn); }
+#island.note:is([data-kind="task"], [data-kind="lot"]) .island-dot { background: var(--island-blue); }
+#island .island-note .island-dot { width: 10px; height: 10px; box-shadow: 0 0 10px currentColor; }
+.island-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.island-text small { font-size: .66rem; text-transform: uppercase; letter-spacing: .07em; color: rgba(255, 255, 255, .58);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.island-text b { font-size: 1rem; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.island-note .island-text small { text-transform: none; letter-spacing: 0; font-size: .78rem; order: 2; }
+.island-ring { flex: none; width: 30px; height: 30px; display: grid; place-items: center; }
+.ring .track { fill: none; stroke: rgba(255, 255, 255, .18); stroke-width: 3.5; }
+.ring .fill { fill: none; stroke: var(--island-warn); stroke-width: 3.5; stroke-linecap: round; transition: stroke-dashoffset .7s var(--sheet-ease), stroke .3s; }
+.ring.full .fill { stroke: var(--island-ok); }
+.island-spinner { width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid rgba(255, 255, 255, .2);
+  border-top-color: #fff; animation: island-spin .8s linear infinite; }
+@keyframes island-spin { to { transform: rotate(360deg); } }
+/* ile ouverte : progression du lot qui le contient, emplacements, lots ou passer */
+.island-bar { margin: 10px 0 4px; }
+.island-bar-head { display: flex; justify-content: space-between; gap: 8px; font-size: .86rem; color: rgba(255, 255, 255, .85); margin-bottom: 5px; }
+.island-bar.small { margin: 7px 0 2px; }
+.island-bar.small .island-bar-head { font-size: .8rem; color: rgba(255, 255, 255, .7); }
+.island-track { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .16); overflow: hidden; }
+.island-track i { display: block; height: 100%; border-radius: 3px; background: var(--island-warn); transition: width .7s var(--sheet-ease); }
+.island-bar.full .island-track i { background: var(--island-ok); }
+.island-section { margin: 16px 2px 8px; font-size: .68rem; text-transform: uppercase; letter-spacing: .07em; color: rgba(255, 255, 255, .55); }
+.island-lots { display: flex; flex-direction: column; gap: 6px; }
+.island-lot { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 10px 12px; border-radius: 16px;
+  background: rgba(255, 255, 255, .08); color: #fff; transition: transform .2s var(--spring), background .2s; }
+.island-lot:active { transform: scale(.97); background: rgba(255, 255, 255, .16); }
+.island-lot-icon { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+  background: rgba(255, 255, 255, .14); font-weight: 700; }
+.island-lot.up .island-lot-icon { background: var(--island-blue); }
+.island-lot-name { flex: 1; min-width: 0; display: flex; flex-direction: column; font-weight: 600; line-height: 1.25; }
+.island-lot-name small { font-weight: 400; font-size: .78rem; color: rgba(255, 255, 255, .6); }
+.island-lot.ok .island-lot-name small { color: var(--island-ok); }
+.island-lot.bad .island-lot-name small { color: var(--island-bad); }
+.island-lot.partial .island-lot-name small { color: var(--island-warn); }
+.island-empty { margin: 8px 2px; color: rgba(255, 255, 255, .65); font-size: .86rem; }
+body.scan-ui #island-scrim { display: block; position: fixed; inset: 0; z-index: 32; background: rgba(0, 0, 0, 0);
+  transition: background .35s ease, backdrop-filter .35s ease, -webkit-backdrop-filter .35s ease; }
+body.scan-ui.island-open #island-scrim { background: rgba(0, 0, 0, .38); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+
+/* ---- la fiche qui sort de l'ile (ou s'y range) ---- */
+.morph-veil { position: absolute; inset: 0; z-index: 5; background: #000; opacity: 0; pointer-events: none; }
+#fiche { position: relative; }
+body.fiche-morph #fiche, #fiche.leaving[hidden] { display: flex !important; position: fixed; inset: 0; z-index: 45; }
+#fiche.leaving { pointer-events: none; }
+
+/* ---- le tiroir ---- */
+body.scan-ui #panel { position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; height: var(--sheet-h, 60vh);
+  border-radius: 24px 24px 0 0; box-shadow: 0 -10px 36px rgba(0, 0, 0, .3); overflow: hidden;
+  transition: height .5s var(--sheet-ease), transform .64s var(--sheet-ease) .1s; }
+body.scan-ui.drawer-empty #panel { transform: translateY(calc(100% + 40px)); transition: height .5s var(--sheet-ease), transform .42s var(--sheet-ease); }
+body.scan-ui #drawer-handle { flex: none; display: flex; justify-content: center; align-items: center; height: 22px;
+  touch-action: none; cursor: grab; outline: none; }
+body.scan-ui #drawer-handle span { width: 40px; height: 5px; border-radius: 3px; background: #c7cad0; transition: width .2s, background .2s; }
+body.scan-ui.drawer-dragging #drawer-handle span, body.scan-ui #drawer-handle:focus-visible span { width: 52px; background: #9aa0a8; }
+body.scan-ui #scan-head { flex: none; display: flex; align-items: center; gap: 12px; margin: 0 10px; padding: 9px 14px;
+  border-radius: 18px; background: #f2f3f6; border: 1px solid transparent; touch-action: none; transition: background .3s, border-color .3s; }
+body.scan-ui #scan-head:has(#info.ok) { background: var(--green-bg); border-color: var(--green-line); }
+body.scan-ui #scan-head:has(#info.bad) { background: var(--red-bg); border-color: var(--red-line); }
+body.scan-ui #scan-head:has(#info.warn) { background: var(--orange-bg); border-color: var(--orange-line); }
+body.scan-ui #scan-head:has(#info:is(.task, .lot)) { background: var(--blue-bg); border-color: var(--blue-line); }
+body.scan-ui #info { flex: 1; min-width: 0; min-height: 0; padding: 0; border: 0; background: transparent; }
+body.scan-ui #info .title { font-size: 1rem; }
+body.scan-ui #scan-count:not([hidden]) { display: flex; align-items: baseline; flex: none; font-variant-numeric: tabular-nums; }
+#scan-count b { font-size: 2rem; font-weight: 800; line-height: 1; color: var(--orange); letter-spacing: -.02em; }
+#scan-count span { font-size: 1rem; font-weight: 600; color: var(--muted); margin-left: 1px; }
+#scan-count.full b { color: var(--green); }
+body.scan-ui #scan-place:not([hidden]) { display: block; flex: none; align-self: flex-start; margin: 6px 12px 0;
+  padding: 3px 10px; border-radius: 999px; background: #eef1f6; font-size: .82rem; color: var(--text); touch-action: none; }
+body.scan-ui #scan-progress:not([hidden]) { display: flex; flex: none; align-items: center; gap: 10px; margin: 8px 14px 8px;
+  font-size: .8rem; color: var(--muted); touch-action: none; }
+#scan-progress span { flex: none; max-width: 62%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; order: 1; }
+.scan-progress-track { flex: 1; height: 6px; border-radius: 3px; background: #e6e8ec; overflow: hidden; order: 2; }
+.scan-progress-track i { display: block; height: 100%; border-radius: 3px; background: var(--orange); transition: width .6s var(--sheet-ease); }
+#scan-progress.full .scan-progress-track i { background: var(--green); }
+#scan-progress.full span { color: var(--green); font-weight: 600; }
+/* replie sur le scan actuel : seulement la tete du tiroir et les boutons du bas */
+body.scan-ui.drawer-peek :is(#restock-banner, #restock-mode, #team, #tabs, #views) { display: none !important; }
+body.scan-ui #tabs { margin-top: 2px; }
+/* la liste monte du bas, ligne apres ligne, quand le tiroir arrive */
+@keyframes drawer-rise { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: none; } }
+body.drawer-enter :is(#scan-head, #scan-place, #scan-progress, #tabs) { animation: drawer-rise .55s var(--sheet-ease) .18s both; }
+body.drawer-enter #todo-list > li { animation: drawer-rise .6s var(--sheet-ease) both; animation-delay: .62s; }
+body.drawer-enter #todo-list > li:nth-child(1) { animation-delay: .24s; }
+body.drawer-enter #todo-list > li:nth-child(2) { animation-delay: .28s; }
+body.drawer-enter #todo-list > li:nth-child(3) { animation-delay: .32s; }
+body.drawer-enter #todo-list > li:nth-child(4) { animation-delay: .36s; }
+body.drawer-enter #todo-list > li:nth-child(5) { animation-delay: .40s; }
+body.drawer-enter #todo-list > li:nth-child(6) { animation-delay: .44s; }
+body.drawer-enter #todo-list > li:nth-child(7) { animation-delay: .48s; }
+body.drawer-enter #todo-list > li:nth-child(8) { animation-delay: .52s; }
+body.drawer-enter #todo-list > li:nth-child(9) { animation-delay: .56s; }
+@media (prefers-reduced-motion: reduce) {
+  body.scan-ui :is(#island, #island > div, #panel, #viewfinder, #viewfinder span, #scan-hint) { transition: none !important; }
+  body.drawer-enter * { animation: none !important; }
+}
+
+/* Recherche (search.js) : meme ile noire flottante que le scanner, ce qu'on cherche dedans ; retour rond en verre */
+#search-head { padding: var(--island-top) 10px 14px; align-items: center; background: none; }
+#search-back { width: 40px; min-width: 40px; height: 40px; font-size: 2.1rem; font-weight: 300; line-height: 1; padding-bottom: 5px;
+  background: rgba(28, 28, 30, .5); -webkit-backdrop-filter: blur(18px) saturate(170%); backdrop-filter: blur(18px) saturate(170%);
+  box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .28), 0 4px 14px rgba(0, 0, 0, .2); }
+#search-island { flex: 1; min-width: 0; padding: 9px 18px 10px; border-radius: 24px; background: #000;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .3), inset 0 0 0 .5px rgba(255, 255, 255, .1); }
+#search-what small { font-size: .66rem; letter-spacing: .07em; opacity: .6; }
+#search-what b { font-size: 1.1rem; }
+#search-what span { font-size: .8rem; opacity: .7; }
+#search-torch { width: 40px; height: 40px; padding: 0; border-radius: 50%; }
+body.scan-ui-enter :is(#panel, #island, #island > div, #viewfinder, #viewfinder span, #scan-hint, #toast) { transition: none !important; }

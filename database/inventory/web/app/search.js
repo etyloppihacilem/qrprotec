@@ -44,6 +44,7 @@ function openSearch({ title, sub = '', targets }) {
   pushApp(location.href, { search: true });
   syncCamera(); // camera du scanner rendue avant d'ouvrir celle-ci
   renderSearch();
+  searchMorphIn(lastPressed()); // l'ecran grandit depuis le bouton « Chercher » (scanner-ui.js)
   searchCamera();
   if (!search.frame) search.frame = requestAnimationFrame(drawTrack);
 }
@@ -66,8 +67,9 @@ function buildSearch() {
     el('div', { id: 'search-arrow', hidden: '' }, el('span', {}, '➜'), el('small', {}, 'par là')),
     el('header', { id: 'search-head' },
       el('button', { type: 'button', id: 'search-back', 'aria-label': 'Fermer la recherche',
-        onclick: () => appBack(closeSearch) }, '←'),
-      el('div', { id: 'search-what' }),
+        onclick: () => appBack(closeSearch) }, '‹'),
+      // meme ile que le scanner (scanner-ui.js) : ce qu'on cherche, flottant en haut
+      el('div', { id: 'search-island' }, el('div', { id: 'search-what' })),
       el('button', { type: 'button', id: 'search-torch', class: 'chip icon', hidden: '', 'aria-label': 'Lampe',
         onclick: toggleSearchTorch }, '🔦')),
     el('div', { id: 'search-found', 'aria-live': 'assertive' }),
