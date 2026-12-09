@@ -324,6 +324,24 @@ def _target(item: Items, lots: list[Lots], remaining: dict[tuple[str, str], int]
     return lots[0]
 
 
+def _left_after(rows: list[dict[str, Any]], type_id: str, seen: list[str], added: dict[str, int]) -> int | None:
+    """Objets de `type_id` encore a remettre d'apres l'attendu du lot (lignes de requirements_status), une fois comptes
+    les objets deja la scannes (`seen` : leurs types) et ceux ajoutes (`added` : par type) : 4 compresses attendues, 2
+    notees, 3 deja la scannees : 1 ; 4 : 0. Type a unites (serum en mL rempli par des flacons de 10 mL) : en unites,
+    converti en objets de ce type, arrondi au-dessus. None : pas d'attendu pour ce type (la liste notee seule)."""
+    row = next((row for row in rows if row['type'] == type_id and not row.get('fills')), None) \
+        or next((row for row in rows if row.get('fills') and type_id in row['fills']), None)
+    if row is None:
+        return None
+    fills: dict[str, int] = row.get('fills') or {}
+
+    def weight(code: str) -> int:
+        return fills.get(code, 0) if fills else int(code == row['type'])
+    have = sum(weight(code) for code in seen) + sum(weight(code) * count for code, count in added.items())
+    per = weight(type_id) or 1
+    return -(-max(0, row['required'] - have) // per)
+
+
 def finish(root: Lots, iids: list[str], identity: str, declared: bool = False, debug: bool = False
            ) -> dict[str, Any]:
     """« Faire le réassort » de `root` (et de ses sous-lots) : range les items scannes la ou ils sont attendus,
@@ -346,9 +364,8 @@ def finish(root: Lots, iids: list[str], identity: str, declared: bool = False, d
         remaining = {(note.lot_id, note.item_type_id): note.quantity for note in notes}
         status = {lot.id: services.requirements_status(lot, today) for lot in lots}
         needs = {lot_id: {row['type'] for row in rows if row['present'] < row['required']} for lot_id, rows in status.items()}
-        # attendus d'un type simple (pas a unites) : des objets deja la scannes en nombre suffisant reduisent le reassort
-        required = {lot_id: {row['type']: row['required'] for row in rows if not row.get('fills')}
-                    for lot_id, rows in status.items()}
+        # attendus du lot : des objets deja la scannes en nombre suffisant reduisent le reassort (_left_after)
+        required = {lot_id: [row for row in rows if not row.get('optional')] for lot_id, rows in status.items()}
         requested = list(dict.fromkeys(iids))
         items = {item.iid: item for item in Items.objects.select_related('pack__item_type').filter(iid__in=requested)}
         targets: defaultdict[str, list[str]] = defaultdict(list)
@@ -397,13 +414,10 @@ def finish(root: Lots, iids: list[str], identity: str, declared: bool = False, d
             note.consumed = 0
             done = added[note.lot_id].get(note.item_type_id, 0)
             note.quantity = max(0, note.quantity - done)
-            # objets de ce type deja dans le lot scannes (vus) : il n'en manque plus que l'attendu moins ceux-la
-            # (4 compresses attendues, 2 notees : 3 deja la scannees, il n'en reste qu'une a remettre ; 4 : plus rien)
-            need = required.get(note.lot_id, {}).get(note.item_type_id)
-            if need is not None:
-                seen_here = sum(1 for iid in result['present'] if items[iid].location_id == note.lot_id
-                                and items[iid].pack.item_type_id == note.item_type_id)
-                note.quantity = min(note.quantity, max(0, need - seen_here - done))
+            seen_types = [items[iid].pack.item_type_id for iid in result['present'] if items[iid].location_id == note.lot_id]
+            cap = _left_after(required.get(note.lot_id, []), note.item_type_id, seen_types, added[note.lot_id])
+            if cap is not None:
+                note.quantity = min(note.quantity, cap)
         gone = [item for rows in retired.values() for item in rows]
         if gone:
             ItemMovement.objects.bulk_create([movements.absence(item, now, identity) for item in gone])

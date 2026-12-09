@@ -438,16 +438,29 @@ function notedLines() {
     const lot = lotById(group.lot.id);
     const groups = lot ? expectedGroups(lot, plan).groups : [];
     return { lot: group.lot, lines: group.notes.map((note) => {
-      const def = groups.find((row) => row.row.type === note.type && !Object.keys(row.row.fills || {}).length);
-      const here = (seen[group.lot.id] || {})[note.type] || 0;
       const fresh = added[note.type] || 0;
-      const need = def ? Math.min(note.quantity, Math.max(0, def.row.required - here - fresh) + Math.min(fresh, note.quantity))
-        : note.quantity;
+      const left = leftAfter(groups, note.type, (seen[group.lot.id] || {}), restockScannedByType());
+      const need = left === null ? note.quantity : Math.min(note.quantity, left + Math.min(fresh, note.quantity));
       const done = Math.min(need, fresh);
       added[note.type] = fresh - done;
       return { note, need, done };
     }) };
   });
+}
+
+// Objets de `type` encore a remettre d'apres l'attendu du lot, une fois comptes ceux deja la scannes (seen) et ceux
+// ajoutes (added), par type ; type a unites (mL) : en unites, converti en objets de ce type. null : pas d'attendu.
+// Meme calcul que le serveur (restock_notes._left_after).
+function leftAfter(groups, type, seen, added) {
+  const plain = (row) => !Object.keys(row.fills || {}).length;
+  const group = groups.find(({ row }) => row.type === type && plain(row))
+    || groups.find(({ row }) => !plain(row) && type in row.fills);
+  if (!group || group.optional) return null;
+  const { row } = group;
+  const weight = (code) => (plain(row) ? Number(code === row.type) : row.fills[code] || 0);
+  const count = (counts) => Object.entries(counts).reduce((sum, [code, n]) => sum + weight(code) * n, 0);
+  const have = count(seen) + count(added);
+  return Math.ceil(Math.max(0, row.required - have) / (weight(type) || 1));
 }
 
 // Objets deja dans le lot scannes pendant le reassort, par lot et par type
