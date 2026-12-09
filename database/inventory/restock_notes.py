@@ -357,6 +357,12 @@ def finish(root: Lots, iids: list[str], identity: str, declared: bool = False, d
                 result['present'].append(iid)  # deja dans le lot : rien a ranger, mais vu present
             else:
                 targets[_target(item, lots, remaining, needs).id].append(iid)
+        # scannes par erreur ou en passant (deja dans le lot) : notes vus, rien d'autre (le reassort n'est pas une vérif)
+        present = [items[iid] for iid in result['present']]
+        for item in present:
+            item.missed_verifs = 0
+            item.touch(identity, SeenWhile.ADD, now)
+        services.save_items(present, ['missed_verifs', 'last_seen', 'last_seen_by', 'last_seen_while'])
         added: defaultdict[str, defaultdict[str, int]] = defaultdict(lambda: defaultdict(int))
         moved_iids: set[str] = set()
         for lot_id, lot_iids in targets.items():
