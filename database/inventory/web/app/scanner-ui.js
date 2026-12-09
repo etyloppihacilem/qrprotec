@@ -107,8 +107,24 @@ function lotProgress(lot, plan) {
   return { done, total };
 }
 
-// Lot dont on montre la progression : celui ou l'on est (cascade), sinon tous les lots de la vérif ensemble
+// Reassort : objets ranges sur objets a ranger (pas le reste du lot)
+function restockProgress() {
+  const restock = state.restock;
+  if (restock.noted && state.lot) {
+    return restockGroups(state.lot).flatMap((group) => group.notes).reduce((sum, note) => {
+      const progress = notedProgress(note.type) || { done: 0, quantity: note.quantity };
+      return { done: sum.done + Math.min(progress.done, note.quantity), total: sum.total + note.quantity };
+    }, { done: 0, total: 0 });
+  }
+  const left = restockNeeds(restockLots()).reduce((sum, { rows }) => sum + rows.reduce((n, need) => n + (need.check ? 1 : need.lacking), 0), 0);
+  restock.total = Math.max(restock.total || 0, left);
+  return { done: restock.total - left, total: restock.total };
+}
+
+// Lot dont on montre la progression : celui ou l'on est (cascade), sinon tous les lots de la vérif ensemble ; au
+// reassort, ce qu'il reste a ranger
 function currentProgress(plan) {
+  if (restockScanning()) return restockProgress();
   if (inCascade()) return lotProgress(levelLot(), plan);
   return sessionLots().reduce((sum, lot) => {
     const part = lotProgress(lot, plan);
@@ -250,6 +266,15 @@ function renderIslandOpen() {
       el('div', { class: 'island-bar-head' }, el('span', {}, label), el('b', {}, `${progress.done}/${progress.total}`)),
       el('div', { class: 'island-track' }, el('i', { style: `width:${ratioOf(progress) * 100}%` })));
   };
+  if (restockScanning()) {
+    // reassort : son avancement seulement (la liste du tiroir dit quoi et ou)
+    const progress = restockProgress();
+    box.replaceChildren(el('div', { class: 'island-bar' + (ratioOf(progress) >= 1 ? ' full' : '') },
+      el('div', { class: 'island-bar-head' }, el('span', {}, 'Rangés'), el('b', {}, `${progress.done}/${progress.total}`)),
+      el('div', { class: 'island-track' }, el('i', { style: `width:${ratioOf(progress) * 100}%` }))),
+    el('p', { class: 'island-empty' }, 'Scannez chaque objet en le rangeant : la liste est en bas.'));
+    return;
+  }
   if (!inCascade()) {
     // lot seul : ses emplacements (pochettes), chacun avec sa progression
     for (const lot of sessionLots()) {
@@ -501,7 +526,11 @@ function renderScanCard(plan) {
     const lot = lotById(entry.place) || (inCascade() ? levelLot() : state.lot);
     const { groups } = lot ? expectedGroups(lot, plan) : { groups: [] };
     const group = groups.find((row) => row.row.type === type || Object.keys(row.row.fills || {}).includes(type));
-    if (group && !group.check) {
+    const noted = restockModeActive() ? notedProgress(type) : null;
+    if (noted) {
+      // reassort note : combien de ce type ranges sur combien a ranger
+      shown = { done: noted.done, need: noted.quantity, unit: '', place: group ? group.row.location || '' : '' };
+    } else if (group && !group.check) {
       const unit = group.isGroup && group.unit;
       shown = {
         done: unit ? group.units.scanned : group.scanned + (group.extra || 0),
@@ -533,13 +562,15 @@ function renderScanCard(plan) {
   if (state.lot && plan) {
     const progress = currentProgress(plan);
     const ratio = ratioOf(progress);
-    const name = inCascade() ? levelLot().name : sessionLots().length > 1 ? 'Les lots' : state.lot.name;
+    const restock = restockScanning();
+    const name = restock ? 'Réassort' : inCascade() ? levelLot().name : sessionLots().length > 1 ? 'Les lots' : state.lot.name;
+    const doneText = restock ? 'tout est rangé' : 'tout est scanné';
     progressBox.classList.toggle('full', ratio >= 1);
     progressBox.replaceChildren(
       el('div', { class: 'scan-progress-track' }, el('i', { style: `width:${ratio * 100}%` })),
-      el('span', {}, ratio >= 1 ? `${name} : tout est scanné` : `${name} : ${progress.done} sur ${progress.total}`));
+      el('span', {}, ratio >= 1 ? `${name} : ${doneText}` : `${name} : ${progress.done} sur ${progress.total}${restock ? ' rangés' : ''}`));
     strip.classList.toggle('full', ratio >= 1);
-    $('#scan-strip-progress').textContent = ratio >= 1 ? '✓ tout est scanné' : `${progress.done}/${progress.total}`;
+    $('#scan-strip-progress').textContent = ratio >= 1 ? `✓ ${doneText}` : `${progress.done}/${progress.total}`;
     $('#scan-strip .scan-strip-track > i').style.width = `${ratio * 100}%`;
   }
 }
@@ -643,6 +674,59 @@ function ficheMorphOut() {
     if (island.animate) island.animate([{ transform: 'translateX(-50%) scale(1.04)' }, { transform: 'translateX(-50%) scale(1)' }], { duration: 380, easing: 'cubic-bezier(.34, 1.56, .64, 1)' });
   });
 }
+
+// Explications de la vérif et du reassort (actions.js maybeVerifHelp) : dans la suite de la fiche qui se range dans
+// l'ile, elles en ressortent en plein ecran (une fois la fiche rangee), puis s'y rangent a « C'est parti » pendant que
+// la liste monte du bas. Ailleurs (ancienne disposition, mouvements reduits) : ouvertes et fermees d'un coup.
+const fullInset = 'inset(0px 0px 0px 0px round 0px)';
+function helpMorphs() {
+  return document.body.classList.contains('scan-ui') && !reduceMotion() && !!document.body.animate;
+}
+function helpVeil(dialog) {
+  let veil = dialog.querySelector(':scope > .morph-veil');
+  if (!veil) { veil = el('div', { class: 'morph-veil' }); dialog.append(veil); }
+  return veil;
+}
+function showHelpDialog(dialog) {
+  const open = () => {
+    if (dialog.open) return;
+    dialog.showModal();
+    if (!helpMorphs()) return;
+    scanUi.hold = true; // le tiroir attend en bas : il montera quand l'explication se rangera
+    layoutDrawer();
+    const options = { duration: MORPH_MS, easing: SHEET_EASE };
+    dialog.animate([{ clipPath: insetOf(islandRect('live')) }, { clipPath: fullInset }], options);
+    helpVeil(dialog).animate([{ opacity: 1 }, { opacity: 0 }], { duration: MORPH_MS * 0.6, easing: 'ease-out' });
+    [...dialog.children].filter((part) => !part.classList.contains('morph-veil')).forEach((part, index) => part.animate([
+      { opacity: 0, transform: `translateY(${index ? 28 : -14}px) scale(.97)` }, { opacity: 1, transform: 'none' }],
+    { duration: MORPH_MS, delay: 70 + index * 40, easing: SHEET_EASE, fill: 'backwards' }));
+  };
+  // fiche en train de se ranger dans l'ile : l'explication en ressort juste apres
+  if (document.body.classList.contains('island-landing')) setTimeout(open, MORPH_MS - 40); else open();
+}
+function releaseHelpHold() {
+  if (!scanUi.hold) return;
+  scanUi.hold = false;
+  layoutDrawer();
+}
+function closeHelpDialog(dialog) {
+  if (!dialog.open) return;
+  if (!helpMorphs()) { dialog.close(); return; }
+  const options = { duration: MORPH_MS * 0.9, easing: SHEET_EASE, fill: 'forwards' };
+  const shrink = dialog.animate([{ clipPath: fullInset }, { clipPath: insetOf(islandRect('live')) }], options);
+  helpVeil(dialog).animate([{ opacity: 0 }, { opacity: 1 }], { duration: MORPH_MS * 0.5, delay: MORPH_MS * 0.08, easing: 'ease-out', fill: 'forwards' });
+  [...dialog.children].filter((part) => !part.classList.contains('morph-veil')).forEach((part) => part.animate([
+    { opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.94)' }], { duration: MORPH_MS * 0.45, easing: 'ease-in', fill: 'forwards' }));
+  setTimeout(releaseHelpHold, 120);
+  shrink.finished.catch(() => {}).then(() => {
+    dialog.close();
+    dialog.getAnimations({ subtree: true }).forEach((animation) => animation.cancel());
+    const island = $('#island');
+    if (island.animate) island.animate([{ transform: 'translateX(-50%) scale(1.04)' }, { transform: 'translateX(-50%) scale(1)' }], { duration: 380, easing: 'cubic-bezier(.34, 1.56, .64, 1)' });
+  });
+}
+// fermee autrement (touche Echap) : le tiroir ne reste pas en bas
+for (const id of ['#verif-help', '#restock-help']) $(id).addEventListener('close', releaseHelpHold);
 
 // « Faire la vérif » sur une fiche : l'ile montre deja le lot pendant qu'il se charge
 function islandPending(lot, kicker = 'Vérif') {
