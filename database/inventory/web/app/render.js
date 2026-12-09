@@ -649,6 +649,7 @@ function render() {
     : !hasIdentity() ? (state.declaredAllowed ? 'Scannez votre carte de connexion (ou touchez « Non connecté ») pour pouvoir valider'
       : 'Scannez votre carte de connexion pour pouvoir valider')
       : sealTarget && sealWaiting(sealTarget) ? "Scannez l'étiquette du scellé" : 'Scannez les objets du lot';
+  renderScanUi(); // ile et tiroir du scanner en plein ecran (scanner-ui.js)
 }
 
 // Boutons de la vérif en cascade : valider le lot en cours (et revenir), terminer au lot global ; vérif partielle ou

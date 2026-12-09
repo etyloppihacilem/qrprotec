@@ -49,6 +49,7 @@ async function openFiche(kind, id, { key = '', seal = '', push = true, label = f
   const token = fiche.token + 1;
   Object.assign(fiche, { kind, id, key, seal, label, lot: null, item: null, pack: null, busy: false, error: '', keyCheck: '', keyError: '', token, folds: new Set(), subFolds: new Map(), contentOpen: null, offline: false });
   if (push) pushApp(ficheUrl(kind, id, seal));
+  ficheMorphIn(); // ouverte depuis le scanner : l'ile grandit jusqu'a la fiche (scanner-ui.js)
   $('#fiche').hidden = false;
   document.body.classList.add('fiche-open');
   document.body.classList.remove('home-mode', 'login-reader');
@@ -118,6 +119,7 @@ function closeFiche() {
   document.body.classList.remove('fiche-open', 'login-reader');
   syncCamera();
   render();
+  queueMicrotask(ficheMorphOut); // retour au scanner : la fiche se range dans l'ile (pas vers l'accueil)
 }
 
 // Une vérif est en cours sur ce telephone (items scannes, ou etiquette privee scannee et pas encore validee)
@@ -181,10 +183,12 @@ async function launchFromFiche() {
     const where = fiche.item && fiche.item.last_location;
     const scanned = scannedFiche && scannedFiche.id === fiche.id ? scannedFiche : null;
     if (!where) return;
+    islandPending(where);
     await launchVerif(where.id, '');
     // fiche ouverte par un scan dans le scanner : l'item scanne compte dans la vérif, sans le rescanner
     if (scanned && state.lot && lotById(where.id)) await scanItem(scanned);
   } else if (fiche.lot) {
+    islandPending(fiche.lot);
     launchVerif(fiche.id, fiche.keyCheck === 'valid' ? fiche.key : '', fiche.label);
   }
 }

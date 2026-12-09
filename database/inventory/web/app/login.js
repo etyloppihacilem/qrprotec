@@ -143,7 +143,8 @@ function homeUp() {
   history.replaceState(null, '', new URL(url, document.baseURI).href);
 }
 $('#home-back').addEventListener('click', () => appBack(homeUp));
-$('#go-home').addEventListener('click', (event) => { event.stopPropagation(); showHome('menu'); });
+// « ‹ » du scanner : retour du navigateur, comme toutes les fleches (la fiche d'ou la vérif est partie, sinon l'accueil)
+$('#go-home').addEventListener('click', (event) => { event.stopPropagation(); appBack(() => showHome('menu')); });
 document.querySelectorAll('.tile').forEach((tile) => tile.addEventListener('click', () => {
   const page = tile.dataset.go;
   if (page === 'scan') { enterScanner(); return; }

@@ -141,6 +141,7 @@ function showInfo(kind, title, ...lines) {
   const node = $('#info');
   node.className = 'info ' + kind;
   node.replaceChildren(el('div', { class: 'title' }, title), ...lines.filter(Boolean).map((line) => el('div', {}, line)));
+  scanUiInfo(kind, title, lines); // tiroir cache : l'ile du scanner le montre (scanner-ui.js)
 }
 
 // Reglages du web de l'utilisateur (models.WEB_PREFS, modifiables aussi par un admin au poste) : valeur par defaut
