@@ -165,6 +165,7 @@ def explain(row: dict[str, Any], data: dict[str, Any], need: defaultdict[str, in
         line += (f" : il en manque {lots_need_count - lots_now}{unit}, à prendre dans le stock."
                  if lots_now < lots_need_count else '.')
         why.append(line)
+    why += order.get('notes', [])  # parent et sous-types : une seule commande (forecast._merge_group_orders)
     if order['urgent']:
         why.append(f"Avec {plural(lead, 'jour')} de livraison (Réglages), il faut commander dès que possible.")
     else:

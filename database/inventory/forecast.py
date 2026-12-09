@@ -368,6 +368,7 @@ def forecast(months: int = 6, lead_days: int | None = None, history_months: floa
         types.append(row)
         if item_type.perissable:
             transfers += _transfers(item_type, by_place, rates, places, today, horizon)
+    _merge_group_orders(types, item_types, today)
 
     return {
         'today': today,
@@ -412,6 +413,72 @@ def _unit_order(row: dict[str, Any], item_type: ItemType, item_types: list[ItemT
     pack = max(1, subtype.default_pack_size)
     order.update({'units': order['quantity'], 'quantity': math.ceil(count / pack) * pack,
                   'subtype': subtype.type, 'subtype_name': subtype.name})
+
+
+def _merge_group_orders(types: list[dict[str, Any]], item_types: list[ItemType], today: date) -> None:
+    """Un parent (« O2 médical ») et ses sous-types (la bouteille d'une marque) ont chacun leur minimum : chacun
+    avait sa commande, et la meme bouteille etait commandee deux fois (Hippolyte, 2026-12-09). La commande du parent
+    se fait en items de son sous-type commande (_unit_order) et celles des sous-types y comptent deja : une seule
+    commande par sous-type, la plus grosse des deux, a la date limite la plus proche. `notes` dit pourquoi."""
+    rows = {row['type']: row for row in types}
+    by_id = {item_type.type: item_type for item_type in item_types}
+    for parent in item_types:
+        parent_row = rows.get(parent.type)
+        if not parent.is_unit_group or parent_row is None or not parent_row['order'] \
+                or not parent_row['order'].get('subtype'):
+            continue
+        parent_order = parent_row['order']
+        ordered = [(item_type, rows[item_type.type]) for item_type in item_types
+                   if item_type.group_id == parent.type and item_type.type in rows and rows[item_type.type]['order']]
+        if not ordered:
+            continue
+
+        def fills(item_type: ItemType) -> int:
+            return max(1, item_type.fills) if parent.unit else 1
+
+        chosen = by_id[parent_order['subtype']]
+        others = [(item_type, row) for item_type, row in ordered if item_type.type != chosen.type]
+        same = next((row for item_type, row in ordered if item_type.type == chosen.type), None)
+        # les commandes des autres sous-types arrivent dans le parent : il en faut d'autant moins du sous-type commande
+        brought = sum(row['order']['quantity'] * fills(item_type) for item_type, row in others)
+        pack = max(1, chosen.default_pack_size)
+        count = math.ceil(math.ceil(max(0, parent_order['units'] - brought) / fills(chosen)) / pack) * pack
+        for _, row in others:  # elles comptent pour le parent : avant sa date limite
+            _pull_order(row['order'], parent_order['before'], today)
+            row['order'].setdefault('notes', []).append(f'Compte aussi pour le minimum de {parent.name}.')
+        if others:
+            names = ', '.join(row['name'] for _, row in others)
+            parent_order.setdefault('notes', []).append(
+                f"{'La commande' if len(others) == 1 else 'Les commandes'} de {names} "
+                f"{'compte' if len(others) == 1 else 'comptent'} dans {parent.name} : "
+                + (f'il ne reste que {count} × {chosen.name} à commander.' if count else 'rien de plus à commander.'))
+        if same is not None and same['order']['quantity'] >= count:
+            # la commande du sous-type suffit aussi pour le parent : c'est elle qui reste
+            if count:
+                _pull_order(same['order'], parent_order['before'], today)
+                same['order'].setdefault('notes', []).append(f'Couvre aussi le minimum de {parent.name}.')
+            parent_row['order'] = None
+            parent_row['order_with'] = {'type': same['type'], 'name': same['name']}
+        elif same is not None:
+            # celle du parent est plus grosse : elle couvre aussi le minimum du sous-type
+            _pull_order(parent_order, same['order']['before'], today)
+            parent_order.update({'quantity': count, 'units': count * fills(chosen) + brought})
+            parent_order.setdefault('notes', []).append(
+                f"Couvre aussi le minimum de {chosen.name} ({same['order']['quantity']} à commander pour lui seul).")
+            same['order'] = None
+            same['order_with'] = {'type': parent_row['type'], 'name': parent_row['name']}
+        elif count:
+            parent_order.update({'quantity': count, 'units': count * fills(chosen) + brought})
+        else:
+            parent_row['order'] = None
+            parent_row['order_with'] = {'type': others[0][1]['type'], 'name': others[0][1]['name']}
+
+
+def _pull_order(order: dict[str, Any], before: date, today: date) -> None:
+    """Avance la date limite d'une commande a `before` si elle est plus proche."""
+    if before < order['before']:
+        order['before'] = before
+        order['urgent'] = before <= today
 
 
 def _counted_forecast(item_type: ItemType, estimate: int | None, per_day: float, today: date, horizon: int,
