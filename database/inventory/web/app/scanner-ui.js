@@ -35,6 +35,7 @@ const scanUi = {
   infoEntry: null,      // scan dont parle le message du tiroir (dernier scan quand showInfo a ete appele)
   morphing: false,
   ficheShown: false,     // fiche a l'ecran au dernier changement des classes du body
+  toSearch: false,       // fiche repliee dans l'ile de la recherche (pas dans celle du scanner)
   hold: false,           // tiroir garde en bas un instant (il montera en meme temps que la fiche se range)
   liveId: '',            // lot que montre l'ile (changement : le texte glisse)
 };
@@ -557,11 +558,6 @@ function renderScanUi() {
     setTimeout(() => document.body.classList.remove('drawer-enter'), 1100);
   }
   layoutDrawer();
-  const chip = $('#user-chip');
-  const name = state.user ? state.user.prenom : declared() ? state.declaredName : '';
-  chip.dataset.initial = name ? name.trim().charAt(0).toUpperCase() : '👤';
-  chip.setAttribute('aria-label', chip.textContent);
-  chip.title = chip.title || chip.textContent;
 }
 
 // -- image figee de la camera (pendant que la fiche s'ouvre ou se referme, la camera est coupee) -------------------
@@ -622,6 +618,7 @@ function ficheMorphIn() {
 function ficheMorphOut() {
   syncScanUi();
   const release = () => { if (scanUi.hold) { scanUi.hold = false; layoutDrawer(); } };
+  if (scanUi.toSearch) { scanUi.toSearch = false; release(); return; } // partie dans l'ile de la recherche
   if (!document.body.classList.contains('scan-ui') || reduceMotion()) { release(); return; }
   const fiche = $('#fiche');
   if (!fiche.animate) { release(); return; }
@@ -665,6 +662,32 @@ function searchMorphIn(origin) {
   const head = $('#search-island');
   if (head) head.animate([{ opacity: 0, transform: 'translateY(-24px) scale(.8)' }, { opacity: 1, transform: 'none' }],
     { duration: 620, delay: 160, easing: 'cubic-bezier(.34, 1.4, .5, 1)', fill: 'backwards' });
+}
+
+// « Chercher » sur une fiche ouverte depuis le scanner : la fiche se replie dans l'ile de la recherche (deja ouverte
+// dessous), qui prend la suite ; la fiche se ferme
+function ficheIntoSearch() {
+  const fiche = $('#fiche');
+  const head = $('#search-island');
+  const animate = !!fiche.animate && !reduceMotion() && head;
+  scanUi.toSearch = true;
+  if (animate) { fiche.classList.add('leaving'); fiche.style.zIndex = '60'; }
+  closeFiche();
+  if (!animate) return;
+  const rect = head.getBoundingClientRect();
+  const to = { top: rect.top, left: rect.left, width: rect.width, height: rect.height, radius: 24 };
+  const options = { duration: MORPH_MS, easing: SHEET_EASE, fill: 'forwards' };
+  const shrink = fiche.animate([{ clipPath: 'inset(0px 0px 0px 0px round 0px)' }, { clipPath: insetOf(to) }], options);
+  fiche.querySelector('.morph-veil').animate([{ opacity: 0 }, { opacity: 1 }], { duration: MORPH_MS * 0.55, delay: MORPH_MS * 0.08, easing: 'ease-out', fill: 'forwards' });
+  [...fiche.querySelectorAll('#fiche-bar, #fiche-body, #fiche-actions')].forEach((part) => part.animate([
+    { opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.94)' }], { duration: MORPH_MS * 0.5, easing: 'ease-in', fill: 'forwards' }));
+  head.animate([{ opacity: 0 }, { opacity: 0, offset: 0.75 }, { opacity: 1 }], { duration: MORPH_MS, easing: 'linear' });
+  shrink.finished.catch(() => {}).then(() => {
+    fiche.classList.remove('leaving');
+    fiche.style.removeProperty('z-index');
+    fiche.getAnimations({ subtree: true }).forEach((animation) => animation.cancel());
+    head.animate([{ transform: 'scale(1.04)' }, { transform: 'scale(1)' }], { duration: 380, easing: 'cubic-bezier(.34, 1.56, .64, 1)' });
+  });
 }
 
 // dernier bouton touche (Safari ne donne pas le focus aux boutons) : d'ou part l'ecran de la recherche

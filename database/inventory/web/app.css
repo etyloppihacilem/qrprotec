@@ -1891,24 +1891,21 @@ body.scan-ui #scan-hint { bottom: calc(var(--drawer-h, 0px) + 12px); transition:
 body.scan-ui.drawer-dragging :is(#viewfinder, #viewfinder span, #scan-hint, #panel, #toast) { transition: none; }
 body.scan-ui #toast { bottom: calc(var(--drawer-h, 0px) + 14px); transition: opacity .2s, bottom .5s var(--sheet-ease); }
 
-/* boutons du haut : ronds, en verre ; retour a gauche, la personne connectee (initiale) et la lampe a droite */
+/* boutons du haut : ronds, en verre ; retour a gauche, la lampe a droite */
 body.scan-ui #topbar { top: var(--island-top); left: 10px; right: 10px; align-items: flex-start; pointer-events: none; z-index: 31; }
 body.scan-ui #topbar .chips { flex-direction: column; gap: 10px; pointer-events: auto; }
 body.scan-ui #topbar .chips:first-child { align-items: flex-start; }
 body.scan-ui #topbar .chips:last-child { align-items: flex-end; }
-body.scan-ui #topbar :is(.chip.icon, #user-chip) { width: 40px; height: 40px; padding: 0; display: grid; place-items: center;
+body.scan-ui #topbar .chip.icon { width: 40px; height: 40px; padding: 0; display: grid; place-items: center;
   border-radius: 50%; background: rgba(28, 28, 30, .5); -webkit-backdrop-filter: blur(18px) saturate(170%);
   backdrop-filter: blur(18px) saturate(170%); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .28), 0 4px 14px rgba(0, 0, 0, .2);
   transition: transform .2s var(--spring), background .2s; }
-body.scan-ui #topbar :is(.chip.icon, #user-chip):active { transform: scale(.9); }
+body.scan-ui #topbar .chip.icon:active { transform: scale(.9); }
 body.scan-ui #topbar .chip.icon.on { background: #f5c518; color: #000; }
 body.scan-ui #go-home .back-arrow { display: block; font-size: 2.1rem; line-height: 1; margin: -5px 2px 0 0; font-weight: 300; }
 body.scan-ui #go-home .home-emoji { display: none; }
-body.scan-ui #user-chip { font-size: 0; }
-body.scan-ui #user-chip::after { content: attr(data-initial); font-size: 1.05rem; font-weight: 700; }
-body.scan-ui #user-chip.ok { background: rgba(20, 40, 75, .72); }
-/* pas connecte : bonhomme cerne d'orange (le texte « Non connecté » reste dans le titre et au toucher) */
-body.scan-ui #user-chip:not(.ok) { box-shadow: inset 0 0 0 2px var(--island-warn), 0 4px 14px rgba(0, 0, 0, .2); }
+/* personne connectee : pas au scanner (bouton inutile, Hippolyte) ; elle reste sur l'accueil */
+body.scan-ui #user-chip { display: none; }
 body.scan-ui #offline-chip { pointer-events: auto; }
 
 /* ---- l'ile ---- */

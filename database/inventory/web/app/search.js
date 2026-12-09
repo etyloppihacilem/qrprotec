@@ -39,12 +39,16 @@ function openSearch({ title, sub = '', targets }) {
   Object.assign(search, { open: true, title, sub, targets, found: new Set(), status: 'searching', current: null,
     seenAt: 0, other: '', otherAt: 0, error: '', track: null, others: [], othersAt: 0 });
   if (!$('#search')) buildSearch();
+  // fiche ouverte depuis le scanner : elle se replie dans l'ile de la recherche, et la recherche prend sa place dans
+  // l'historique (le retour revient au scanner, pas a la fiche)
+  const fromScan = ficheFromScan();
   document.body.classList.add('search-open');
   $('#search').hidden = false;
-  pushApp(location.href, { search: true });
+  if (fromScan) replaceApp(location.href, { search: true }); else pushApp(location.href, { search: true });
   syncCamera(); // camera du scanner rendue avant d'ouvrir celle-ci
   renderSearch();
-  searchMorphIn(lastPressed()); // l'ecran grandit depuis le bouton « Chercher » (scanner-ui.js)
+  if (fromScan) ficheIntoSearch(); // scanner-ui.js
+  else searchMorphIn(lastPressed()); // l'ecran grandit depuis le bouton « Chercher » (scanner-ui.js)
   searchCamera();
   if (!search.frame) search.frame = requestAnimationFrame(drawTrack);
 }
