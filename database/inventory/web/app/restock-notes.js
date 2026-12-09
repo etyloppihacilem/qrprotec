@@ -416,7 +416,7 @@ async function startRestock(lot) {
 // Ce qui reste a remettre de la liste notee (liste de courses et bandeau de restock.js), au format de restockNeeds :
 // [{lot, rows: [{type, row, check, units, lacking}]}], une fois retires les items deja scannes
 function notedNeeds() {
-  if (!restockModeActive() || restockIsVerif()) return []; // tout le lot scanne : c'est une vérif complete
+  if (!restockModeActive()) return [];
   const left = { ...restockScannedByType() };
   const result = [];
   for (const group of restockGroups(state.lot)) {
@@ -436,14 +436,11 @@ function notedNeeds() {
 
 const restockModeActive = () => !!state.restockMode && !!state.lot && state.restockMode === state.lot.id;
 
-// Le reassort est une vérif du lot ou l'on ne scanne que ce qu'on ajoute (Hippolyte, 2026-12-07 : « fais un truc
-// cohérent ») :
-//  - un objet deja dans le lot scanne est vu present : l'ecran le dit (« Déjà dans le lot »), il ne compte pas dans le
-//    reassort, et le serveur ne le retire jamais comme utilise (restock_notes.finish) ;
+// Le reassort est separe de la vérif (Hippolyte, 2026-12-09) : on ne scanne que ce qu'on ajoute.
 //  - un objet nouveau est ajoute au lot : il compte dans le reassort note ;
-//  - tout le lot scanne (plus rien d'attendu, objets deja la et ajoutes confondus) : c'est une vérif complete,
-//    enregistree comme telle (lot vert, liste du reassort videe), quelle que soit la liste notee.
-const restockIsVerif = () => restockModeActive() && restockCompletes();
+//  - un objet deja dans le lot scanne (par erreur, en passant) : on reste en reassort, il est seulement note vu
+//    (« Déjà dans le lot », le serveur le note vu et ne le retire jamais comme utilise, restock_notes.finish) ;
+//  - tout le lot scanne ne fait jamais une vérif complete : pour une vérif, on la lance.
 
 // Objets scannes pendant le reassort qui etaient deja dans le lot
 function restockPresentCount() {
@@ -454,25 +451,6 @@ function restockPresentCount() {
     count += (entry.kind === 'item' ? [entry.iid] : entry.items || []).filter((iid) => known.has(iid)).length;
   }
   return count;
-}
-
-// Objets attendus encore a scanner pour que le reassort devienne une vérif complete
-function restockVerifLeft() {
-  const plan = planSession();
-  return sessionLots().filter((lot) => !plan.intact.has(lot.id) && !lot.storage)
-    .reduce((sum, lot) => sum + expectedGroups(lot, plan).remaining, 0);
-}
-
-// Ligne de l'avancement vers une vérif complete, sous le reassort : seulement une fois qu'on a scanne des objets
-// deja dans le lot (on a commence a tout recompter), ou quand le lot est complet
-function restockVerifLine() {
-  if (!restockModeActive()) return '';
-  if (restockIsVerif()) return el('p', { class: 'restock-verif ok' }, '✅ Tout le lot est scanné : le réassort devient une vérif complète.');
-  const present = restockPresentCount();
-  if (!present) return '';
-  const left = restockVerifLeft();
-  return el('p', { class: 'restock-verif' }, `✓ ${nb(present, 'objet scanné était', 'objets scannés étaient')} déjà dans le lot`
-    + ` (${pl(present, 'pas compté', 'pas comptés')} dans le réassort). Pour une vérif complète, scannez tout le lot : encore ${nb(left, 'objet')}.`);
 }
 
 // Reassort note d'un type : {done, quantity} des objets nouveaux scannes de ce type, null si le type n'est pas note
@@ -489,7 +467,7 @@ function restockScanText(entry) {
   if (!restockModeActive() || !entry.info || entry.error) return null;
   const name = entry.info.type_name;
   if (knownIids().has(entry.iid)) {
-    return { title: `✓ Déjà dans le lot – ${name}`, line: "Il y était déjà : pas compté dans le réassort, mais vu présent." };
+    return { title: `✓ Déjà dans le lot – ${name}`, line: 'Noté vu, pas compté dans le réassort : continuez le réassort.' };
   }
   const progress = notedProgress(entry.info.type);
   return { title: `➕ Ajouté au lot – ${name}`, line: progress ? `Réassort : ${progress.done} / ${progress.quantity} ${name}`
@@ -509,37 +487,16 @@ function restockScannedByType() {
   return counts;
 }
 
-// Bandeau de l'ecran de scan et bouton du reassort (appele a la fin de render)
+// Bouton du reassort (appele a la fin de render). Ce qu'il reste a ranger est dans la liste du tiroir
+// (restockTodoRows, render.js), plus dans un bandeau.
 function renderRestockMode() {
-  const box = $('#restock-mode');
-  const active = restockModeActive();
-  // la liste de courses et son bandeau (restock.js) disent ce qui reste ; ce bandeau-ci seulement sans eux
-  box.hidden = !active || !!state.restock;
-  if (!active) return;
-  const groups = restockGroups(state.lot);
-  const scanned = restockScannedByType();
-  const left = { ...scanned };
-  const many = groups.length > 1 || (groups[0] && groups[0].lot.id !== state.lot.id);
-  const lines = groups.flatMap((group) => group.notes.map((row) => {
-    const done = Math.min(row.quantity, left[row.type] || 0);
-    left[row.type] = (left[row.type] || 0) - done;
-    return el('li', { class: done >= row.quantity ? 'done' : '' },
-      el('span', {}, row.type_name + (many ? ` (${group.lot.name})` : '')), el('span', {}, `${done}/${row.quantity}`));
-  }));
-  const added = Object.values(scanned).reduce((sum, n) => sum + n, 0);
-  const verif = restockIsVerif();
-  box.replaceChildren(
-    el('b', {}, verif ? '✅ Lot complet' : `🧾 Réassort : scannez chaque objet que vous ajoutez`),
-    verif ? '' : lines.length ? el('ul', {}, ...lines) : el('p', {}, 'Plus rien de noté : scannez ce que vous ajoutez au lot.'),
-    restockVerifLine(),
-    el('button', { type: 'button', class: 'secondary', onclick: quitRestockMode }, 'Quitter le réassort'));
-  if (state.busy || state.restock) return; // liste de courses : « Valider le réassort » est le bouton de la vérif
+  $('#restock-mode').hidden = true;
+  if (!restockModeActive() || state.busy || state.restock) return; // liste de courses : bouton de la vérif
+  const added = Object.values(restockScannedByType()).reduce((sum, n) => sum + n, 0);
   const button = $('#restock');
   button.hidden = false;
-  setLabel(button, verif ? 'check' : 'restock', verif ? 'Valider la vérif (lot complet)'
-    : added ? `Valider le réassort (${nb(added, 'objet')})` : 'Terminer le réassort');
-  button.title = verif ? 'Tout le lot est scanné : la vérif complète est enregistrée, le lot passe au vert.'
-    : 'Les objets scannés vont dans le lot, ceux notés comme utilisés en sont retirés.';
+  setLabel(button, 'restock', added ? `Valider le réassort (${nb(added, 'objet')})` : 'Terminer le réassort');
+  button.title = 'Les objets scannés vont dans le lot, ceux notés comme utilisés en sont retirés.';
 }
 
 // « Quitter le réassort » : rien n'est enregistre, on quitte l'ecran du reassort (jamais une vérif du lot a la place)
@@ -591,8 +548,6 @@ function restockGoBack(lotId) {
 async function finishRestock() {
   const lot = state.lot;
   if (!lot || state.busy) return;
-  // tout le lot scanne : vérif complete (validate revient ensuite a la fiche ou au depart, restockGoBack)
-  if (restockIsVerif()) { await validate(false, false, true); return; }
   if (!await ensureIdentity()) return;
   const missing = blockers(true).filter((text) => !/item/.test(text));
   if (missing.length) { feedback.warn(); toast('Pour le réassort : ' + missing.join(', ') + '.', true); return; }

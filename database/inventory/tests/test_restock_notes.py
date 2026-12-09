@@ -9,7 +9,7 @@ from .base import *  # noqa: F401,F403
 from .base import setUpModule, tearDownModule  # noqa: F401 (PIN facultatif pendant ces tests)
 from .. import restock_notes
 from ..live import LiveSession, Participant, hub as live_hub
-from ..models import RestockNote
+from ..models import RestockNote, SeenWhile
 
 if TYPE_CHECKING:
     from inventory.models import Items
@@ -109,6 +109,10 @@ class RestockNotesTests(ApiTestCase):
         self.assertEqual(body['lots'][0]['consumed'], 1)
         statuses = dict(Items.objects.filter(iid__in=[kept.iid, gone.iid]).values_list('iid', 'status'))
         self.assertEqual(statuses, {kept.iid: ItemStatus.ACTIVE, gone.iid: ItemStatus.MISSING})
+        # la compresse deja la est notee vue (derniere vue au reassort), sans bouger
+        seen = Items.objects.get(iid=kept.iid)
+        self.assertEqual(seen.last_seen_while, SeenWhile.ADD)
+        self.assertEqual((seen.location_id, seen.missed_verifs), (self.lot.id, 0))
         # tout scanne et rien de nouveau : rien n'est retire, meme note
         self.note({'type': 'compre', 'add': 1})
         code, body = self.call('POST', f'/api/lots/{self.lot.id}/restock/',
