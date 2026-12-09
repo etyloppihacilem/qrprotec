@@ -36,6 +36,7 @@ const scanUi = {
   morphing: false,
   ficheShown: false,     // fiche a l'ecran au dernier changement des classes du body
   hold: false,           // tiroir garde en bas un instant (il montera en meme temps que la fiche se range)
+  liveId: '',            // lot que montre l'ile (changement : le texte glisse)
 };
 
 try {
@@ -116,8 +117,9 @@ function currentProgress(plan) {
 
 const ratioOf = ({ done, total }) => (total > 0 ? Math.min(1, done / total) : 1);
 
-// Anneau de progression (SVG) : vert une fois tout fait
-function progressRing(progress, size = 30) {
+// Anneau de progression (SVG) : vert une fois tout fait. label : texte au centre (« 3/7 », ✓) ; bad : lot valide
+// incomplet (anneau rouge)
+function progressRing(progress, size = 30, label = '', bad = false) {
   const ratio = ratioOf(progress);
   const radius = size / 2 - 3;
   const length = 2 * Math.PI * radius;
@@ -125,7 +127,7 @@ function progressRing(progress, size = 30) {
   ring.setAttribute('viewBox', `0 0 ${size} ${size}`);
   ring.setAttribute('width', size);
   ring.setAttribute('height', size);
-  ring.setAttribute('class', 'ring' + (ratio >= 1 ? ' full' : ''));
+  ring.setAttribute('class', 'ring' + (bad ? ' bad' : ratio >= 1 ? ' full' : ratio > 0 ? ' started' : ''));
   const circle = (cls, dash) => {
     const node = document.createElementNS(SVG_NS, 'circle');
     node.setAttribute('cx', size / 2); node.setAttribute('cy', size / 2); node.setAttribute('r', radius);
@@ -138,6 +140,14 @@ function progressRing(progress, size = 30) {
     return node;
   };
   ring.append(circle('track'), circle('fill', ratio));
+  if (label) {
+    const text = document.createElementNS(SVG_NS, 'text');
+    text.setAttribute('x', size / 2); text.setAttribute('y', size / 2);
+    text.setAttribute('class', 'ring-label' + (label.length > 3 ? ' long' : ''));
+    text.setAttribute('text-anchor', 'middle'); text.setAttribute('dominant-baseline', 'central');
+    text.textContent = label;
+    ring.append(text);
+  }
   return ring;
 }
 
@@ -184,6 +194,13 @@ function renderIsland() {
   island.setAttribute('aria-expanded', String(mode === 'open'));
   $('#island-idle-text').textContent = state.verifEntry ? "Scannez l'étiquette du sac" : 'Aucun lot scanné';
   if (live) {
+    // autre lot (etiquette d'un autre sac, « Changer de lot ») : l'ancien nom part d'un cote, le nouveau arrive de l'autre
+    const id = state.lot ? (inCascade() ? levelId() : state.lotId) : '';
+    const was = scanUi.liveId;
+    scanUi.liveId = id;
+    if (was && id && was !== id && lotById(was) && $('#island-title').textContent !== live.title) {
+      slideIslandText(isUnder(was, id) ? -1 : 1);
+    }
     $('#island-kicker').textContent = live.kicker;
     $('#island-title').textContent = live.title;
     const ring = $('#island-ring');
@@ -199,6 +216,26 @@ function renderIsland() {
   }
   if (mode === 'open') renderIslandOpen();
   document.body.classList.toggle('island-active', mode !== 'idle');
+}
+
+// Changement de lot : copie de l'ancien texte qui glisse et s'efface, le nouveau texte arrive de l'autre cote.
+// dir 1 : de droite a gauche (lot suivant, sous-lot) ; -1 : de gauche a droite (retour au lot qui le contient)
+function slideIslandText(dir) {
+  const text = $('#island .island-live .island-text');
+  if (!text || reduceMotion() || !text.offsetWidth) return;
+  for (const old of text.parentNode.querySelectorAll('.island-ghost')) old.remove();
+  const ghost = text.cloneNode(true);
+  for (const node of [ghost, ...ghost.querySelectorAll('[id]')]) node.removeAttribute('id');
+  ghost.classList.add('island-ghost');
+  Object.assign(ghost.style, { position: 'absolute', left: `${text.offsetLeft}px`, top: `${text.offsetTop}px`,
+    width: `${text.offsetWidth}px`, height: `${text.offsetHeight}px`, pointerEvents: 'none' });
+  text.parentNode.append(ghost);
+  const options = { duration: 420, easing: SHEET_EASE };
+  ghost.animate([{ transform: 'translateX(0)', opacity: 1 }, { transform: `translateX(${-dir * 60}%)`, opacity: 0 }],
+    { ...options, duration: 340, fill: 'forwards' }).onfinish = () => ghost.remove();
+  text.animate([{ transform: `translateX(${dir * 60}%)`, opacity: 0 }, { transform: 'translateX(0)', opacity: 1 }], options);
+  $('#island').animate([{ transform: 'translateX(-50%) scale(1)' }, { transform: 'translateX(-50%) scale(1.035)' },
+    { transform: 'translateX(-50%) scale(1)' }], { duration: 420, easing: 'ease-out' });
 }
 
 // Ile ouverte : la progression du lot qui contient celui ou l'on est (et du lot global), et les lots ou passer
@@ -248,7 +285,10 @@ function renderIslandOpen() {
     rows.push(el('div', { class: 'island-section' }, 'Changer de lot'));
     rows.push(el('div', { class: 'island-lots' }, ...targets.map(({ lot, rel }) => {
       const done = state.done[lot.id];
-      const progress = lotProgress(lot, plan);
+      // lot valide : ses scans ne sont plus dans la vérif en cours, l'anneau est plein (rouge s'il est incomplet)
+      const progress = done || plan.intact.has(lot.id) ? { done: 1, total: 1 } : lotProgress(lot, plan);
+      const label = done ? (done.complete || done.sealed ? '✓' : '!') : plan.intact.has(lot.id) ? '✓'
+        : `${progress.done}/${progress.total}`;
       const cls = done ? (done.complete || done.sealed ? 'ok' : 'bad') : plan.intact.has(lot.id) ? 'ok'
         : touched(lot.id) ? 'partial' : 'todo';
       return el('button', { type: 'button', class: 'island-lot ' + cls + ' ' + rel, onclick: (event) => { event.stopPropagation(); islandGoTo(lot.id); } },
@@ -257,19 +297,25 @@ function renderIslandOpen() {
           el('small', {}, done ? (done.complete || done.sealed ? 'Validé' : 'Validé incomplet')
             : rel === 'up' ? (scopeEntries(scopeOf(level.id)).length ? `${level.name} est validé en partant` : `Rien de scanné dans ${level.name}`)
               : cls === 'partial' ? 'Commencé' : cls === 'ok' ? 'Scellé intact' : 'À faire')),
-        rel !== 'up' ? progressRing(progress, 26) : null);
+        rel !== 'up' ? progressRing(progress, 38, label, !!done && !done.complete && !done.sealed) : null);
     })));
   }
   box.replaceChildren(...rows);
 }
 
+// Ouverture : le contenu est rendu et mesure avant que l'ile grandisse (a sa largeur d'ile ouverte, il ne bouge plus
+// pendant l'animation), puis taille et voile partent dans la meme image : une seule animation, sans a-coup
 function openIsland() {
   if (scanUi.island !== 'live') return;
+  renderIslandOpen();
+  sizeIsland();
   scanUi.island = 'open';
   $('#island-scrim').hidden = false;
-  requestAnimationFrame(() => document.body.classList.add('island-open'));
-  renderIsland();
-  sizeIsland();
+  requestAnimationFrame(() => {
+    if (scanUi.island !== 'open') return;
+    renderIsland();
+    document.body.classList.add('island-open');
+  });
 }
 
 function closeIsland(rerender = true) {
@@ -343,13 +389,34 @@ function snapHeight(snap) {
   return Math.min(height * 0.85, Math.max(height * 2 / 3, peek + 220));
 }
 
+// Tete du tiroir selon sa hauteur : replie, le scan actuel en entier (type et messages, combien, pochette, progression
+// du lot) ; a 1/3, une ligne (le type et combien) et une bande (pochette, progression) pour laisser la place a la
+// liste ; a 2/3, la tete reduite (titre et premiere ligne), la progression et les onglets
+const DRAWER_HEADS = ['head-peek', 'head-third', 'head-two'];
+function setDrawerHead(snap) {
+  const name = 'head-' + snap;
+  for (const cls of DRAWER_HEADS) document.body.classList.toggle(cls, cls === name);
+}
+// pendant le glisse : la tete de la hauteur la plus proche
+function headForHeight(height) {
+  const peek = snapHeight('peek');
+  const third = snapHeight('third');
+  return height < (peek + third) / 2 ? 'peek' : height < (third + snapHeight('two')) / 2 ? 'third' : 'two';
+}
+
+// hauteur du tiroir replie : la tete en entier (mesuree quand elle l'est, gardee pour les autres hauteurs)
+let peekCache = 0;
 function peekHeight() {
+  const full = !DRAWER_HEADS.slice(1).some((cls) => document.body.classList.contains(cls));
+  if (!full && peekCache) return peekCache;
   const parts = ['#drawer-handle', '#scan-head', '#scan-place', '#scan-progress', '#actions'].map((id) => $(id)).filter(Boolean);
-  return parts.reduce((sum, node) => {
+  const height = parts.reduce((sum, node) => {
     if (node.hidden) return sum;
     const style = getComputedStyle(node);
     return sum + node.offsetHeight + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0);
   }, 0) + 4;
+  if (full) peekCache = height;
+  return full ? height : height + 70; // pas encore mesuree en entier : a peu pres
 }
 
 function layoutDrawer() {
@@ -358,6 +425,7 @@ function layoutDrawer() {
   body.classList.toggle('drawer-empty', empty);
   for (const snap of DRAWER_SNAPS) body.classList.toggle('drawer-' + snap, !empty && scanUi.snap === snap);
   if (scanUi.drag) return;
+  setDrawerHead(empty ? 'peek' : scanUi.snap);
   // --sheet-h : hauteur du tiroir (gardee quand il est cache, il redescend tel quel) ; --drawer-h : la place qu'il
   // prend a l'ecran (viseur, indication, messages au-dessus)
   const height = Math.round(snapHeight(scanUi.snap));
@@ -395,6 +463,7 @@ function drawerPointerMove(event) {
   if (height > max) height = max + (height - max) * 0.25;
   if (height < min) height = min - (min - height) * 0.25;
   drag.height = height;
+  setDrawerHead(headForHeight(height));
   drag.samples.push([event.timeStamp, event.clientY]);
   if (drag.samples.length > 6) drag.samples.shift();
   document.body.style.setProperty('--drawer-h', `${Math.round(height)}px`);
@@ -457,6 +526,9 @@ function renderScanCard(plan) {
   }
   const progressBox = $('#scan-progress');
   progressBox.hidden = !state.lot;
+  const strip = $('#scan-strip');
+  strip.hidden = !state.lot && !shown;
+  $('#scan-strip-place').textContent = shown && shown.place ? '📍 ' + shown.place : '';
   if (state.lot && plan) {
     const progress = currentProgress(plan);
     const ratio = ratioOf(progress);
@@ -465,6 +537,9 @@ function renderScanCard(plan) {
     progressBox.replaceChildren(
       el('div', { class: 'scan-progress-track' }, el('i', { style: `width:${ratio * 100}%` })),
       el('span', {}, ratio >= 1 ? `${name} : tout est scanné` : `${name} : ${progress.done} sur ${progress.total}`));
+    strip.classList.toggle('full', ratio >= 1);
+    $('#scan-strip-progress').textContent = ratio >= 1 ? '✓ tout est scanné' : `${progress.done}/${progress.total}`;
+    $('#scan-strip .scan-strip-track > i').style.width = `${ratio * 100}%`;
   }
 }
 
@@ -608,7 +683,7 @@ $('#island').addEventListener('keydown', (event) => {
   if (event.key === 'Escape') closeIsland();
 });
 $('#island-scrim').addEventListener('click', () => closeIsland());
-for (const id of ['#drawer-handle', '#scan-head', '#scan-place', '#scan-progress']) {
+for (const id of ['#drawer-handle', '#scan-head', '#scan-place', '#scan-progress', '#scan-strip']) {
   const node = $(id);
   node.addEventListener('pointerdown', drawerPointerDown);
   node.addEventListener('pointermove', drawerPointerMove);
