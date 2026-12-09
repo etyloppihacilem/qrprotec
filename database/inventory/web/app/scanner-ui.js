@@ -111,10 +111,8 @@ function lotProgress(lot, plan) {
 function restockProgress() {
   const restock = state.restock;
   if (restock.noted && state.lot) {
-    return restockGroups(state.lot).flatMap((group) => group.notes).reduce((sum, note) => {
-      const progress = notedProgress(note.type) || { done: 0, quantity: note.quantity };
-      return { done: sum.done + Math.min(progress.done, note.quantity), total: sum.total + note.quantity };
-    }, { done: 0, total: 0 });
+    return notedLines().flatMap((group) => group.lines)
+      .reduce((sum, line) => ({ done: sum.done + line.done, total: sum.total + line.need }), { done: 0, total: 0 });
   }
   const left = restockNeeds(restockLots()).reduce((sum, { rows }) => sum + rows.reduce((n, need) => n + (need.check ? 1 : need.lacking), 0), 0);
   restock.total = Math.max(restock.total || 0, left);

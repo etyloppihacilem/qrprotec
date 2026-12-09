@@ -416,20 +416,53 @@ async function startRestock(lot) {
 // Ce qui reste a remettre de la liste notee (liste de courses et bandeau de restock.js), au format de restockNeeds :
 // [{lot, rows: [{type, row, check, units, lacking}]}], une fois retires les items deja scannes
 function notedNeeds() {
-  if (!restockModeActive()) return [];
-  const left = { ...restockScannedByType() };
   const result = [];
-  for (const group of restockGroups(state.lot)) {
-    const rows = [];
-    for (const note of group.notes) {
-      const done = Math.min(note.quantity, left[note.type] || 0);
-      left[note.type] = (left[note.type] || 0) - done;
-      if (note.quantity > done) {
-        rows.push({ type: note.type, row: { type: note.type, type_name: note.type_name, subtypes: [] }, check: false,
-          units: false, lacking: note.quantity - done });
-      }
+  for (const { lot, lines } of notedLines()) {
+    const rows = lines.filter((line) => line.need > line.done).map(({ note, need, done }) => ({ type: note.type,
+      row: { type: note.type, type_name: note.type_name, subtypes: [] }, check: false, units: false, lacking: need - done }));
+    if (rows.length) result.push({ lot, rows });
+  }
+  return result;
+}
+
+// Reassort note, ligne par ligne : [{lot, lines: [{note, need, done}]}]. need : ce qu'il faut encore remettre ; des
+// objets de ce type deja dans le lot scannes le reduisent (Hippolyte, 2026-12-09 : 4 compresses attendues, 2 notees,
+// 3 deja la scannees : plus qu'une a remettre ; 4 : rien), comme le serveur (restock_notes.finish). Type a unites
+// (mL) : la liste notee telle quelle. done : objets nouveaux de ce type scannes, ranges dans cette ligne.
+function notedLines() {
+  if (!restockModeActive()) return [];
+  const added = { ...restockScannedByType() };
+  const seen = restockSeenByLotType();
+  const plan = planSession();
+  return restockGroups(state.lot).map((group) => {
+    const lot = lotById(group.lot.id);
+    const groups = lot ? expectedGroups(lot, plan).groups : [];
+    return { lot: group.lot, lines: group.notes.map((note) => {
+      const def = groups.find((row) => row.row.type === note.type && !Object.keys(row.row.fills || {}).length);
+      const here = (seen[group.lot.id] || {})[note.type] || 0;
+      const fresh = added[note.type] || 0;
+      const need = def ? Math.min(note.quantity, Math.max(0, def.row.required - here - fresh) + Math.min(fresh, note.quantity))
+        : note.quantity;
+      const done = Math.min(need, fresh);
+      added[note.type] = fresh - done;
+      return { note, need, done };
+    }) };
+  });
+}
+
+// Objets deja dans le lot scannes pendant le reassort, par lot et par type
+function restockSeenByLotType() {
+  const where = new Map();
+  for (const lot of sessionLots()) for (const item of lot.items || []) where.set(item.iid, lot.id);
+  const result = {};
+  for (const entry of allScanned()) {
+    if (entry.error || !entry.info) continue;
+    for (const iid of entry.kind === 'item' ? [entry.iid] : entry.items || []) {
+      const lotId = where.get(iid);
+      if (!lotId) continue;
+      const counts = result[lotId] || (result[lotId] = {});
+      counts[entry.info.type] = (counts[entry.info.type] || 0) + 1;
     }
-    if (rows.length) result.push({ lot: group.lot, rows });
   }
   return result;
 }
@@ -454,12 +487,11 @@ function restockPresentCount() {
 }
 
 // Reassort note d'un type : {done, quantity} des objets nouveaux scannes de ce type, null si le type n'est pas note
+// (quantity : ce qu'il faut remettre, reduit par les objets deja la scannes, notedLines)
 function notedProgress(type) {
-  if (!restockModeActive()) return null;
-  const quantity = restockGroups(state.lot).reduce((sum, group) => sum + group.notes.filter((row) => row.type === type)
-    .reduce((n, row) => n + row.quantity, 0), 0);
-  if (!quantity) return null;
-  return { done: Math.min(quantity, restockScannedByType()[type] || 0), quantity };
+  const lines = notedLines().flatMap((group) => group.lines).filter((line) => line.note.type === type);
+  if (!lines.length) return null;
+  return lines.reduce((sum, line) => ({ done: sum.done + line.done, quantity: sum.quantity + line.need }), { done: 0, quantity: 0 });
 }
 
 // Titre et ligne d'un objet scanne pendant le reassort (showItemInfo) : deja dans le lot, ou ajoute
@@ -467,7 +499,10 @@ function restockScanText(entry) {
   if (!restockModeActive() || !entry.info || entry.error) return null;
   const name = entry.info.type_name;
   if (knownIids().has(entry.iid)) {
-    return { title: `✓ Déjà dans le lot – ${name}`, line: 'Noté vu, pas compté dans le réassort : continuez le réassort.' };
+    const progress = notedProgress(entry.info.type);
+    return { title: `✓ Déjà dans le lot – ${name}`, line: !progress ? 'Noté vu : continuez le réassort.'
+      : progress.done >= progress.quantity ? `Noté vu : assez de ${name} dans le lot, plus rien à remettre.`
+        : `Noté vu : plus que ${progress.quantity - progress.done} à remettre.` };
   }
   const progress = notedProgress(entry.info.type);
   return { title: `➕ Ajouté au lot – ${name}`, line: progress ? `Réassort : ${progress.done} / ${progress.quantity} ${name}`
@@ -551,10 +586,10 @@ async function finishRestock() {
   if (!await ensureIdentity()) return;
   const missing = blockers(true).filter((text) => !/item/.test(text));
   if (missing.length) { feedback.warn(); toast('Pour le réassort : ' + missing.join(', ') + '.', true); return; }
-  const added = Object.values(restockScannedByType()).reduce((sum, n) => sum + n, 0);
-  const total = restockTotal(lot);
-  if (added < total && !await confirmDialog('Il restera du réassort à faire', `${nb(total - added, 'objet noté')} ${pl(total - added, 'n\'est', 'ne sont')} pas `
-    + `${pl(total - added, 'rangé', 'rangés')} : ${pl(total - added, 'il reste', 'ils restent')} sur la liste du réassort, le lot sera incomplet et le suivi `
+  // reste a ranger (les objets deja la scannes reduisent la liste notee, notedLines)
+  const left = notedNeeds().reduce((sum, { rows }) => sum + rows.reduce((n, row) => n + row.lacking, 0), 0);
+  if (left > 0 && !await confirmDialog('Il restera du réassort à faire', `${nb(left, 'objet noté')} ${pl(left, 'n\'est', 'ne sont')} pas `
+    + `${pl(left, 'rangé', 'rangés')} : ${pl(left, 'il reste', 'ils restent')} sur la liste du réassort, le lot sera incomplet et le suivi `
     + 'des vérifs dira « réassort incomplet ».', 'Valider quand même', 'warning')) return;
   state.busy = true;
   render();
