@@ -353,6 +353,7 @@ function renderTodo() {
     list.replaceChildren(el('li', { class: 'empty' }, "Scannez l'étiquette d'un lot pour afficher son contenu."));
     return 0;
   }
+  if (restockScanning()) return restockTodo(list); // reassort : seulement ce qu'il reste a ranger
   if (inCascade()) return renderCascade(list);
   const last = state.lastVerif;
   if (last && last.lotId === state.lot.id && !allScanned().length) {
@@ -401,6 +402,63 @@ function renderTodo() {
   if (full) rows.unshift(full);
   list.replaceChildren(...rows);
   return remaining;
+}
+
+// Liste du tiroir pendant le reassort (restock.js, « Faire le réassort » de restock-notes.js) : ce qu'il reste a
+// ranger, par emplacement du lot (pochette), en rouge (rien range) ou orange (en partie) ; le reste du lot (la vérif)
+// n'y est pas. Le noté deja range en vert en bas, et les objets deja dans le lot scannes au passage, notes vus.
+// Renvoie le nombre d'objets a ranger.
+function restockTodo(list) {
+  const restock = state.restock;
+  const needs = restockNeeds(restockLots());
+  const plan = planSession();
+  const multi = needs.length > 1 || restock.end;
+  const rows = [el('li', { class: 'restock-list-link', role: 'button', onclick: () => { restock.stage = 'list'; save(); render(); } },
+    el('div', { class: 'main' }, el('div', { class: 'name' }, '🛒 Liste de courses'),
+      el('div', { class: 'sub' }, 'Où prendre chaque objet dans le stock')), el('span', { class: 'chevron' }, '›'))];
+  let left = 0;
+  for (const { lot, rows: list } of needs) {
+    if (multi) rows.push(el('li', { class: 'lot-head bad' }, el('div', { class: 'main' }, el('div', { class: 'name' }, '📦 ' + lot.name))));
+    const defs = expectedGroups(lot, plan).groups;
+    const placeOf = (need) => need.row.location
+      || ((defs.find((group) => fillTypes(group.row).includes(need.type)) || { row: {} }).row.location || '');
+    for (const { place, rows: places } of byPlace(list, placeOf)) {
+      if (place) rows.push(el('li', { class: 'place-head todo' }, el('div', { class: 'main name' }, '📍 ' + place)));
+      for (const need of places) {
+        left += need.check ? 1 : need.lacking;
+        if (need.check) {
+          rows.push(el('li', { class: 'group check todo', role: 'button', onclick: () => toggleCheck(lot, need.row) },
+            el('span', { class: 'checkbox' }), el('div', { class: 'main' }, el('div', { class: 'name' }, needText(need)))));
+          continue;
+        }
+        const noted = restock.noted ? notedProgress(need.type) : null;
+        rows.push(el('li', { class: 'group ' + (noted && noted.done ? 'partial' : 'bad') },
+          el('div', { class: 'main' }, el('div', { class: 'name' }, need.row.type_name || needText(need)),
+            el('div', { class: 'sub' }, `encore ${isGroupRow(need.row) ? lackingText(need.row, need.lacking) : need.lacking}`)),
+          el('span', { class: 'count' }, noted ? `${noted.done}/${noted.quantity}` : `${need.lacking}`)));
+      }
+    }
+  }
+  if (!needs.length) {
+    rows.push(el('li', { class: 'group ok' }, restock.noted ? '✅ Tout est rangé : validez le réassort.' : '✅ Tout est rangé : validez la vérif.'));
+  }
+  // noté et deja range : en vert, en bas
+  if (restock.noted && state.lot) {
+    for (const group of restockGroups(state.lot)) {
+      for (const note of group.notes) {
+        const progress = notedProgress(note.type);
+        if (progress && progress.done >= progress.quantity && !needs.some(({ rows: list }) => list.some((need) => need.type === note.type))) {
+          rows.push(el('li', { class: 'group ok' }, el('div', { class: 'main' }, el('div', { class: 'name' }, note.type_name)),
+            el('span', { class: 'count' }, `${progress.done}/${progress.quantity}`)));
+        }
+      }
+    }
+    const seen = restockPresentCount();
+    if (seen) rows.push(el('li', { class: 'restock-seen' }, `✓ ${nb(seen, 'objet déjà dans le lot scanné', 'objets déjà dans le lot scannés')} : `
+      + `${pl(seen, 'noté vu', 'notés vus')}, pas ${pl(seen, 'compté', 'comptés')} dans le réassort`));
+  }
+  list.replaceChildren(...rows);
+  return left;
 }
 
 // Ordre des sous-lots de la vérif en cascade (attention d'abord) : rouge, commencé (orange), à faire, facultatif, vert
@@ -624,13 +682,10 @@ function render() {
   renderRestock();
   if (restockScanning() && !out && !state.busy) {
     const left = restockNeeds(restockLots()).length;
-    const verif = state.restock.noted && restockIsVerif(); // tout le lot scanne : vérif complete (restock-notes.js)
-    setLabel(validateButton, 'check', verif ? 'Valider la vérif (lot complet)'
-      : state.restock.noted ? (left ? 'Valider le réassort…' : 'Valider le réassort')
+    setLabel(validateButton, 'check', state.restock.noted ? (left ? 'Valider le réassort…' : 'Valider le réassort')
       : state.restock.end ? (left ? 'Valider le réassort…' : 'Valider le réassort et terminer')
       : left ? 'Valider la vérif…' : 'Valider la vérif');
-    validateButton.title = verif ? 'Tout le lot est scanné : la vérif complète est enregistrée, le lot passe au vert.'
-      : left ? 'Il manque encore du matériel : la liste de réassort se rouvre.'
+    validateButton.title = left ? 'Il manque encore du matériel : la liste de réassort se rouvre.'
       : state.restock.noted ? 'Les objets scannés vont dans le lot, ceux notés comme utilisés en sont retirés.'
         : 'Le réassort est fait : la vérif est complète.';
     $('#restock').hidden = true;

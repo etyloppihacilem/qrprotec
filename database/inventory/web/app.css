@@ -1990,6 +1990,9 @@ body.scan-ui.island-open #island-scrim { opacity: 1; }
 
 /* ---- la fiche qui sort de l'ile (ou s'y range) ---- */
 .morph-veil { position: absolute; inset: 0; z-index: 5; background: #000; opacity: 0; pointer-events: none; }
+/* explications de la vérif et du réassort : sortent de l'ile, la camera reste visible autour pendant l'animation */
+body.scan-ui dialog.help-slides::backdrop { background: transparent; }
+dialog.help-slides { position: fixed; }
 #fiche { position: relative; }
 body.fiche-morph #fiche, #fiche.leaving[hidden] { display: flex !important; position: fixed; inset: 0; z-index: 45; }
 #fiche.leaving { pointer-events: none; }
@@ -2056,6 +2059,10 @@ body.scan-ui.head-two #info > :nth-child(2) { white-space: nowrap; overflow: hid
 body.scan-ui.head-two #scan-count b { font-size: 1.6rem; }
 body.scan-ui.head-two #scan-place:not([hidden]) { margin-top: 5px; font-size: .78rem; padding: 2px 9px; }
 body.scan-ui.head-two #scan-progress:not([hidden]) { margin: 6px 14px 4px; }
+/* reassort : lien vers la liste de courses en tete de la liste, objets deja dans le lot notes vus en bas */
+.list li.restock-list-link { cursor: pointer; background: var(--blue-bg); }
+.list li.restock-list-link .chevron { font-size: 1.3rem; color: var(--muted); }
+.list li.restock-seen { justify-content: center; color: var(--muted); font-size: .82rem; border: 0; }
 /* replie sur le scan actuel : seulement la tete du tiroir et les boutons du bas */
 body.scan-ui.drawer-peek :is(#restock-banner, #restock-mode, #team, #tabs, #views) { display: none !important; }
 body.scan-ui #tabs { margin-top: 2px; }

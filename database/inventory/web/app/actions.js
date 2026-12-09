@@ -57,7 +57,7 @@ function maybeVerifHelp() {
   save();
   $(`#${help.dialog}-hide`).checked = false;
   helpSlide(kind, 0);
-  $(`#${help.dialog}`).showModal();
+  showHelpDialog($(`#${help.dialog}`)); // sort de l'ile du scanner (scanner-ui.js)
 }
 // nouvelle vérif (vérif quittee ou enregistree, « Lancer une vérif ») : le rappel s'affiche de nouveau, meme lot compris
 function resetVerifHelp() {
@@ -77,7 +77,7 @@ function helpSlide(kind, index) {
 for (const [kind, help] of Object.entries(HELPS)) {
   $(`#${help.dialog}-ok`).addEventListener('click', async () => {
     if (helpPage[kind] < document.querySelectorAll(`#${help.dialog} .slide`).length - 1) { helpSlide(kind, helpPage[kind] + 1); return; }
-    $(`#${help.dialog}`).close();
+    closeHelpDialog($(`#${help.dialog}`)); // se range dans l'ile, la liste monte (scanner-ui.js)
     if (!$(`#${help.dialog}-hide`).checked || !state.user) return;
     try {
       await setWebPrefs({ [help.pref]: true });
