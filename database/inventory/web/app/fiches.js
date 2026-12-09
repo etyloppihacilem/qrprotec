@@ -8,6 +8,17 @@
 const fiche = { kind: '', id: '', key: '', seal: '', label: false, lot: null, item: null, pack: null, busy: false, error: '', keyCheck: '', keyError: '', token: 0, folds: new Set(), subFolds: new Map(), contentOpen: null, offline: false };
 
 function ficheOpen() { return !$('#fiche').hidden; }
+// fiche ouverte depuis le scanner, et c'est l'entree d'historique en cours
+const ficheFromScan = () => ficheOpen() && !!(history.state && history.state.fromScan);
+
+// Fiche refermee pour revenir au scanner (vérif, objet ajoute aux scans) : ouverte depuis le scanner, son entree
+// d'historique est retiree (le scanner est deja dessous) ; sinon le scanner est une nouvelle entree
+// drop false : l'entree reste (reassort : on revient a la fiche une fois fini, restock-notes.js)
+function ficheToScanner(drop = true) {
+  const fromScan = drop && ficheFromScan();
+  closeFiche();
+  if (fromScan) dropAppEntry(); else pushApp('verif');
+}
 
 // Premiere lettre en majuscule (texte saisi au poste, ex : emplacement de l'etiquette privee)
 const cap = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : '');
@@ -48,7 +59,9 @@ async function openFiche(kind, id, { key = '', seal = '', push = true, label = f
   }
   const token = fiche.token + 1;
   Object.assign(fiche, { kind, id, key, seal, label, lot: null, item: null, pack: null, busy: false, error: '', keyCheck: '', keyError: '', token, folds: new Set(), subFolds: new Map(), contentOpen: null, offline: false });
-  if (push) pushApp(ficheUrl(kind, id, seal));
+  // ouverte depuis le scanner : « Faire la vérif » et « Chercher » y retournent, son entree d'historique s'efface alors
+  // (le retour ramene a ce qu'il y avait avant le scanner, pas a la fiche)
+  if (push) pushApp(ficheUrl(kind, id, seal), document.body.classList.contains('scan-ui') ? { fromScan: true } : {});
   ficheMorphIn(); // ouverte depuis le scanner : l'ile grandit jusqu'a la fiche (scanner-ui.js)
   $('#fiche').hidden = false;
   document.body.classList.add('fiche-open');
@@ -132,8 +145,7 @@ const verifInProgress = () => !!state.lot && (state.scanned.length > 0 || (!!sta
 async function launchVerif(id, key, label = false, resume = false) {
   startCamera(); // pendant le clic : le navigateur peut exiger un geste de l'utilisateur
   vcache.refresh(55000); // tout pour la vérif, charge en arriere-plan (vérif possible hors connexion)
-  closeFiche();
-  if (!resume) pushApp('verif');
+  if (resume) closeFiche(); else ficheToScanner(!state.restockMode);
   // etiquette privee d'un autre lot du meme lot global pendant une vérif : elle rejoint la vérif en cours (vérif en
   // cascade : on entre dans ce lot)
   if (!resume && state.lot && state.lotId !== id && (key || inCascade())
@@ -198,8 +210,7 @@ function addFicheItem() {
   if (fiche.kind === 'pack') {
     const packScan = { kind: 'pack', code: fiche.key ? `pack?id=${fiche.id}&o=${fiche.key}` : `pack?id=${fiche.id}`, id: fiche.id, key: fiche.key };
     startCamera();
-    closeFiche();
-    pushApp('verif');
+    ficheToScanner();
     switchTab('todo');
     scanPack(packScan);
     return;
@@ -207,8 +218,7 @@ function addFicheItem() {
   const scan = parseCode(fiche.id);
   if (scan.kind !== 'item') return;
   startCamera();
-  closeFiche();
-  pushApp('verif');
+  ficheToScanner();
   switchTab('todo');
   scanItem(scan);
 }

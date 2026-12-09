@@ -150,6 +150,14 @@ function goHome() {
   showHome('menu', false);
 }
 
+// Entree de l'appli retiree sans rien afficher (history.back d'un ecran qui est deja passe a la suite, ex. la fiche
+// ouverte depuis le scanner quand on lance sa vérif) : le popstate qui suit est ignore (login.js)
+let popSkip = false;
+function dropAppEntry() {
+  popSkip = true;
+  history.back();
+}
+
 function appBack(fallback) {
   if (history.state && history.state.inApp) history.back();
   else fallback();
