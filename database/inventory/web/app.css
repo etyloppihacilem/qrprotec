@@ -1914,23 +1914,28 @@ body.scan-ui #offline-chip { pointer-events: auto; }
 /* ---- l'ile ---- */
 #island { --w: 176px; --h: 36px; --r: 18px; }
 #island.live, #island.note { --w: min(calc(100vw - 116px), 360px); --h: 56px; --r: 22px; }
-#island.open { --w: min(calc(100vw - 16px), 480px); --h: var(--island-open-h, 240px); --r: 30px; }
+#island { --open-w: min(calc(100vw - 16px), 480px); }
+#island.open { --w: var(--open-w); --h: var(--island-open-h, 240px); --r: 30px; }
 body.scan-ui #island { display: block; position: fixed; z-index: 30; top: var(--island-top); left: 50%; width: var(--w);
   height: var(--h); border-radius: var(--r); transform: translateX(-50%); background: #000; color: #fff; overflow: hidden;
   cursor: pointer; outline: none; box-shadow: 0 10px 30px rgba(0, 0, 0, .3), inset 0 0 0 .5px rgba(255, 255, 255, .1);
-  transition: width .62s var(--spring), height .62s var(--spring), border-radius .62s var(--spring), opacity .2s; }
+  transition: width .56s var(--spring), height .56s var(--spring), border-radius .56s var(--spring), opacity .2s;
+  contain: layout style; will-change: width, height; backface-visibility: hidden; }
 body.scan-ui #island:focus-visible { box-shadow: 0 0 0 3px var(--island-blue), 0 10px 30px rgba(0, 0, 0, .3); }
 body.scan-ui #island.open { z-index: 33; cursor: default; }
 body:is(.fiche-entering, .island-landing) #island { opacity: 0; transition: none; }
 #island > div { position: absolute; left: 0; right: 0; top: 0; opacity: 0; pointer-events: none;
-  transition: opacity .28s ease, transform .5s var(--spring), filter .28s ease; filter: blur(4px); }
+  transition: opacity .24s ease, transform .5s var(--spring); }
 .island-idle { height: 36px; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 14px;
   font-size: .84rem; color: rgba(255, 255, 255, .82); white-space: nowrap; transform: scale(.85); }
 .island-live { height: 56px; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 20px; transform: scale(.9); }
 .island-note { height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 18px; transform: translateY(-8px) scale(.94); }
-.island-open { top: 56px !important; bottom: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 14px 12px; transform: translateY(-10px); }
+/* contenu a la largeur de l'ile ouverte des le depart, centre : il ne se recompose pas pendant que l'ile grandit */
+#island > .island-open { top: 56px !important; bottom: 0; left: 50% !important; right: auto !important; width: var(--open-w);
+  margin-left: calc(var(--open-w) / -2); box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain;
+  padding: 0 14px 12px; transform: translateY(-8px); }
 #island.idle .island-idle, #island:is(.live, .open) .island-live, #island.note .island-note,
-#island.open .island-open { opacity: 1; transform: none; filter: none; }
+#island.open .island-open { opacity: 1; transform: none; }
 #island.open .island-open { pointer-events: auto; transition-delay: .1s; }
 .island-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #8e8e93; }
 #island.idle .island-dot { animation: island-breathe 2.4s ease-in-out infinite; }
@@ -1949,6 +1954,11 @@ body:is(.fiche-entering, .island-landing) #island { opacity: 0; transition: none
 .ring .track { fill: none; stroke: rgba(255, 255, 255, .18); stroke-width: 3.5; }
 .ring .fill { fill: none; stroke: var(--island-warn); stroke-width: 3.5; stroke-linecap: round; transition: stroke-dashoffset .7s var(--sheet-ease), stroke .3s; }
 .ring.full .fill { stroke: var(--island-ok); }
+.ring.bad .fill { stroke: var(--island-bad); }
+.ring-label { fill: rgba(255, 255, 255, .78); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ring-label.long { font-size: 9.5px; letter-spacing: -.02em; }
+.ring.full .ring-label { fill: var(--island-ok); font-size: 15px; }
+.ring.bad .ring-label { fill: var(--island-bad); font-size: 15px; }
 .island-spinner { width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid rgba(255, 255, 255, .2);
   border-top-color: #fff; animation: island-spin .8s linear infinite; }
 @keyframes island-spin { to { transform: rotate(360deg); } }
@@ -1974,9 +1984,12 @@ body:is(.fiche-entering, .island-landing) #island { opacity: 0; transition: none
 .island-lot.bad .island-lot-name small { color: var(--island-bad); }
 .island-lot.partial .island-lot-name small { color: var(--island-warn); }
 .island-empty { margin: 8px 2px; color: rgba(255, 255, 255, .65); font-size: .86rem; }
-body.scan-ui #island-scrim { display: block; position: fixed; inset: 0; z-index: 32; background: rgba(0, 0, 0, 0);
-  transition: background .35s ease, backdrop-filter .35s ease, -webkit-backdrop-filter .35s ease; }
-body.scan-ui.island-open #island-scrim { background: rgba(0, 0, 0, .38); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+/* voile : jusque sous la barre du bas d'Android (plus haut que la fenetre), flou fixe ; seule l'opacite s'anime (animer
+   le flou recalcule tout l'ecran a chaque image : saccade sur Android) */
+body.scan-ui #island-scrim { display: block; position: fixed; top: 0; left: 0; right: 0; z-index: 32;
+  height: calc(100vh + 160px); height: calc(max(100lvh, var(--app-h)) + 160px); background: rgba(0, 0, 0, .4);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); opacity: 0; transition: opacity .3s ease; will-change: opacity; }
+body.scan-ui.island-open #island-scrim { opacity: 1; }
 
 /* ---- la fiche qui sort de l'ile (ou s'y range) ---- */
 .morph-veil { position: absolute; inset: 0; z-index: 5; background: #000; opacity: 0; pointer-events: none; }
@@ -2014,6 +2027,38 @@ body.scan-ui #scan-progress:not([hidden]) { display: flex; flex: none; align-ite
 .scan-progress-track i { display: block; height: 100%; border-radius: 3px; background: var(--orange); transition: width .6s var(--sheet-ease); }
 #scan-progress.full .scan-progress-track i { background: var(--green); }
 #scan-progress.full span { color: var(--green); font-weight: 600; }
+/* bande du tiroir a 1/3 (pochette, progression du lot en une ligne), cachee ailleurs */
+#scan-strip { display: none; }
+body.scan-ui.head-third #scan-strip:not([hidden]) { display: flex; flex: none; align-items: center; gap: 8px; margin: 5px 14px 6px;
+  font-size: .78rem; color: var(--muted); touch-action: none; white-space: nowrap; }
+#scan-strip-place { flex: none; max-width: 48%; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+#scan-strip-place:empty { display: none; }
+#scan-strip-progress { flex: none; font-variant-numeric: tabular-nums; order: 3; }
+#scan-strip.full #scan-strip-progress { color: var(--green); font-weight: 600; }
+.scan-strip-track { flex: 1; height: 4px; border-radius: 2px; background: #e6e8ec; overflow: hidden; order: 2; }
+.scan-strip-track > i { display: block; height: 100%; width: 0; border-radius: 2px; background: var(--orange); transition: width .6s var(--sheet-ease); }
+#scan-strip.full .scan-strip-track > i { background: var(--green); }
+/* tete selon la hauteur du tiroir. 1/3 : une ligne (le type et combien), sans les messages ; la pochette et la
+   progression passent dans la bande ; seulement « À scanner », lignes plus serrees */
+body.scan-ui :is(#scan-head, #scan-count b, #info .title) { transition: padding .3s var(--sheet-ease), font-size .3s var(--sheet-ease), border-radius .3s; }
+body.scan-ui.head-third #scan-head { padding: 6px 12px; border-radius: 14px; }
+body.scan-ui.head-third #info > :not(.title) { display: none; }
+body.scan-ui.head-third #info .title { font-size: .95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.scan-ui.head-third #scan-count b { font-size: 1.35rem; }
+body.scan-ui.head-third #scan-count span { font-size: .85rem; }
+body.scan-ui.head-third :is(#scan-place, #scan-progress, #tabs, #team, .list-tools) { display: none !important; }
+body.scan-ui.head-third #views .view { display: none; }
+body.scan-ui.head-third #views .view[data-view="todo"] { display: block; }
+body.scan-ui.head-third #todo-list > li { padding-top: 5px; padding-bottom: 5px; }
+body.scan-ui.head-third #todo-list > li .sub { font-size: .74rem; }
+body.scan-ui.head-third #restock-banner, body.scan-ui.head-third #restock-mode { max-height: 30vh; overflow-y: auto; }
+/* 2/3 : la tete garde le titre et la premiere ligne, la pochette passe a cote de la progression */
+body.scan-ui.head-two #scan-head { padding: 7px 14px; }
+body.scan-ui.head-two #info > :not(.title):not(:nth-child(2)) { display: none; }
+body.scan-ui.head-two #info > :nth-child(2) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .85rem; }
+body.scan-ui.head-two #scan-count b { font-size: 1.6rem; }
+body.scan-ui.head-two #scan-place:not([hidden]) { margin-top: 5px; font-size: .78rem; padding: 2px 9px; }
+body.scan-ui.head-two #scan-progress:not([hidden]) { margin: 6px 14px 4px; }
 /* replie sur le scan actuel : seulement la tete du tiroir et les boutons du bas */
 body.scan-ui.drawer-peek :is(#restock-banner, #restock-mode, #team, #tabs, #views) { display: none !important; }
 body.scan-ui #tabs { margin-top: 2px; }
