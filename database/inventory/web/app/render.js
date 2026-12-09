@@ -622,6 +622,7 @@ function takingOut() {
 }
 
 function render() {
+  keepRestockState(); // restock.js
   const remaining = renderTodo();
   $('#count-todo').textContent = remaining;
   $('#count-done').textContent = renderDone();
@@ -694,7 +695,8 @@ function render() {
   if (!out) renderRestockMode(); else $('#restock-mode').hidden = true;
   // couleur du bouton : vert seulement quand plus rien n'est a scanner ; avant, gris (on peut valider quand meme, la
   // vérif sera incomplete)
-  validateButton.classList.toggle('not-ready', !out && remaining > 0 && !validateButton.disabled && !restockScanning());
+  // reassort : vert une fois tout range
+  validateButton.classList.toggle('not-ready', !out && remaining > 0 && !validateButton.disabled);
   live.publish(liveSnapshot(remaining));
   renderTeam();
   setTimeout(maybeVerifHelp, 0); // apres le rendu (et la fermeture eventuelle des popups de connexion)

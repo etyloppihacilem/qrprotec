@@ -276,7 +276,7 @@ def _compute(start: datetime, end: datetime, label: str) -> dict[str, Any]:
     add('seals', '🔒', 'Pro du scellé', 'Le plus de lots scellés.', _podium(seals, 'scellé'))
     restocks: Counter[str] = Counter()
     for by, details in operations.filter(kind=OperationKind.RESTOCK).values_list('by', 'details'):
-        if _person(by):
+        if _person(by) and not (details or {}).get('empty'):  # reassort valide sans rien ranger
             restocks[by] += (details or {}).get('count') or 1
     add('restock', '🧺', 'Pro du réassort', 'Le plus d\'items remis dans les lots par réassort.',
         _podium(restocks, 'item'))

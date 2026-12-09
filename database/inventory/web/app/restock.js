@@ -224,6 +224,14 @@ function shoppingRow(need, multi) {
     loupe);
 }
 
+// « Faire le réassort » dont l'etat du reassort a ete perdu (lot recharge : resetCascade le remet a zero) : on y reste,
+// au scan ; sinon l'ecran retombait sur la vérif du lot (toute la liste, « Valider la vérif »)
+function keepRestockState() {
+  if (restockModeActive() && !state.restock) {
+    state.restock = { stage: 'scan', noted: state.lot.id, lots: [state.lot.id], level: '', end: false };
+  }
+}
+
 // Liste de courses en plein ecran (stage 'list'), bandeau du reassort au lecteur (stage 'scan')
 function renderRestock() {
   const restock = state.restock;
@@ -304,7 +312,7 @@ function restockDispatch(entry) {
 async function restockValidate(force = false) {
   const restock = state.restock;
   if (!restock) return;
-  if (restock.noted && (force || !restockNeeds(restockLots()).length)) { finishRestock(); return; }
+  if (restock.noted) { finishRestock(); return; } // pas fini : finishRestock dit ce qui restera a faire
   if (!force && restockNeeds(restockLots()).length) {
     restock.stage = 'list';
     feedback.warn();

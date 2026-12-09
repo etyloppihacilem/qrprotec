@@ -44,7 +44,8 @@ from django.db import transaction
 from django.utils import timezone
 
 from . import journal, movements
-from .models import ItemMovement, Items, ItemStatus, ItemType, Lots, MovementKind, OperationKind, RestockNote, SeenWhile
+from .models import (ItemMovement, Items, ItemStatus, ItemType, Lots, MovementKind, Operation, OperationKind, RestockNote,
+                     SeenWhile)
 from .remote_scanner import WebSocketClosed
 
 if TYPE_CHECKING:
@@ -407,11 +408,23 @@ def finish(root: Lots, iids: list[str], identity: str, declared: bool = False, d
         for note in notes:
             if note.quantity > 0:
                 note.save(update_fields=['quantity', 'consumed'])
+        left_by_lot: dict[str, int] = {}
         for lot in lots:
             count = sum(added[lot.id].values())
             left = sum(note.quantity for note in notes if note.lot_id == lot.id)
+            left_by_lot[lot.id] = left
             if count or retired.get(lot.id) or any(note.lot_id == lot.id for note in notes):
                 result['lots'].append({'id': lot.id, 'name': lot.name, 'added': count,
                                        'consumed': len(retired.get(lot.id, [])), 'left': left})
+        # reste a remettre, garde dans le journal pour « Vérifs récentes » (« réassort incomplet ») ; rien range ni
+        # retire : une ligne vide (empty, sans items) pour que le reassort valide y soit quand meme
+        operations = list(Operation.objects.filter(kind=OperationKind.RESTOCK, at=now, lot_id__in=ids))
+        for operation in operations:
+            operation.details = {**operation.details, 'left': left_by_lot.get(operation.lot_id or '', 0)}
+            operation.save(update_fields=['details'])
+        total_left = sum(left_by_lot.values())
+        if not operations and total_left:
+            journal.record(OperationKind.RESTOCK, identity, 'rien de rangé', lot=root, at=now, count=0, left=total_left,
+                           noted_restock=True, empty=True)
         hub.changed(ids)
     return result

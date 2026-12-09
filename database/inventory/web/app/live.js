@@ -655,14 +655,15 @@ function renderLive() {
 // clic : fiche du lot
 function restockRecentRow(row) {
   const counts = [row.added ? nb(row.added, 'objet ajouté', 'objets ajoutés') : '',
-    row.consumed ? `${nb(row.consumed, 'utilisé')} en poste` : ''].filter(Boolean).join(' · ');
+    row.consumed ? `${nb(row.consumed, 'utilisé')} en poste` : '', row.left ? `${row.left} encore à remettre` : ''].filter(Boolean).join(' · ');
   return el('li', { class: 'warn', title: 'Voir la fiche du lot', onclick: () => openFiche('lot', row.lots[0].id) },
     el('div', { class: 'main' },
       el('div', { class: 'name' }, row.top.join(', ')),
       el('div', { class: 'sub' }, `${cap(fmtDateTime(row.at))} · ${row.by || '?'}${counts ? ' · ' + counts : ''}`),
       row.summary ? el('div', { class: 'sub' }, row.summary) : null),
     // « réassort fait » : du materiel a ete remis dans le lot (« réassort noté » ne disait pas si c'etait la liste ou la remise)
-    el('span', { class: 'tag orange' }, 'réassort fait'));
+    // « réassort incomplet » : valide avant la fin, il reste du materiel note a remettre
+    row.left ? el('span', { class: 'tag red' }, 'réassort incomplet') : el('span', { class: 'tag orange' }, 'réassort fait'));
 }
 
 // Compte rendu d'une vérif passée, compact : bandeau d'état, puis l'arbre des lots, une ligne par lot.
