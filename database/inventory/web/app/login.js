@@ -159,6 +159,16 @@ document.querySelectorAll('.tile').forEach((tile) => tile.addEventListener('clic
 }));
 // bouton retour du telephone : l'adresse dit quoi afficher (fiche d'un lot ou d'un item, lecteur, page de l'accueil)
 window.addEventListener('popstate', () => {
+  // retour a l'accueil (utils.js goHome) : la premiere entree de l'appli devient l'accueil, quoi qu'elle montrait
+  if (homePending) {
+    homePending = false;
+    if (searchOpen()) closeSearch();
+    if (restockListOpen()) closeRestock();
+    depart.id = ''; depart.data = null; depart.form = null;
+    history.replaceState(null, '', new URL('./', document.baseURI).href);
+    showHome('menu', false);
+    return;
+  }
   const entry = history.state || {};
   // recherche ouverte (search.js) : le retour la ferme, la page d'en dessous n'a pas bouge ; entree d'une recherche
   // deja fermee (avancer dans l'historique) : sautee

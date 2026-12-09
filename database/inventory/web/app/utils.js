@@ -125,8 +125,29 @@ function setLabel(button, name, text) {
 // d'Android). Une entree poussee par l'appli porte { inApp: true } (avec d'autres champs au besoin) ; une fleche de
 // retour appelle appBack : history.back() si l'entree courante vient de l'appli (l'entree d'avant est donc a elle),
 // sinon fallback() (page ouverte directement par un lien ou rechargee : on reste dans l'appli au lieu d'en sortir).
+// depth : entrees de l'appli au-dessus de la premiere (celle de l'ouverture de l'appli, depth 0). L'accueil y revient
+// (goHome) au lieu de s'empiler : une fois sur l'accueil, le retour quitte l'appli, comme une vraie appli
+// (Hippolyte, 2026-12-09).
+const appDepth = () => (history.state && history.state.inApp && history.state.depth) || 0;
+
 function pushApp(url, extra = {}) {
-  history.pushState({ inApp: true, ...extra }, '', url);
+  history.pushState({ inApp: true, ...extra, depth: appDepth() + 1 }, '', url);
+}
+
+// Remplace l'entree courante en gardant sa place dans l'historique de l'appli (inApp, depth)
+function replaceApp(url, extra = {}) {
+  const entry = { ...(history.state && history.state.inApp ? { inApp: true, depth: appDepth() } : {}), ...extra };
+  history.replaceState(Object.keys(entry).length ? entry : null, '', url);
+}
+
+// Retour a l'accueil : l'historique revient a la premiere entree de l'appli, qui devient l'accueil (login.js
+// popstate, homePending) ; deja dessus : elle est remplacee par l'accueil. Les entrees d'avant l'appli restent.
+let homePending = false;
+function goHome() {
+  const depth = appDepth();
+  if (depth > 0) { homePending = true; history.go(-depth); return; }
+  history.replaceState(null, '', new URL('./', document.baseURI).href);
+  showHome('menu', false);
 }
 
 function appBack(fallback) {

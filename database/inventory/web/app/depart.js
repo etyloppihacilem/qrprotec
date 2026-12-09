@@ -314,7 +314,7 @@ async function saveDepartForm() {
     // l'entree du formulaire disparait : modification, retour au départ (rechargé) ; creation, le départ la remplace
     if (history.state && history.state.departForm) {
       if (form.id) history.back();
-      else { history.replaceState({ inApp: true }, '', departUrl(result.id)); openDepart(result.id, false); }
+      else { replaceApp(departUrl(result.id)); openDepart(result.id, false); }
     } else openDepart(result.id);
     if (!form.id && !form.planned) startDepartScan();
   } catch (e) {

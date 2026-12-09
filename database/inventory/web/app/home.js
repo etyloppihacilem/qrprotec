@@ -36,6 +36,7 @@ function pageFromHash(hash) {
 
 // Ouvre une page de l'accueil. push : nouvelle entree d'historique (le bouton retour y ramene)
 function showHome(page = 'menu', push = true) {
+  if (push && page === 'menu') { goHome(); return; } // jamais empile : retour a la premiere entree de l'appli
   if (push) {
     pushApp(page === 'depart' && depart.id ? departUrl(depart.id)
       : new URL(page === 'stock' ? './#' + techHash() : HOME_PAGES[page] ? './#' + HOME_PAGES[page] : './', document.baseURI).href);

@@ -314,9 +314,9 @@ function openTechScreen(head, title, build, replace = false) {
   const screen = { head, title, build, nodes: null, depth: prev ? prev.depth + (replace ? 0 : 1) : 1 };
   techScreens.push(screen);
   const url = new URL('./#stock/' + TECH_VIEWS.screen.slug, document.baseURI).href;
-  const entry = { inApp: true, sub: techScreens.length - 1 };
+  const entry = { sub: techScreens.length - 1 };
   if (state.homePage !== 'stock') showHome('stock', true);
-  if (replace) history.replaceState(entry, '', url); else pushApp(url, entry);
+  if (replace) replaceApp(url, entry); else pushApp(url, entry);
   state.homeView = 'screen';
   renderStock();
   $('#home-pages').scrollTop = 0;
@@ -1059,7 +1059,7 @@ function stockParts(view) {
     if (nodes) return nodes;
     // ecran perdu (page rechargee) : retour a À faire
     state.homeView = view = 'tasks';
-    history.replaceState(null, '', new URL('./#' + techHash(), document.baseURI).href);
+    replaceApp(new URL('./#' + techHash(), document.baseURI).href);
   }
   // titre de la page : 5 appuis sur celui d'État des stocks ouvrent le debug des codes (admins), sur celui des
   // Prévisions les stats de l'année
