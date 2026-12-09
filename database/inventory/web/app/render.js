@@ -442,15 +442,14 @@ function restockTodo(list) {
   if (!needs.length) {
     rows.push(el('li', { class: 'group ok' }, restock.noted ? '✅ Tout est rangé : validez le réassort.' : '✅ Tout est rangé : validez la vérif.'));
   }
-  // noté et deja range : en vert, en bas
+  // noté et deja range (ou deja la : objets du lot scannes en nombre suffisant) : en vert, en bas
   if (restock.noted && state.lot) {
-    for (const group of restockGroups(state.lot)) {
-      for (const note of group.notes) {
-        const progress = notedProgress(note.type);
-        if (progress && progress.done >= progress.quantity && !needs.some(({ rows: list }) => list.some((need) => need.type === note.type))) {
-          rows.push(el('li', { class: 'group ok' }, el('div', { class: 'main' }, el('div', { class: 'name' }, note.type_name)),
-            el('span', { class: 'count' }, `${progress.done}/${progress.quantity}`)));
-        }
+    for (const { lines } of notedLines()) {
+      for (const { note, need, done } of lines) {
+        if (done < need) continue;
+        rows.push(el('li', { class: 'group ok' }, el('div', { class: 'main' }, el('div', { class: 'name' }, note.type_name),
+          need ? null : el('div', { class: 'sub' }, 'Déjà assez dans le lot : rien à remettre')),
+        el('span', { class: 'count' }, need ? `${done}/${need}` : '✓')));
       }
     }
     const seen = restockPresentCount();

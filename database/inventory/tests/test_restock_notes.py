@@ -95,6 +95,25 @@ class RestockNotesTests(ApiTestCase):
         # le premier, valide avant la fin (une compresse pas remise) : « réassort incomplet »
         self.assertEqual((restocks[1]['left'], restocks[0]['left']), (1, 0))
 
+    def test_present_items_reduce_restock(self) -> None:
+        # 2 compresses attendues, 2 notées utilisées : l'une scannée déjà là, il n'en reste qu'une à remettre ;
+        # les deux scannées déjà là : le réassort est fait sans rien ajouter
+        self.note({'type': 'compre', 'add': 2})
+        code, body = self.call('POST', f'/api/lots/{self.lot.id}/restock/',
+                               {'items': [self.inside[0].iid], 'labels': [self.lot.id], 'user': self.badge}, local=False)
+        self.assertEqual(code, 200, body)
+        self.assertEqual(body['lots'][0]['left'], 1)
+        self.note({'type': 'compre', 'add': 1})  # de nouveau 2 notées
+        self.assertEqual(RestockNote.objects.get(lot=self.lot).quantity, 2)
+        self.items_in(self.inside)
+        Items.objects.filter(iid__in=[item.iid for item in self.inside]).update(status=ItemStatus.ACTIVE)
+        code, body = self.call('POST', f'/api/lots/{self.lot.id}/restock/',
+                               {'items': [item.iid for item in self.inside], 'labels': [self.lot.id], 'user': self.badge},
+                               local=False)
+        self.assertEqual(code, 200, body)
+        self.assertFalse(RestockNote.objects.filter(lot=self.lot).exists())
+        self.assertEqual(Items.objects.filter(iid__in=[item.iid for item in self.inside], status=ItemStatus.ACTIVE).count(), 2)
+
     def test_restock_validated_empty_stays_in_recent(self) -> None:
         # réassort validé sans rien ranger : rien ne bouge, mais il est dans le suivi, incomplet
         self.note({'type': 'compre', 'add': 1})

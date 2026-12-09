@@ -344,8 +344,11 @@ def finish(root: Lots, iids: list[str], identity: str, declared: bool = False, d
     with transaction.atomic():
         notes = list(RestockNote.objects.select_for_update().select_related('item_type').filter(lot_id__in=ids))
         remaining = {(note.lot_id, note.item_type_id): note.quantity for note in notes}
-        needs = {lot.id: {row['type'] for row in services.requirements_status(lot, today) if row['present'] < row['required']}
-                 for lot in lots}
+        status = {lot.id: services.requirements_status(lot, today) for lot in lots}
+        needs = {lot_id: {row['type'] for row in rows if row['present'] < row['required']} for lot_id, rows in status.items()}
+        # attendus d'un type simple (pas a unites) : des objets deja la scannes en nombre suffisant reduisent le reassort
+        required = {lot_id: {row['type']: row['required'] for row in rows if not row.get('fills')}
+                    for lot_id, rows in status.items()}
         requested = list(dict.fromkeys(iids))
         items = {item.iid: item for item in Items.objects.select_related('pack__item_type').filter(iid__in=requested)}
         targets: defaultdict[str, list[str]] = defaultdict(list)
@@ -392,7 +395,15 @@ def finish(root: Lots, iids: list[str], identity: str, declared: bool = False, d
                 old.sort(key=lambda item: (item.pack.peremption is None, item.pack.peremption or today, item.iid))
                 retired[note.lot_id].extend(old[:note.consumed])
             note.consumed = 0
-            note.quantity = max(0, note.quantity - added[note.lot_id].get(note.item_type_id, 0))
+            done = added[note.lot_id].get(note.item_type_id, 0)
+            note.quantity = max(0, note.quantity - done)
+            # objets de ce type deja dans le lot scannes (vus) : il n'en manque plus que l'attendu moins ceux-la
+            # (4 compresses attendues, 2 notees : 3 deja la scannees, il n'en reste qu'une a remettre ; 4 : plus rien)
+            need = required.get(note.lot_id, {}).get(note.item_type_id)
+            if need is not None:
+                seen_here = sum(1 for iid in result['present'] if items[iid].location_id == note.lot_id
+                                and items[iid].pack.item_type_id == note.item_type_id)
+                note.quantity = min(note.quantity, max(0, need - seen_here - done))
         gone = [item for rows in retired.values() for item in rows]
         if gone:
             ItemMovement.objects.bulk_create([movements.absence(item, now, identity) for item in gone])
