@@ -749,7 +749,7 @@ async function joinVerif(scan) {
     const reopened = state.done[lot.id];
     enterLevel(lot.id);
     feedback.info();
-    showInfo('lot', `📦 ${lot.name}`, reopened ? `Déjà validé ${fmtOn(reopened.at)} : vous le refaites.`
+    showInfo('lot', `📦 ${lot.name}`, reopened ? `Validé ${fmtOn(reopened.at)} : sa vérif est rouverte. Complétez-la et revalidez, ou passez à autre chose : elle reste validée.`
       : lot.id === state.lotId ? `Scannez l'étiquette ${childrenDe(lot.id)} pour y entrer.`
         : `Scannez son contenu, puis validez-le pour revenir à ${(lotById(parentIdOf(lot)) || state.lot).name}.`,
     closed.length ? `✔ ${closed.join(', ')} : validé.` : '',

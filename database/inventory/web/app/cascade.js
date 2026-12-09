@@ -45,7 +45,7 @@ const cascadeActive = () => inCascade() && (state.path.length > 0 || state.enter
   || Object.keys(state.done).length > 0 || Object.keys(state.keys).length > 0);
 
 function resetCascade() {
-  state.path = []; state.done = {}; state.keys = {}; state.entered = []; state.reopened = {}; state.startedIn = ''; state.labels = []; state.departLabels = [];
+  state.path = []; state.done = {}; state.keys = {}; state.entered = []; state.reopened = {}; state.doneScans = {}; state.startedIn = ''; state.labels = []; state.departLabels = [];
   state.openSeals = []; state.full = false; state.fullBy = ''; state.fullHidden = false;
   state.restock = null; state.restockChecked = {}; state.restockLater = []; state.restockLocal = false;
   state.debugScan = false;
@@ -151,9 +151,38 @@ function enterLevel(id) {
   state.current = id;
   state.askPlace = false;
   if (!state.entered.includes(id)) state.entered.push(id);
-  if (state.done[id]) state.reopened[id] = state.done[id];
+  if (state.done[id]) {
+    state.reopened[id] = state.done[id];
+    // sa vérif validee revient telle quelle (ses scans), pas un lot vide : on la complete ou on la laisse
+    const have = new Set(state.scanned.map(scanKey));
+    state.scanned.push(...(state.doneScans[id] || []).filter((entry) => !have.has(scanKey(entry))));
+  }
   delete state.done[id];
   switchTab('todo');
+}
+
+// Scan d'une vérif (cle stable, aussi apres rechargement de la session)
+const scanKey = (entry) => `${entry.kind}|${entry.code}|${entry.iid}`;
+
+// Lot valide rouvert ou rien n'a change (ses scans de la validation, ni plus ni moins)
+function reopenedUntouched(id) {
+  if (!state.reopened[id]) return false;
+  const kept = new Set((state.doneScans[id] || []).map(scanKey));
+  const now = scopeEntries(scopeOf(id));
+  return now.length === kept.size && now.every((entry) => kept.has(scanKey(entry)));
+}
+
+// Lot qu'on quitte sans rien y avoir fait : rien scanne, ou lot valide rouvert tel quel
+const levelUntouched = (id) => !scopeEntries(scopeOf(id)).length || reopenedUntouched(id);
+
+// Quitter un lot valide rouvert sans rien y changer : il redevient valide (pas de nouvelle vérif), ses scans repartent
+function closeReopened(id) {
+  if (!reopenedUntouched(id)) return false;
+  const kept = new Set((state.doneScans[id] || []).map(scanKey));
+  state.scanned = state.scanned.filter((entry) => !kept.has(scanKey(entry)));
+  state.done[id] = state.reopened[id];
+  delete state.reopened[id];
+  return true;
 }
 
 // Revenir au lot qui contient le lot en cours, sans le valider (ses scans restent). Rien scanne dedans : il n'est pas
@@ -161,7 +190,9 @@ function enterLevel(id) {
 // participants de la vérif commune.
 function goUp() {
   const id = levelId();
-  if (id !== state.lotId && !state.done[id] && !scopeEntries(scopeOf(id)).length
+  if (id !== state.lotId && closeReopened(id)) {
+    // lot valide rouvert, rien change : il reste valide
+  } else if (id !== state.lotId && !state.done[id] && !scopeEntries(scopeOf(id)).length
     && !state.entered.some((other) => other !== id && isUnder(other, id))) {
     state.entered = state.entered.filter((other) => other !== id);
     const before = state.reopened[id] || (live.team && live.team.done && live.team.done[id]);

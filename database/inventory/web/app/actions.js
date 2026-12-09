@@ -290,6 +290,11 @@ async function leaveCompleteLevels(id, ask = false) {
   const names = [];
   while (!isUnder(id, levelId()) && levelId() !== state.lotId) {
     const before = levelLot();
+    if (closeReopened(before.id)) { // lot valide rouvert pour le voir, rien change : il reste valide
+      state.path.pop();
+      state.current = levelId();
+      continue;
+    }
     const complete = levelComplete();
     if (!complete) {
       const scope = scopeOf(before.id);
@@ -427,7 +432,9 @@ async function validateStep(partial = false, confirmed = false) {
     markBroken(broken, top);
     state.startedAt = new Date().toISOString(); // l'etape suivante de la vérif en cascade commence
     state.scanned = state.scanned.filter((entry) => !(entry.kind === 'seal' && payload.sealed.some((row) => row.id === entry.iid)));
-    if (background) sendStepLater(body, top.name, report, before.filter((entry) => !state.scanned.includes(entry)));
+    const removed = before.filter((entry) => !state.scanned.includes(entry));
+    if (inCascade() && top.id !== state.lotId) state.doneScans[top.id] = removed.filter((entry) => !entry.error);
+    if (background) sendStepLater(body, top.name, report, removed);
     const done = (report.lots || []).filter((row) => row.verified);
     if (state.restock && !state.restock.end && done.length) state.restock = null; // reassort de ce lot fait
     const incomplete = done.filter((row) => !row.complete);
@@ -500,7 +507,7 @@ function sendStepLater(body, name, local, removed) {
       identityRefused(error);
       feedback.bad();
       if (same) {
-        for (const id of ids) if (mine(id)) delete state.done[id];
+        for (const id of ids) if (mine(id)) { delete state.done[id]; delete state.doneScans[id]; }
         state.scanned.push(...removed.filter((entry) => !state.scanned.includes(entry)));
       }
       showInfo('bad', `✘ Vérif de ${name} refusée`, error.message,

@@ -300,12 +300,10 @@ async function islandGoTo(id) {
   const lot = lotById(id);
   if (!lot) return;
   if (isUnder(id, levelId())) {
-    const done = state.done[id];
-    if (done && !await confirmDialog(`Refaire ${lot.name} ?`, `${lot.name} est déjà ${done.sealed ? 'constaté scellé' : 'validé'}.`, 'Le refaire')) return;
-    enterLevel(id);
+    enterLevel(id); // lot deja valide : sa vérif revient (on la regarde, la complete ou la revalide)
   } else {
     const parentOfLevel = lotById(parentIdOf(levelLot()));
-    if (parentOfLevel && parentOfLevel.id === id && !scopeEntries(scopeOf(levelId())).length) {
+    if (parentOfLevel && parentOfLevel.id === id && levelUntouched(levelId())) {
       goUp(); // rien scanne ici : on remonte sans rien valider
       return;
     }

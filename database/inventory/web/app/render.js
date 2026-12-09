@@ -478,9 +478,8 @@ function renderCascade(list) {
     // dernier scan dans ce sous-lot (ou ses sous-lots) : le plus recent monte, s'il n'est pas vert
     let last = -1;
     scansNow.forEach((entry, index) => { if (!entry.error && ids.includes(entry.place || state.lotId)) last = index; });
-    subRows.push({ rank: SUB_LOT_RANK[cls] ?? 2, last: cls === 'ok' ? -1 : last, row: el('li', { class: 'lot-head sub-lot ' + cls, onclick: async () => {
-      if (done && !await confirmDialog(`Refaire ${child.name} ?`, `${child.name} est déjà ${done.sealed ? 'constaté scellé' : 'validé'}.`, 'Le refaire')) return;
-      enterLevel(child.id);
+    subRows.push({ rank: SUB_LOT_RANK[cls] ?? 2, last: cls === 'ok' ? -1 : last, row: el('li', { class: 'lot-head sub-lot ' + cls, onclick: () => {
+      enterLevel(child.id); // deja valide : sa vérif revient, elle reste validee si l'on en ressort sans rien changer
       save();
       render();
     } },
