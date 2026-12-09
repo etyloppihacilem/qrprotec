@@ -152,6 +152,7 @@ const state = {
   labels: [],             // lots dont l'etiquette (publique ou cle) a ete scannee pendant la vérif (labelMissing)
   departLabels: [],       // vérif lancee d'un depart : lots pris en scannant leur etiquette (departLabelOk)
   entered: [],            // lots ou l'on est entre : leurs sous-lots non faits sont laisses de cote, pas manquants
+  doneScans: {},          // scans des lots valides (retires de scanned), rendus si l'on rouvre le lot
   reopened: {},           // lots valides rouverts (« Le refaire ») : {id: validation d'avant}, rendue si l'on en ressort sans scan
   startedIn: '',          // sous-lot dont on a lance la vérif (ex : un kit dans le VPS)
   openSeals: [],          // lots scelles dont on a choisi de verifier le contenu (sealWaiting)
@@ -226,7 +227,7 @@ function save() {
       at: Date.now(), // derniere activite (SESSION_TIMEOUT_MS)
       lotId: state.lotId, lotKey: state.lotKey, lastVerif: state.lastVerif,
       launched: state.launched, launchedLot: state.launchedLot, current: state.current, full: state.full, fullHidden: state.fullHidden,
-      path: state.path, done: state.done, keys: state.keys, entered: state.entered, reopened: state.reopened, startedIn: state.startedIn,
+      path: state.path, done: state.done, keys: state.keys, entered: state.entered, reopened: state.reopened, doneScans: state.doneScans, startedIn: state.startedIn,
       labels: state.labels, openSeals: state.openSeals, startedAt: state.startedAt, debugScan: state.debugScan,
       restock: state.restock, restockChecked: state.restockChecked, restockLater: state.restockLater,
       restockMode: state.restockMode,
@@ -284,6 +285,7 @@ function restore() {
       state.debugScan = !!session.debugScan;
       state.entered = Array.isArray(session.entered) ? session.entered : [];
       state.reopened = session.reopened && typeof session.reopened === 'object' ? session.reopened : {};
+      state.doneScans = session.doneScans && typeof session.doneScans === 'object' ? session.doneScans : {};
       state.startedIn = typeof session.startedIn === 'string' ? session.startedIn : '';
       state.startedAt = typeof session.startedAt === 'string' ? session.startedAt : '';
       state.restock = session.restock && typeof session.restock === 'object' && Array.isArray(session.restock.lots) ? session.restock : null;
