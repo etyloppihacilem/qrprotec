@@ -30,7 +30,7 @@ async function boot() {
   const { params, foreign } = labelParams(route, location.search);
   const debugLink = debugMarked(location.href); // QR code de l'outil de debug lu a l'appareil photo (markDebugScan)
   // on retire la cle de la barre d'adresse (historique, partage d'ecran)
-  const cleanUrl = (lot) => history.replaceState(null, '', lot ? `verif?lot=${encodeURIComponent(lot)}` : 'verif');
+  const cleanUrl = (lot) => replaceApp(lot ? `verif?lot=${encodeURIComponent(lot)}` : 'verif');
   // etiquette scannee avec l'appareil photo : ecran de scan (sans demarrer la camera, il faut un geste)
   const qrRoute = ['verif', 'seal', 'unseal', 'pinreset', 'item', 'task', 'count', 'pack'].includes(route) && [...params.keys()].length > 0;
   if (qrRoute) { document.body.classList.remove('home-mode'); state.homePage = 'scan'; }
