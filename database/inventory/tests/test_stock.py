@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from .base import *  # noqa: F401,F403
 from .base import setUpModule, tearDownModule  # noqa: F401 (PIN facultatif pendant ces tests)
-from .. import label_prints, tasks
+from .. import label_prints, min_advice, tasks
 from ..mincostflow import MinCostFlow
 from ..models import LabelLoss, StockOrder
 
@@ -1264,3 +1264,38 @@ class GroupWithoutUnitTests(ApiTestCase):
         self.create(self.small, None, 1)
         rows = {row['type']: row for row in services.stock_status()}
         self.assertEqual((rows['bandes']['stock_fresh'], rows['bandes']['is_group']), (3, True))
+
+    def test_one_order_for_parent_and_subtype(self) -> None:
+        """Parent et sous-type ont chacun un minimum (O2 médical et sa bouteille, Hippolyte 2026-12-09) : une seule
+        commande de bouteilles, pas une par minimum."""
+        ItemType.objects.filter(type__in=['bandes', 'bandel']).update(min_quantity=1)
+        ItemType.objects.filter(type='bandes').update(default_subtype=self.large)
+        types = {row['type']: row for row in forecast.forecast(months=6)['types']}
+        orders = [row for row in types.values() if row['order'] and row['type'] in ('bandes', 'bandel', 'bandsm')]
+        self.assertEqual(len(orders), 1, orders)
+        order = orders[0]['order']
+        self.assertEqual((order.get('subtype') or orders[0]['type'], order['quantity']), ('bandel', 1))
+        self.assertTrue(order['notes'])
+        dropped = types['bandes'] if orders[0]['type'] == 'bandel' else types['bandel']
+        self.assertIsNone(dropped['order'])
+        self.assertIn('order_with', dropped)
+
+    def test_subtype_order_counts_in_parent(self) -> None:
+        """La commande d'un autre sous-type (Bandes S) compte dans le parent : il reste moins de Bandes L a commander,
+        et la commande de S passe avant la date limite du parent."""
+        ItemType.objects.filter(type='bandes').update(min_quantity=5, default_subtype=self.large)
+        ItemType.objects.filter(type='bandsm').update(min_quantity=2)
+        types = {row['type']: row for row in forecast.forecast(months=6)['types']}
+        small, group = types['bandsm']['order'], types['bandes']['order']
+        self.assertEqual(small['quantity'], 2)
+        self.assertEqual((group['subtype'], group['quantity'], group['units']), ('bandel', 3, 5))
+        self.assertLessEqual(small['before'], group['before'])
+        self.assertIn('Compte aussi pour le minimum de Bandes.', small['notes'])
+
+    def test_min_advice_on_parent_only(self) -> None:
+        """Le minimum se recommande sur le parent seul : les sous-types y sont comptes."""
+        LotRequirements.objects.create(lot_type=self.lot_type, item_type=self.large, quantity=1)
+        rows = {row['type']: row for row in min_advice.advise()['types']}
+        self.assertEqual(rows['bandes']['recommended'], 1)
+        self.assertNotIn('bandel', rows)
+        self.assertNotIn('bandsm', rows)

@@ -145,22 +145,25 @@ def history_weeks(today: date) -> int:
 
 
 def advise(today: date | None = None) -> dict[str, Any]:
-    """Minimum recommande de chaque type d'item physique non archive (sauf les sous-types d'un type a unites, comptes
-    dans leur parent), avec ses raisons. status : 'low' (minimum actuel trop bas : risque de rupture), 'high' (trop
-    haut : du stock immobilise, qui peut perimer), 'ok', 'ignored' (hausse ou baisse ignoree par le TECH, `direction`
+    """Minimum recommande de chaque type d'item physique non archive (sauf les sous-types, comptes dans leur parent),
+    avec ses raisons. status : 'low' (minimum actuel trop bas : risque de rupture), 'high' (trop haut : du stock
+    immobilise, qui peut perimer), 'ok', 'ignored' (hausse ou baisse ignoree par le TECH, `direction`
     dit laquelle), ou 'none' (rien a recommander, pas de minimum)."""
     today = today or timezone.localdate()
     lead_days = qrprotec_setting('ORDER_LEAD_DAYS')
     item_types = list(ItemType.objects.filter(Q(physical=True) | Q(counted=True), archived=False).order_by('name'))
     by_id = {item_type.type: item_type for item_type in item_types}
     unit_groups = {item_type.type for item_type in item_types if item_type.unit}
+    parents = {item_type.type for item_type in item_types if item_type.is_unit_group}
     groups: dict[str, tuple[str, int]] = {}
     for item_type in item_types:
         if item_type.group_id:
             # sous-type d'un type a unites : ses unites ; d'un parent sans unite (Bandes) : 1
             groups[item_type.type] = (item_type.group_id,
                                       max(1, item_type.fills) if item_type.group_id in unit_groups else 1)
-    shown = [item_type for item_type in item_types if item_type.group_id not in unit_groups]
+    # un sous-type est compte dans son parent, avec ou sans unite : le minimum se recommande sur le parent seul (sinon
+    # « O2 médical » et sa bouteille d'une marque avaient chacun le leur, et deux commandes ; Hippolyte, 2026-12-09)
+    shown = [item_type for item_type in item_types if item_type.group_id not in parents]
     weeks = history_weeks(today)
     uses = weekly_uses({item_type.type for item_type in shown}, groups, weeks, today) if weeks else {}
     biggest = biggest_lots()
