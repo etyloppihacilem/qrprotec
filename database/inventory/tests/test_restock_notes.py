@@ -92,6 +92,18 @@ class RestockNotesTests(ApiTestCase):
         self.assertTrue(restocks[0]['noted'])
         self.assertEqual(restocks[1]['consumed'], 2)
         self.assertIn('Compresses', restocks[1]['summary'])
+        # le premier, valide avant la fin (une compresse pas remise) : « réassort incomplet »
+        self.assertEqual((restocks[1]['left'], restocks[0]['left']), (1, 0))
+
+    def test_restock_validated_empty_stays_in_recent(self) -> None:
+        # réassort validé sans rien ranger : rien ne bouge, mais il est dans le suivi, incomplet
+        self.note({'type': 'compre', 'add': 1})
+        code, body = self.call('POST', f'/api/lots/{self.lot.id}/restock/',
+                               {'items': [], 'labels': [self.lot.id], 'user': self.badge}, local=False)
+        self.assertEqual(code, 200, body)
+        code, rows = self.call('POST', '/api/verifs/recent/', {'user': self.badge}, local=False)
+        restocks = [row for row in rows if row.get('kind') == 'restock']
+        self.assertEqual([row['left'] for row in restocks], [1])
 
     def test_restock_keeps_scanned_items(self) -> None:
         # une compresse notee utilisee ; au reassort on scanne celle qui reste (deja dans le lot) et une nouvelle :

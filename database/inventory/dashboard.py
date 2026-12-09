@@ -319,7 +319,8 @@ def _restock_section(rows: list[dict[str, Any]], start: datetime, since: datetim
                       .order_by('at').values('id', 'at', 'lot_id', 'lot_name', 'details'))
     # fin d'un reassort note : les items consommes retires du lot sont sur une ligne a part (rien de range)
     all_operations = [row for row in all_operations
-                      if row['details'].get('count', 1) or not row['details'].get('consumed')]
+                      if (row['details'].get('count', 1) or not row['details'].get('consumed'))
+                      and not row['details'].get('empty')]  # reassort valide sans rien ranger
     verifs: defaultdict[str, list[Verifs]] = defaultdict(list)
     for verif in Verifs.objects.filter(lot_id__in={row['lot_id'] for row in all_operations},
                                        datetime__gte=since).order_by('datetime', 'id'):

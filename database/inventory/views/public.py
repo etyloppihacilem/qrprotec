@@ -1334,7 +1334,7 @@ def _with_restocks(rows: list[dict[str, Any]], limit: int) -> list[dict[str, Any
         if row is None:
             row = {'kind': 'restock', 'id': op.id, '_at': op.at, '_by': op.by, 'at': ser._date(op.at),
                    'by': ser._who(op.by), 'lots': [], 'top': [], 'added': 0, 'consumed': 0, 'summary': [],
-                   'noted': False, 'participants': []}
+                   'noted': False, 'participants': [], 'left': 0, '_left': {}}
             restocks.append(row)
         if op.lot_id not in {lot['id'] for lot in row['lots']}:
             row['lots'].append({'id': op.lot_id, 'name': op.lot_name})
@@ -1342,11 +1342,14 @@ def _with_restocks(rows: list[dict[str, Any]], limit: int) -> list[dict[str, Any
         row['added'] += int(op.details.get('count') or 0)
         row['consumed'] += int(op.details.get('consumed') or 0)
         row['noted'] = row['noted'] or bool(op.details.get('noted_restock'))
+        # reste a remettre (reassort valide avant la fin) : une fois par lot, meme s'il a plusieurs lignes
+        row['_left'][op.lot_id] = max(row['_left'].get(op.lot_id, 0), int(op.details.get('left') or 0))
         if op.summary:
             row['summary'].append(f'{op.lot_name} : {op.summary}' if len(row['lots']) > 1 or row['summary']
                                   else op.summary)
     for row in restocks:
         row['summary'] = ' · '.join(reversed(row['summary']))
+        row['left'] = sum(row.pop('_left').values())
     # fusion dans l'ordre des vérifs (inchange), chaque reassort avant la premiere vérif plus ancienne que lui
     merged: list[dict[str, Any]] = []
     pending = list(restocks)

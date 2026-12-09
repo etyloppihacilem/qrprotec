@@ -553,8 +553,9 @@ async function finishRestock() {
   if (missing.length) { feedback.warn(); toast('Pour le réassort : ' + missing.join(', ') + '.', true); return; }
   const added = Object.values(restockScannedByType()).reduce((sum, n) => sum + n, 0);
   const total = restockTotal(lot);
-  if (added < total && !await confirmDialog('Terminer le réassort ?', `${nb(total - added, 'objet noté')} ${pl(total - added, 'n\'a', 'n\'ont')} pas été `
-    + `${pl(total - added, 'scanné', 'scannés')} (plus rien dans le stock ?) : ${pl(total - added, 'il reste', 'ils restent')} sur la liste du réassort et le lot sera incomplet.`, 'Terminer', 'warning')) return;
+  if (added < total && !await confirmDialog('Il restera du réassort à faire', `${nb(total - added, 'objet noté')} ${pl(total - added, 'n\'est', 'ne sont')} pas `
+    + `${pl(total - added, 'rangé', 'rangés')} : ${pl(total - added, 'il reste', 'ils restent')} sur la liste du réassort, le lot sera incomplet et le suivi `
+    + 'des vérifs dira « réassort incomplet ».', 'Valider quand même', 'warning')) return;
   state.busy = true;
   render();
   try {

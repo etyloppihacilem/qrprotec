@@ -194,6 +194,7 @@ function islandLive() {
   const restock = state.restockMode === state.lotId || restockScanning();
   const multi = !inCascade() && sessionLots().length > 1;
   return {
+    restock,
     kicker: (restock ? 'Réassort' : 'Vérif') + (parent ? ' · dans ' + parent.name : ''),
     title: multi ? `${state.lot.name} + ${nb(sessionLots().length - 1, 'lot')}` : level.name,
     progress: currentProgress(planSession()),
@@ -219,6 +220,10 @@ function renderIsland() {
       slideIslandText(isUnder(was, id) ? -1 : 1);
     }
     $('#island-kicker').textContent = live.kicker;
+    // reassort : la boite avec le +, en orange, a gauche (on voit tout de suite que ce n'est pas une vérif)
+    const restockIcon = $('#island-icon');
+    restockIcon.hidden = !live.restock;
+    if (live.restock && !restockIcon.firstChild) restockIcon.append(icon('restock'));
     $('#island-title').textContent = live.title;
     const ring = $('#island-ring');
     if (live.progress) {

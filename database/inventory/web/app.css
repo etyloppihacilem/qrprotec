@@ -1947,6 +1947,9 @@ body:is(.fiche-entering, .island-landing) #island { opacity: 0; transition: none
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .island-text b { font-size: 1rem; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .island-note .island-text small { text-transform: none; letter-spacing: 0; font-size: .78rem; order: 2; }
+.island-icon { flex: none; width: 34px; height: 34px; margin-left: -8px; border-radius: 50%; display: grid; place-items: center;
+  background: rgba(255, 159, 10, .2); color: var(--island-warn); font-size: 1.25rem; }
+.island-icon[hidden] { display: none; }
 .island-ring { flex: none; width: 30px; height: 30px; display: grid; place-items: center; }
 .ring .track { fill: none; stroke: rgba(255, 255, 255, .18); stroke-width: 3.5; }
 .ring .fill { fill: none; stroke: var(--island-warn); stroke-width: 3.5; stroke-linecap: round; transition: stroke-dashoffset .7s var(--sheet-ease), stroke .3s; }
