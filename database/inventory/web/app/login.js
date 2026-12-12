@@ -164,6 +164,7 @@ window.addEventListener('popstate', () => {
   // retour a l'accueil (utils.js goHome) : la premiere entree de l'appli devient l'accueil, quoi qu'elle montrait
   if (homePending) {
     homePending = false;
+    screenSlide('back'); // l'ecran qu'on quitte part a droite (scanner-ui.js)
     if (searchOpen()) closeSearch();
     if (restockListOpen()) closeRestock();
     depart.id = ''; depart.data = null; depart.form = null;
@@ -180,6 +181,7 @@ window.addEventListener('popstate', () => {
   if (entry.skip) { history.back(); return; }
   // lecteur d'un reassort fini ou abandonne (restock-notes.js) : saute aussi, retour a la fiche d'avant
   if (entry.restockVerif && state.restockMode !== entry.restockVerif) { history.back(); return; }
+  screenSlide('back'); // l'ecran qu'on quitte part a droite, celui d'avant revient de la gauche (scanner-ui.js)
   // liste de courses du reassort ouverte : le retour la ferme (comme « ← Continuer la vérif »)
   if (restockListOpen() && !entry.restock) closeRestock();
   const route = location.pathname.replace(/\/+$/, '').split('/').pop();

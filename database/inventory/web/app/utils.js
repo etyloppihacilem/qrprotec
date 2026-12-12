@@ -131,6 +131,7 @@ function setLabel(button, name, text) {
 const appDepth = () => (history.state && history.state.inApp && history.state.depth) || 0;
 
 function pushApp(url, extra = {}) {
+  screenSlide('forward'); // le nouvel ecran arrive de la droite (scanner-ui.js)
   history.pushState({ inApp: true, ...extra, depth: appDepth() + 1 }, '', url);
 }
 
@@ -146,6 +147,7 @@ let homePending = false;
 function goHome() {
   const depth = appDepth();
   if (depth > 0) { homePending = true; history.go(-depth); return; }
+  screenSlide('back');
   history.replaceState(null, '', new URL('./', document.baseURI).href);
   showHome('menu', false);
 }
@@ -160,5 +162,5 @@ function dropAppEntry() {
 
 function appBack(fallback) {
   if (history.state && history.state.inApp) history.back();
-  else fallback();
+  else { screenSlide('back'); fallback(); } // page parente : elle revient de la gauche (scanner-ui.js)
 }

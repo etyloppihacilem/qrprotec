@@ -25,6 +25,8 @@ function askLabel() {
   if (!state.lot || !keyOk() || labelOk()) return false;
   const lot = labelMissing();
   feedback.warn();
+  // scanner en plein ecran : le tiroir s'efface, l'ile grandit avec la demande (scanner-ui.js), pas de popup
+  if (scanUiAskLabel(lot)) return true;
   $('#label-needed-title').textContent = `Scannez l'étiquette ${labelTarget(lot)}`;
   $('#label-needed-text').textContent = "Pour valider, scannez d'abord le QR code collé sur le lot : il confirme "
     + `que vous vérifiez bien ${lot.name}.`;
