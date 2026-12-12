@@ -58,6 +58,8 @@ class VerifTests(ApiTestCase):
         old = self.create(self.compresses, self.today - timedelta(days=1), 1)[0]
         kept = self.create(self.compresses, self.today + timedelta(days=30), 1)[0]
         lost = self.create(self.garrot, None, 1)[0]
+        # garrot attendu : un item hors definition absent serait oublie d'office (test_extra_item_forgotten_once_absent)
+        LotRequirements.objects.create(lot_type=self.lot_type, item_type=self.garrot, quantity=1)
         Items.objects.filter(iid__in=[old.iid, kept.iid, lost.iid]).update(location=self.lot)
         new = self.create(self.compresses, self.today + timedelta(days=300), 1)[0]
 
@@ -68,10 +70,9 @@ class VerifTests(ApiTestCase):
         self.assertEqual(report['replaced'], [old.iid])
         self.assertEqual(report['missing'], [lost.iid])
         self.assertEqual(report['unknown'], ['inconnu'])
-        self.assertTrue(report['complete'])
+        self.assertFalse(report['complete'])  # le garrot attendu manque
         self.assertEqual(Items.objects.get(iid=old.iid).status, ItemStatus.REPLACED)
         # un item non vu ne compte plus dans les exigences
-        LotRequirements.objects.create(lot_type=self.lot_type, item_type=self.garrot, quantity=1)
         code, body = self.call('GET', f'/api/lots/{self.lot.id}/')
         garrot_row = next(row for row in body['requirements'] if row['type'] == 'garrot')
         self.assertEqual((garrot_row['present'], garrot_row['unconfirmed']), (0, 1))
@@ -84,6 +85,35 @@ class VerifTests(ApiTestCase):
         for _ in range(2):
             self.call('POST', f'/api/lots/{self.lot.id}/verif/', {'items': [kept.iid, new.iid]})
         self.assertEqual(Items.objects.get(iid=lost.iid).status, ItemStatus.MISSING)
+
+    def test_extra_item_forgotten_once_absent(self) -> None:
+        """Item hors definition du lot absent a sa verif : disparu d'office et oublie, il quitte le lot (plus liste
+        dans sa fiche, plus compte aux verifs suivantes). Un item attendu absent attend toujours plusieurs verifs."""
+        fresh = self.create(self.compresses, self.today + timedelta(days=90), 2)
+        lost_expected = self.create(self.compresses, self.today + timedelta(days=90), 1)[0]
+        extra = self.create(self.garrot, None, 2)
+        Items.objects.filter(iid__in=[item.iid for item in fresh + extra] + [lost_expected.iid]).update(
+            location=self.lot)
+        url = f'/api/lots/{self.lot.id}/'
+        kept = [item.iid for item in fresh] + [extra[0].iid]
+        report = self.call('POST', f'{url}verif/', {'items': kept, 'user': 'M001'})[1]
+        self.assertTrue(report['complete'])
+        self.assertIn(extra[1].iid, report['missing'])
+        gone = Items.objects.get(iid=extra[1].iid)
+        self.assertEqual((gone.status, gone.location_id), (ItemStatus.MISSING, None))
+        self.assertTrue(Operation.objects.filter(kind=OperationKind.REMOVE, lot=self.lot,
+                                                 details__forgotten_extra=True).exists())
+        # l'extra scanne reste, l'attendu absent reste dans le lot sans etre encore disparu
+        self.assertEqual(Items.objects.get(iid=extra[0].iid).location_id, self.lot.id)
+        self.assertEqual(Items.objects.get(iid=lost_expected.iid).status, ItemStatus.ACTIVE)
+        body = self.call('GET', url)[1]
+        self.assertNotIn(extra[1].iid, [item['iid'] for item in body['missing_items']])
+        report = self.call('POST', f'{url}verif/', {'items': kept})[1]
+        self.assertNotIn(extra[1].iid, report['missing'])
+        # retrouve plus tard au scan : il revient dans le lot
+        self.call('POST', f'{url}verif/', {'items': kept + [extra[1].iid]})
+        back = Items.objects.get(iid=extra[1].iid)
+        self.assertEqual((back.status, back.location_id), (ItemStatus.ACTIVE, self.lot.id))
 
     def test_expired_not_replaced_stays(self) -> None:
         old = self.create(self.compresses, self.today - timedelta(days=1), 1)[0]
