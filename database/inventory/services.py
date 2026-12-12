@@ -1364,6 +1364,9 @@ def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str,
                     report['unusable'].append(item.iid)
                 entries.append(VerifItem(verif=verif, item=item, result=VerifResult.PRESENT, expired=expired,
                                          scanned_at=seen_at, tasks=done_tasks, gauge_level=readings.get(item.iid)))
+        # items hors definition du lot absents : disparus d'office, puis oublies du lot (_forget_extra, plus bas)
+        forgotten = _outside_definition(not_seen) if group is not None else []
+        forgotten_ids = {item.iid for item in forgotten}
         for item in not_seen:
             expired = item.needs_replacement(today)
             verif = verifs[item.location_id if group is not None else None]
@@ -1371,7 +1374,7 @@ def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str,
                 moves.append(movements.absence(item, now, identity, verif))
             item.missed_verifs += 1
             torn = item.pack.item_type.tear_off
-            if expired or torn or item.missed_verifs >= threshold:
+            if expired or torn or item.iid in forgotten_ids or item.missed_verifs >= threshold:
                 item.status = ItemStatus.MISSING
             if torn:
                 report['torn'].append(item.iid)
@@ -1390,7 +1393,9 @@ def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str,
                                                   item.location_id))
         ItemMovement.objects.bulk_create(moves)
         by_iid_location = {item.iid: item.location_id for item in not_seen}
-        newly_missing = [item for item in not_seen if item.status == ItemStatus.MISSING and item.iid not in was_missing]
+        # hors definition oublies : rien ne les attendait, pas de signalement « disparu »
+        newly_missing = [item for item in not_seen if item.status == ItemStatus.MISSING and item.iid not in was_missing
+                         and item.iid not in forgotten_ids]
         VerifItem.objects.bulk_create(entries)
         if bottles or any(item.pack.item_type.gauge for item in not_seen):
             gauges.refresh()  # bouteilles rangees, remplacees ou disparues : verdicts a jour
@@ -1504,6 +1509,11 @@ def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str,
                                     'complete': verif.complete, 'requirements': [], 'verif_id': verif.id,
                                     'restocked': 0})
 
+        # items hors definition absents : disparus et oublies, ils quittent le lot (plus listes dans sa fiche)
+        _forget_extra(forgotten, identity, now)
+        if any(item.pack.item_type.gauge for item in forgotten):
+            gauges.refresh()
+
         affected = {item.pack.item_type_id for item in scanned + not_seen + loose}
         notifications.check_stock_levels(affected)
 
@@ -1555,6 +1565,43 @@ def _set_loose(items: list[Items], identity: str, now: datetime) -> None:
         item.status = ItemStatus.LOOSE
         item.missed_verifs = 0
     save_items(items, ['location', 'status', 'missed_verifs'])
+
+
+def _outside_definition(items: list[Items]) -> list[Items]:
+    """Items ranges dans un lot ordinaire dont le type est hors de sa definition (ni attendu, ni sous-type d'un
+    attendu a unites) : les « autres objets du lot (hors définition) ». Un rangement du stock n'attend rien (tout y
+    est attendu), un lot sans aucun attendu (referentiel porte par ses sacs) n'a pas de hors definition."""
+    by_lot: defaultdict[str, list[Items]] = defaultdict(list)
+    for item in items:
+        if item.location_id is not None and not item.location.lot_type.storage:
+            by_lot[item.location_id].append(item)
+    outside: list[Items] = []
+    for lot_items in by_lot.values():
+        requirements = lot_requirements(lot_items[0].location)
+        if not requirements:
+            continue
+        expected = {row.item_type_id for row in requirements} | {code for row in requirements for code in row.fills}
+        outside += [item for item in lot_items if item.pack.item_type_id not in expected]
+    return outside
+
+
+def _forget_extra(items: list[Items], identity: str, now: datetime) -> None:
+    """Items hors definition absents a la verif de leur lot : rien ne les attend, ils sont disparus d'office (sans
+    attendre MISSING_AFTER_VERIFS vérifs) et oublies, ils quittent le lot (location None) et ne sont plus listes dans
+    sa fiche ni dans ses vérifs (Hippolyte, 2026-12-12 : « une fois les items en trop disparus, ils sont disparus »).
+    Un item retrouve plus tard au scan revient comme tout item disparu. Les items attendus disparus restent dans leur
+    lot (ligne « disparu » de leur jauge)."""
+    by_lot: defaultdict[str, list[Items]] = defaultdict(list)
+    for item in items:
+        by_lot[item.location_id].append(item)
+    for lot_items in by_lot.values():
+        journal.record(OperationKind.REMOVE, identity,
+                       f"{journal.types_summary(lot_items)} (hors définition, absent à la vérif : oublié du lot)",
+                       lot=lot_items[0].location, at=now, count=len(lot_items), items=journal.item_ids(lot_items),
+                       forgotten_extra=True)
+    for item in items:
+        item.location = None
+    save_items(items, ['location'])
 
 
 def _record_verif(lot: Lots | None, identity: str, now: datetime, verif: Verifs, requirements: list[dict[str, Any]],

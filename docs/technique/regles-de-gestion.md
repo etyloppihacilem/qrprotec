@@ -74,6 +74,11 @@ puis valide. `services.perform_verif(lot, iids, identity, partial)` :
    suite : l'étiquette est arrachée à l'ouverture, l'ensemble est utilisé (rapport `torn`). En vérif
    partielle, un tel item non scanné ne retient pas son lot (même règle dans `services._complete_lots`,
    `planSession` du front web et `App::plan_verif` du poste).
+   Un item **hors définition** du lot (type ni attendu ni sous-type d'un attendu à unités, dans un lot
+   ordinaire qui attend quelque chose) non scanné passe aussi `missing` tout de suite, puis est **oublié** :
+   il quitte le lot (`location` vide, ligne « oublié du lot » au journal) et n'est plus listé dans sa fiche
+   ni dans ses vérifs. Rien ne l'attendait ; scanné plus tard, il revient comme tout item disparu
+   (`services._forget_extra`).
    Un item **non consommable** (`ItemType.consumable` faux, ex : lecteur de glycémie) non scanné
    dans un lot ordinaire vérifié en a été retiré : il passe **hors lot** (`status=loose`, sans lot,
    `missed_verifs=0`, mouvement `move` vers le stock, opération `remove`, rapport `loose`), sans
