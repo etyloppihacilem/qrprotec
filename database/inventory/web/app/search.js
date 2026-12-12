@@ -48,7 +48,9 @@ function openSearch({ title, sub = '', targets }) {
   syncCamera(); // camera du scanner rendue avant d'ouvrir celle-ci
   renderSearch();
   if (fromScan) ficheIntoSearch(); // scanner-ui.js
-  else searchMorphIn(lastPressed()); // l'ecran grandit depuis le bouton « Chercher » (scanner-ui.js)
+  // la loupe d'une fiche ou d'une page : l'ecran se reduit dans l'ile de la recherche (scanner-ui.js) ; sinon
+  // l'ecran de la recherche grandit depuis le bouton
+  else if (!screenIntoSearch()) searchMorphIn(lastPressed());
   searchCamera();
   if (!search.frame) search.frame = requestAnimationFrame(drawTrack);
 }

@@ -142,6 +142,15 @@
     </div>
     <div class="island-note"><span class="island-dot"></span><div class="island-text"><b id="island-note-title"></b><small id="island-note-sub"></small></div></div>
     <div class="island-open"><div id="island-open" class="island-open-inner"></div></div>
+    <!-- Valider sans l'etiquette du lot : l'ile grandit avec la demande (le tiroir s'efface) ; touchee, le detail
+         (sous-lot accepte ou non, pourquoi l'etiquette) -->
+    <div class="island-ask">
+      <div class="island-ask-head">
+        <span class="island-ask-icon" aria-hidden="true">🏷️</span>
+        <div class="island-text"><b id="island-ask-title"></b><small id="island-ask-sub"></small></div>
+      </div>
+      <div id="island-ask-more" class="island-ask-more"></div>
+    </div>
   </div>
 
   <!-- Reste de l'ecran : informations et listes. Au scanner, un tiroir en bas (scanner-ui.js) : la poignee et le scan

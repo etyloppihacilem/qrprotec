@@ -38,6 +38,7 @@ const scanUi = {
   toSearch: false,       // fiche repliee dans l'ile de la recherche (pas dans celle du scanner)
   hold: false,           // tiroir garde en bas un instant (il montera en meme temps que la fiche se range)
   liveId: '',            // lot que montre l'ile (changement : le texte glisse)
+  ask: null,             // etiquette du lot demandee pour valider (askLabel) : { id, more } ; le tiroir s'efface
 };
 
 try {
@@ -76,6 +77,7 @@ function syncScanUi() {
   }
   scanUi.ficheShown = body.contains('fiche-open');
   if (!shown && scanUi.island === 'open') closeIsland(false);
+  if (!shown && scanUi.ask) { scanUi.ask = null; renderIsland(); }
   if (shown) layoutDrawer();
 }
 // les classes du body changent partout (accueil, fiche, connexion...) : on les suit plutot que d'appeler partout
@@ -203,12 +205,15 @@ function renderIsland() {
   const island = $('#island');
   if (!island) return;
   const live = islandLive();
-  const mode = scanUi.island === 'open' && live ? 'open' : scanUi.note ? 'note' : live ? 'live' : 'idle';
+  const mode = scanUi.ask ? 'ask' : scanUi.island === 'open' && live ? 'open' : scanUi.note ? 'note' : live ? 'live' : 'idle';
   if (mode !== 'open' && scanUi.island === 'open') closeIsland(false);
   scanUi.island = mode;
-  island.className = mode;
-  island.setAttribute('aria-expanded', String(mode === 'open'));
+  // « Vérifier un sac » : l'ile au repos s'elargit pour que « Scannez l'étiquette du sac » tienne en entier
+  island.className = mode + (mode === 'idle' && state.verifEntry ? ' wide' : '') + (mode === 'ask' && scanUi.ask.more ? ' more' : '');
+  island.setAttribute('aria-expanded', String(mode === 'open' || mode === 'ask' && scanUi.ask.more));
   $('#island-idle-text').textContent = state.verifEntry ? "Scannez l'étiquette du sac" : 'Aucun lot scanné';
+  if (mode === 'ask') renderIslandAsk();
+  document.body.classList.toggle('label-ask', mode === 'ask');
   if (live) {
     // autre lot (etiquette d'un autre sac, « Changer de lot ») : l'ancien nom part d'un cote, le nouveau arrive de l'autre
     const id = state.lot ? (inCascade() ? levelId() : state.lotId) : '';
@@ -234,7 +239,7 @@ function renderIsland() {
     $('#island-note-title').textContent = scanUi.note.title;
     $('#island-note-sub').textContent = scanUi.note.sub || '';
   }
-  if (mode === 'open') renderIslandOpen();
+  if (mode === 'open') { renderIslandOpen(); sizeIsland(); } // contenu change (progression) : la hauteur suit
   document.body.classList.toggle('island-active', mode !== 'idle');
 }
 
@@ -357,13 +362,75 @@ function closeIsland(rerender = true) {
   $('#island').style.removeProperty('--island-open-h');
 }
 
-// hauteur de l'ile ouverte : celle de son contenu (animee), dans la limite de l'ecran
+// hauteur de l'ile ouverte : celle de son contenu (animee), dans la limite de l'ecran. Le contenu (flow-root : les
+// marges de ses lignes restent dedans) est mesure en entier avec le bas de sa boite : il tient sans defiler, on ne
+// defile que s'il depasse la limite
 function sizeIsland() {
   const island = $('#island');
   const inner = $('#island-open');
+  const box = inner.parentNode;
   // la ligne du lot (56 px) reste en haut, le contenu ouvert dessous
-  const height = Math.min(56 + inner.scrollHeight + 18, appHeight() * 0.72);
+  const pad = parseFloat(getComputedStyle(box).paddingBottom) || 0;
+  const height = Math.min(56 + inner.getBoundingClientRect().height + pad + 1, appHeight() * 0.72);
   island.style.setProperty('--island-open-h', `${Math.ceil(height)}px`);
+}
+
+// -- etiquette du lot demandee pour valider ----------------------------------------------------------------------------
+
+// « Valider » sans l'etiquette du lot (actions.js askLabel), au scanner en plein ecran : le tiroir s'efface et l'ile
+// grandit avec « Scannez l'étiquette de B+ (ou d'un sous-lot) ». Touchee : si un sous-lot (ou le lot qui le contient)
+// convient, et pourquoi il faut l'etiquette. Scannee : l'ile et le tiroir reviennent. false : ancienne disposition
+// (camera en bulle), la grande popup s'en charge.
+function scanUiAskLabel(lot) {
+  if (!document.body.classList.contains('scan-ui') || !lot) return false;
+  if (scanUi.island === 'open') closeIsland(false);
+  scanUi.note = null;
+  scanUi.ask = { id: lot.id, more: false };
+  renderIsland();
+  layoutDrawer();
+  return true;
+}
+
+function endAskLabel() {
+  if (!scanUi.ask) return;
+  scanUi.ask = null;
+  renderIsland();
+  layoutDrawer();
+}
+
+function renderIslandAsk() {
+  const lot = lotById(scanUi.ask.id) || state.lot;
+  if (!lot) return;
+  const subs = childrenOf(lot.id);
+  const parent = lot.id !== state.lotId ? lotById(parentIdOf(lot)) : null;
+  // lot de referentiel (B+ du VPS) : pas d'etiquette a lui, celle d'un de ses sous-lots
+  const own = !(lot.virtual && subs.length);
+  $('#island-ask-title').textContent = own ? `Scannez l'étiquette ${deName(lot.name)}`
+    : `Scannez l'étiquette ${subs.length > 1 ? "d'un de ses sous-lots" : deName(subs[0].name)}`;
+  $('#island-ask-sub').textContent = (own && subs.length ? "ou celle d'un sous-lot · " : '')
+    + (scanUi.ask.more ? 'Toucher pour réduire' : 'Pourquoi ?');
+  const more = $('#island-ask-more');
+  if (!scanUi.ask.more) { more.replaceChildren(); sizeIslandAsk(); return; }
+  const names = subs.map((sub) => sub.name);
+  const which = !subs.length ? `${lot.name} n'a pas de sous-lot : seule son étiquette convient.`
+    : !own ? `${lot.name} n'a pas d'étiquette à lui : celle ${deNames(names)} convient.`
+      : `L'étiquette d'un de ses sous-lots convient aussi : ${names.join(', ')}.`;
+  more.replaceChildren(
+    el('p', {}, el('b', {}, 'Un sous-lot ? '), which + (parent ? ` Celle ${deName(parent.name)}, qui le contient, aussi.` : '')),
+    el('p', {}, el('b', {}, 'Pourquoi ? '), `Le QR code collé sur le lot confirme que vous vérifiez bien ${lot.name}, `
+      + "et pas un autre sac qui lui ressemble : sans lui, la vérif pourrait être enregistrée sur le mauvais lot. "
+      + 'Une fois par vérif suffit.'),
+    el('button', { type: 'button', class: 'island-ask-back', onclick: (event) => { event.stopPropagation(); endAskLabel(); } },
+      'Continuer à scanner'));
+  sizeIslandAsk();
+}
+
+// hauteur de l'ile qui demande l'etiquette : celle de son contenu (sans defiler s'il tient), viseur dessous
+function sizeIslandAsk() {
+  const box = $('#island .island-ask');
+  const height = Math.ceil(Math.min(box.getBoundingClientRect().height + 1, appHeight() * 0.72));
+  $('#island').style.setProperty('--island-ask-h', `${height}px`);
+  document.body.style.setProperty('--island-ask-h', `${height}px`);
 }
 
 // Passer a un autre lot depuis l'ile : comme scanner son etiquette (joinVerif) ; un sous-lot du lot ou l'on est,
@@ -450,7 +517,8 @@ function peekHeight() {
 
 function layoutDrawer() {
   const body = document.body;
-  const empty = scanUi.empty || scanUi.hold;
+  // etiquette du lot demandee : le tiroir s'efface, l'ile seule dit quoi faire
+  const empty = scanUi.empty || scanUi.hold || !!scanUi.ask;
   body.classList.toggle('drawer-empty', empty);
   for (const snap of DRAWER_SNAPS) body.classList.toggle('drawer-' + snap, !empty && scanUi.snap === snap);
   if (scanUi.drag) return;
@@ -584,6 +652,12 @@ function renderScanUi() {
   const wasEmpty = scanUi.empty;
   scanUi.empty = !state.lot && !allScanned().length;
   if (!scanUi.empty && scanUi.note) { scanUi.note = null; clearTimeout(scanUi.noteTimer); }
+  // etiquette demandee : scannee (ou plus de lot), l'ile et le tiroir reviennent
+  if (scanUi.ask && (!state.lot || labelOk())) {
+    const scanned = !!state.lot;
+    scanUi.ask = null;
+    if (scanned) toast('Étiquette scannée : vous pouvez valider.');
+  }
   renderScanCard(plan);
   renderIsland();
   // le tiroir arrive : la liste monte du bas, ligne apres ligne
@@ -618,7 +692,10 @@ $('#video').addEventListener('playing', () => setTimeout(thawCamera, 120));
 function islandRect(mode = scanUi.island) {
   const width = window.innerWidth;
   const top = (parseFloat(getComputedStyle($('#island')).top) || 8);
-  if (mode === 'idle') return { top, left: (width - 176) / 2, width: 176, height: 36, radius: 18 };
+  if (mode === 'idle') {
+    const idleWidth = state.verifEntry ? Math.min(width - 116, 260) : 176;
+    return { top, left: (width - idleWidth) / 2, width: idleWidth, height: 36, radius: 18 };
+  }
   const islandWidth = Math.min(width - 116, 360);
   return { top, left: (width - islandWidth) / 2, width: islandWidth, height: 56, radius: 22 };
 }
@@ -777,6 +854,128 @@ function ficheIntoSearch() {
   });
 }
 
+// -- passages d'un ecran a l'autre ------------------------------------------------------------------------------------
+
+// Demande d'Hippolyte (2026-12-12) : entre deux ecrans (accueil et ses pages, fiches, Gestion de la TECH), le nouvel
+// ecran arrive de la droite et pousse l'ancien vers la gauche ; au retour, l'inverse. Jamais quand le scanner (ou la
+// recherche) est d'un cote ou de l'autre : il a ses propres passages (l'ile).
+// L'ecran d'avant n'existe plus une fois le nouveau affiche (ils partagent souvent le meme element, #home) : une copie
+// figee (screenGhost) le remplace pendant l'animation. On la prend au moment de la navigation (pushApp, retour du
+// navigateur : avant que l'ecran change), on anime a l'image suivante, quand le nouvel ecran est en place.
+
+// Ecran affiche (son element), null au scanner ou a la recherche. underSearch : celui qui est sous la recherche
+function shownScreen(underSearch = false) {
+  const body = document.body.classList;
+  if (!underSearch && searchOpen()) return null;
+  if (body.contains('restock-open')) return $('#restock-screen');
+  if (body.contains('fiche-open') && !body.contains('fiche-morph')) return $('#fiche');
+  if (body.contains('home-mode')) return $('#home');
+  return null;
+}
+
+// Copie figee d'un ecran, posee a sa place par-dessus tout (defilements, dessins des graphes et champs compris)
+function screenGhost(screen) {
+  const rect = screen.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  const style = getComputedStyle(screen);
+  const copy = screen.cloneNode(true);
+  // la copie ne depend plus des classes du body (home-mode, fiche-open) qui vont changer
+  Object.assign(copy.style, { display: style.display, flexDirection: style.flexDirection, width: '100%', height: '100%',
+    background: style.backgroundColor, position: 'relative', inset: 'auto', transform: 'none' });
+  copy.removeAttribute('hidden');
+  copy.setAttribute('aria-hidden', 'true');
+  copy.inert = true;
+  const ghost = el('div', { class: 'screen-ghost' }, copy);
+  Object.assign(ghost.style, { top: `${rect.top}px`, left: `${rect.left}px`, width: `${rect.width}px`, height: `${rect.height}px` });
+  document.body.append(ghost);
+  const from = [screen, ...screen.querySelectorAll('*')];
+  const to = [copy, ...copy.querySelectorAll('*')];
+  from.forEach((node, index) => {
+    const twin = to[index];
+    if (!twin) return;
+    if (node.scrollTop || node.scrollLeft) { twin.scrollTop = node.scrollTop; twin.scrollLeft = node.scrollLeft; }
+    if (node instanceof HTMLCanvasElement && node.width && node.height) {
+      try { twin.getContext('2d').drawImage(node, 0, 0); } catch (e) { /* dessin illisible : la copie reste vide */ }
+    }
+    if ((node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement || node instanceof HTMLSelectElement) && node.value !== twin.value) {
+      twin.value = node.value;
+    }
+    if (node instanceof HTMLInputElement) twin.checked = node.checked;
+  });
+  return ghost;
+}
+
+const SLIDE_MS = 380;
+let slide = null; // passage en attente de l'image suivante : { ghost, from, dir }
+
+// Navigation qui commence (dir 'forward' : nouvel ecran ; 'back' : retour) : copie de l'ecran affiche, animee a
+// l'image suivante. Deux navigations a la suite (page de l'accueil puis son ecran) : un seul passage, depuis le
+// premier ecran.
+function screenSlide(dir) {
+  if (slide) { slide.dir = dir; return; }
+  if (reduceMotion() || !document.body.animate) return;
+  const from = shownScreen();
+  if (!from || document.querySelector('dialog[open]')) return;
+  for (const old of document.querySelectorAll('.screen-ghost')) old.remove(); // passage d'avant pas fini
+  const ghost = screenGhost(from);
+  if (!ghost) return;
+  slide = { ghost, from, dir };
+  requestAnimationFrame(runScreenSlide);
+}
+
+function runScreenSlide() {
+  const { ghost, dir } = slide;
+  slide = null;
+  const to = shownScreen();
+  // vers le scanner ou la recherche (leurs propres passages), ou rien de nouveau : pas de glissement
+  if (!to || !ghost.isConnected) { ghost.remove(); return; }
+  const back = dir === 'back';
+  const options = { duration: SLIDE_MS, easing: SHEET_EASE };
+  // aller : le nouvel ecran passe par-dessus la copie ; retour : la copie (l'ecran qu'on quitte) part a droite
+  ghost.style.zIndex = back ? '62' : '58';
+  const raised = !back;
+  if (raised) { to.style.position = getComputedStyle(to).position === 'static' ? 'relative' : ''; to.style.zIndex = '59'; }
+  const shadow = '0 0 28px rgba(0, 0, 0, .22)';
+  const moving = back ? ghost : to;
+  const under = back ? to : ghost;
+  moving.animate([{ transform: back ? 'none' : 'translateX(100%)', boxShadow: shadow },
+    { transform: back ? 'translateX(100%)' : 'none', boxShadow: shadow }], options);
+  const shade = under === ghost ? ghost : null;
+  under.animate([{ transform: back ? 'translateX(-28%)' : 'none' }, { transform: back ? 'none' : 'translateX(-28%)' }],
+    { ...options, fill: back ? 'none' : 'forwards' });
+  if (shade) shade.animate([{ filter: 'brightness(1)' }, { filter: 'brightness(.82)' }], { ...options, fill: 'forwards' });
+  setTimeout(() => {
+    ghost.remove();
+    if (raised) { to.style.removeProperty('z-index'); to.style.removeProperty('position'); }
+  }, SLIDE_MS + 30);
+}
+
+// La loupe (« Chercher » d'une fiche ou d'une page) : l'ecran se reduit dans l'ile de la recherche, ouverte dessous
+// (comme la fiche ouverte depuis le scanner, ficheIntoSearch) ; l'ecran lui-meme reste en dessous, le retour y revient
+function screenIntoSearch() {
+  const head = $('#search-island');
+  const from = shownScreen(true);
+  if (!head || !from) return false;
+  const ghost = screenGhost(from);
+  if (!ghost) return false;
+  ghost.style.zIndex = '60';
+  const veil = el('div', { class: 'morph-veil' });
+  ghost.append(veil);
+  const rect = head.getBoundingClientRect();
+  const to = { top: rect.top, left: rect.left, width: rect.width, height: rect.height, radius: 24 };
+  const options = { duration: MORPH_MS, easing: SHEET_EASE, fill: 'forwards' };
+  const shrink = ghost.animate([{ clipPath: 'inset(0px 0px 0px 0px round 0px)' }, { clipPath: insetOf(to) }], options);
+  veil.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MORPH_MS * 0.55, delay: MORPH_MS * 0.08, easing: 'ease-out', fill: 'forwards' });
+  ghost.firstChild.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.94)' }],
+    { duration: MORPH_MS * 0.5, easing: 'ease-in', fill: 'forwards' });
+  head.animate([{ opacity: 0 }, { opacity: 0, offset: 0.75 }, { opacity: 1 }], { duration: MORPH_MS, easing: 'linear' });
+  shrink.finished.catch(() => {}).then(() => {
+    ghost.remove();
+    head.animate([{ transform: 'scale(1.04)' }, { transform: 'scale(1)' }], { duration: 380, easing: 'cubic-bezier(.34, 1.56, .64, 1)' });
+  });
+  return true;
+}
+
 // dernier bouton touche (Safari ne donne pas le focus aux boutons) : d'ou part l'ecran de la recherche
 let pressedButton = null;
 document.addEventListener('pointerdown', (event) => { pressedButton = event.target.closest('button'); }, true);
@@ -785,12 +984,16 @@ const lastPressed = () => (pressedButton && pressedButton.isConnected ? pressedB
 // -- branchements ----------------------------------------------------------------------------------------------------
 
 $('#island').addEventListener('click', (event) => {
-  if (event.target.closest('.island-open button')) return;
+  if (event.target.closest('.island-open button, .island-ask button')) return;
+  // etiquette demandee : le detail s'ouvre ou se referme
+  if (scanUi.ask) { scanUi.ask.more = !scanUi.ask.more; renderIsland(); return; }
   if (scanUi.island === 'open') closeIsland(); else openIsland();
 });
 $('#island').addEventListener('keydown', (event) => {
   if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); $('#island').click(); }
-  if (event.key === 'Escape') closeIsland();
+  if (event.key === 'Escape') {
+    if (scanUi.ask && scanUi.ask.more) { scanUi.ask.more = false; renderIsland(); } else closeIsland();
+  }
 });
 $('#island-scrim').addEventListener('click', () => closeIsland());
 for (const id of ['#drawer-handle', '#scan-head', '#scan-place', '#scan-progress', '#scan-strip']) {
@@ -805,7 +1008,12 @@ $('#drawer-handle').addEventListener('keydown', (event) => {
   event.preventDefault();
   setSnap(scanUi.snap === 'peek' ? scanUi.open : 'peek');
 });
-window.addEventListener('resize', () => { if (document.body.classList.contains('scan-ui')) { layoutDrawer(); if (scanUi.island === 'open') sizeIsland(); } });
+window.addEventListener('resize', () => {
+  if (!document.body.classList.contains('scan-ui')) return;
+  layoutDrawer();
+  if (scanUi.island === 'open') sizeIsland();
+  if (scanUi.island === 'ask') sizeIslandAsk();
+});
 // la tete du tiroir change de hauteur (message plus long) : la position « scan actuel » suit
 if (window.ResizeObserver) new ResizeObserver(() => { if (!scanUi.drag) layoutDrawer(); }).observe($('#scan-head'));
 syncScanUi();

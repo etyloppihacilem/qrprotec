@@ -1913,6 +1913,11 @@ body.scan-ui #offline-chip { pointer-events: auto; }
 #island.live, #island.note { --w: min(calc(100vw - 116px), 360px); --h: 56px; --r: 22px; }
 #island { --open-w: min(calc(100vw - 16px), 480px); }
 #island.open { --w: var(--open-w); --h: var(--island-open-h, 240px); --r: 30px; }
+/* « Vérifier un sac » : « Scannez l'étiquette du sac » tient en entier */
+#island.idle.wide { --w: min(calc(100vw - 116px), 260px); }
+#island-idle-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* etiquette du lot demandee pour valider : l'ile grandit a la hauteur de la demande (et de son detail) */
+#island.ask { --w: var(--open-w); --h: var(--island-ask-h, 64px); --r: 28px; }
 body.scan-ui #island { display: block; position: fixed; z-index: 30; top: var(--island-top); left: 50%; width: var(--w);
   height: var(--h); border-radius: var(--r); transform: translateX(-50%); background: #000; color: #fff; overflow: hidden;
   cursor: pointer; outline: none; box-shadow: 0 10px 30px rgba(0, 0, 0, .3), inset 0 0 0 .5px rgba(255, 255, 255, .1);
@@ -1931,8 +1936,27 @@ body:is(.fiche-entering, .island-landing) #island { opacity: 0; transition: none
 #island > .island-open { top: 56px !important; bottom: 0; left: 50% !important; right: auto !important; width: var(--open-w);
   margin-left: calc(var(--open-w) / -2); box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain;
   padding: 0 14px 12px; transform: translateY(-8px); }
+/* marges des lignes gardees dans le contenu : mesure juste (scanner-ui.js sizeIsland), pas de defilement s'il tient */
+.island-open-inner { display: flow-root; }
+#island > .island-ask { left: 50% !important; right: auto !important; width: var(--open-w); margin-left: calc(var(--open-w) / -2);
+  box-sizing: border-box; padding: 12px 18px 14px; max-height: calc(var(--app-h) * .72); overflow-y: auto;
+  overscroll-behavior: contain; transform: translateY(-8px) scale(.96); }
 #island.idle .island-idle, #island:is(.live, .open) .island-live, #island.note .island-note,
-#island.open .island-open { opacity: 1; transform: none; }
+#island.open .island-open, #island.ask .island-ask { opacity: 1; transform: none; }
+#island.ask .island-ask { pointer-events: auto; }
+.island-ask-head { display: flex; align-items: center; gap: 12px; }
+.island-ask-icon { flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center;
+  background: rgba(10, 132, 255, .25); font-size: 1.25rem; animation: island-ask-pulse 1.8s ease-in-out infinite; }
+@keyframes island-ask-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(10, 132, 255, .5); } 60% { box-shadow: 0 0 0 9px rgba(10, 132, 255, 0); } }
+#island .island-ask .island-text b { white-space: normal; font-size: 1.05rem; line-height: 1.25; text-wrap: balance; }
+#island .island-ask .island-text small { text-transform: none; letter-spacing: 0; font-size: .8rem; white-space: normal;
+  color: rgba(255, 255, 255, .62); margin-top: 2px; }
+.island-ask-more p { margin: 12px 2px 0; font-size: .86rem; line-height: 1.4; color: rgba(255, 255, 255, .82); }
+.island-ask-more p b { color: #fff; }
+.island-ask-back { display: block; width: 100%; margin-top: 14px; padding: 10px; border-radius: 14px; background: rgba(255, 255, 255, .14);
+  color: #fff; font-weight: 600; transition: transform .2s var(--spring), background .2s; }
+.island-ask-back:active { transform: scale(.97); background: rgba(255, 255, 255, .22); }
+body.scan-ui.label-ask #viewfinder { top: calc(var(--island-top) + var(--island-ask-h, 64px) + 8px); transition: bottom .5s var(--sheet-ease), top .5s var(--sheet-ease); }
 #island.open .island-open { pointer-events: auto; transition-delay: .1s; }
 .island-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #8e8e93; }
 #island.idle .island-dot { animation: island-breathe 2.4s ease-in-out infinite; }
@@ -2004,6 +2028,8 @@ body.fiche-morph #fiche, #fiche.leaving[hidden] { display: flex !important; posi
 body.scan-ui #panel { position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; height: var(--sheet-h, 60vh);
   border-radius: 24px 24px 0 0; box-shadow: 0 -10px 36px rgba(0, 0, 0, .3); overflow: hidden;
   transition: height .5s var(--sheet-ease), transform .64s var(--sheet-ease) .1s; }
+/* boutons du bas (« Valider la vérif ») : toujours en bas de l'ecran, quelle que soit la hauteur du contenu au-dessus */
+body.scan-ui #actions { flex: none; margin-top: auto; }
 body.scan-ui.drawer-empty #panel { transform: translateY(calc(100% + 40px)); transition: height .5s var(--sheet-ease), transform .42s var(--sheet-ease); }
 body.scan-ui #drawer-handle { flex: none; display: flex; justify-content: center; align-items: center; height: 22px;
   touch-action: none; cursor: grab; outline: none; }
@@ -2099,3 +2125,7 @@ body.drawer-enter #todo-list > li:nth-child(9) { animation-delay: .56s; }
 #search-what span { font-size: .8rem; opacity: .7; }
 #search-torch { width: 40px; height: 40px; padding: 0; border-radius: 50%; }
 body.scan-ui-enter :is(#panel, #island, #island > div, #viewfinder, #viewfinder span, #scan-hint, #toast) { transition: none !important; }
+
+/* Passage d'un ecran a l'autre (scanner-ui.js screenSlide) : copie figee de l'ecran qu'on quitte, poussee a gauche
+   (aller) ou partie a droite (retour) ; aussi l'ecran qui se reduit dans l'ile de la recherche (screenIntoSearch) */
+.screen-ghost { position: fixed; z-index: 58; overflow: hidden; pointer-events: none; contain: strict; will-change: transform; }
