@@ -1,0 +1,19 @@
+{
+  "id": "../bureau",
+  "name": "QRprotec bureau",
+  "short_name": "QRprotec bureau",
+  "description": "Gestion du matériel de secours sur ordinateur",
+  "lang": "fr",
+  "start_url": "../bureau",
+  "scope": "../bureau",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#14284b",
+  "theme_color": "#14284b",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

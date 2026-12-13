@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#14284b">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <!-- code de l'antenne devant les codes imprimes, ecrit par le serveur (web_views._page, models.code_prefix) -->
+  <meta name="qrprotec-code-prefix" content="">
+  <title>QRprotec bureau</title>
+  <link rel="icon" type="image/png" href="web/favicon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="web/icon-192.png">
+  <!-- installable comme l'appli du telephone, a part (son propre manifeste : id et portee /bureau) -->
+  <link rel="manifest" href="web/bureau.webmanifest">
+  <meta name="application-name" content="QRprotec bureau">
+  <link rel="stylesheet" href="web/app.css">
+  <link rel="stylesheet" href="web/emoji.css">
+  <link rel="stylesheet" href="web/bureau.css">
+</head>
+<body class="desk-body">
+  <!-- Page du bureau : la gestion du poste sur un ordinateur, gestion et admin connectes par passkey
+       (docs/technique/web-bureau.md). Scripts dans web/bureau/, plus les scripts de base du web (web/app/). -->
+
+  <!-- Connexion : passkey, ou pourquoi le bureau reste ferme (web/bureau/auth.js) -->
+  <section id="desk-gate">
+    <div class="desk-gate-box">
+      <img src="web/icon-192.png" alt="" width="72" height="72">
+      <h1>QRprotec <span>bureau</span></h1>
+      <p id="desk-gate-text">Connexion…</p>
+      <p id="desk-gate-user" class="hint" hidden></p>
+      <div id="desk-gate-actions" class="desk-gate-actions"></div>
+      <div id="desk-gate-hints"></div>
+      <p class="desk-gate-links">
+        <a href="./">Version téléphone</a>
+        <button id="desk-gate-logout" type="button" class="text-link" hidden>Se déconnecter</button>
+      </p>
+    </div>
+  </section>
+
+  <div id="desk" hidden>
+    <nav id="desk-side" aria-label="Domaines">
+      <div class="desk-brand">QRprotec <span>bureau</span></div>
+      <button id="desk-goto-open" type="button" class="desk-goto-open">Aller à… <kbd>Ctrl K</kbd></button>
+      <ul id="desk-nav"></ul>
+      <div class="desk-side-foot">
+        <button id="desk-phone-chip" type="button" class="desk-phone-chip off"></button>
+        <div id="desk-user"></div>
+        <button id="desk-logout" type="button" class="text-link">Se déconnecter</button>
+      </div>
+    </nav>
+
+    <main id="desk-main">
+      <header id="desk-head">
+        <h1 id="desk-title"></h1>
+        <span id="desk-offline" class="desk-offline" hidden>Serveur injoignable</span>
+        <form id="desk-code-form" class="desk-code-form" autocomplete="off">
+          <input id="desk-code" type="text" placeholder="Saisir un code (iid, lot, adresse d'étiquette)…" aria-label="Saisir un code" spellcheck="false">
+        </form>
+        <button id="desk-scans-toggle" type="button" class="secondary" aria-controls="desk-scans">Derniers scans<span id="desk-scans-toggle-count"></span></button>
+      </header>
+      <div id="desk-screen"></div>
+    </main>
+
+    <!-- Derniers scans : la pile de scans du poste (web/bureau/scans.js) -->
+    <aside id="desk-scans" aria-label="Derniers scans">
+      <header>
+        <h2>Derniers scans <span id="desk-scans-count" class="desk-count"></span></h2>
+        <button id="desk-scans-all" type="button" class="text-link">Tout voir</button>
+        <button id="desk-scans-clear" type="button" class="text-link">Vider</button>
+      </header>
+      <ol id="desk-scans-list"></ol>
+    </aside>
+  </div>
+
+  <!-- « Aller à... » (Ctrl+K) -->
+  <dialog id="desk-goto" class="desk-goto" aria-label="Aller à">
+    <input id="desk-goto-input" type="text" placeholder="Aller à… (écran, scan, code)" autocomplete="off" spellcheck="false">
+    <ul id="desk-goto-list" role="listbox"></ul>
+  </dialog>
+
+  <div id="flash"></div>
+  <div id="toast"></div>
+
+  <script src="web/vendor/qrcode.js" defer></script>
+  <script src="web/app/state.js" defer></script>
+  <script src="web/app/codes.js" defer></script>
+  <script src="web/app/device.js" defer></script>
+  <script src="web/app/utils.js" defer></script>
+  <script src="web/app/dialogs.js" defer></script>
+  <script src="web/app/feedback.js" defer></script>
+  <script src="web/bureau/api.js" defer></script>
+  <script src="web/bureau/auth.js" defer></script>
+  <script src="web/bureau/table.js" defer></script>
+  <script src="web/bureau/layout.js" defer></script>
+  <script src="web/bureau/nav.js" defer></script>
+  <script src="web/bureau/scan-input.js" defer></script>
+  <script src="web/bureau/scans.js" defer></script>
+  <script src="web/bureau/phone.js" defer></script>
+  <script src="web/bureau/boot.js" defer></script>
+</body>
+</html>

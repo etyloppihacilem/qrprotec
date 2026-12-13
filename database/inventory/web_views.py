@@ -64,6 +64,15 @@ EMOJI_FILES = {'emoji.css': 'text/css; charset=utf-8', 'emoji.ttf': 'font/ttf'}
 if all((WEB_DIR / name).is_file() for name in EMOJI_FILES):
     ASSETS.update(EMOJI_FILES)
 
+# Page du bureau (ordinateur, /bureau : web/bureau/*.js, web/bureau.css et son manifeste), a part du web du
+# telephone : jamais gardee hors connexion (pas dans offline_files), le telephone ne telecharge rien de plus. Elle
+# reutilise les scripts de base de web/app/ (ASSETS).
+BUREAU_ASSETS = {
+    'bureau.css': 'text/css; charset=utf-8',
+    'bureau.webmanifest': 'application/manifest+json',
+}
+BUREAU_ASSETS.update({f'bureau/{path.name}': 'text/javascript; charset=utf-8' for path in (WEB_DIR / 'bureau').glob('*.js')})
+
 
 def _file(request: HttpRequest, path: Path, content_type: str, cache: str) -> FileResponse | HttpResponseNotModified:
     """Fichier statique avec ETag et Last-Modified : le navigateur garde sa copie et la revalide (304, sans corps)
@@ -146,6 +155,15 @@ def scanner_page(request: HttpRequest) -> HttpResponse:
     return response
 
 
+def bureau_page(request: HttpRequest) -> HttpResponse:
+    """Page du bureau : la gestion du poste dans le navigateur d'un ordinateur (gestion et admin connectes par passkey,
+    voir docs/technique/web-bureau.md). Ni camera ni hors connexion : une douchette USB tape les codes."""
+    response = _page(request, 'bureau.html')
+    response['Permissions-Policy'] = 'camera=()'
+    response['Referrer-Policy'] = 'no-referrer'
+    return response
+
+
 ROBOTS_TXT = 'User-agent: *\nDisallow: /\n'
 
 
@@ -198,6 +216,7 @@ def app_service_worker(request: HttpRequest) -> HttpResponse:
 
 
 def asset(request: HttpRequest, name: str) -> FileResponse | HttpResponseNotModified:
-    if name not in ASSETS:
+    content_type = ASSETS.get(name) or BUREAU_ASSETS.get(name)
+    if content_type is None:
         raise Http404()
-    return _file(request, WEB_DIR / name, ASSETS[name], 'max-age=31536000, immutable' if name == WASM else 'no-cache')
+    return _file(request, WEB_DIR / name, content_type, 'max-age=31536000, immutable' if name == WASM else 'no-cache')

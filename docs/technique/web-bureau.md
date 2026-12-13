@@ -123,6 +123,34 @@ pour tout le bureau d'un coup.
    - le poste marche toujours (API locale, et distante avec une clé de front).
 6. Mettre à jour la liste des routes du README racine.
 
+## La page `/bureau`
+
+Servie par `web_views.bureau_page` (`bureau.html`), fichiers dans `web_views.BUREAU_ASSETS` : `web/bureau.css`,
+`web/bureau.webmanifest` (installable à part de l'appli du téléphone : id et portée `/bureau`) et
+`web/bureau/*.js`. Ils ne sont pas gardés hors connexion : le téléphone ne les télécharge jamais.
+
+Scripts de base du web chargés tels quels : `state.js`, `codes.js` (lecture des codes, extraite d'`offline.js`
+sans changement), `device.js`, `utils.js`, `dialogs.js`, `feedback.js`. `offline.js` et `passkey.js`
+branchent des boutons d'`index.html` dès leur chargement : `web/bureau/api.js` reprend le strict nécessaire
+(`api`, connexion par passkey). La connexion est celle du navigateur (même `localStorage` que la version
+téléphone).
+
+| Script | Contenu |
+|---|---|
+| `api.js` | `api`, `deskApi` (routes du bureau : GET avec `X-QRProtec-Session`, POST avec `user`), passkey |
+| `auth.js` | `me/desk/` (repli sur le rôle sans la route), écran de connexion et ses raisons, déconnexion |
+| `table.js` | `deskTable` : tableau triable, filtre texte et par colonne, sélection Ctrl/Maj-clic, clavier |
+| `layout.js` | `deskSplit` : volets liste / fiche, séparation réglable gardée par écran |
+| `nav.js` | Écrans (`deskScreen`), adresses `#écran/suite`, barre latérale, Ctrl+K, touches F, Échap |
+| `scan-input.js` | `deskScanInput` : entrée de tous les codes, passés à l'écran ouvert ou aux derniers scans |
+| `scans.js` | Pile des « Derniers scans » (panneau et écran F1), fiche web existante dans un autre onglet |
+| `phone.js` | Téléphone-douchette : session, QR code, WebSocket `/ws/scanner/desk` |
+| `boot.js` | Démarrage |
+
+Un domaine (`web/bureau/items.js`…) se branche par `deskScreen('items', { render, update, scan, escape })` :
+il remplace l'écran « bientôt » du même nom (voir l'en-tête de `nav.js`). `deskGotoSources` ajoute ses
+résultats à Ctrl+K. Un script de domaine s'ajoute à `bureau.html` avant `boot.js`.
+
 ## Règles `total_web`
 
 Rappel des règles du chantier (bloc commun des prompts) :
