@@ -1993,7 +1993,8 @@ def _record_moves(items: list[Items], lot: Lots | None, identity: str, context: 
     if lot is not None:
         if moved:
             origins = sorted({item.location.name for item in moved if item.location_id})
-            journal.record(OperationKind.RESTOCK, identity, journal.types_summary(moved), lot=lot, at=now,
+            prefix = 'Échange : ' if (extra or {}).get('transfer') else ''  # echange des previsions, pas un reassort
+            journal.record(OperationKind.RESTOCK, identity, prefix + journal.types_summary(moved), lot=lot, at=now,
                            count=len(moved), items=journal.item_ids(moved), origins=origins, context=context,
                            **(extra or {}))
         return
@@ -2001,7 +2002,8 @@ def _record_moves(items: list[Items], lot: Lots | None, identity: str, context: 
     for item in moved:
         by_origin[item.location_id].append(item)
     for origin_items in by_origin.values():
-        journal.record(OperationKind.REMOVE, identity, journal.types_summary(origin_items),
+        journal.record(OperationKind.REMOVE, identity,
+                       ('Échange : ' if (extra or {}).get('transfer') else '') + journal.types_summary(origin_items),
                        lot=origin_items[0].location, at=now, count=len(origin_items),
                        items=journal.item_ids(origin_items), **(extra or {}))
 

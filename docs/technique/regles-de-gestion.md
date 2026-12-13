@@ -523,7 +523,14 @@ Calculées par `inventory/forecast.py` à chaque appel (`GET /api/stock/forecast
   des lots et `refill` du stock.
 - **Échanges** : pour chaque item perdu, le lieu (lot non scellé ou stock) où il serait utilisé à temps,
   contre son item le plus récent, si l'échange réduit les pertes des deux lieux. Date limite : dernier
-  jour où l'item peut arriver et être utilisé au moins deux semaines avant sa date.
+  jour où l'item peut arriver et être utilisé au moins deux semaines avant sa date. Chaque échange dit
+  où est chaque item aujourd'hui (`where`, le rangement pour le stock), où ranger ce qui part au stock
+  (`storage`, le dernier rangement de ce type) et ce qu'il évite de jeter (`value` = items sauvés × prix
+  unitaire). Un type dont les échanges évitent de jeter moins que `ServerSettings.transfer_min_value`
+  (2 € par défaut, 0 : tous ; Règles du serveur au poste) n'en propose pas (`transfers_hidden`) ; sans
+  prix connu, il les garde. Faits depuis la tournée du web (`POST transfers/move/`, gestion et admin) :
+  poser dans un lot demande d'avoir scanné son étiquette, un item qui n'est plus là où l'échange
+  l'attendait est refusé, et ce n'est pas un réassort (pas de vérif recommandée, journal « Échange : »).
 
 ## État d'un lot (couleurs)
 

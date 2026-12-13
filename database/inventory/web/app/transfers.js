@@ -1,0 +1,424 @@
+/* QRProtec - front web : échanges des prévisions (Gestion de la TECH), la liste et la tournée.
+ *
+ * Demande d'Hippolyte (2026-12-13) : l'écran des échanges restait hostile (une consigne à lire, puis à faire de
+ * mémoire « comme d'habitude »). Les lots ne sont pas côte à côte : on sort au VPS pour prendre un item d'un sac, on
+ * l'apporte dans un lot de la salle TECH, puis l'inverse. Il faut pouvoir tout faire d'un coup, dans l'ordre qu'on
+ * veut (tout dans la salle TECH, puis le VPS, puis finir dans la salle TECH).
+ *
+ * D'où la tournée : un panier, « Dans tes mains ». Un seul scanner pour tout. Scanner un item à prendre le met dans
+ * les mains ; scanner l'étiquette d'un lot (ou d'un rangement du stock) y pose les items des mains qui vont là, et
+ * le déplacement est enregistré tout de suite (POST transfers/move/, ce n'est pas un réassort). La liste des lieux
+ * dit seulement ce qu'il y a à prendre et à poser à chaque endroit, dans n'importe quel ordre. Le panier est gardé
+ * sur le téléphone (on peut fermer l'appli entre le VPS et la salle TECH).
+ */
+'use strict';
+
+const TOUR_STORAGE = 'qrprotec.transfers-tour';
+
+// plan : { at, legs, items: {iid: {leg, where}} } ; hands : iids pris ; done : iids posés ; refused : {iid: raison}
+const tour = { plan: null, hands: [], done: [], refused: {}, busy: false, lastDrop: null };
+
+const tourKey = () => TOUR_STORAGE + ':' + ((state.user && state.user.matricule) || '');
+
+function tourSave() {
+  try {
+    localStorage.setItem(tourKey(), JSON.stringify({ plan: tour.plan, hands: tour.hands, done: tour.done, refused: tour.refused }));
+  } catch (e) { /* stockage indisponible : la tournee vit le temps de la page */ }
+}
+
+function tourLoad() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(tourKey()) || 'null');
+    if (saved && saved.plan) Object.assign(tour, { plan: saved.plan, hands: saved.hands || [], done: saved.done || [], refused: saved.refused || {} });
+  } catch (e) { /* rien de garde */ }
+}
+
+function tourReset() {
+  Object.assign(tour, { plan: null, hands: [], done: [], refused: {} });
+  try { localStorage.removeItem(tourKey()); } catch (e) { /* ignore */ }
+}
+
+// Premier segment du chemin d'un lieu : l'endroit où l'on va (« VPS », « Salle TECH »...)
+const placeRoot = (place) => (place && place.path ? place.path.split(' › ')[0] : 'Stock');
+const isStock = (place) => !place || !place.id;
+
+// Les échanges des prévisions en trajets : un trajet = des items d'un même type, d'un lieu vers un autre. Chaque
+// échange en fait deux : les vieux partent là où ils serviront, les plus récents prennent leur place.
+function buildTourPlan(forecast) {
+  const legs = [];
+  const items = {};
+  (forecast.transfers || []).forEach((group, g) => group.moves.forEach((move, m) => {
+    const where = move.where || {};
+    const add = (suffix, iids, from, to, date, fresh) => {
+      if (!iids || !iids.length) return;
+      const key = `${g}.${m}.${suffix}`;
+      legs.push({ key, name: move.type_name, type: move.type, iids, from, to, date, fresh,
+        storage: isStock(to) ? move.storage || null : null, before: move.before });
+      for (const iid of iids) items[iid] = { leg: key, where: where[iid] || from };
+    };
+    add('t', move.take, group.source, move.target, move.take_peremption, false);
+    add('b', move.back, move.target, group.source, move.back_peremption, true);
+  }));
+  return { at: Date.now(), legs, items, storages: forecast.storages || [] };
+}
+
+const legOf = (key) => tour.plan.legs.find((leg) => leg.key === key);
+const itemState = (iid) => (tour.done.includes(iid) ? 'done' : tour.hands.includes(iid) ? 'hand' : tour.refused[iid] ? 'refused' : 'todo');
+const tourLeft = () => Object.keys(tour.plan.items).filter((iid) => !['done', 'refused'].includes(itemState(iid)));
+
+// Ouvre la tournée : celle en cours (items dans les mains ou déjà posés) ou une nouvelle, des échanges à jour
+function startTour(fresh = false) {
+  if (!tour.plan) tourLoad();
+  const going = tour.plan && (tour.hands.length || tour.done.length) && tourLeft().length;
+  if (fresh || !going) {
+    tourReset();
+    if (!state.forecast || !(state.forecast.transfers || []).length) { toast('Aucun échange à faire'); return; }
+    tour.plan = buildTourPlan(state.forecast);
+    tourSave();
+  }
+  if (ficheOpen()) closeFiche();
+  openTech('tour');
+}
+
+// ---- la fiche d'un lot (gestion et admin) : l'échange qui le concerne, pour le faire en passant -----------------
+
+let forecastLoading = false;
+
+// prévisions chargées en arrière-plan à l'ouverture d'une fiche (elles le sont déjà si l'on vient de la Gestion de la
+// TECH) : gardées en cache par le serveur, la fiche se redessine quand elles arrivent
+async function ensureForecast() {
+  if (state.forecast || forecastLoading || !canSeeStock()) return;
+  forecastLoading = true;
+  try {
+    state.forecast = await api('stock/forecast/summary/', { user: badge(), months: 6 });
+    if (ficheOpen()) renderFiche();
+  } catch (e) { /* pas d'encart : la fiche reste la même */ } finally { forecastLoading = false; }
+}
+
+// Encart « Échange proposé » de la fiche d'un lot : les échanges dont il (ou un de ses sous-lots) est un des deux lieux
+function lotTransferBox(lot) {
+  if (!canSeeStock()) return '';
+  if (!state.forecast) { ensureForecast(); return ''; }
+  const ids = new Set([lot.id, ...(lot.descendants || []).map((row) => row.id)]);
+  const rows = [];
+  for (const group of state.forecast.transfers || []) {
+    for (const move of group.moves) {
+      if (ids.has(group.source.id) || ids.has(move.target.id)) rows.push({ group, move });
+    }
+  }
+  if (!rows.length) return '';
+  return el('div', { class: 'transfer-box' },
+    el('b', {}, `🔁 ${rows.length > 1 ? `${rows.length} échanges proposés` : 'Échange proposé'}`),
+    ...rows.map(({ group, move }) => el('div', { class: 'sub' },
+      `${move.take.length} ${move.type_name} : ${group.source.name} ⇄ ${move.target.name}, avant le ${fmtDate(move.before || group.before)}`)),
+    el('button', { type: 'button', class: 'primary', onclick: () => startTour() }, 'Faire les échanges'));
+}
+
+// ---- la page de la tournée -------------------------------------------------------------------------------------
+
+// Les lieux où aller, chacun avec ce qu'on y prend et ce qu'on y pose. Les lieux où les mains ont quelque chose à
+// poser en premier, puis ceux où il reste à prendre, les lieux finis tout en bas (Hippolyte : ce qui mérite
+// l'attention en haut). L'ordre de la tournée reste libre : on fait le lieu où l'on est.
+function tourStops() {
+  const stops = new Map();
+  const stop = (root) => {
+    if (!stops.has(root)) stops.set(root, { root, take: [], drop: [] });
+    return stops.get(root);
+  };
+  for (const leg of tour.plan.legs) {
+    // à prendre : là où est chaque item aujourd'hui (le rangement pour le stock)
+    const byWhere = new Map();
+    for (const iid of leg.iids) {
+      const where = tour.plan.items[iid].where;
+      const key = where.path || 'Stock';
+      if (!byWhere.has(key)) byWhere.set(key, { leg, where, iids: [] });
+      byWhere.get(key).iids.push(iid);
+    }
+    for (const row of byWhere.values()) stop(placeRoot(row.where)).take.push(row);
+    // à poser : dans le lot d'arrivée, ou dans un rangement du stock (celui où ce type se range d'habitude)
+    stop(isStock(leg.to) ? placeRoot(leg.storage) : placeRoot(leg.to)).drop.push(leg);
+  }
+  const rank = (s) => {
+    if (s.drop.some((leg) => leg.iids.some((iid) => itemState(iid) === 'hand'))) return 0;
+    if (s.take.some((row) => row.iids.some((iid) => itemState(iid) === 'todo'))) return 1;
+    if (s.drop.some((leg) => leg.iids.some((iid) => itemState(iid) === 'todo'))) return 2;
+    return 3;
+  };
+  return [...stops.values()].sort((a, b) => rank(a) - rank(b));
+}
+
+const leftText = (left, total) => (left === total ? `${nb(total, 'item')} à déplacer` : `Encore ${left} sur ${total} à déplacer`);
+const dateText = (date) => (date ? `périme le ${fmtDate(date)}` : 'non périssable');
+const tourPlaceName = (place) => (isStock(place) ? 'le stock' : place.name);
+
+function handsGroups() {
+  const groups = new Map();
+  for (const iid of tour.hands) {
+    const leg = legOf(tour.plan.items[iid].leg);
+    if (!groups.has(leg.key)) groups.set(leg.key, { leg, iids: [] });
+    groups.get(leg.key).iids.push(iid);
+  }
+  return [...groups.values()];
+}
+
+function renderTour(parts) {
+  if (!tour.plan) tourLoad();
+  if (!tour.plan) {
+    if (state.forecast && (state.forecast.transfers || []).length) {
+      tour.plan = buildTourPlan(state.forecast);
+      tourSave();
+    } else {
+      parts.push(el('p', { class: 'hint' }, state.loading === 'stock' ? 'Chargement…' : 'Aucun échange à faire.'));
+      return;
+    }
+  }
+  const left = tourLeft().length;
+  const total = Object.keys(tour.plan.items).length;
+  parts.push(el('p', { class: 'hint' }, 'Faites les lieux dans l\'ordre qui vous arrange. Scannez un item pour le prendre, '
+    + 'puis l\'étiquette du lot où il va pour l\'y poser : c\'est enregistré tout de suite.'));
+  // dans les mains, toujours en haut
+  const hands = handsGroups();
+  parts.push(el('div', { class: 'tour-hands' + (hands.length ? '' : ' empty') },
+    el('div', { class: 'tour-hands-head' }, el('b', {}, '🤲 Dans vos mains'), el('span', { class: 'tech-count' }, String(tour.hands.length))),
+    ...(hands.length ? hands.map(({ leg, iids }) => el('div', { class: 'tour-hand' },
+      el('span', {}, el('b', {}, `${iids.length} ${leg.name}`), ` → ${tourPlaceName(leg.to)}`),
+      el('button', { type: 'button', class: 'text-link', onclick: () => putBack(iids) }, 'Reposé'))) : [el('small', { class: 'hint' }, 'Rien pour l\'instant')])));
+  if (!left) {
+    parts.push(el('div', { class: 'banner ok' }, `✔ Échanges faits (${total} ${pl(total, 'item')} à leur place)`),
+      el('button', { type: 'button', class: 'primary big tour-end', onclick: endTour }, 'Terminer'));
+  }
+  for (const stop of tourStops()) parts.push(stopCard(stop));
+  if (left) {
+    parts.push(el('div', { class: 'tour-scan' },
+      el('button', { type: 'button', class: 'primary big', onclick: tourScan }, icon('camera'), 'Scanner'),
+      el('small', {}, leftText(left, total))));
+  }
+  parts.push(el('p', { class: 'tour-foot' }, el('button', { type: 'button', class: 'text-link', onclick: () => restartTour() },
+    'Repartir des échanges à jour')));
+}
+
+function stopCard(stop) {
+  const rows = [];
+  for (const row of stop.take) {
+    const count = row.iids.length;
+    const taken = row.iids.filter((iid) => itemState(iid) !== 'todo').length;
+    const refused = row.iids.filter((iid) => itemState(iid) === 'refused');
+    const done = taken === count;
+    rows.push(el('div', { class: 'tour-row' + (done ? ' done' : '') },
+      el('span', { class: 'tour-verb take' }, done ? '✔' : 'Prendre'),
+      el('span', { class: 'tour-what' }, el('b', {}, `${count} ${row.leg.name}`), row.leg.fresh ? ' (les plus récents)' : '',
+        el('small', {}, `dans ${row.where.name} · ${dateText(row.leg.date)}`),
+        refused.length ? el('small', { class: 'tour-refused' }, refused.map((iid) => tour.refused[iid]).filter((v, i, a) => a.indexOf(v) === i).join(' ; ')) : ''),
+      el('span', { class: 'tour-count' }, done ? '' : `${taken}/${count}`)));
+  }
+  for (const leg of stop.drop) {
+    const count = leg.iids.length;
+    const held = leg.iids.filter((iid) => itemState(iid) === 'hand').length;
+    const placed = leg.iids.filter((iid) => itemState(iid) === 'done').length;
+    const done = placed + leg.iids.filter((iid) => itemState(iid) === 'refused').length === count;
+    const where = isStock(leg.to) ? (leg.storage ? `au stock, dans ${leg.storage.name} ou un autre rangement` : 'au stock')
+      : `dans ${leg.to.name}`;
+    let status = held ? `${held} dans vos mains : scannez l'étiquette de ${isStock(leg.to) ? 'un rangement' : leg.to.name}`
+      : placed ? `${placed}/${count} posés` : `à prendre d'abord dans ${tourPlaceName(leg.from)}`;
+    if (done) status = '';
+    rows.push(el('div', { class: 'tour-row' + (done ? ' done' : held ? ' ready' : '') },
+      el('span', { class: 'tour-verb drop' }, done ? '✔' : 'Poser'),
+      el('span', { class: 'tour-what' }, el('b', {}, `${count} ${leg.name}`), ` ${where}`, status ? el('small', {}, status) : '',
+        held && isStock(leg.to) ? el('button', { type: 'button', class: 'text-link', onclick: () => tourDrop(null, leg.key) },
+          'Posé au stock sans rangement') : ''),
+      el('span', { class: 'tour-count' }, '')));
+  }
+  const finished = stop.take.every((row) => row.iids.every((iid) => itemState(iid) !== 'todo'))
+    && stop.drop.every((leg) => leg.iids.every((iid) => ['done', 'refused'].includes(itemState(iid))));
+  return el('section', { class: 'tour-stop' + (finished ? ' done' : '') },
+    el('h4', {}, '📍 ', stop.root, finished ? el('small', {}, ' fini') : ''), ...rows);
+}
+
+async function restartTour() {
+  if (tour.hands.length && !await confirmDialog('Repartir des échanges à jour ?',
+    `Les ${nb(tour.hands.length, 'item')} de vos mains seront oubliés : reposez-les là où vous les avez pris.`, 'Repartir')) return;
+  tourReset();
+  if (state.forecast) tour.plan = buildTourPlan(state.forecast);
+  tourSave();
+  renderStock();
+}
+
+async function endTour() {
+  tourReset();
+  techBack();
+  await loadStock(); // échanges à jour (ceux faits disparaissent)
+}
+
+function tourChanged() {
+  tourSave();
+  if (state.homePage === 'stock' && state.homeView === 'tour') renderStock();
+  if (searchOpen()) renderSearch();
+}
+
+function putBack(iids) {
+  tour.hands = tour.hands.filter((iid) => !iids.includes(iid));
+  tourChanged();
+}
+
+// ---- le scanner de la tournée (search.js en mode tournée) -------------------------------------------------------
+
+// rangement du stock d'après son id (les rangements viennent des prévisions)
+const storageOf = (id) => (tour.plan.storages || []).find((row) => row.id === id) || null;
+
+function lotName(id) {
+  const storage = storageOf(id);
+  if (storage) return storage.name;
+  for (const leg of tour.plan.legs) for (const place of [leg.to, leg.from]) if (place && place.id === id) return place.name;
+  return (vcache.lot(id) || {}).name || 'ce lot';
+}
+
+// iids des mains qui vont dans ce lot (id), ou au stock pour un rangement
+function handsFor(lotId) {
+  const storage = storageOf(lotId);
+  return tour.hands.filter((iid) => {
+    const leg = legOf(tour.plan.items[iid].leg);
+    return storage ? isStock(leg.to) : leg.to && leg.to.id === lotId;
+  });
+}
+
+const tourHooks = {
+  match(scan) {
+    if (scan.kind === 'item' && tour.plan.items[scan.id]) {
+      const st = itemState(scan.id);
+      if (st === 'todo' || st === 'hand') {
+        const leg = legOf(tour.plan.items[scan.id].leg);
+        return { kind: 'item', id: scan.id, level: 'ok', word: 'PRIS', label: `${leg.name} → ${tourPlaceName(leg.to)}`,
+          tour: st === 'todo' ? 'take' : 'held' };
+      }
+      return null;
+    }
+    if (!['lot', 'seal'].includes(scan.kind)) return null;
+    const name = lotName(scan.id);
+    // pose qui vient de se faire, etiquette encore devant la camera : « POSÉ »
+    if (tour.lastDrop && tour.lastDrop.id === scan.id && Date.now() - tour.lastDrop.at < 4000) {
+      return { kind: 'lot', id: scan.id, level: 'ok', word: 'POSÉ', label: tour.lastDrop.text, tour: 'dropped' };
+    }
+    const count = handsFor(scan.id).length;
+    if (!count) return null;
+    return { kind: 'lot', id: scan.id, level: 'ok', word: 'ICI', label: `Pose de ${count} ${pl(count, 'item')} dans ${name}…`, tour: 'drop' };
+  },
+  found(target) {
+    if (target.tour === 'take' && itemState(target.id) === 'todo') {
+      tour.hands.push(target.id);
+      tourChanged();
+    } else if (target.tour === 'drop') {
+      tourDrop(target.id);
+    }
+  },
+  describe(scan) {
+    if (scan.kind === 'item' && tour.plan.items[scan.id] && itemState(scan.id) === 'done') return 'Déjà posé à sa place';
+    if (['lot', 'seal'].includes(scan.kind)) {
+      const name = lotName(scan.id);
+      return tour.hands.length ? `Rien dans vos mains ne va dans ${name}` : `${name} : prenez d'abord les items`;
+    }
+    return null;
+  },
+  island() {
+    const left = tourLeft().length;
+    return [el('small', {}, 'Échanges'), el('b', {}, tour.hands.length ? `🤲 ${tour.hands.length} dans vos mains` : 'Mains vides'),
+      el('span', {}, left ? leftText(left, Object.keys(tour.plan.items).length) : 'Tout est à sa place')];
+  },
+  idle() {
+    return el('div', {}, tour.hands.length ? 'Scannez l\'étiquette du lot où les poser' : 'Scannez un item à prendre',
+      el('small', {}, 'Ou un autre item à prendre : l\'ordre est libre.'));
+  },
+};
+
+function tourScan() {
+  if (!tour.plan) return;
+  openSearch({ title: 'Échanges', targets: [], hooks: tourHooks });
+}
+
+// Pose dans un lot (id de l'étiquette scannée) ou au stock sans rangement (null, un trajet) les items des mains qui
+// y vont. Enregistré tout de suite ; un item qui n'est plus où l'échange l'attendait est refusé (déjà déplacé).
+async function tourDrop(lotId, legKey = '') {
+  if (tour.busy) return;
+  const iids = lotId ? handsFor(lotId) : tour.hands.filter((iid) => tour.plan.items[iid].leg === legKey);
+  if (!iids.length) return;
+  const from = {};
+  for (const iid of iids) {
+    const leg = legOf(tour.plan.items[iid].leg);
+    from[iid] = isStock(leg.from) ? null : leg.from.id;
+  }
+  tour.busy = true;
+  try {
+    const result = await api('transfers/move/', { user: badge(), items: iids, from, lot: lotId, labels: lotId ? [lotId] : [] });
+    const moved = result.moved || [];
+    tour.done.push(...moved);
+    if (lotId && moved.length) {
+      tour.lastDrop = { id: lotId, at: Date.now(), text: `${nb(moved.length, 'item posé', 'items posés')} dans ${lotName(lotId)}` };
+      // etiquette encore a l'ecran (douchette : pas d'image suivante pour le redire) : « POSÉ » tout de suite
+      if (searchOpen() && search.current && search.current.id === lotId) Object.assign(search.current, { word: 'POSÉ', label: tour.lastDrop.text, tour: 'dropped' });
+    }
+    for (const row of result.refused || []) tour.refused[row.iid] = row.reason;
+    tour.hands = tour.hands.filter((iid) => !moved.includes(iid) && !tour.refused[iid]);
+    const refused = (result.refused || []).length;
+    toast(moved.length ? `✔ ${nb(moved.length, 'item posé', 'items posés')}${refused ? ` (${refused} refusé${refused > 1 ? 's' : ''})` : ''}`
+      : 'Aucun item posé : ' + (result.refused || []).map((row) => row.reason).join(', '), !moved.length);
+  } catch (e) {
+    toast('Échange : ' + e.message, true);
+  } finally {
+    tour.busy = false;
+    tourChanged();
+  }
+}
+
+// ---- la page Échanges : un échange par carte, une ligne chacun ---------------------------------------------------
+
+function renderTransfers(parts) {
+  const forecast = state.forecast;
+  if (!forecast) {
+    parts.push(el('p', { class: 'hint' }, state.loading === 'stock' ? 'Chargement…' : 'Prévisions indisponibles.'));
+    return;
+  }
+  const transfers = forecast.transfers || [];
+  const hidden = forecast.transfers_hidden || [];
+  if (!tour.plan) tourLoad();
+  const going = tour.plan && (tour.hands.length || tour.done.length) && tourLeft().length;
+  if (!transfers.length && !going) {
+    parts.push(el('div', { class: 'banner ok' }, '✔ Rien ne périme sans servir : aucun échange à faire.'));
+    if (hidden.length) parts.push(hiddenNote(hidden, forecast.transfers_min_value));
+    return;
+  }
+  parts.push(el('p', { class: 'hint' }, 'Des items périmeraient sans servir là où ils sont. On les échange avec des plus '
+    + 'récents d\'un endroit où ils serviront avant leur date : chaque lot garde le même contenu.'));
+  parts.push(el('button', { type: 'button', class: 'primary big tour-start', onclick: () => startTour() },
+    '🔁 ', going ? `Reprendre les échanges (${tour.hands.length} dans vos mains)` : 'Faire les échanges'));
+  for (const group of transfers) {
+    for (const move of group.moves) parts.push(transferCard(group, move));
+  }
+  if (hidden.length) parts.push(hiddenNote(hidden, forecast.transfers_min_value));
+}
+
+function transferCard(group, move) {
+  const count = move.take.length;
+  const sealed = group.source.sealed;
+  const lot = group.source.id;
+  const value = move.value != null ? ` · évite de jeter ${String(move.value.toFixed(2)).replace('.', ',')} €` : '';
+  return el('div', { class: 'transfer-card' + (sealed ? ' bad' : '') },
+    el('div', { class: 'transfer-line' }, el('b', {}, `${count} ${move.type_name}`),
+      el('span', { class: 'hint' }, `avant le ${fmtDate(move.before || group.before)}`)),
+    el('div', { class: 'transfer-places' },
+      el(lot ? 'button' : 'span', { type: lot ? 'button' : null, class: lot ? 'text-link' : '',
+        onclick: lot ? () => openFiche('lot', lot) : null }, group.source.path),
+      el('span', { class: 'transfer-arrow', 'aria-label': 'échangé avec' }, '⇄'),
+      el(move.target.id ? 'button' : 'span', { type: move.target.id ? 'button' : null, class: move.target.id ? 'text-link' : '',
+        onclick: move.target.id ? () => openFiche('lot', move.target.id) : null }, move.target.path)),
+    sealed ? el('div', { class: 'sub' }, '🔒 Lot scellé : à ouvrir pour l\'échange') : '',
+    el('details', { class: 'transfer-why' }, el('summary', {}, 'Pourquoi ?' + value),
+      el('p', {}, (move.reason || '').replace(/^Pourquoi : /, '')),
+      el('ol', {}, ...(move.steps || []).map((step) => el('li', {}, step)))));
+}
+
+function hiddenNote(hidden, minValue) {
+  const value = String(Number(minValue || 0).toFixed(2)).replace('.', ',');
+  return el('details', { class: 'transfer-hidden hint' },
+    el('summary', {}, `${nb(hidden.length, 'type')} avec des échanges trop petits pour valoir le déplacement`),
+    el('p', {}, `Ils évitent de jeter moins de ${value} € (réglage du poste : Règles du serveur).`),
+    el('ul', {}, ...hidden.map((row) => el('li', {}, `${row.name} : ${nb(row.saved, 'item')}, ${String(row.value.toFixed(2)).replace('.', ',')} €`))));
+}

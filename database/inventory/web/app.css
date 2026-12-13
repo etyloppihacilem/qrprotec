@@ -176,9 +176,6 @@ dl.facts dd { margin: 0; }
 .row-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .row-head button { padding: 6px 10px; font-size: .85rem; }
 .stock-row { padding: 8px 0; border-bottom: 1px solid var(--line); }
-.transfer-move ol { margin: 6px 0 2px; padding-left: 22px; }
-.transfer-move li { margin: 2px 0; }
-.transfer-move + .transfer-move { margin-top: 8px; }
 .stock-row.warn { margin: 4px 0; border: 1px solid var(--orange-line); border-radius: 6px; padding-left: 8px; background: var(--orange-bg); }
 .stock-row.bad { margin: 4px 0; border: 1px solid var(--red-line); border-radius: 6px; padding-left: 8px; background: var(--red-bg); }
 .row-head .buttons { display: flex; gap: 6px; }
@@ -1708,7 +1705,6 @@ li.group.counted .checkbox { font-weight: 700; }
 .todo-fields label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
 .todo-fields input, .todo-fields textarea, .todo-fields select { font: inherit; font-weight: 400; padding: 8px; box-sizing: border-box; width: 100%; }
 .min-row .event-actions { margin-top: 6px; }
-.transfer-place { padding: 0; font-weight: 700; text-align: left; }
 /* Taches (À faire, Commandes) : une seule forme de ligne, titre + sous-titre + chevron, couleur = urgence (2026-12-06) */
 .task-head { margin: 20px 0 6px; font-size: .95rem; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
 .task-list { display: flex; flex-direction: column; gap: 6px; }
@@ -1868,8 +1864,55 @@ body.search-open #toast { bottom: calc(120px + env(safe-area-inset-bottom)); }
 #fiche-search { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 6px; }
 #fiche-search:empty { display: none; }
 #fiche-search .search-btn { padding: 5px 10px; font-size: .85rem; font-weight: 600; }
-.transfer-move li { margin-bottom: 4px; }
-.transfer-move li .search-btn { margin: 4px 0 2px; padding: 5px 10px; font-size: .9rem; }
+
+/* ==== Échanges (web/app/transfers.js) : une carte par échange (lieu ⇄ lieu), puis la tournée « Dans vos mains »,
+   lieu par lieu, ce qu'on y prend et ce qu'on y pose. Contours fins, pas de liserés (Hippolyte, 2026-12-01). */
+.tour-start { width: 100%; margin: 6px 0 12px; }
+.transfer-box { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; padding: 10px 12px;
+  border: 1px solid var(--orange-line); border-radius: 8px; background: var(--orange-bg); }
+.transfer-box .primary { align-self: flex-start; margin-top: 6px; }
+.transfer-card { margin: 6px 0; padding: 10px 12px; border: 1px solid var(--orange-line); border-radius: 8px; background: var(--panel); }
+.transfer-card.bad { border-color: var(--red-line); }
+.transfer-line { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.transfer-places { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 4px; }
+.transfer-places .text-link { padding: 0; font-weight: 600; text-align: left; }
+.transfer-arrow { color: var(--orange); font-weight: 700; font-size: 1.15rem; }
+.transfer-why { margin-top: 6px; color: var(--muted); font-size: .9rem; }
+.transfer-why summary { cursor: pointer; }
+.transfer-why p { margin: 6px 0 4px; }
+.transfer-why ol { margin: 4px 0 0; padding-left: 20px; }
+.transfer-hidden { margin-top: 14px; }
+.transfer-hidden summary { cursor: pointer; }
+.tour-hands { position: sticky; top: 0; z-index: 2; margin: 6px 0 10px; padding: 10px 12px; border: 1px solid var(--navy-line);
+  border-radius: 10px; background: var(--navy-bg); }
+.tour-hands.empty { position: static; }
+.tour-hands-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.tour-hands-head .tech-count { position: static; background: var(--navy); }
+.tour-hand { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; }
+.tour-hand .text-link { padding: 2px 0; font-size: .85rem; white-space: nowrap; }
+.tour-stop { margin: 10px 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.tour-stop.done { opacity: .6; }
+.tour-stop h4 { margin: 2px 0 6px; font-size: 1.05rem; }
+.tour-stop h4 small { color: var(--green); font-weight: 600; }
+.tour-row { display: grid; grid-template-columns: 64px 1fr auto; gap: 8px; align-items: start; padding: 6px 0;
+  border-top: 1px solid var(--line); }
+.tour-stop h4 + .tour-row { border-top: 0; }
+.tour-row small { display: block; color: var(--muted); }
+.tour-row .text-link { padding: 4px 0 0; font-size: .9rem; }
+.tour-verb { justify-self: start; padding: 2px 8px; border-radius: 999px; font-size: .8rem; font-weight: 700; color: #fff; }
+.tour-verb.take { background: var(--blue); }
+.tour-verb.drop { background: var(--orange); }
+.tour-row.done .tour-verb { background: var(--green); }
+.tour-row.done .tour-what { color: var(--muted); text-decoration: line-through; }
+.tour-row.ready { margin: 2px -6px; padding: 6px; border: 1px solid var(--orange-line); border-radius: 8px; background: var(--orange-bg); }
+.tour-row.ready small { color: var(--text); font-weight: 600; }
+.tour-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+.tour-refused { color: var(--red) !important; }
+.tour-scan { position: sticky; bottom: 0; z-index: 2; display: flex; flex-direction: column; align-items: stretch; gap: 4px;
+  margin: 12px -12px 0; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: var(--bg); text-align: center; }
+.tour-scan small { color: var(--muted); }
+.tour-end { width: 100%; }
+.tour-foot { text-align: center; margin: 18px 0 8px; }
 
 /* ==== Scanner en plein ecran (web/app/scanner-ui.js) : la camera prend tout l'ecran, l'ile du lot flotte en haut,
    le tiroir de ce qu'il faut scanner monte du bas. body.scan-ui : le scanner est a l'ecran (ni accueil, ni fiche, ni

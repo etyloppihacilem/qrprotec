@@ -232,37 +232,7 @@ function forecastStockChart(type, months) {
     detail);
 }
 
-// Echanges a faire (page à part de la Gestion de la TECH) : ce qui perimerait sans servir la ou c'est
-function renderTransfers(parts) {
-  const forecast = state.forecast;
-  if (!forecast) {
-    parts.push(el('p', { class: 'hint' }, state.loading === 'stock' ? 'Chargement…' : 'Prévisions indisponibles.'));
-    return;
-  }
-  const transfers = forecast.transfers || [];
-  parts.push(el('p', { class: 'hint' }, 'Items qui périmeraient sans servir là où ils sont. On les met là où ils '
-    + 'seront utilisés avant leur date, et on reprend au même endroit un plus récent pour garder le lot complet. Les '
-    + 'déplacements se font comme d\'habitude (vérif, scan, « Ajouter ») ; un échange fait disparaît de la liste.'));
-  if (!transfers.length) {
-    parts.push(el('div', { class: 'banner ok' }, '✔ Aucun échange à faire.'));
-    return;
-  }
-  for (const group of transfers) {
-    const when = (group.source.sealed ? 'scellé, ouvrir avant le ' : 'à faire avant le ') + fmtDate(group.before);
-    const lot = group.source.id;
-    parts.push(el('div', { class: 'stock-row ' + (group.source.sealed ? 'bad' : 'warn') },
-      el('div', { class: 'row-head' }, el(lot ? 'button' : 'b', { type: lot ? 'button' : null,
-        class: lot ? 'text-link transfer-place' : null, onclick: lot ? () => openFiche('lot', lot) : null },
-      group.source.path, lot ? ' ›' : ''), el('span', { class: 'hint' }, when)),
-      ...group.moves.map((move) => el('div', { class: 'transfer-move' },
-        // chaque geste avec sa recherche a la camera (search.js) : sortir les bons items, reprendre les bons
-        el('ol', {}, ...(move.steps || []).map((step, index) => el('li', {}, step,
-          index < 2 && ((index ? move.back : move.take) || []).length
-            ? el('div', {}, searchButton(index ? 'Trouver ceux à reprendre' : 'Trouver ceux à sortir',
-              () => searchTransfer(group, move, index === 1))) : ''))),
-        el('div', { class: 'sub hint' }, move.reason || '')))));
-  }
-}
+// Echanges a faire : la page et la tournee sont dans transfers.js
 
 // Liste de taches de la gestion, par priorite : signalements, lots a sceller, lots invalides, vérifs recommandees,
 // revisions, rappels, vérifs du stock, commandes et deplacements, puis les taches de temps en temps. Le seul endroit
@@ -985,6 +955,7 @@ const TECH_VIEWS = {
   forecast: { slug: 'previsions', title: 'Prévisions', icon: '📈' },
   minimums: { slug: 'minimums', title: 'Minimums', icon: '⚖️' },
   transfers: { slug: 'echanges', title: 'Échanges', icon: '🔁' },
+  tour: { slug: 'tournee', title: 'Tournée', icon: '🔁' },  // tournee des echanges (transfers.js)
   server: { slug: 'serveur', title: 'Serveur', icon: '🖥️' },  // admins (server.js)
   screen: { slug: 'detail', title: 'Détail', icon: '' },  // ecran a la place d'une popup (openTechScreen)
 };
@@ -1075,6 +1046,7 @@ function stockParts(view) {
   else if (view === 'forecast') renderForecast(parts);
   else if (view === 'minimums') renderMinimums(parts);
   else if (view === 'transfers') renderTransfers(parts);
+  else if (view === 'tour') renderTour(parts);
   else if (view === 'server') renderServer(parts);
   else renderStockState(parts);
   return parts;
