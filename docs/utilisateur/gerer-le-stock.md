@@ -514,7 +514,9 @@ caméra. On les fait tous d'un coup, dans l'ordre qui vous arrange (tout dans la
 VPS, puis retour en salle TECH) :
 
 - le tiroir monté liste les **lieux** (VPS, salle TECH…) avec ce qu'on y **prend** et ce qu'on y
-  **pose** ; descendez-le pour mieux viser : il ne reste que vos mains et le dernier scan. La caméra
+  **pose** ; à un tiers, le début de la liste ; descendu, il ne reste que vos mains et la **prochaine
+  étape** (« Prenez encore 1 Compresses dans Sac de soin 1 », « Allez poser 2 Compresses dans Sac PSE A :
+  scannez son étiquette »). Un item déjà en main rescanné dit s'il en reste à prendre ou où le poser. La caméra
   reste ouverte tout du long, et on scanne aussi tiroir monté (la douchette marche aussi) ;
 - un item à prendre scanné passe **Dans vos mains** ; l'étiquette d'un lot (ou d'un rangement du
   stock) scannée y **pose** les items des mains qui vont là, et c'est enregistré tout de suite. Ce

@@ -1928,6 +1928,10 @@ body.search-open #toast { bottom: calc(120px + env(safe-area-inset-bottom)); }
 #search-drawer-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 0 12px calc(12px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line); }
 #search.tour-peek #search-drawer-body { visibility: hidden; }
+#search-drawer-head .tour-next { font-size: 1.02rem; }
+#search-drawer-head .tour-next-kicker { display: block; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--blue); }
+.tour-hand small { display: block; color: var(--muted); font-size: .82rem; }
+.tour-hand.ready small { color: var(--green); font-weight: 600; }
 /* la camera vise dans ce que le tiroir laisse libre ; l'etat du scan est dans le tiroir, pas en bas */
 #search.with-drawer #search-viewfinder { bottom: var(--tour-h, 80%); top: calc(var(--island-top, 0px) + 56px); transition: bottom .5s var(--sheet-ease); }
 #search.with-drawer #search-viewfinder span { width: min(60vw, calc((var(--app-h) - var(--tour-h, 80%)) * .55)); }
