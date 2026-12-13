@@ -364,6 +364,7 @@ async function openSearchCamera() {
   if (!search.open || document.hidden) { media.getTracks().forEach((track) => track.stop()); return; }
   search.stream = media;
   const video = $('#search-video');
+  settleVideo(video); // camera.js : pas d'image toute petite qui grandit d'un coup (Safari iOS)
   video.srcObject = media;
   await video.play().catch(() => {});
   await search.reader.prepare();

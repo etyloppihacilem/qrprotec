@@ -88,6 +88,8 @@ dl.facts dd { margin: 0; }
 /* ---- Tiers haut : camera ---- */
 #camera { position: relative; height: calc(var(--app-h) * .33); background: #000; overflow: hidden; }
 #video { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* flux tout juste branche : cache tant que Safari iOS le peint a une taille provisoire (settleVideo, camera.js) */
+#video.cam-settling, #search-video.cam-settling { opacity: 0; }
 #viewfinder { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 #viewfinder span { width: min(62vw, calc(var(--app-h) * .25)); aspect-ratio: 1; border-radius: 16px;
   box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .35); border: 3px solid rgba(255, 255, 255, .9); transition: border-color .15s; }
