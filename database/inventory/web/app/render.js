@@ -695,7 +695,7 @@ function render() {
   // couleur du bouton : vert seulement quand plus rien n'est a scanner ; avant, gris (on peut valider quand meme, la
   // vérif sera incomplete)
   // reassort : vert une fois tout range
-  validateButton.classList.toggle('not-ready', !out && remaining > 0 && !validateButton.disabled);
+  validateButton.classList.toggle('not-ready', !out && remaining > 0 && !validateButton.disabled && !rootUntouched());
   live.publish(liveSnapshot(remaining));
   renderTeam();
   setTimeout(maybeVerifHelp, 0); // apres le rendu (et la fermeture eventuelle des popups de connexion)
@@ -715,7 +715,9 @@ function renderCascadeActions(validateButton) {
   const exclude = excludedFor(level.id);
   const scope = scopeOf(level.id, exclude);
   const entries = state.busy ? [] : scopeEntries(scope);
-  const something = ownContent(level) || level.storage || entries.length > 0 || [...scope].some((id) => id !== level.id);
+  // lot global ou l'on n'a rien scanne : on n'a fait que des sous-lots, valider termine sans vérif du lot global
+  const something = !(atRoot && !state.busy && rootUntouched())
+    && (ownContent(level) || level.storage || entries.length > 0 || [...scope].some((id) => id !== level.id));
   const name = level.name;
   validateButton.disabled = state.busy;
   const later = atRoot ? pendingLater().length : 0;
@@ -723,7 +725,8 @@ function renderCascadeActions(validateButton) {
     : !something ? (atRoot ? 'Terminer la vérif' : `Revenir (rien à valider)`)
     : atRoot ? `Valider ${name} et terminer` : `Valider ${name}`;
   setLabel(validateButton, validateText.startsWith('Valider') ? 'check' : '', validateText);
-  validateButton.title = atRoot ? 'Enregistre la vérif du lot global et de ses sous-lots commencés ; les sous-lots non faits restent tels quels.'
+  validateButton.title = atRoot && !something ? `Termine la vérif : rien n'a été scanné dans ${name} lui-même, il n'est pas vérifié (les sous-lots validés restent enregistrés).`
+    : atRoot ? 'Enregistre la vérif du lot global et de ses sous-lots commencés ; les sous-lots non faits restent tels quels.'
     : `Enregistre la vérif de ${level.name} (et de ses sous-lots commencés), puis revient au lot qui le contient.`;
   $('#validate-hint').hidden = true;
   // vérif partielle du lot en cours (des lots sont complets, pas tous) ou reassort (que des items nouveaux)

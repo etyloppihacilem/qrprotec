@@ -175,6 +175,11 @@ function reopenedUntouched(id) {
 // Lot qu'on quitte sans rien y avoir fait : rien scanne, ou lot valide rouvert tel quel
 const levelUntouched = (id) => !scopeEntries(scopeOf(id)).length || reopenedUntouched(id);
 
+// Au lot global de la vérif en cascade sans rien y avoir fait soi-meme (aucun scan, case ou compteur a son niveau ni
+// dans un sous-lot commence pas encore valide) : on n'a vérifié que des sous-lots, valider termine la vérif sans vérif
+// du lot global (Hippolyte, 2026-12-13 : armoire 1 du VPS validee, puis bloque a devoir scanner tout le VPS)
+const rootUntouched = () => inCascade() && levelId() === state.lotId && !scopeEntries(scopeOf(state.lotId)).length;
+
 // Quitter un lot valide rouvert sans rien y changer : il redevient valide (pas de nouvelle vérif), ses scans repartent
 function closeReopened(id) {
   if (!reopenedUntouched(id)) return false;

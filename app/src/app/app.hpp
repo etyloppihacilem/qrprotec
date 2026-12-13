@@ -599,6 +599,7 @@ class App {
     // sous-lots laisses de cote a la validation de top : deja valides ou pas commences
     std::vector< std::string >  verif_excluded(const std::string &top) const;
     std::set< std::string >     verif_scope(const std::string &top) const; // lots verifies a la validation de top
+    bool verif_root_untouched() const; // au lot global sans rien y avoir fait : valider termine sans le verifier
     void                        enter_level(const std::string &target);
     void                        leave_level(); // retour au lot qui contient le lot en cours, sans le valider
     void                        leave_level_validated(); // bouton « ← Revenir à » : valide le lot en cours (même incomplet), puis remonte

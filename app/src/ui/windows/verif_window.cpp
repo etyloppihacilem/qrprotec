@@ -723,7 +723,8 @@ class VerifWindow final : public AppWindow {
                         colors::orange, 1.0f);
       }
 
-      ImGui::BeginDisabled(!app.verif_ready() || verif.submitting);
+      // rien fait au lot global : « Terminer la vérif » n'enregistre rien, aucune etiquette a demander
+      ImGui::BeginDisabled(!(app.verif_ready() || (cascade && app.verif_root_untouched())) || verif.submitting);
       if (restock_verif) {
         // tout le lot scanne : seul « Valider la vérif (lot complet) » reste (plus bas)
       } else if (verif.restock_mode) {
@@ -767,8 +768,10 @@ class VerifWindow final : public AppWindow {
       if (cascade && !verif.submitting) {
         const Json &lot     = *app.verif_lot(level);
         const bool  at_root = level == verif.lot_id;
-        const bool  content = lot["requirements"].size() > 0 || lot["items"].size() > 0 || lot["storage"].boolean()
-                             || !in_scope.empty() || scope.size() > 1 || !verif.sealed.empty();
+        // lot global ou l'on n'a rien fait : on n'a vérifié que des sous-lots, valider termine sans le verifier
+        const bool  content = !(at_root && app.verif_root_untouched())
+                           && (lot["requirements"].size() > 0 || lot["items"].size() > 0 || lot["storage"].boolean()
+                               || !in_scope.empty() || scope.size() > 1 || !verif.sealed.empty());
         validate = !content ? (at_root ? "Terminer la vérif" : "Revenir (rien à valider)")
                    : (orange ? "Vérif complète de " : "Valider ") + lot["name"].str() + (at_root ? " et terminer" : "");
       }
@@ -778,6 +781,10 @@ class VerifWindow final : public AppWindow {
         ImGui::SetItemTooltip("Scannez d'abord l'étiquette clé du lot : c'est le QR code rangé à l'intérieur du lot.");
       else if (!app.verif_label_ok())
         ImGui::SetItemTooltip("Scannez d'abord l'étiquette %s.", app.verif_label_missing().c_str());
+      else if (cascade && app.verif_root_untouched())
+        ImGui::SetItemTooltip("Termine la vérif : rien n'a été scanné dans %s lui-même, il n'est pas vérifié\n"
+                              "(les sous-lots validés restent enregistrés).",
+                              (*app.verif_lot(verif.lot_id))["name"].str().c_str());
       else
         ImGui::SetItemTooltip("Enregistre la vérif : les items scannés sont présents, ceux de la liste « À scanner »\n"
                               "sont signalés manquants. %s",

@@ -373,8 +373,9 @@ async function validateStep(partial = false, confirmed = false) {
   const scope = scopeOf(top.id, exclude);
   const entries = scopeEntries(scope);
   const pendingSubs = [...scope].some((id) => id !== top.id);
-  if (!ownContent(top) && !top.storage && !entries.length && !pendingSubs) {
-    // lot de regroupement sans rien a enregistrer : ses sous-lots sont deja faits (ou laisses tels quels)
+  if ((!ownContent(top) && !top.storage && !entries.length && !pendingSubs) || (atRoot && !entries.length)) {
+    // lot de regroupement sans rien a enregistrer : ses sous-lots sont deja faits (ou laisses tels quels) ; lot global
+    // ou l'on n'a rien scanne (rootUntouched) : pas de vérif du lot global, la vérif se termine
     if (atRoot) finishCascade(); else { toast(`${top.name} : rien d'autre à valider.`); goUp(); }
     return;
   }
