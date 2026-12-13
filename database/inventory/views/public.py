@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from .common import *  # noqa: F401,F403
 from .common import _permission_call
-from .. import gauges, precompute, tech_todos
+from .. import gauges, history, precompute, tech_todos
 from ..models import MAINTENANCE, TechTodo, code_prefix
 from ..restock_notes import verif_on
 from ..version import release_version
@@ -811,6 +811,36 @@ def lot_sheet_pdf(request: HttpRequest, lot_id: str) -> HttpResponse:
     response['Content-Disposition'] = f'inline; filename="fiche-{filename}.pdf"'
     response['Cache-Control'] = 'no-store'
     return response
+
+
+@api_view(['POST'])
+@handle_errors
+def lot_history(request: Request, lot_id: str) -> Response:
+    """Historique recent d'un lot et de ses sous-lots (fiche du lot, gestion et admin) : {"user", "view":
+    "operations" (journal : vérifs, réassorts, scellés..., par pages, "before" : id de la derniere ligne recue) ou
+    "flows" (entrees et sorties de materiel des "days" derniers jours : 30, 90 ou 365)}. Noms courts seulement."""
+    connected_user(request, GESTION)
+    lot = get_object_or_404(Lots, id=lot_id)
+    data = request.data
+    if data.get('view') == 'flows':
+        return Response(history.lot_flows(lot, parse_int(data.get('days') or 30, 'days', 1, 365)))
+    before = parse_int(data['before'], 'before') if data.get('before') else None
+    return Response(history.lot_operations(lot, before))
+
+
+@api_view(['POST'])
+@handle_errors
+def item_history(request: Request, iid: str) -> Response:
+    """Historique recent d'un item (fiche de l'item, gestion et admin) : {"user", "view": "item" (ses deplacements
+    et les operations qui l'ont modifie) ou "stock" (entrees et sorties du stock pour son type, "days" derniers
+    jours : 30, 90 ou 365)}. Noms courts seulement."""
+    connected_user(request, GESTION)
+    item = get_object_or_404(Items.objects.select_related('pack__item_type'), iid=iid)
+    data = request.data
+    if data.get('view') == 'stock':
+        item_type = item.pack.item_type
+        return Response(history.type_stock_flows(item_type, parse_int(data.get('days') or 30, 'days', 1, 365)))
+    return Response(history.item_events(item))
 
 
 @api_view(['POST'])

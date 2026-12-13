@@ -40,6 +40,7 @@ public_patterns = [
     path('me/prefs/', views.my_prefs),           # reglages du front web (ligne d'info, explication de la vérif)
     path('items/out/', views.items_out),         # avant items/<iid>/
     path('items/<str:iid>/', views.item_detail),
+    path('items/<str:iid>/history/', views.item_history),  # historique recent (fiche web, gestion et admin)
     path('items/<str:iid>/revision/', views.item_revision),
     path('items/<str:iid>/gauge/', views.item_gauge),
     path('items/<str:iid>/maintenance/date/', views.item_maintenance_date),
@@ -72,6 +73,7 @@ public_patterns = [
     path('lots/<str:lot_id>/', views.lot_detail),
     path('lots/<str:lot_id>/sheet.pdf', views.lot_sheet_pdf),
     path('lots/<str:lot_id>/state-report/', views.lot_state_report),
+    path('lots/<str:lot_id>/history/', views.lot_history),  # historique recent (fiche web, gestion et admin)
     path('lots/<str:lot_id>/verif/', views.lot_verif),
     path('verifs/', views.verifs),
     path('verifs/recent/', views.verifs_recent),
