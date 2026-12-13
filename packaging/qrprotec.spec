@@ -66,6 +66,9 @@ BuildRequires:  python3-devel
 # notifications web (chiffrement Web Push, VAPID) : tests du %%check
 BuildRequires:  python3dist(cryptography)
 BuildRequires:  systemd-rpm-macros
+# emojis d'Android sur les appareils Apple : police reduite aux emojis du code (packaging/emoji-font.py)
+BuildRequires:  google-noto-color-emoji-fonts
+BuildRequires:  python3-fonttools
 %if %{with kiosk}
 BuildRequires:  cmake
 BuildRequires:  gcc-c++
@@ -229,6 +232,9 @@ if [ "$expected" != "$found" ]; then
 fi
 
 %build
+# Police des emojis du front web : Noto Color Emoji reduite aux emojis ecrits dans le code, relus a chaque
+# construction (un nouvel emoji est pris d'office), copiee avec database/inventory dans %%install
+%{python3} packaging/emoji-font.py --required
 %if %{with kiosk}
 # CMAKE_SKIP_BUILD_RPATH : pas de RUNPATH vers l'arborescence de compilation dans l'executable
 # QRPROTEC_VERSION : version affichee dans les Reglages du poste

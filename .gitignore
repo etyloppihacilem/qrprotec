@@ -82,3 +82,7 @@ secrets.json
 # Versions de release ecrites au moment de l'empaquetage (RPM : back, Flatpak : front)
 database/inventory/VERSION
 packaging/flatpak/VERSION
+
+# Police des emojis du front web, generee a la construction (packaging/emoji-font.py)
+database/inventory/web/emoji.css
+database/inventory/web/emoji.ttf
