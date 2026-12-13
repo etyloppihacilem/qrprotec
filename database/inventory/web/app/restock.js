@@ -188,7 +188,10 @@ function whereLines(need) {
     return [el('div', { class: 'restock-where none' }, unknown === 'loading' ? 'Recherche dans le stock…'
       : unknown ? 'Emplacement dans le stock inconnu (hors connexion)' : 'Plus rien dans le stock : le TECH en est averti')];
   }
-  const short = el('div', { class: 'restock-where' }, `📦 ${placeName(places[0])} · ${places[0].count} dispo`,
+  // celui qui périme le plus tôt d'abord : c'est ce que les prévisions supposent (le stock sert les dates les plus
+  // proches), sinon il finit par périmer au stock pendant que les plus récents partent dans les lots
+  const first = places[0].next_expiry ? ` · d'abord celui du ${fmtDate(places[0].next_expiry)}` : '';
+  const short = el('div', { class: 'restock-where' }, `📦 ${placeName(places[0])} · ${places[0].count} dispo${first}`,
     places.length > 1 ? el('span', { class: 'more' }, ` · ou ${places.slice(1, 3).map(placeName).join(', ')}`
       + (places.length > 3 ? '…' : '')) : '');
   if (!restockLoupes.has(need.type)) return [short];
