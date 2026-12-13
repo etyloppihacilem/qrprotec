@@ -1271,6 +1271,8 @@ def server_settings_dict(settings_row: ServerSettings) -> dict[str, Any]:
         'restock_credit_days': settings_row.restock_credit_days,
         'restock_credit_items': settings_row.restock_credit_items,
         'used_button_managers': settings_row.used_button_managers,
+        # echanges des previsions proposes seulement s'ils evitent de jeter au moins ce montant (euros, 0 : tous)
+        'transfer_min_value': float(settings_row.transfer_min_value),
         'lot_sandbox': settings_row.lot_sandbox,  # bac a sable des lots de l'outil de debug du web
         'guest_hours': settings_row.guest_hours,  # duree de vie des cartes d'invites (heures apres activation)
         # duree des connexions du front web (web_sessions.py), en jours : sans utilisation / au plus

@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from .base import *  # noqa: F401,F403
 from .base import setUpModule, tearDownModule  # noqa: F401 (PIN facultatif pendant ces tests)
-from .. import label_prints, min_advice, tasks
+from .. import label_prints, min_advice, order_size, tasks
 from ..mincostflow import MinCostFlow
 from ..models import LabelLoss, StockOrder
 
@@ -468,6 +468,82 @@ class ForecastTests(ApiTestCase):
         Items.objects.filter(iid__in=move['take']).update(location=self.lot)
         Items.objects.filter(iid__in=move['back']).update(location=sealed)
         self.assertEqual(forecast.forecast(months=6)['transfers'], [])
+
+    def stale_in_sealed(self) -> tuple[Lots, list[Items], list[Items]]:
+        """Deux compresses qui perimeraient dans un lot scelle, quatre fraiches dans le Sac A qui consomme."""
+        sealed = Lots(lot_type=self.lot_type, name='Scellé', created_by='test', is_sealed=True)
+        sealed.save()
+        soon = self.create(self.compresses, self.today + timedelta(days=45), 2)
+        late = self.create(self.compresses, self.today + timedelta(days=400), 4)
+        Items.objects.filter(iid__in=[item.iid for item in soon]).update(location=sealed)
+        Items.objects.filter(iid__in=[item.iid for item in late]).update(location=self.lot)
+        self.used(self.compresses, 30, lot=self.lot)
+        return sealed, soon, late
+
+    def test_transfer_where_and_value(self) -> None:
+        """Tournee des echanges du web : ou est chaque item aujourd'hui, et ce que l'echange evite de jeter."""
+        sealed, soon, _ = self.stale_in_sealed()
+        move = forecast.forecast(months=6)['transfers'][0]['moves'][0]
+        self.assertIsNone(move['value'])  # sans prix connu, on ne sait pas ce qu'il vaut : propose quand meme
+        for iid in move['take']:
+            self.assertEqual(move['where'][iid], {'id': sealed.id, 'name': 'Scellé', 'path': 'Scellé'})
+        for iid in move['back']:
+            self.assertEqual(move['where'][iid]['id'], self.lot.id)
+        self.assertIsNone(move['storage'])  # rien ne part au stock
+        prices = {'compre': order_size.Costs(price=1.5)}
+        with mock.patch.object(forecast.order_size, 'load', return_value=prices):
+            data = forecast.forecast(months=6)
+        self.assertEqual(data['transfers'][0]['moves'][0]['value'], 3.0)  # 2 compresses sauvees a 1,50 €
+        # seuil des reglages du serveur : 3 € evites, moins que 5 € -> pas propose, seulement compte
+        models.ServerSettings.objects.update_or_create(pk=1, defaults={'transfer_min_value': Decimal('5.00')})
+        with mock.patch.object(forecast.order_size, 'load', return_value=prices):
+            data = forecast.forecast(months=6)
+        self.assertEqual(data['transfers'], [])
+        self.assertEqual(data['transfers_hidden'], [{'type': 'compre', 'name': 'Compresses', 'saved': 2, 'value': 3.0}])
+        self.assertEqual(len(soon), 2)
+
+    def test_transfer_move_route(self) -> None:
+        """Poser les items d'un echange : etiquette du lot scannee, pas un reassort, origine verifiee."""
+        sealed, soon, late = self.stale_in_sealed()
+        self.user.role = 'gestion'
+        self.user.save()
+        user = {'matricule': 'M001', 'key': self.user.new_key}
+        move = forecast.forecast(months=6)['transfers'][0]['moves'][0]
+        take = move['take']
+        body: dict[str, Any] = {'user': user, 'items': take, 'from': {iid: sealed.id for iid in take}, 'lot': self.lot.id}
+        code, _ = self.call('POST', '/api/transfers/move/', body, local=False)
+        self.assertEqual(code, 403)  # etiquette du lot pas scannee : on n'y est pas
+        code, result = self.call('POST', '/api/transfers/move/', {**body, 'labels': [self.lot.id]}, local=False)
+        self.assertEqual(code, 200)
+        self.assertEqual(sorted(result['moved']), sorted(take))
+        self.lot.refresh_from_db()
+        self.assertFalse(self.lot.verif_recommended)  # un echange n'est pas un reassort
+        self.assertTrue(Operation.objects.filter(kind=OperationKind.RESTOCK, details__transfer=True).exists())
+        sealed.refresh_from_db()
+        self.assertFalse(sealed.is_sealed)  # sortir des items d'un lot scelle brise son scelle
+        # les plus recents repartent dans le lot scelle ; un item qui n'est plus la ou on l'attendait est refuse
+        back = move['back']
+        wrong = {iid: sealed.id for iid in back}
+        code, result = self.call('POST', '/api/transfers/move/', {'user': user, 'items': back, 'from': wrong,
+                                                                  'lot': sealed.id, 'labels': [sealed.id]}, local=False)
+        self.assertEqual(code, 200)
+        self.assertEqual(result['moved'], [])
+        self.assertEqual({row['reason'] for row in result['refused']}, {'est maintenant dans Sac A'})
+        code, result = self.call('POST', '/api/transfers/move/', {'user': user, 'items': back,
+                                                                  'from': {iid: self.lot.id for iid in back},
+                                                                  'lot': sealed.id, 'labels': [sealed.id]}, local=False)
+        self.assertEqual(sorted(result['moved']), sorted(back))
+        self.assertEqual(forecast.forecast(months=6)['transfers'], [])
+        # stock sans rangement : pas d'etiquette a scanner ; un secouriste n'y a pas acces
+        code, result = self.call('POST', '/api/transfers/move/', {'user': user, 'items': [late[-1].iid], 'lot': None},
+                                 local=False)
+        self.assertEqual(code, 200)
+        self.assertEqual(result['moved'], [late[-1].iid])
+        self.user.role = 'secouriste'
+        self.user.save()
+        code, _ = self.call('POST', '/api/transfers/move/', {'user': user, 'items': [late[-1].iid], 'lot': None},
+                            local=False)
+        self.assertIn(code, (401, 403))
 
     def test_unconfirmed_items_do_not_count(self) -> None:
         items = self.create(self.compresses, self.today + timedelta(days=100), 3)

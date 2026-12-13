@@ -1477,6 +1477,55 @@ def lot_add_items(request: Request, lot_id: str) -> Response:
 
 @api_view(['POST'])
 @handle_errors
+def transfers_move(request: Request) -> Response:
+    """Tournee des echanges des previsions (web, gestion et admin) : items poses la ou ils vont.
+    {"items": [iid], "from": {iid: id du lot d'ou il doit venir, null pour le stock}, "lot": id ou null (stock sans
+    rangement), "labels": [id du lot dont l'etiquette vient d'etre scannee]}.
+
+    Poser dans un lot ou un rangement se fait en scannant son etiquette (elle prouve qu'on y est). Un item qui n'est
+    plus la ou l'echange l'attendait (deja deplace, pris ailleurs) est refuse avec sa raison : on ne vide pas un autre
+    lot par erreur. Ce n'est pas un reassort : le lot ne passe pas en « vérif recommandée » (services.move_items)."""
+    connected_user(request, GESTION)
+    identity = operation_identity(request)
+    lot_id = request.data.get('lot')
+    lot = get_object_or_404(Lots.objects.select_related('lot_type'), id=str(lot_id)) if lot_id else None
+    if lot is not None and lot.is_stock:
+        lot = None
+    if lot is not None:
+        require_label([lot], request.data)
+    expected = request.data.get('from') or {}
+    if not isinstance(expected, dict):
+        raise ApiError("from : {iid: lot} attendu")
+    requested = iid_list(request.data)
+    refused: list[dict[str, str]] = []
+    allowed: list[str] = []
+    rows = {item.iid: item for item in Items.objects.select_related('location__lot_type').filter(iid__in=requested)}
+    for iid in requested:
+        item = rows.get(iid)
+        if item is None or iid not in expected:
+            allowed.append(iid)  # inconnu (rendu dans "unknown") ou sans origine attendue : move_items decide
+            continue
+        here = item.location
+        in_stock = here is None or here.lot_type.storage
+        want = expected[iid]
+        if (in_stock and want) or (not in_stock and here.id != want):
+            # deja deplace (echange fait par quelqu'un d'autre, vérif, reassort) : on dit ou il est maintenant
+            refused.append({'iid': iid, 'reason': 'est maintenant ' + ('dans le stock' if in_stock else f'dans {here.name}')})
+        else:
+            allowed.append(iid)
+    if not allowed:
+        return Response({'moved': [], 'refused': refused, 'unknown': []})
+    try:
+        result = services.move_items(allowed, lot, identity, SeenWhile.ADD if lot is not None else SeenWhile.REMOVE,
+                                     journal_extra={'transfer': True}, restock=False)
+    except ValueError as exc:
+        raise ApiError(str(exc))
+    result['refused'] = refused + result['refused']
+    return Response(result)
+
+
+@api_view(['POST'])
+@handle_errors
 def lot_restock_notes(request: Request, lot_id: str) -> Response:
     """« Noter le réassort » : liste du materiel consomme en poste, partagee par les secouristes connectes (badge ou
     session, au poste ou sur le web ; pas de nom declare). Sans "type" : la liste et les types d'items a proposer (ceux
