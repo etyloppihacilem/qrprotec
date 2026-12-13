@@ -983,9 +983,15 @@ let slide = null; // passage en attente de l'image suivante : { ghost, from, dir
 function screenSlide(dir) {
   if (slide) { slide.dir = dir; return; }
   if (reduceMotion() || !document.body.animate) return;
+  if (document.querySelector('dialog[open]')) return;
   const from = shownScreen();
-  if (!from || document.querySelector('dialog[open]')) return;
   for (const old of document.querySelectorAll('.screen-ghost')) old.remove(); // passage d'avant pas fini
+  if (!from) {
+    // on quitte le scanner ou la recherche : l'ecran suivant sortira de l'ile (scanOrigin)
+    const scan = scanOrigin();
+    if (scan) { slide = { scan, dir }; requestAnimationFrame(runScreenSlide); }
+    return;
+  }
   const ghost = screenGhost(from);
   if (!ghost) return;
   slide = { ghost, from, dir };
@@ -993,9 +999,10 @@ function screenSlide(dir) {
 }
 
 function runScreenSlide() {
-  const { ghost, dir } = slide;
+  const { ghost, dir, scan } = slide;
   slide = null;
   const to = shownScreen();
+  if (scan) { growFromIsland(scan, to); return; }
   // vers le scanner ou la recherche (leurs propres passages), ou rien de nouveau : pas de glissement
   if (!to || !ghost.isConnected) { ghost.remove(); return; }
   const back = dir === 'back';
@@ -1019,6 +1026,58 @@ function runScreenSlide() {
     if (raised) { to.style.removeProperty('z-index'); to.style.removeProperty('position'); }
   };
   run.finished.then(end, end);
+}
+
+// Ecran de scan qu'on quitte (scanner, recherche) : rectangle de son ile, et derniere image de sa camera (prise
+// maintenant, avant qu'elle s'arrete), posee en fond pendant que l'ecran suivant sort de l'ile. null : pas d'ile.
+function scanOrigin() {
+  let rect = null;
+  let radius = 22;
+  let video = null;
+  if (searchOpen() && $('#search-island')) {
+    rect = $('#search-island').getBoundingClientRect();
+    radius = 24;
+    video = $('#search-video');
+  } else if (document.body.classList.contains('scan-ui')) {
+    rect = $('#island').getBoundingClientRect();
+    radius = parseFloat(getComputedStyle($('#island')).borderTopLeftRadius) || 22;
+    video = $('#video');
+  }
+  if (!rect || !rect.width) return null;
+  const backdrop = el('div', { class: 'screen-ghost scan-backdrop', 'aria-hidden': 'true' });
+  Object.assign(backdrop.style, { top: '0px', left: '0px', width: '100%', height: `${appHeight()}px`, display: 'none' });
+  if (video && video.videoWidth) {
+    const canvas = el('canvas', {});
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    try { canvas.getContext('2d').drawImage(video, 0, 0); backdrop.append(canvas); } catch (e) { /* image illisible : fond noir */ }
+  }
+  document.body.append(backdrop);
+  return { rect: { top: rect.top, left: rect.left, width: rect.width, height: rect.height, radius }, backdrop };
+}
+
+// L'ecran suivant grandit depuis l'ile de l'ecran de scan quitte (comme la fiche qui sort de l'ile du scanner),
+// sur la derniere image de la camera. Vers un autre ecran de scan (fiche qui sort deja de l'ile, scanner) : rien.
+function growFromIsland(scan, to) {
+  const { backdrop, rect } = scan;
+  if (!to || !backdrop.isConnected) { backdrop.remove(); return; }
+  backdrop.style.display = '';
+  backdrop.style.zIndex = '58';
+  const position = getComputedStyle(to).position === 'static' ? 'relative' : '';
+  to.style.position = position;
+  to.style.zIndex = '59';
+  const veil = el('div', { class: 'morph-veil scan-veil' });
+  to.append(veil);
+  const options = { duration: MORPH_MS, easing: SHEET_EASE };
+  const grow = to.animate([{ clipPath: insetOf(rect) }, { clipPath: 'inset(0px 0px 0px 0px round 0px)' }], options);
+  veil.animate([{ opacity: 1 }, { opacity: 0 }], { duration: MORPH_MS * 0.6, easing: 'ease-out', fill: 'forwards' });
+  const end = () => {
+    backdrop.remove();
+    veil.remove();
+    to.style.removeProperty('z-index');
+    to.style.removeProperty('position');
+  };
+  grow.finished.then(end, end);
 }
 
 // La loupe (« Chercher » d'une fiche ou d'une page) : l'ecran se reduit dans l'ile de la recherche, ouverte dessous
@@ -1055,7 +1114,8 @@ function searchShrink(ghost, head) {
 
 // recherche refermee avant que sa camera soit prete : l'ecran fige qui attendait disparait
 function dropSearchGhost() {
-  for (const ghost of document.querySelectorAll('.screen-ghost')) ghost.remove();
+  // (pas le fond de camera du passage qui sort de l'ile de la recherche, pose juste avant)
+  for (const ghost of document.querySelectorAll('.screen-ghost:not(.scan-backdrop)')) ghost.remove();
 }
 
 // dernier bouton touche (Safari ne donne pas le focus aux boutons) : d'ou part l'ecran de la recherche
