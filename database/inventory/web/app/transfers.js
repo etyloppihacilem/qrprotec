@@ -152,6 +152,12 @@ function tourStops() {
 
 const leftText = (left, total) => (left === total ? `${nb(total, 'item')} à déplacer` : `Encore ${left} sur ${total} à déplacer`);
 const dateText = (date) => (date ? `périme le ${fmtDate(date)}` : 'non périssable');
+// la date a chercher dans un sac qui en a plusieurs du meme type : n'importe lequel a cette date convient
+const lookFor = (leg) => (leg.date ? `ceux du ${fmtDate(leg.date)}` : 'non périssables');
+// un echange (cycle) : ses deux trajets, les vieux qui partent et les plus recents qui prennent leur place
+const cycleOf = (leg) => leg.key.split('.').slice(0, 2).join('.');
+const cycleStarted = (leg) => tour.plan.legs.some((row) => cycleOf(row) === cycleOf(leg)
+  && row.iids.some((iid) => ['hand', 'done'].includes(itemState(iid))));
 const tourPlaceName = (place) => (isStock(place) ? 'le stock' : place.name);
 
 function handsGroups() {
@@ -178,7 +184,8 @@ const tourDrawer = { snap: 'third', open: 'third', drag: null, version: 0, drawn
 function tourSnapHeight(snap) {
   const height = window.innerHeight;
   const head = $('#search-drawer-head');
-  const peek = Math.min(height * 0.5, 40 + (head ? head.offsetHeight : 120));
+  const modes = $('#search-drawer .tour-modes');
+  const peek = Math.min(height * 0.5, 40 + (head ? head.offsetHeight : 120) + (modes ? modes.offsetHeight + 8 : 0));
   const list = Math.max(peek + 220, Math.round(height * 0.8));
   if (snap === 'peek') return peek;
   if (snap === 'third') return Math.min(list - 80, Math.max(peek + 110, Math.round(height / 3)));
@@ -241,7 +248,14 @@ function buildTourDrawer(root) {
     onkeydown: (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggleTourDrawer(); } } },
   el('span', {}));
   const head = el('div', { id: 'search-drawer-head' });
-  const grip = el('div', { class: 'tour-grip' }, handle, head);
+  // deux modes dans le meme ecran (search.js) : scan = l'etiquette visee ; recherche = toute l'image, les bonnes
+  // etiquettes suivies, et la premiere trouvee est prise (ou posee) puis l'on repasse en scan
+  const mode = (value, label, help) => el('button', { type: 'button', 'data-mode': value, title: help,
+    onclick: () => setSearchMode(value) }, label);
+  const modes = el('div', { class: 'tour-modes', role: 'group', 'aria-label': 'Mode de la caméra' },
+    mode('scan', '▣ Scan', 'Seule l\'étiquette visée dans le cadre compte'),
+    mode('search', '🔍 Recherche', 'Toute l\'image est lue : les items à prendre et les étiquettes où poser sont repérés'));
+  const grip = el('div', { class: 'tour-grip' }, handle, modes, head);
   grip.addEventListener('pointerdown', tourDrawerDown);
   grip.addEventListener('pointermove', tourDrawerMove);
   grip.addEventListener('pointerup', tourDrawerUp);
@@ -257,13 +271,18 @@ function renderTourDrawer(line) {
   const left = tourLeft().length;
   const total = Object.keys(tour.plan.items).length;
   const hands = handsGroups();
+  // le choix du mode reste le meme bouton (la tete est redessinee a chaque image lue : un toucher n'y serait pas pris)
+  for (const button of $('#search-drawer .tour-modes').children) {
+    button.classList.toggle('on', button.dataset.mode === search.mode);
+    button.setAttribute('aria-pressed', String(button.dataset.mode === search.mode));
+  }
   $('#search-drawer-head').replaceChildren(
     el('div', { class: 'tour-hands' + (hands.length ? '' : ' empty') },
       el('div', { class: 'tour-hands-head' }, el('b', {}, '🤲 Dans vos mains'),
         el('span', { class: 'tech-count' }, String(tour.hands.length)), el('small', {}, left ? leftText(left, total) : 'Tout est à sa place')),
       ...hands.map(({ leg, iids }) => el('div', { class: 'tour-hand' + (legProgress(leg).todo ? '' : ' ready') },
         el('span', {}, el('b', {}, `${iids.length} ${leg.name}`), ` → ${tourPlaceName(leg.to)}`,
-          el('small', {}, legProgress(leg).todo ? `encore ${legProgress(leg).todo} à prendre dans ${legProgress(leg).where}` : 'tout est pris : à poser')),
+          el('small', {}, legProgress(leg).todo ? `encore ${legProgress(leg).todo} à prendre dans ${legProgress(leg).where}, ${lookFor(leg)}` : 'tout est pris : à poser')),
         isStock(leg.to) ? el('button', { type: 'button', class: 'text-link', onclick: () => tourDrop(null, leg.key) }, 'Posé au stock') : '',
         el('button', { type: 'button', class: 'text-link', onclick: () => putBack(iids) }, 'Reposé')))),
     left ? el('div', { class: 'tour-line' }, line)
@@ -273,8 +292,9 @@ function renderTourDrawer(line) {
   if (tourDrawer.drawn !== tourDrawer.version) {
     tourDrawer.drawn = tourDrawer.version;
     $('#search-drawer-body').replaceChildren(
-      el('p', { class: 'hint' }, 'Les lieux dans l\'ordre qui vous arrange. Scannez un item pour le prendre, puis '
-        + 'l\'étiquette du lot où il va : c\'est enregistré tout de suite. Descendez la liste pour mieux viser.'),
+      el('p', { class: 'hint' }, 'Les lieux dans l\'ordre qui vous arrange. Scannez un item pour le prendre (n\'importe lequel à la date '
+        + 'indiquée), puis l\'étiquette du lot où il va : c\'est enregistré tout de suite. « Recherche » repère sur '
+        + 'toute l\'image ce qu\'il faut prendre ou où poser. Descendez la liste pour mieux viser.'),
       ...tourStops().map(stopCard),
       el('p', { class: 'tour-foot' }, el('button', { type: 'button', class: 'text-link', onclick: () => restartTour() },
         'Repartir des échanges à jour')));
@@ -292,7 +312,7 @@ function stopCard(stop) {
     rows.push(el('div', { class: 'tour-row' + (done ? ' done' : '') },
       el('span', { class: 'tour-verb take' }, done ? '✔' : 'Prendre'),
       el('span', { class: 'tour-what' }, el('b', {}, `${count} ${row.leg.name}`), row.leg.fresh ? ' (les plus récents)' : '',
-        el('small', {}, `dans ${row.where.name} · ${dateText(row.leg.date)}`),
+        el('small', {}, `dans ${row.where.name} · `, el('b', { class: 'tour-date' }, lookFor(row.leg))),
         refused.length ? el('small', { class: 'tour-refused' }, refused.map((iid) => tour.refused[iid]).filter((v, i, a) => a.indexOf(v) === i).join(' ; ')) : ''),
       el('span', { class: 'tour-count' }, done ? '' : `${taken}/${count}`)));
   }
@@ -389,7 +409,7 @@ function legStep(leg, after = 0) {
   const p = legProgress(leg);
   const held = p.held + after;
   const todo = p.todo - after;
-  if (todo > 0) return { text: `${held}/${p.total} ${leg.name} en main : encore ${todo} à prendre dans ${p.where}`, ready: false };
+  if (todo > 0) return { text: `${held}/${p.total} ${leg.name} en main : encore ${todo} à prendre dans ${p.where} (${lookFor(leg)})`, ready: false };
   return { text: `${held === p.total ? 'Tout est pris' : `${held} ${leg.name} en main`} : à poser ${destText(leg)}`, ready: true };
 }
 
@@ -400,32 +420,83 @@ function nextSteps() {
   const groups = handsGroups();
   for (const { leg } of groups) {
     const p = legProgress(leg);
-    if (p.todo) steps.push(`Prenez encore ${p.todo} ${leg.name} dans ${p.where}`);
+    if (p.todo) steps.push(`Prenez encore ${p.todo} ${leg.name} dans ${p.where}, ${lookFor(leg)}`);
   }
   for (const { leg, iids } of groups) {
     if (!legProgress(leg).todo) steps.push(`Allez poser ${iids.length} ${leg.name} ${destText(leg)} : scannez son étiquette`);
   }
-  if (!groups.length) {
-    const leg = tour.plan.legs.find((row) => legProgress(row).todo);
+  // un echange commence (un de ses trajets en main ou pose) : son autre trajet vient « ensuite » (Hippolyte,
+  // 2026-12-13), avant tout le reste
+  const waiting = tour.plan.legs.filter((leg) => !groups.some((g) => g.leg === leg) && legProgress(leg).todo);
+  const then = waiting.find(cycleStarted);
+  if (then) {
+    const p = legProgress(then);
+    steps.push(`Ensuite, prenez ${p.todo} ${then.name} dans ${p.where}, ${lookFor(then)}`);
+  } else if (!groups.length) {
+    const leg = waiting[0];
     if (leg) {
       const p = legProgress(leg);
-      steps.push(`Commencez par prendre ${p.todo} ${leg.name} dans ${p.where}`);
+      steps.push(`Commencez par prendre ${p.todo} ${leg.name} dans ${p.where}, ${lookFor(leg)}`);
     }
   } else {
     // au meme endroit que ce qu'on a en main, il reste autre chose a prendre : autant le prendre avant d'y aller
     const roots = new Set(groups.map(({ iids }) => placeRoot(tour.plan.items[iids[0]].where)));
-    const more = tour.plan.legs.find((leg) => !groups.some((g) => g.leg === leg) && leg.iids.some((iid) =>
+    const more = waiting.find((leg) => leg.iids.some((iid) =>
       itemState(iid) === 'todo' && roots.has(placeRoot(tour.plan.items[iid].where))));
     if (more) {
       const p = legProgress(more);
-      steps.push(`Au passage, ${p.todo} ${more.name} aussi à prendre dans ${p.where}`);
+      steps.push(`Au passage, ${p.todo} ${more.name} aussi à prendre dans ${p.where}, ${lookFor(more)}`);
     }
   }
   return steps;
 }
 
+// Un item du meme type et de la meme date qu'un item a prendre le remplace : dans un sac qui en a plusieurs, on prend
+// n'importe lequel a cette date (Hippolyte, 2026-12-13). Rend l'item prevu qu'il remplace, ou null.
+function sameDateTodo(iid) {
+  if (tour.plan.items[iid]) return null;
+  const prefix = iid.slice(0, 14); // type (6) + peremption (8)
+  return Object.keys(tour.plan.items).find((planned) => planned.slice(0, 14) === prefix && itemState(planned) === 'todo') || null;
+}
+
+// remplace l'item prevu par celui qu'on a pris, dans son trajet
+function swapPlanned(planned, iid) {
+  const row = tour.plan.items[planned];
+  const leg = legOf(row.leg);
+  leg.iids = leg.iids.map((value) => (value === planned ? iid : value));
+  delete tour.plan.items[planned];
+  tour.plan.items[iid] = { ...row, swapped: planned };
+}
+
+// L'item pris a la place est-il bien la ou l'echange l'attend (le lot d'origine, ou le stock) ? Sinon il repart des
+// mains et l'item prevu revient. Hors connexion : la pose le verifiera (transfers/move refuse ce qui vient d'ailleurs).
+async function checkSwapped(iid) {
+  let item;
+  try { item = await api(`items/${encodeURIComponent(iid)}/`); } catch (e) { return; }
+  const row = tour.plan.items[iid];
+  if (!row || !row.swapped || itemState(iid) !== 'hand') return;
+  const leg = legOf(row.leg);
+  const here = item.location ? item.last_location : null;
+  const inStock = !here || here.storage;
+  const ok = item.status === 'active' && (isStock(leg.from) ? inStock : !!here && here.id === leg.from.id);
+  if (ok) return;
+  tour.hands = tour.hands.filter((value) => value !== iid);
+  leg.iids = leg.iids.map((value) => (value === iid ? row.swapped : value));
+  delete tour.plan.items[iid];
+  tour.plan.items[row.swapped] = { leg: row.leg, where: row.where };
+  toast(`Pas celui-là : ce ${leg.name} est ${inStock ? 'au stock' : `dans ${here.name}`}, reposez-le`, true);
+  tourChanged();
+}
+
 const tourHooks = {
+  modes: true,
   match(scan) {
+    if (scan.kind === 'item' && !tour.plan.items[scan.id]) {
+      const planned = sameDateTodo(scan.id);
+      if (!planned) return null;
+      const leg = legOf(tour.plan.items[planned].leg);
+      return { kind: 'item', id: scan.id, level: 'ok', word: 'PRIS', label: legStep(leg, 1).text, tour: 'take', swap: planned };
+    }
     if (scan.kind === 'item' && tour.plan.items[scan.id]) {
       const st = itemState(scan.id);
       if (st === 'todo' || st === 'hand') {
@@ -448,7 +519,12 @@ const tourHooks = {
     return { kind: 'lot', id: scan.id, level: 'ok', word: 'ICI', label: `Pose de ${count} ${pl(count, 'item')} dans ${name}…`, tour: 'drop' };
   },
   found(target) {
-    if (target.tour === 'take' && itemState(target.id) === 'todo') {
+    if (target.tour === 'take' && target.swap && itemState(target.swap) === 'todo' && !tour.plan.items[target.id]) {
+      swapPlanned(target.swap, target.id);
+      tour.hands.push(target.id);
+      tourChanged();
+      checkSwapped(target.id);
+    } else if (target.tour === 'take' && itemState(target.id) === 'todo') {
       tour.hands.push(target.id);
       tourChanged();
     } else if (target.tour === 'drop') {
@@ -457,6 +533,12 @@ const tourHooks = {
   },
   describe(scan) {
     if (scan.kind === 'item' && tour.plan.items[scan.id] && itemState(scan.id) === 'done') return 'Déjà posé à sa place';
+    if (scan.kind === 'item') {
+      // meme type qu'un item a prendre, mais pas la bonne date : laquelle chercher
+      const leg = tour.plan.legs.find((row) => row.type === scan.type && legProgress(row).todo)
+        || tour.plan.legs.find((row) => row.iids.some((iid) => iid.slice(0, 6) === scan.type && itemState(iid) === 'todo'));
+      if (leg) return `Pas cette date (${dateText(scan.peremption)}) : prenez ${lookFor(leg)}`;
+    }
     if (['lot', 'seal'].includes(scan.kind)) {
       const name = lotName(scan.id);
       return tour.hands.length ? `Rien dans vos mains ne va dans ${name}` : `${name} : prenez d'abord les items`;

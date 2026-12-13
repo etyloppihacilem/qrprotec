@@ -2204,3 +2204,12 @@ body.scan-ui-enter :is(#panel, #island, #island > div, #viewfinder, #viewfinder 
 .scan-backdrop { background: #000; }
 .scan-backdrop canvas { width: 100%; height: 100%; object-fit: cover; display: block; }
 .scan-veil { position: fixed; z-index: 100; }
+
+/* tournee des echanges : mode scan (l'etiquette visee) / mode recherche (toute l'image), dans le meme ecran */
+#search-drawer .tour-modes { display: flex; gap: 4px; margin: 0 auto 8px; padding: 3px; width: max-content; max-width: 100%;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--bg); }
+#search-drawer .tour-modes button { border: 0; border-radius: 999px; padding: 6px 14px; background: transparent; color: inherit;
+  font: inherit; font-size: .9rem; min-height: 0; }
+#search-drawer .tour-modes button.on { background: var(--blue); color: #fff; font-weight: 600; }
+#search.mode-search #search-viewfinder span { border-style: dashed; opacity: .35; }
+.tour-date { white-space: nowrap; }
