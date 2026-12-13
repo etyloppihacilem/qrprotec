@@ -20,6 +20,7 @@ import secrets
 import string
 import unicodedata
 from datetime import timedelta
+from decimal import Decimal
 from functools import lru_cache
 
 from django.conf import settings
@@ -1991,6 +1992,10 @@ class ServerSettings(models.Model):
     # pas laisser en production », desactivable du web ; les verifs faites pendant ce temps sont marquees
     # (Verifs.sandbox) et signalees dans les rapports d'etat dates. Activation et desactivation au journal.
     lot_sandbox = models.BooleanField(default=False)
+    # Echanges des previsions (forecast._transfers) : un type dont les echanges evitent de jeter moins que ce montant
+    # (items sauves x prix unitaire connu) n'en propose pas, pour ne pas deplacer du materiel pour quelques centimes.
+    # 0 : tous les echanges. Un type sans prix connu garde les siens (on ne sait pas ce qu'ils valent).
+    transfer_min_value = models.DecimalField(max_digits=7, decimal_places=2, default=Decimal('2.00'))
 
     @classmethod
     def get(cls) -> ServerSettings:

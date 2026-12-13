@@ -43,7 +43,7 @@ from django.utils import timezone
 from . import order_size
 from .mincostflow import INFINITE, MinCostFlow
 from .models import (
-    ItemMovement, ItemStatus, Items, ItemType, Lots, MovementKind, Verifs, qrprotec_setting,
+    ItemMovement, ItemStatus, Items, ItemType, Lots, MovementKind, ServerSettings, Verifs, qrprotec_setting,
 )
 
 if TYPE_CHECKING:
@@ -284,6 +284,15 @@ class Places:
             self._sealed[place] = any(lot.is_sealed for lot in self.chain(place))
         return self._sealed[place]
 
+    def lot_place(self, lot_id: str | None) -> dict[str, Any]:
+        """Ou est un item : {id, name, path} de son lot ou de son rangement (le stock sans rangement : id None)."""
+        lot = self.lots.get(lot_id) if lot_id else None
+        if lot is None or lot.is_stock:
+            return {'id': None, 'name': 'Stock', 'path': 'Stock'}
+        chain = self.chain(lot.id)
+        return {'id': lot.id, 'name': lot.name,
+                'path': ' › '.join(other.name for other in reversed(chain) if not other.is_stock or other is lot)}
+
     def describe(self, place: str) -> dict[str, Any]:
         if place == 'stock':
             return {'id': None, 'name': 'Stock', 'path': 'Stock', 'sealed': False}
@@ -341,7 +350,10 @@ def forecast(months: int = 6, lead_days: int | None = None, history_months: floa
     month_starts = [today] + [first_of_month(today, k) for k in range(1, months + 1)]
     points = [add_months(today, k) for k in range(months + 1)]
     types = []
-    transfers = []
+    transfers: list[dict[str, Any]] = []
+    # echanges qui evitent de jeter moins que le seuil des reglages du serveur : pas proposes, seulement comptes
+    hidden: list[dict[str, Any]] = []
+    min_value = float(ServerSettings.get().transfer_min_value)
     item_types = list(ItemType.objects.filter(archived=False).order_by('name'))
     _add_unit_groups(item_types, units, rates, unconfirmed)
     costs = order_size.load(today)  # frais de port, prix, duree de vie : quantite a commander
@@ -367,7 +379,16 @@ def forecast(months: int = 6, lead_days: int | None = None, history_months: floa
             _unit_order(row, item_type, item_types)
         types.append(row)
         if item_type.perissable:
-            transfers += _transfers(item_type, by_place, rates, places, today, horizon)
+            found = _transfers(item_type, by_place, rates, places, today, horizon)
+            price = (costs[item_type.type].price if item_type.type in costs else None)
+            saved = found[0]['saved'] if found else 0
+            if found and price is not None and saved * price < min_value:
+                hidden.append({'type': item_type.type, 'name': item_type.name, 'saved': saved,
+                               'value': round(saved * price, 2)})
+                continue
+            for suggestion in found:
+                suggestion['value'] = round(saved * price, 2) if price is not None else None
+            transfers += found
     _merge_group_orders(types, item_types, today)
 
     return {
@@ -378,6 +399,9 @@ def forecast(months: int = 6, lead_days: int | None = None, history_months: floa
         'history_days': round(history_days),
         'types': types,
         'transfers': _group_transfers(transfers),
+        # types dont les echanges valent moins que le seuil (ServerSettings.transfer_min_value) : non proposes
+        'transfers_hidden': hidden,
+        'transfers_min_value': min_value,
     }
 
 
@@ -936,6 +960,15 @@ def _transfers(item_type: ItemType, by_place: dict[str, list[tuple[float, Items]
     if not cycles:
         return []
     final = after_moves(held, cycles)
+    # items que ces echanges evitent de jeter (meme simulation que plan_transfers) : leur valeur decide s'ils valent
+    # le deplacement (seuil des reglages du serveur, voir forecast)
+    saved = (losses(simulate_network(held, lot_rates, stock_rate, horizon)[0])
+             - losses(simulate_network(final, lot_rates, stock_rate, horizon)[0]))
+    # rangement du stock ou ranger ce qui part au stock : le dernier ou ce type a ete range (comme une reception)
+    storage = None
+    if any(target == 'stock' for cycle in cycles for _, _, target in cycle):
+        from .services import last_storage
+        storage = last_storage(item_type)
     demands = _place_demands(held, lot_rates, stock_rate, horizon, waiting=False)
 
     def limit_of(unit: Unit) -> float:
@@ -962,8 +995,9 @@ def _transfers(item_type: ItemType, by_place: dict[str, list[tuple[float, Items]
             take, back = by_place[take_unit[0]][take_unit[1]][1], by_place[back_unit[0]][back_unit[1]][1]
             suggestions.append({
                 'source': pivot, 'target': target, 'type': type_id, 'type_name': item_type.name,
-                'take': take.iid, 'take_peremption': take.pack.peremption,
-                'back': back.iid, 'back_peremption': back.pack.peremption,
+                'take': take.iid, 'take_peremption': take.pack.peremption, 'take_lot': take.location_id,
+                'back': back.iid, 'back_peremption': back.pack.peremption, 'back_lot': back.location_id,
+                'saved': saved, 'storage': storage,
                 'older': len(cycle) == 2 and limit_of(take_unit) < limit_of(back_unit),
                 'before': before, 'order': len(suggestions), 'places': places,
             })
@@ -1020,9 +1054,16 @@ def _group_transfers(suggestions: list[dict[str, Any]]) -> list[dict[str, Any]]:
             'take': [], 'take_peremption': suggestion['take_peremption'],
             'back': [], 'back_peremption': suggestion['back_peremption'],
             'before': suggestion['before'], 'older': suggestion['older'], 'order': suggestion['order'],
+            # ou est chaque item aujourd'hui (le rangement pour le stock) : la tournee des echanges du web va le
+            # chercher la ou il est ; storage : rangement ou ranger ce qui part au stock ; value : ce que les
+            # echanges de ce type evitent de jeter (euros, None sans prix connu)
+            'where': {}, 'storage': places.lot_place(suggestion['storage']) if suggestion['storage'] else None,
+            'value': suggestion.get('value'),
         })
         move['take'].append(suggestion['take'])
         move['back'].append(suggestion['back'])
+        move['where'][suggestion['take']] = places.lot_place(suggestion['take_lot'])
+        move['where'][suggestion['back']] = places.lot_place(suggestion['back_lot'])
         move['before'] = min(move['before'], suggestion['before'])
     result = []
     for group in sorted(groups.values(), key=lambda group: (group['before'], group['source']['path'])):

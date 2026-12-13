@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cstdio>
 #include <map>
 
 namespace qrprotec {
@@ -1042,6 +1043,38 @@ class SettingsWindow final : public AppWindow {
         help_marker("Une carte d'invité (secouriste d'une autre antenne sans compte, Utilisateurs > Cartes d'invités ou "
                     "outil de debug du web) vaut ce nombre d'heures après sa première connexion, de 1 à 720. Change les "
                     "nouvelles cartes ; celle d'une carte déjà créée se modifie dans Utilisateurs.");
+      }
+      {
+        // echanges des previsions : proposes seulement s'ils evitent de jeter au moins ce montant (euros, 0 : tous)
+        static float transfer_value   = 2.0f;
+        static bool  transfer_editing = false;
+        if (!transfer_editing)
+          transfer_value = static_cast< float >(server_rules_["transfer_min_value"].num(2.0));
+        ImGui::SetNextItemWidth(120.0f);
+        ImGui::InputFloat("Échanges proposés à partir de (€)", &transfer_value, 0.0f, 0.0f, "%.2f");
+        transfer_editing = ImGui::IsItemActive();
+        if (ImGui::IsItemDeactivatedAfterEdit()) {
+          Json body;
+          body["transfer_min_value"] = static_cast< double >(std::clamp(transfer_value, 0.0f, 1000.0f));
+          app.api.patch("/api/server-settings/", body, [this, &app](const ApiResult &result) {
+            if (!result.ok) {
+              app.notify("Règles du serveur : " + result.error, true);
+              return;
+            }
+            server_rules_     = result.data;
+            const double value = server_rules_["transfer_min_value"].num(2.0);
+            char         text[64];
+            std::snprintf(text, sizeof(text), "%.2f", value);
+            std::string euros = text;
+            std::replace(euros.begin(), euros.end(), '.', ',');
+            app.notify(value > 0 ? "Échanges proposés s'ils évitent de jeter au moins " + euros + " €."
+                                 : "Tous les échanges sont proposés.");
+          });
+        }
+        help_marker("Prévisions : un échange déplace un item qui périmerait sans servir là où il servira avant sa date. "
+                    "Ceux d'un type qui évitent de jeter moins que ce montant (items sauvés × prix unitaire des "
+                    "commandes) ne sont pas proposés : pas de déplacement pour quelques centimes. 0 : tous. Un type "
+                    "sans prix connu garde ses échanges.");
       }
       {
         // duree des connexions du front web (liees a l'appareil) : sans utilisation / au plus, en jours

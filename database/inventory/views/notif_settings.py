@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING
 from collections.abc import Callable
 
@@ -101,6 +102,16 @@ def server_settings(request: Request) -> Response:
                     return Response({'error': f'Crédit de confiance : de 0 à {top} {label}'}, status=400)
                 setattr(settings_row, field, value)
                 changes.append(f'crédit de confiance du réassort : {value} {label}')
+        if 'transfer_min_value' in request.data:
+            try:
+                value = Decimal(str(request.data['transfer_min_value']).replace(',', '.')).quantize(Decimal('0.01'))
+            except (InvalidOperation, ValueError):
+                return Response({'error': 'Échanges : montant invalide'}, status=400)
+            if not Decimal(0) <= value <= Decimal(1000):
+                return Response({'error': 'Échanges : de 0 à 1000 €'}, status=400)
+            settings_row.transfer_min_value = value
+            changes.append('échanges proposés ' + (f"s'ils évitent de jeter au moins {value} €".replace('.', ',')
+                                                   if value else 'tous'))
         if 'guest_hours' in request.data:
             try:
                 settings_row.guest_hours = guests.parse_guest_hours(request.data['guest_hours'])
@@ -146,6 +157,7 @@ def server_settings(request: Request) -> Response:
                        restock_credit_days=settings_row.restock_credit_days,
                        restock_credit_items=settings_row.restock_credit_items,
                        used_button_managers=settings_row.used_button_managers,
+                       transfer_min_value=str(settings_row.transfer_min_value),
                        lot_sandbox=settings_row.lot_sandbox)
     return Response(ser.server_settings_dict(settings_row))
 

@@ -1911,14 +1911,16 @@ def move_refusal(item: Items, lot: Lots | None, today: date, declared: bool = Fa
 
 
 def move_items(iids: list[str], lot: Lots | None, identity: str, context: SeenWhile, declared: bool = False,
-               debug: bool = False, journal_extra: dict[str, Any] | None = None, now: datetime | None = None
-               ) -> dict[str, Any]:
+               debug: bool = False, journal_extra: dict[str, Any] | None = None, now: datetime | None = None,
+               restock: bool = True) -> dict[str, Any]:
     """Deplace des items dans un lot (ou en stock si lot est None) sans toucher aux autres.
 
     Les items qui ne peuvent pas y aller (voir move_refusal) restent ou ils sont et sont rendus dans "refused" ;
     si aucun item ne bouge a cause d'eux, l'operation est refusee en entier. declared : identite declaree (nom, sans
     badge). debug : options de debug d'un admin au poste, aucun refus (lots inacceptables en vrai, pour tester).
-    journal_extra : details en plus sur la ligne du reassort dans le journal (reassort note, restock_notes)."""
+    journal_extra : details en plus sur la ligne du reassort dans le journal (reassort note, restock_notes), et du
+    retrait vers le stock. restock False : un echange des previsions (un item plus frais a la place d'un autre du meme
+    type), pas un reassort : le lot ne passe pas en « vérif recommandée » et n'use pas son credit de confiance."""
     now = now or timezone.now()
     today = timezone.localdate(now)
     requested = list(dict.fromkeys(iids))
@@ -1972,7 +1974,7 @@ def move_items(iids: list[str], lot: Lots | None, identity: str, context: SeenWh
             lot.last_used = now
             lot.last_used_by = identity
             fields = ['last_used', 'last_used_by']
-            if items:
+            if items and restock:
                 # reassort sans verif complete (un rangement du stock n'a pas de contenu attendu : y ranger des items
                 # est l'usage normal)
                 fields += apply_restock(lot, identity, now, len(items))
@@ -2001,7 +2003,7 @@ def _record_moves(items: list[Items], lot: Lots | None, identity: str, context: 
     for origin_items in by_origin.values():
         journal.record(OperationKind.REMOVE, identity, journal.types_summary(origin_items),
                        lot=origin_items[0].location, at=now, count=len(origin_items),
-                       items=journal.item_ids(origin_items))
+                       items=journal.item_ids(origin_items), **(extra or {}))
 
 
 def mark_out(iids: list[str], identity: str) -> dict[str, Any]:
