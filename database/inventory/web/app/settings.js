@@ -20,6 +20,7 @@ function renderSettings() {
   state.deviceSessions = null;
   renderDeviceSettings();
   if (state.user && state.user.device) loadDeviceSessions();
+  renderDeskSettings();
   $('#settings-verif').hidden = !state.user;
   renderVerifSettings();
   const notifications = hasNotifications();
@@ -29,6 +30,23 @@ function renderSettings() {
   renderSharedSettings();
   if (notifications) loadPush();
   renderVersion();
+}
+
+// « Ouvrir sur un ordinateur » (gestion et admin) : la page du bureau, /bureau, ou toute la gestion du poste se fait
+// dans le navigateur d'un ordinateur, connecte par passkey. Rien d'autre ne change sur le telephone.
+function renderDeskSettings() {
+  const box = $('#settings-desk');
+  box.hidden = !canSeeStock();
+  if (box.hidden) return;
+  const url = new URL('bureau', document.baseURI).href;
+  const copy = el('button', { type: 'button', class: 'secondary', onclick: async () => {
+    try { await navigator.clipboard.writeText(url); toast('Adresse copiée.'); } catch (e) { toast(url); }
+  } }, 'Copier l\'adresse');
+  box.replaceChildren(el('h3', {}, '🖥 Ouvrir sur un ordinateur'),
+    el('p', { class: 'hint' }, 'La gestion du poste dans le navigateur d\'un ordinateur, connecté avec votre passkey '
+      + '(celle de ce téléphone marche : l\'ordinateur affiche un QR code à scanner). Ce téléphone peut y servir de douchette.'),
+    el('p', { class: 'break' }, el('a', { href: url, target: '_blank', rel: 'noopener' }, url)),
+    navigator.clipboard ? copy : '');
 }
 
 // Version de release du serveur (tag du paquet), en bas de la page des reglages
