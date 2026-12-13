@@ -1172,6 +1172,8 @@ class VerifWindow final : public AppWindow {
         status_banner("↷ VÉRIF PARTIELLE ENREGISTRÉE – voir ci-dessous", colors::orange, 1.4f);
       else
         status_banner("✘ VÉRIF ENREGISTRÉE : INCOMPLET – voir ci-dessous", colors::red, 1.4f);
+      if (!report["offline"].boolean() && !report["complete"].boolean())
+        draw_comment(app, report);
       if (report["unsealed"].boolean()) {
         std::string names;
         for (const Json &name : report["unsealed_lots"].items())
@@ -1235,9 +1237,79 @@ class VerifWindow final : public AppWindow {
       draw_list(app, "Codes inconnus ignorés", report["unknown"], colors::red);
       ImGui::EndChild();
       if (button("Fermer le compte rendu", ImVec2(-1, 0))) {
+        // raison tapee sans « Enregistrer » : enregistree en fermant
+        if (!comment_ids_.empty() && comment_ != comment_saved_)
+          save_comment(app);
         app.last_report = Json();
         open            = false;
       }
+    }
+
+    // Raison facultative d'une verif incomplete (QR code illisible, rupture de stock...) : envoyee au serveur
+    // (/api/verifs/comment/) pour les lots verifies du compte rendu, montree dans le compte rendu du web et le
+    // rapport d'etat date. Meme champ que le web, raisons courantes proposees sous le champ.
+    std::string        comment_report_; // compte rendu du champ (remis a zero au suivant)
+    std::string        comment_;
+    std::string        comment_saved_;
+    std::vector< int > comment_ids_;
+    bool               comment_busy_ = false;
+
+    void draw_comment(App &app, const Json &report) {
+      std::string key;
+      std::vector< int > ids;
+      for (const Json &row : report["lots"].items())
+        if (row["verif_id"].integer() > 0) {
+          ids.push_back(row["verif_id"].integer());
+          key += std::to_string(row["verif_id"].integer()) + ",";
+        }
+      if (ids.empty() && report["verif_id"].integer() > 0) {
+        ids.push_back(report["verif_id"].integer());
+        key = std::to_string(report["verif_id"].integer());
+      }
+      if (key != comment_report_) {
+        comment_report_ = key;
+        comment_.clear();
+        comment_saved_.clear();
+        comment_ids_ = ids;
+      }
+      if (ids.empty())
+        return;
+      static const std::vector< std::string > reasons = { "QR code illisible", "Rupture de stock", "Item introuvable",
+                                                          "Pas eu le temps de finir" };
+      ImGui::TextUnformatted("Pourquoi incomplète ? (facultatif, visible dans le rapport daté du lot)");
+      const float save_width = ImGui::CalcTextSize("Enregistrer").x + ImGui::GetStyle().FramePadding.x * 2;
+      input_suggest("##verif-comment", comment_, reasons, 300, "Ex. : QR code illisible, rupture de stock…",
+                    -save_width - ImGui::GetStyle().ItemSpacing.x);
+      ImGui::SameLine();
+      ImGui::BeginDisabled(comment_busy_ || comment_ == comment_saved_);
+      if (button("Enregistrer"))
+        save_comment(app);
+      ImGui::EndDisabled();
+      if (!comment_saved_.empty() && comment_ == comment_saved_)
+        ImGui::TextColored(colors::green, "✔ Raison enregistrée.");
+    }
+
+    void save_comment(App &app) {
+      Json body;
+      body["user"] = app.user_ref();
+      Json ids     = Json::array();
+      for (int id : comment_ids_)
+        ids.push_back(id);
+      body["ids"]          = ids;
+      body["comment"]      = comment_;
+      comment_busy_        = true;
+      const std::string report = comment_report_;
+      const std::string text   = comment_;
+      app.api.post("/api/verifs/comment/", body, [this, &app, report, text](const ApiResult &result) {
+        comment_busy_ = false;
+        if (!result.ok) {
+          app.notify("Raison non enregistrée : " + result.error, true);
+          return;
+        }
+        if (report == comment_report_)
+          comment_saved_ = text;
+        app.notify(text.empty() ? "Raison effacée." : "Raison de la vérif incomplète enregistrée.");
+      });
     }
 };
 

@@ -346,6 +346,59 @@ class RecentVerifsTests(ApiTestCase):
         _, report = self.call('POST', f'/api/verifs/{old.id}/report/', {'user': badge}, local=False)
         self.assertIsNone(report['started'])
 
+    def test_incomplete_verif_comment(self) -> None:
+        """Raison facultative d'une vérif incomplete, ecrite dans le compte rendu (web : badge, poste : session) : sur
+        les lots incomplets de la vérif, par qui l'a faite ou gestion et admin, montree dans le compte rendu."""
+        now = timezone.now()
+        sub = Lots(lot_type=self.lot_type, name='Sac B', created_by='test', parent=self.lot)
+        sub.save()
+        incomplete = Verifs.objects.create(lot=self.lot, datetime=now, by='M:M001', complete=False)
+        complete = Verifs.objects.create(lot=sub, datetime=now, by='M:M001', complete=True)
+        badge = {'matricule': self.user.matricule, 'key': self.user.new_key}
+        other = Secouristes(matricule='M002', nom='Martin', prenom='Paul')
+        other.renew_key()
+        other.save()
+        other_badge = {'matricule': other.matricule, 'key': other.new_key}
+        _, report = self.call('POST', f'/api/verifs/{complete.id}/report/', {'user': badge}, local=False)
+        self.assertEqual((report['comment'], report['can_comment']), ('', True))
+        code, body = self.call('POST', '/api/verifs/comment/', {'user': badge, 'ids': [complete.id],
+                                                                 'comment': '  QR code   illisible\n '}, local=False)
+        self.assertEqual(code, 200, body)
+        self.assertEqual((body['comment'], body['comment_by'], body['lots']), ('QR code illisible', 'Jeanne', [self.lot.id]))
+        incomplete.refresh_from_db()
+        complete.refresh_from_db()
+        self.assertEqual((incomplete.comment, incomplete.comment_by), ('QR code illisible', 'M:M001'))
+        self.assertIsNotNone(incomplete.comment_at)
+        self.assertEqual(complete.comment, '')  # lot complet : rien a expliquer
+        _, report = self.call('POST', f'/api/verifs/{incomplete.id}/report/', {'user': badge}, local=False)
+        self.assertEqual((report['comment'], report['comment_by']), ('QR code illisible', 'Jeanne'))
+        # un autre secouriste : il lit la raison, ne l'ecrit pas
+        _, report = self.call('POST', f'/api/verifs/{incomplete.id}/report/', {'user': other_badge}, local=False)
+        self.assertEqual((report['comment'], report['can_comment']), ('QR code illisible', False))
+        code, _ = self.call('POST', '/api/verifs/comment/', {'user': other_badge, 'ids': [incomplete.id],
+                                                             'comment': 'autre'}, local=False)
+        self.assertEqual(code, 403)
+        # admin au poste : corrige, puis efface
+        code, body = self.call('POST', '/api/verifs/comment/', {'ids': [incomplete.id], 'comment': 'Rupture de stock'})
+        self.assertEqual((code, body['comment_by']), (200, 'Admin Poste'))  # poste : nom complet
+        code, _ = self.call('POST', '/api/verifs/comment/', {'ids': [incomplete.id], 'comment': ''})
+        incomplete.refresh_from_db()
+        self.assertEqual((code, incomplete.comment, incomplete.comment_by, incomplete.comment_at), (200, '', '', None))
+        # toutes les vérifs completes (lot vide apres coup au front) : la raison va sur toutes
+        code, body = self.call('POST', '/api/verifs/comment/', {'ids': [complete.id], 'comment': 'Pris pour le VPS'})
+        self.assertEqual(code, 200)
+        Verifs.objects.filter(id=incomplete.id).update(complete=True)
+        code, body = self.call('POST', '/api/verifs/comment/', {'ids': [complete.id], 'comment': 'Pris pour le VPS'})
+        self.assertEqual(sorted(body['lots']), sorted([self.lot.id, sub.id]))
+        # refus : trop long, ids invalides, vérif inconnue, sans badge
+        for data, expected in (({'ids': [complete.id], 'comment': 'x' * 301}, 400),
+                               ({'ids': 'abc', 'comment': 'x'}, 400), ({'ids': [True], 'comment': 'x'}, 400),
+                               ({'ids': [complete.id], 'comment': None}, 400),
+                               ({'ids': [999999], 'comment': 'x'}, 404)):
+            self.assertEqual(self.call('POST', '/api/verifs/comment/', data)[0], expected, data)
+        self.assertEqual(self.call('POST', '/api/verifs/comment/', {'ids': [complete.id], 'comment': 'x'},
+                                   local=False)[0], 403)
+
     def test_verif_across_dst_change(self) -> None:
         """Vérif a cheval sur un changement d'heure (Europe/Paris) : les fronts envoient des heures UTC, la base les
         garde en UTC, la duree reste la vraie (20 min) et le compte rendu donne l'heure locale avec son decalage, a

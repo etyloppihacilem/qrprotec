@@ -306,6 +306,17 @@ class LotStateReportTests(ApiTestCase):  # meme base que LotSheetTests, sans ses
         soit l'heure à laquelle les tests tournent (sinon « terminée le <date> à » au lieu de « terminée à »)."""
         return timezone.localtime(self.ago(days)).replace(hour=12, minute=0, second=0, microsecond=0)
 
+    def test_incomplete_verif_comment(self) -> None:
+        """Raison de la vérif incomplete (compte rendu) dans le rapport, avec son auteur, et sa date si ecrite apres
+        celle du rapport."""
+        Verifs.objects.filter(lot=self.lot).update(complete=False, comment='Rupture de stock de compresses',
+                                                   comment_by='M:M001', comment_at=self.ago(2))
+        words = self.words(self.report(5))
+        self.assertIn('Raison de la v\xe9rif incompl\xe8te : \xab Rupture de stock de compresses \xbb \\(Jeanne Dupont, '
+                      '\xe9crit le', words)
+        words = self.words(self.report())
+        self.assertIn('\xbb \\(Jeanne Dupont\\)', words)
+
     def test_state_at_past_date(self) -> None:
         i1, i2, i3 = self.items
         text = self.text(self.report(5, antenna='  Paris   15 '))

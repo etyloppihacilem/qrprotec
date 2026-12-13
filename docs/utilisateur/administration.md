@@ -140,7 +140,8 @@ PDF A4 à ouvrir ou télécharger :
 - un court texte qui explique le scan, pour les contrôles du siège : un item n'est compté présent que si
   son étiquette a été scannée, il est donc passé entre les mains d'un secouriste ;
 - pour le lot puis chacun de ses **sous-lots en cascade** : la dernière vérif avant cette date (début,
-  fin et durée quand le front les a envoyés, qui, complète ou non), le scellé s'il était posé, la date de
+  fin et durée quand le front les a envoyés, qui, complète ou non, et la **raison d'une vérif incomplète**
+  donnée dans le compte rendu, avec son auteur et sa date si elle a été écrite après), le scellé s'il était posé, la date de
   la dernière modification du contenu attendu et qui l'a faite, puis le **contenu détaillé** item par item
   (type, iid, péremption, **dernier scan** à la seconde avant cette date, état : présent, **en plus** des
   attendus, périmé, désactivé, révision ou désinfection en retard, ou une ligne « manquant ») ; sous un item à

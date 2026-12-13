@@ -587,6 +587,16 @@ et toujours utilisable, ou résolu).
 | Retrouvés | Étaient signalés disparus, ils sont revenus | — |
 | Codes inconnus ignorés | Étiquette illisible ou d'un autre système | Réimprimer l'étiquette (rôle gestion) |
 
+### Expliquer une vérif incomplète
+
+Quand la vérif est incomplète (ou partielle), le compte rendu propose un champ facultatif **Pourquoi
+incomplète ?** (web et poste), avec des raisons courantes d'un appui : QR code illisible, rupture de
+stock, item introuvable, pas eu le temps de finir. Le texte reste libre (300 caractères) ; **Enregistrer**
+(ou Entrée) le garde, et fermer le compte rendu enregistre aussi ce qui a été tapé. La raison s'affiche
+ensuite dans le compte rendu (Suivi des vérifs, avec son auteur) et sous « Dernière vérif » de chaque lot
+incomplet dans le **rapport d'état daté**. Seuls ceux qui ont fait la vérif, la gestion et les admins
+peuvent l'écrire ou la modifier (lien **Modifier** sous la raison, sur le web) ; les autres la lisent.
+
 ## Lot scellé dans le lot vérifié
 
 Pendant la vérif d'un lot global (un VPS), dans le lot qui le contient, scannez l'**étiquette du

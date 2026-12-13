@@ -293,6 +293,17 @@ button.dialog-x { flex: none; width: 36px; height: 36px; padding: 0; border-radi
 #verif-report .vr-more-head.warn { color: var(--orange); }
 #verif-report .vr-ops { margin-top: 10px; font-size: .84rem; color: var(--text); }
 #verif-report .vr-row .lot-fold { margin: -4px -6px -4px -2px; }
+#verif-report .vr-comment { margin: 2px 0 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: .9rem; }
+#verif-report .vr-comment .vr-more-head { display: block; margin: 0 0 4px; }
+#verif-report .vr-comment .text-link { padding: 4px 0 0; }
+#verif-report .vr-comment-by, #verif-report .vr-comment-hint { color: var(--muted); font-size: .78rem; }
+#verif-report .vr-reasons { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+#verif-report button.vr-reason { padding: 4px 10px; border-radius: 999px; background: var(--panel); color: inherit;
+  border: 1px solid var(--line); font-size: .8rem; font-weight: 500; }
+#verif-report .vr-comment-row { display: flex; gap: 6px; }
+#verif-report .vr-comment-row input { flex: 1; min-width: 0; font: inherit; padding: 7px 8px; box-sizing: border-box; }
+#verif-report .vr-comment-row button { flex: none; padding: 6px 12px; }
+#verif-report .vr-comment-hint { margin-top: 4px; }
 .pin { -webkit-text-security: disc; }
 
 /* ---- Retours visuels ---- */
