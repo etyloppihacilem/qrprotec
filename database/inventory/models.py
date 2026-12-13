@@ -1559,6 +1559,10 @@ class RestockNote(models.Model):
         constraints = [models.UniqueConstraint(fields=['lot', 'item_type'], name='restock_note_lot_type')]
 
 
+# longueur maximale du commentaire d'une vérif incomplete (Verifs.comment)
+COMMENT_MAX = 300
+
+
 class Verifs(models.Model):
     lot = models.ForeignKey(Lots, on_delete=models.CASCADE, null=True, blank=True) # None = verif du stock
     # heure de la verif : celle des scans, prise sur l'appareil pour une verif faite hors connexion (views.verif_time)
@@ -1591,6 +1595,12 @@ class Verifs(models.Model):
     # version de release du serveur a l'enregistrement de la verif (version.release_version, rapport d'etat date) :
     # '' hors paquet (developpement), None pour les verifs d'avant ce champ
     version = models.CharField(max_length=64, null=True, blank=True)
+    # raison d'une vérif incomplete, facultative, ecrite apres coup dans le compte rendu (QR code illisible, rupture
+    # de stock...) : montree dans le compte rendu et le rapport d'etat date. Meme texte sur chaque lot incomplet de
+    # la vérif (views.verif_comment) ; comment_by / comment_at : qui l'a ecrite et quand
+    comment = models.CharField(max_length=COMMENT_MAX, blank=True, default='')
+    comment_by = models.CharField(max_length=64, blank=True, default='')
+    comment_at = models.DateTimeField(null=True, blank=True)
 
     def save(self, *args: Any, **kwargs: Any) -> None:
         if self._state.adding and not self.sandbox:
