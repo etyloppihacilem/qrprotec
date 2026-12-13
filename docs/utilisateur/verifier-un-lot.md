@@ -589,13 +589,13 @@ et toujours utilisable, ou résolu).
 
 ### Expliquer une vérif incomplète
 
-Quand la vérif est incomplète (ou partielle), le compte rendu propose un champ facultatif **Pourquoi
-incomplète ?** (web et poste), avec des raisons courantes d'un appui : QR code illisible, rupture de
-stock, item introuvable, pas eu le temps de finir. Le texte reste libre (300 caractères) ; **Enregistrer**
-(ou Entrée) le garde, et fermer le compte rendu enregistre aussi ce qui a été tapé. La raison s'affiche
-ensuite dans le compte rendu (Suivi des vérifs, avec son auteur) et sous « Dernière vérif » de chaque lot
-incomplet dans le **rapport d'état daté**. Seuls ceux qui ont fait la vérif, la gestion et les admins
-peuvent l'écrire ou la modifier (lien **Modifier** sous la raison, sur le web) ; les autres la lisent.
+Au moment de valider une vérif incomplète, on peut en donner la raison (facultatif) : sur le web, dans
+la fenêtre « Valider quand même ? », « Valider la vérif incomplète ? » ou « Passer à … ? » ; au poste,
+dans le champ **Si la vérif est incomplète, pourquoi ?** sous la liste tant qu'il manque des items (et
+dans la fenêtre « Passer à … ? »). Des raisons courantes s'ajoutent d'un appui : QR code illisible,
+rupture de stock, item introuvable, pas eu le temps de finir ; le texte reste libre (300 caractères).
+La raison est gardée sur les lots incomplets de la vérif, affichée dans le compte rendu et sous
+« Dernière vérif » dans le **rapport d'état daté**. Elle n'est plus modifiable ensuite.
 
 ## Lot scellé dans le lot vérifié
 

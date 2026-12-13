@@ -127,6 +127,7 @@ function identityRefused(e) {
 // forced : reassort fait ou « Valider la vérif incomplète » (restock.js), sans ecran de reassort.
 async function validate(partial = false, auto = false, forced = false) {
   if (state.busy) return;
+  if (!forced) incompleteReason = ''; // forced : raison donnee a « Valider la vérif incomplète » (restock.js)
   if (!auto && !await ensureVerifIdentity()) return;
   // « Faire le réassort » ou tout le lot a ete scanne : enregistre comme une vérif complete, puis on quitte le
   // reassort comme apres « Valider le réassort » (fiche du lot ou depart)
@@ -172,8 +173,12 @@ async function validate(partial = false, auto = false, forced = false) {
     const expected = lots.reduce((sum, lot) => sum + expectedGroups(lot, plan).remaining, 0);
     const what = isMulti() ? 'les lots seront incomplets' : 'le lot sera incomplet';
     // rien a prendre au stock (cases, comptes) : question d'avant. Les items en plus (hors definition) n'y comptent pas
-    return !expected || forced || confirmDialog('Valider quand même ?',
-      `${nb(expected, 'objet attendu', 'objets attendus')} ${pl(expected, 'manque', 'manquent')} : ${what}.`, 'Valider incomplet', 'warning');
+    if (!expected || forced) return true;
+    const reason = await confirmIncomplete('Valider quand même ?',
+      `${nb(expected, 'objet attendu', 'objets attendus')} ${pl(expected, 'manque', 'manquent')} : ${what}.`, 'Valider incomplet');
+    if (reason === null) return false;
+    incompleteReason = reason;
+    return true;
   };
   if (!await confirmed()) { if (team || auto) live.unvalidate(); return; }
   state.busy = true;
@@ -194,9 +199,11 @@ async function validate(partial = false, auto = false, forced = false) {
       ...scanTiming(allScanned()),
       partial,
       full: state.full,
+      ...(incompleteReason ? { comment: incompleteReason } : {}),
       ...debugScanBody(),
       ...(credentials ? { live: credentials } : {}),
     }, name);
+    incompleteReason = '';
     state.waitingTeam = false;
     state.scanned = [];
     if (report) showReport(report); else feedback.good();
@@ -327,6 +334,9 @@ function leaveLevelPopup(level, target, scope) {
   $('#leave-level-validate').textContent = `Valider ${level.name} incomplet (les non scannés passent manquants)`;
   $('#leave-level-skip').textContent = `Passer sans valider (${level.name} reste à faire, scans gardés)`;
   $('#leave-level-stay').textContent = `Rester dans ${level.name}`;
+  // raison facultative du lot laisse incomplet, envoyee avec sa validation
+  const reason = reasonField();
+  $('#leave-level-reason').replaceChildren(reason.node);
   feedback.warn();
   return new Promise((resolve) => {
     if (leavePopup) leavePopup('skip');
@@ -338,7 +348,7 @@ function leaveLevelPopup(level, target, scope) {
       resolve(choice);
     };
     leavePopup = close;
-    $('#leave-level-validate').onclick = () => close('validate');
+    $('#leave-level-validate').onclick = () => { incompleteReason = reason.value(); close('validate'); };
     $('#leave-level-skip').onclick = () => close('skip');
     $('#leave-level-stay').onclick = () => close('stay');
     dialog.onclose = () => close('stay'); // Echap
@@ -354,6 +364,9 @@ function confirmBreakSeal(names) {
 // confirmed : lot incomplet deja confirme (popup « Passer a … », reassort fait ou « Valider la vérif incomplète »)
 async function validateStep(partial = false, confirmed = false) {
   if (state.busy) return;
+  // confirmed : raison deja donnee (popup « Passer a … », « Valider la vérif incomplète »), gardee pour les lots
+  // valides a la suite (reassort de fin) ; sinon demandee plus bas si le lot est incomplet
+  if (!confirmed) incompleteReason = '';
   if (!await ensureVerifIdentity()) return;
   // etape qui attend le compte rendu du serveur (fin de la vérif, reassort...) : apres les etapes encore en envoi
   if (stepsPending() && !backgroundStep(levelLot(), partial)) {
@@ -400,8 +413,12 @@ async function validateStep(partial = false, confirmed = false) {
     const subs = lots.filter((lot) => lot.id !== top.id && ownContent(lot)).map((lot) => lot.name);
     // il manque des items : ecran de reassort (au fur et a mesure, ou a la fin de la vérif du lot global)
     if (expected && !confirmed && !top.storage && askRestock(lots.map((lot) => lot.id), top.id)) return;
-    if (expected && !confirmed && !await confirmDialog('Valider quand même ?', `${nb(expected, 'objet attendu', 'objets attendus')} ${pl(expected, 'manque', 'manquent')} : ${top.name} sera incomplet`
-      + (subs.length ? ` (avec ${subs.join(', ')})` : '') + '.', 'Valider incomplet', 'warning')) return;
+    if (expected && !confirmed) {
+      const reason = await confirmIncomplete('Valider quand même ?', `${nb(expected, 'objet attendu', 'objets attendus')} ${pl(expected, 'manque', 'manquent')} : ${top.name} sera incomplet`
+        + (subs.length ? ` (avec ${subs.join(', ')})` : '') + '.', 'Valider incomplet');
+      if (reason === null) return;
+      incompleteReason = reason;
+    }
   }
   // objets pris dans un autre lot de la vérif (deja valide ou non) qui n'aurait plus son compte : prevenir avant
   const broken = brokenLots(entries, scope);
@@ -424,6 +441,8 @@ async function validateStep(partial = false, confirmed = false) {
       full: state.full,
       step: true,
       finish: atRoot && !partial, // lot global valide : on quitte la vérif commune cote serveur aussi
+      // raison de la vérif incomplete (le serveur ne la garde que sur les lots incomplets)
+      ...(incompleteReason ? { comment: incompleteReason } : {}),
       ...debugScanBody(),
       ...(credentials ? { live: credentials } : {}),
     };
@@ -772,16 +791,8 @@ function iidLabel(iid) {
   return info ? `${info.type_name} – ${info.peremption ? fmtDate(info.peremption) : 'non périssable'}` : idText(iid) || 'Code non reconnu';
 }
 
-// raison de la vérif incomplète du compte rendu de fin de vérif (verifComment, live.js)
-let reportComment = null;
-
 function showReport(report) {
   const full = detailed();
-  closeVerifComment(reportComment); // compte rendu remplacé alors qu'il était ouvert : raison tapée gardée
-  // vérifs enregistrées par le serveur (pas hors connexion ni en attente) : une par lot vérifié
-  const verifIds = report.offline || report.pending ? []
-    : [...new Set((report.lots || []).map((row) => row.verif_id).filter(Boolean).concat(report.verif_id ? [report.verif_id] : []))];
-  reportComment = verifComment(verifIds, { can_comment: !!badge(), ok: !!report.complete });
   const section = (title, list) => list && list.length
     ? [el('h3', {}, `${title} (${list.length})`), el('ul', {}, list.map((iid) => el('li', {}, iidLabel(iid))))]
     : [];
@@ -790,7 +801,7 @@ function showReport(report) {
     el('h2', { style: `color:var(--${report.complete ? 'green' : report.partial ? 'orange' : 'red'})` },
       report.complete ? ((report.lots || []).length > 1 ? '✅ Lots complets' : '✅ Lot complet')
         : report.partial ? '↷ Vérif partielle enregistrée' : '⚠️ Incomplet'),
-    reportComment.node,
+    verifCommentNote(report.complete ? '' : report.comment),
     // secouristes et chefs : pas de comptes ni de liste d'items un par un (le manque par type suffit, en dessous)
     !full || (!report.present.length && (report.sealed_lots || []).length) ? '' : el('p', {}, `${nb(report.present.length, 'objet présent', 'objets présents')}.`),
     (report.participants || []).length > 1 ? el('p', {}, `👥 Vérif à plusieurs : ${report.participants.join(', ')}.`) : '',
@@ -820,7 +831,12 @@ function showReport(report) {
 }
 
 // Plus de lot selectionne (« Changer de lot », ou vérif enregistree : le lot n'est plus « en cours »)
+// raison facultative de la vérif incomplète, donnée à la confirmation (confirmIncomplete, popup « Passer a … »,
+// « Valider la vérif incomplète ») et envoyée avec la vérif (Verifs.comment, jamais modifiée ensuite)
+let incompleteReason = '';
+
 function forgetLot(message = "Scannez l'étiquette d'un lot.") {
+  incompleteReason = '';
   lotEpoch += 1; // chargements de lot encore en cours : ignores (loadLot)
   state.lot = null; state.lotId = ''; state.lotKey = ''; state.extra = []; resetCascade();
   state.lastVerif = null; state.launched = ''; state.launchedLot = ''; state.current = ''; state.askPlace = false; state.full = false;
@@ -831,7 +847,6 @@ function forgetLot(message = "Scannez l'étiquette d'un lot.") {
 }
 
 $('#report-close').addEventListener('click', () => $('#report').close());
-$('#report').addEventListener('close', () => closeVerifComment(reportComment));
 $('#validate').addEventListener('click', () => (takingOut() ? takeOut() : restockScanning() ? restockValidate(false)
   : inCascade() ? validateStep(false) : validate(false)));
 // Suite de la question du reassort : le lot passe en verif recommandee (reglage du serveur, coche par defaut), sauf

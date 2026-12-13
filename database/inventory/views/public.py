@@ -1130,7 +1130,7 @@ def lot_verif(request: Request, lot_id: str) -> Response:
                                     strict=bool(request.data.get('full')), checked=checked_map(request.data),
                                     item_counts=counts_map(request.data), labels=label_list(request.data),
                                     debug_scan=bool(request.data.get('debug_scan')),
-                                    gauge_levels=gauge_map(request.data))
+                                    gauge_levels=gauge_map(request.data), comment=verif_comment(request.data))
     return Response(report)
 
 
@@ -1159,7 +1159,9 @@ def verifs(request: Request) -> Response:
     "started_at", "scanned_at" : {iid: heure} : heures de l'appareil au debut de la verif et a chaque scan, recalees
     de meme (device_times) : duree de la verif et heure du scan de chaque item (rapport d'etat, statistiques).
     "debug_scan" : un QR code de l'outil de debug du web (marque debug=1) a ete scanne pendant la verif : vérif de
-    test, invalide dans le rapport d'etat date (Verifs.debug_scan)."""
+    test, invalide dans le rapport d'etat date (Verifs.debug_scan).
+    "comment" : raison facultative d'une vérif incomplete, donnee avant de la valider (verif_comment), gardee sur les
+    lots incomplets, montree dans le compte rendu et le rapport d'etat date."""
     entries = request.data.get('lots')
     iids = iid_list(request.data)
     step = bool(request.data.get('step'))
@@ -1184,7 +1186,8 @@ def verifs(request: Request) -> Response:
                                     started=started, scan_times=scan_times, item_counts=counts_map(request.data),
                                     labels=label_list(request.data, team['labels'] if team else ()),
                                     debug_scan=bool(request.data.get('debug_scan')) or bool(team and team['debug']),
-                                    gauge_levels={**(team['gauges'] if team else {}), **(gauge_map(request.data) or {})})
+                                    gauge_levels={**(team['gauges'] if team else {}), **(gauge_map(request.data) or {})},
+                                    comment=verif_comment(request.data))
     report['participants'] = [ser._who(value) for value in [identity, *participants]]
     if team and step:
         live.hub.step(team, report, iids, final=bool(request.data.get('finish')))
@@ -1403,7 +1406,7 @@ REPORT_OPERATION_KINDS = (OperationKind.RESTOCK, OperationKind.REMOVE, Operation
 def verif_report(request: Request, verif_id: int) -> Response:
     """Compte rendu d'une verif passee (clic sur une ligne de « Vérifs récentes ») : tout badge valide, comme la
     liste. Une verif groupee (meme instant, meme personne) est rendue en entier, un lot par sous-lot verifie."""
-    user = badge_user(request)
+    badge_user(request)
     first = get_object_or_404(Verifs.objects.select_related('lot'), id=verif_id, lot__isnull=False)
     verifs = list(Verifs.objects.select_related('lot').filter(datetime=first.datetime, by=first.by, lot__isnull=False)
                   .order_by('id'))
@@ -1473,10 +1476,8 @@ def verif_report(request: Request, verif_id: int) -> Response:
         'by': ser._who(first.by),
         'participants': [ser._who(value) for value in first.participants],
         'complete': all(verif.complete for verif in verifs),
-        # raison de la vérif incomplete (verif_comment) : texte, auteur ; can_comment : celui qui demande peut l'ecrire
+        # raison de la vérif incomplete, donnee avant de la valider (verif_comment) : lecture seule
         'comment': commented.comment if commented else '',
-        'comment_by': ser._who(commented.comment_by) if commented and commented.comment_by else '',
-        'can_comment': may_comment(user, verifs),
         'lots': lots,
         # scelles intacts constates (comptes comme verifies, sans ligne Verifs) et reassorts, retraits, ouvertures
         'sealed': [{'id': op.lot_id, 'name': op.lot_name} for op in operations
@@ -1487,53 +1488,13 @@ def verif_report(request: Request, verif_id: int) -> Response:
     })
 
 
-def verif_group(verif: Verifs) -> list[Verifs]:
-    """Verifs enregistrees ensemble (meme instant, meme personne : une etape de vérif, ses sous-lots compris)."""
-    return list(Verifs.objects.select_related('lot').filter(datetime=verif.datetime, by=verif.by, lot__isnull=False)
-                .order_by('id'))
-
-
-def may_comment(user: Secouristes, verifs: Iterable[Verifs]) -> bool:
-    """Raison d'une vérif incomplete : ecrite par quelqu'un qui l'a faite (auteur, participant), ou gestion et admin."""
-    identity = f'{SOURCE_VERIFIED}:{user.matricule}'
-    return user.role in GESTION or any(identity == verif.by or identity in verif.participants for verif in verifs)
-
-
-@api_view(['POST'])
-@handle_errors
-def verif_comment(request: Request) -> Response:
-    """Raison facultative d'une vérif incomplete (QR code illisible, rupture de stock...), ecrite dans le compte rendu
-    du web ou du poste : {"ids": [id de vérif], "comment": texte, vide pour l'effacer}. ids : les vérifs du compte
-    rendu (etapes d'une vérif en cascade). Le texte va sur chaque lot incomplet de ces vérifs (et de leur groupe,
-    meme instant, meme personne), sur toutes si aucune ne l'est (lot vide apres coup par un objet pris ailleurs).
-    Montre dans le compte rendu (verif_report) et le rapport d'etat date (lot_report). Badge (web) ou session du
-    poste ; par l'auteur ou un participant de la vérif, ou gestion et admin."""
-    user = front_user(request) or badge_user(request)
-    ids = request.data.get('ids')
-    if not isinstance(ids, list) or not ids or len(ids) > 200 \
-            or not all(isinstance(value, int) and not isinstance(value, bool) for value in ids):
-        raise ApiError("ids : liste d'ids de vérifs attendue")
-    comment = request.data.get('comment')
-    if not isinstance(comment, str):
-        raise ApiError('comment : texte attendu')
-    comment = ' '.join(comment.split())  # une ligne : compte rendu et rapport d'etat
-    if len(comment) > COMMENT_MAX:
-        raise ApiError(f'Commentaire trop long ({COMMENT_MAX} caractères au plus)')
-    found = list(Verifs.objects.filter(id__in=ids, lot__isnull=False))
-    if len(found) != len(set(ids)):
-        raise ApiError('Vérif inconnue', status.HTTP_404_NOT_FOUND)
-    verifs = {verif.id: verif for first in found for verif in verif_group(first)}
-    if not may_comment(user, verifs.values()):
-        raise ApiError("Seuls ceux qui ont fait la vérif, la gestion et les admins peuvent en donner la raison",
-                       status.HTTP_403_FORBIDDEN)
-    targets = [verif for verif in verifs.values() if not verif.complete] or list(verifs.values())
-    identity = f'{SOURCE_VERIFIED}:{user.matricule}'
-    now = timezone.now()
-    for verif in targets:
-        verif.comment, verif.comment_by, verif.comment_at = comment, identity if comment else '', now if comment else None
-    Verifs.objects.bulk_update(targets, ['comment', 'comment_by', 'comment_at'])
-    return Response({'comment': comment, 'comment_by': ser._who(identity) if comment else '',
-                     'lots': sorted(verif.lot_id for verif in targets if verif.lot_id)})
+def verif_comment(data: dict[str, Any]) -> str:
+    """"comment" d'une verif : raison facultative d'une vérif incomplete, donnee avant de la valider (QR code illisible,
+    rupture de stock...). Une ligne, COMMENT_MAX caracteres au plus (coupee au-dela : la vérif n'est pas refusee)."""
+    value = data.get('comment')
+    if not isinstance(value, str):
+        return ''
+    return ' '.join(value.split())[:COMMENT_MAX]
 
 
 @api_view(['POST'])
