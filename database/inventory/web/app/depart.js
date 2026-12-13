@@ -723,10 +723,19 @@ async function departCancel() {
   try {
     await departCall('cancel');
     toast('Départ annulé.');
-    openDepartIndex();
+    stopDepartScan();
+    departBack(); // retour en arriere : l'entree du depart annule ne reste pas dans l'historique
   } catch (e) {
     toast(e.message, true);
   }
+}
+
+// Retour a la liste des departs : retour du navigateur, sinon (lien direct) la liste remplace le depart
+function departBack() {
+  appBack(() => {
+    openDepartIndex(false);
+    history.replaceState(null, '', new URL('./#depart', document.baseURI).href);
+  });
 }
 
 function departScanBar(data, label) {
@@ -740,10 +749,7 @@ function departDetail() {
   const data = depart.data;
   if (!data) return [el('p', { class: 'hint' }, depart.error || 'Chargement du départ…')];
   const parts = [
-    el('button', { type: 'button', class: 'text-link', onclick: () => appBack(() => {
-      openDepartIndex(false);
-      history.replaceState(null, '', new URL('./#depart', document.baseURI).href);
-    }) }, '← Tous les départs'),
+    el('button', { type: 'button', class: 'text-link', onclick: departBack }, '← Tous les départs'),
     el('h3', { class: 'depart-title' }, data.urgent ? '🚨 ' : '', data.name, el('span', { class: 'tag ' + (DEPART_TAGS[data.stage] || 'blue') }, data.stage_label)),
   ];
   if (data.stage !== 'planned') parts.push(departStepper(data));
