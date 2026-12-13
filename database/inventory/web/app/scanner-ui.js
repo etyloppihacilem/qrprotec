@@ -19,13 +19,14 @@
 
 const SHEET_EASE = 'cubic-bezier(.32, .72, 0, 1)'; // courbe des feuilles d'iOS : part vite, se pose en douceur
 const MORPH_MS = 560;
-const STORAGE_DRAWER = 'qrprotec.drawer';
 const DRAWER_SNAPS = ['peek', 'third', 'two'];
 const ISLAND_NOTE_MS = 3200;
 
 const scanUi = {
-  snap: 'two',          // hauteur choisie du tiroir : peek (scan actuel), third (1/3), two (2/3)
-  open: 'two',          // derniere hauteur ouverte (toucher la poignee en peek y revient)
+  // tiroirs ouverts a 1/3 par defaut (Hippolyte, 2026-12-13) : a chaque arrivee sur le scanner, la hauteur choisie
+  // ne dure que le temps d'y rester
+  snap: 'third',        // hauteur choisie du tiroir : peek (scan actuel), third (1/3), two (2/3)
+  open: 'third',        // derniere hauteur ouverte (toucher la poignee en peek y revient)
   drag: null,           // glisse en cours du tiroir
   empty: true,          // tiroir cache (rien a montrer)
   island: 'idle',       // idle | live | note | open
@@ -41,11 +42,6 @@ const scanUi = {
   liveId: '',            // lot que montre l'ile (changement : le texte glisse)
   ask: null,             // etiquette du lot demandee pour valider (askLabel) : { id, more } ; le tiroir s'efface
 };
-
-try {
-  const saved = localStorage.getItem(STORAGE_DRAWER);
-  if (DRAWER_SNAPS.includes(saved)) { scanUi.snap = saved; if (saved !== 'peek') scanUi.open = saved; }
-} catch (e) { /* stockage indisponible */ }
 
 const reduceMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const appHeight = () => window.innerHeight;
@@ -68,6 +64,7 @@ function syncScanUi() {
     // glisser depuis l'ancienne disposition
     if (shown && !scanUi.ficheShown) {
       scanUi.empty = !state.lot && !allScanned().length;
+      scanUi.snap = scanUi.open = 'third'; // a 1/3 a chaque arrivee
       body.add('scan-ui-enter');
       layoutDrawer();
       requestAnimationFrame(() => requestAnimationFrame(() => body.remove('scan-ui-enter')));
@@ -534,7 +531,6 @@ function layoutDrawer() {
 function setSnap(snap) {
   scanUi.snap = snap;
   if (snap !== 'peek') scanUi.open = snap;
-  try { localStorage.setItem(STORAGE_DRAWER, snap); } catch (e) { /* stockage indisponible */ }
   layoutDrawer();
 }
 

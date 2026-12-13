@@ -78,7 +78,7 @@ function startTour(fresh = false) {
   }
   // le scanner s'ouvre avec la liste des lieux montée dans son tiroir : on la descend pour viser, sans jamais
   // fermer la caméra (Hippolyte, 2026-12-13)
-  tourDrawer.snap = tourDrawer.open = 'list';
+  tourDrawer.snap = tourDrawer.open = 'third'; // tiroirs ouverts a 1/3 par defaut (Hippolyte, 2026-12-13)
   tourDrawer.drawn = -1;
   openSearch({ title: 'Échanges', targets: [], hooks: tourHooks });
 }
@@ -173,7 +173,7 @@ function handsGroups() {
 // trois hauteurs, comme le tiroir du scanner : peek (mains et prochaine etape), third (1/3 : le debut de la liste,
 // la camera vise encore bien), list (la liste presque en entier). open : derniere hauteur ouverte (toucher la poignee)
 const TOUR_SNAPS = ['peek', 'third', 'list'];
-const tourDrawer = { snap: 'list', open: 'list', drag: null, version: 0, drawn: -1 };
+const tourDrawer = { snap: 'third', open: 'third', drag: null, version: 0, drawn: -1 };
 
 function tourSnapHeight(snap) {
   const height = window.innerHeight;
