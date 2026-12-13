@@ -505,6 +505,26 @@ touchez sa ligne plus bas, pour n'afficher que ce type, comme au poste : sa cons
 passer, son **stock prévu** mois par mois (avec et sans consommation, face au minimum) et ses péremptions.
 **← Tout le stock** (ou un nouvel appui sur la ligne) revient à tous les types.
 
+### Faire les échanges
+
+La tuile **Échanges** de la Gestion de la TECH liste les items qui périmeraient sans servir là où ils
+sont, un échange par carte (« 2 Compresses, Sac de soin 1 ⇄ Sac PSE A, avant le … »), le **Pourquoi ?**
+replié. **Faire les échanges** ouvre la tournée, qui les fait tous d'un coup, dans l'ordre qui vous
+arrange (tout dans la salle TECH, puis le VPS, puis retour en salle TECH) :
+
+- la page liste les **lieux** (VPS, salle TECH…) avec ce qu'on y **prend** et ce qu'on y **pose** ;
+- **Scanner** ouvre la caméra (la douchette marche aussi). Un item à prendre scanné passe **Dans vos
+  mains** ; l'étiquette d'un lot (ou d'un rangement du stock) scannée y **pose** les items des mains qui
+  vont là, et c'est enregistré tout de suite. Ce n'est pas un réassort : le lot ne passe pas en vérif
+  recommandée ;
+- les mains sont gardées sur le téléphone : on peut fermer l'appli entre deux lieux. **Reposé** rend un
+  item pris par erreur ; **Repartir des échanges à jour** recommence avec les échanges du moment.
+
+La fiche d'un lot concerné montre aussi l'**échange proposé**, pour le faire en passant. Les échanges
+qui évitent de jeter moins de 2 € ne sont pas proposés (réglable au poste : **Règles du serveur**).
+Au réassort, la ligne du stock dit aussi lequel prendre d'abord (« d'abord celui du … ») : le stock sert
+les dates les plus proches en premier.
+
 ## Vérifier la réserve
 
 - **Un rangement** (tiroir, armoire) : comme un sac. Scannez son étiquette clé, tout son contenu,

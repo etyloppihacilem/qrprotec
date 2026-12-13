@@ -1,6 +1,6 @@
 /* QRProtec - front web : recherche d'un item ou d'un lot a la camera (« Recherche de … »).
  *
- * Demande d'Hippolyte (2026-12-08) : trouver un item precis (echanges de la Gestion de la TECH, fiche d'un item) ou
+ * Demande d'Hippolyte (2026-12-08) : trouver un item precis (fiche d'un item ; tournee des echanges de la Gestion de la TECH, transfers.js) ou
  * un lot precis (fiche d'un lot) parmi d'autres. Un scanner en plein ecran, rien d'autre : il dit seulement si
  * l'etiquette devant la camera est la bonne. Trouve : bip et « TROUVÉ », ecran de la couleur de l'etat de ce qu'on a
  * trouve (vert valide, orange a surveiller, rouge a remplacer : Hippolyte, 2026-12-08 « c'est bien de trouver, ça
@@ -25,7 +25,9 @@ const TRACK_FADE_MS = 600;     // puis il s'efface
 const ARROW_MS = 5000;         // fleche « par là » pendant 5 s apres l'avoir perdue pres d'un bord
 
 // targets : [{ kind: 'item' | 'lot', id, label, level: 'ok' | 'warn' | 'bad' }] ; found : ids trouves ; status : searching | found | other
-const search = { open: false, title: '', sub: '', targets: [], found: new Set(), status: 'searching', current: null,
+// hooks : recherche qui change en cours de route (tournee des echanges, transfers.js) : match(scan) -> cible ou null,
+// found(cible) a chaque nouvelle trouvaille, describe(scan) -> texte de « Pas celui-ci » ou null, island() et idle()
+const search = { open: false, title: '', sub: '', targets: [], hooks: null, found: new Set(), status: 'searching', current: null,
   seenAt: 0, other: '', otherAt: 0, stream: null, reader: null, wakeLock: null, opening: null, error: '', torch: false,
   // suivi : track = { corners (ecran, cible), shown (ecran, affiches, lisses), at, level } ; others : autres codes lus
   track: null, others: [], othersAt: 0, frame: 0, parsed: new Map() };
@@ -33,10 +35,10 @@ const search = { open: false, title: '', sub: '', targets: [], found: new Set(),
 function searchOpen() { return search.open; }
 
 // Ouvre la recherche. title : ce qu'on cherche (« Sérum phy 10 mL ») ; sub : ou et lequel (date, lieu)
-function openSearch({ title, sub = '', targets }) {
-  if (!targets || !targets.length) return;
+function openSearch({ title, sub = '', targets, hooks = null }) {
+  if (!hooks && (!targets || !targets.length)) return;
   unlockAudio();
-  Object.assign(search, { open: true, title, sub, targets, found: new Set(), status: 'searching', current: null,
+  Object.assign(search, { open: true, title, sub, targets: targets || [], hooks, found: new Set(), status: 'searching', current: null,
     seenAt: 0, other: '', otherAt: 0, error: '', track: null, others: [], othersAt: 0 });
   if (!$('#search')) buildSearch();
   // fiche ouverte depuis le scanner : elle se replie dans l'ile de la recherche, et la recherche prend sa place dans
@@ -93,6 +95,8 @@ function buildSearch() {
 
 // Ce qu'une etiquette scannee est, pour « Pas celui-ci : … »
 function searchDescribe(scan) {
+  const told = search.hooks && search.hooks.describe ? search.hooks.describe(scan) : null;
+  if (told) return told;
   if (scan.kind === 'item') {
     const item = vcache.item(scan.id) || {};
     const name = item.type_name || (vcache.type(scan.type) || {}).name || 'Autre item';
@@ -109,6 +113,7 @@ function searchDescribe(scan) {
 }
 
 function searchMatch(scan) {
+  if (search.hooks) return search.hooks.match(scan);
   return search.targets.find((target) => target.id === scan.id
     && (target.kind === 'item' ? scan.kind === 'item' : ['lot', 'seal', 'sealopen'].includes(scan.kind))) || null;
 }
@@ -119,12 +124,20 @@ function searchCode(raw) {
   const scan = parseCode(raw);
   const target = searchMatch(scan);
   if (target) {
-    const fresh = !search.found.has(target.id) || search.status !== 'found' || search.current !== target;
+    // meme etiquette encore devant la camera : pas de nouveau bip (en mode tournee, match rend un nouvel objet a
+    // chaque image : on compare l'etiquette, et seul le texte suit ce qui vient de se passer)
+    const same = search.status === 'found' && search.current && search.current.id === target.id
+      && search.current.kind === target.kind;
+    const fresh = !search.found.has(target.id) || !same;
     search.found.add(target.id);
-    search.current = target;
+    if (!fresh && search.hooks) search.current.label = target.label;
+    else search.current = target;
     search.seenAt = now;
     search.status = 'found';
-    if (fresh) feedback.found(target.level || 'ok');
+    if (fresh) {
+      feedback.found(target.level || 'ok');
+      if (search.hooks && search.hooks.found) search.hooks.found(target, scan);
+    }
   } else if (search.status !== 'found' || now - search.seenAt > SEARCH_HOLD_MS) {
     // une autre etiquette juste a cote d'une trouvee ne cache pas « TROUVÉ » tout de suite
     const text = searchDescribe(scan);
@@ -150,23 +163,30 @@ function renderSearch() {
   if (!search.open) return;
   const count = search.targets.length;
   const found = search.targets.filter((target) => search.found.has(target.id)).length;
-  $('#search-what').replaceChildren(el('small', {}, 'Recherche de'), el('b', {}, search.title),
-    search.sub ? el('span', {}, search.sub) : '');
+  const hooks = search.hooks;
+  $('#search-what').replaceChildren(...(hooks ? hooks.island() : [el('small', {}, 'Recherche de'), el('b', {}, search.title),
+    search.sub ? el('span', {}, search.sub) : '']));
   const root = $('#search');
   root.classList.toggle('found', search.status === 'found');
   for (const level of ['ok', 'warn', 'bad']) {
     root.classList.toggle('found-' + level, search.status === 'found' && (search.current.level || 'ok') === level);
   }
   root.classList.toggle('other', search.status === 'other');
-  $('#search-found').replaceChildren(...(search.status === 'found' ? [el('b', {}, 'TROUVÉ'),
-    count > 1 ? el('span', {}, search.current.label) : ''] : []));
+  $('#search-found').replaceChildren(...(search.status === 'found' ? [el('b', {}, (hooks && search.current.word) || 'TROUVÉ'),
+    count > 1 || hooks ? el('span', {}, search.current.label) : ''] : []));
   let line;
-  if (search.status === 'other') line = el('div', { class: 'search-other' }, '✘ Pas celui-ci', el('small', {}, search.other));
-  else if (count > 1 && found === count) line = el('div', { class: 'search-done' }, `✔ Tout est trouvé (${found}/${count})`);
-  else if (search.status === 'found') line = el('div', { class: 'search-done' }, count > 1 ? `✔ ${found}/${count} trouvés` : '✔ C\'est celui-ci');
-  else line = el('div', {}, 'Visez les étiquettes une à une', el('small', {}, 'Le téléphone sonne et affiche « TROUVÉ » sur la bonne.'));
-  $('#search-status').replaceChildren(line,
-    count > 1 && found < count && search.status === 'searching' ? el('div', { class: 'search-progress' }, `${found}/${count} trouvés`) : '');
+  if (hooks) {
+    line = search.status === 'other' ? el('div', { class: 'search-other' }, '✘ ' + search.other)
+      : search.status === 'found' ? el('div', { class: 'search-done' }, '✔ ' + search.current.label) : hooks.idle();
+    $('#search-status').replaceChildren(line);
+  } else {
+    if (search.status === 'other') line = el('div', { class: 'search-other' }, '✘ Pas celui-ci', el('small', {}, search.other));
+    else if (count > 1 && found === count) line = el('div', { class: 'search-done' }, `✔ Tout est trouvé (${found}/${count})`);
+    else if (search.status === 'found') line = el('div', { class: 'search-done' }, count > 1 ? `✔ ${found}/${count} trouvés` : '✔ C\'est celui-ci');
+    else line = el('div', {}, 'Visez les étiquettes une à une', el('small', {}, 'Le téléphone sonne et affiche « TROUVÉ » sur la bonne.'));
+    $('#search-status').replaceChildren(line,
+      count > 1 && found < count && search.status === 'searching' ? el('div', { class: 'search-progress' }, `${found}/${count} trouvés`) : '');
+  }
   const start = $('#search-start');
   start.hidden = !!search.stream || !!search.opening;
   start.replaceChildren(search.error ? el('p', {}, search.error) : '',
@@ -404,15 +424,3 @@ function searchLotItems(lot, items) {
       label: `${item.type_name} (${searchDate(item.peremption)}${item.lotName !== lot.name ? `, ${item.lotName}` : ''})` })) });
 }
 
-// echange de la Gestion de la TECH : les items a sortir (take, dans le lieu de depart) ou a reprendre (back, dans le
-// lieu d'arrivee)
-function searchTransfer(group, move, back) {
-  const iids = back ? move.back : move.take;
-  const date = back ? move.back_peremption : move.take_peremption;
-  const place = back ? move.target : group.source;
-  const label = `${move.type_name} (${searchDate(date)})`;
-  openSearch({ title: `${iids.length > 1 ? iids.length + ' × ' : ''}${move.type_name}`,
-    sub: `${searchDate(date)} · ${place.id ? 'dans ' + place.path : 'dans le stock'}`,
-    // echange : ce sont les bons items a deplacer, encore valides
-    targets: iids.map((iid) => ({ kind: 'item', id: iid, label, level: 'ok' })) });
-}

@@ -370,6 +370,8 @@ function renderLotFiche(body, lot) {
     (lot.unplaced || []).length ? el('p', { class: 'warn-text' }, `Dans aucun sac : ${lot.unplaced.map((row) => row.type_name).join(', ')}`
       + (canSeeStock() ? ' (à répartir au poste : fiche du lot, onglet Répartition).' : '.')) : '',
     lotReportsBlock(lot),
+    // gestion et admin : l'échange des prévisions qui concerne ce lot, à faire en passant (transfers.js)
+    lotTransferBox(lot),
     reportButton({ lot: lot.id, lotName: lot.name, label: lot.name }),
     current ? el('p', {}, `▶ Vérif en cours sur ce téléphone : ${nb(state.scanned.length, 'scan')}.`) : '',
     ...ficheRestockParts(lot, current),

@@ -402,6 +402,9 @@ def forecast(months: int = 6, lead_days: int | None = None, history_months: floa
         # types dont les echanges valent moins que le seuil (ServerSettings.transfer_min_value) : non proposes
         'transfers_hidden': hidden,
         'transfers_min_value': min_value,
+        # rangements du stock (tournee des echanges du web : ce qui part au stock se pose dans l'un d'eux)
+        'storages': [places.lot_place(lot.id) for lot in places.lots.values()
+                     if lot.active and lot.lot_type.storage and not lot.is_stock] if transfers else [],
     }
 
 
