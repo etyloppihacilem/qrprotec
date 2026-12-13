@@ -681,13 +681,16 @@ function thawCamera() {
   const canvas = $('#cam-freeze');
   if (canvas) canvas.classList.remove('shown');
 }
-$('#video').addEventListener('playing', () => setTimeout(thawCamera, 120));
+// l'image figee reste jusqu'a ce que la video soit peinte a sa taille definitive (settleVideo, camera.js)
+$('#video').addEventListener('playing', () => { if (settledVideo($('#video'))) setTimeout(thawCamera, 120); });
+$('#video').addEventListener('camsettled', thawCamera);
 
 // Camera prete (une image a l'ecran) : les passages qui la montrent (fiche qui se range dans l'ile, ecran qui se
 // reduit dans l'ile de la recherche) attendent qu'elle le soit, sinon ils s'animent sur un ecran noir. Au plus
 // maxMs (camera refusee, lente) : on anime quand meme.
 function cameraReady(video, maxMs = 1600) {
-  const ready = () => video.readyState >= 2 && video.videoWidth > 0 && !video.paused;
+  // image a sa taille definitive (settleVideo, camera.js), pas seulement le flux branche
+  const ready = () => video.readyState >= 2 && video.videoWidth > 0 && !video.paused && settledVideo(video);
   if (!video || ready()) return Promise.resolve();
   // le bouton touche (« Faire la vérif », « Chercher ») reste enfonce, avec sa roue, le temps que la camera demarre
   return pressWait(new Promise((resolve) => {
@@ -698,6 +701,7 @@ function cameraReady(video, maxMs = 1600) {
       clearTimeout(timer);
       video.removeEventListener('playing', shown);
       video.removeEventListener('loadeddata', shown);
+      video.removeEventListener('camsettled', shown);
       resolve();
     };
     // une image vraiment peinte (requestVideoFrameCallback), pas seulement le flux branche
@@ -709,6 +713,7 @@ function cameraReady(video, maxMs = 1600) {
     const timer = setTimeout(finish, maxMs);
     video.addEventListener('playing', shown);
     video.addEventListener('loadeddata', shown);
+    video.addEventListener('camsettled', shown);
   }));
 }
 

@@ -44,6 +44,53 @@ function cameraFailed(message, refused = false) {
   $('#start').hidden = false;
 }
 
+// Safari iOS : juste apres le branchement du flux, la video est d'abord peinte a une taille provisoire (toute petite
+// au milieu de l'ecran), puis object-fit: cover n'est applique qu'au changement de taille du flux (evenement
+// resize) : l'image grandit d'un coup. La video reste donc invisible (classe cam-settling, fond noir de la camera)
+// jusqu'a ce que deux images aient ete peintes a la taille definitive du flux ; a chaque changement de taille, la
+// mise en page de la video est refaite tout de suite. cameraReady (scanner-ui.js) attend aussi cette fin.
+function settleVideo(video) {
+  if (!video) return;
+  video.classList.add('cam-settling');
+  if (video.settleWatch) return; // ecouteurs poses une fois par element
+  video.settleWatch = { token: 0 };
+  const relayout = () => {
+    // WebKit garde la taille de la couche video : on force une nouvelle mise en page de l'element
+    video.style.transform = 'translateZ(0)';
+    void video.offsetWidth;
+    video.style.transform = '';
+  };
+  const settle = () => {
+    if (!video.classList.contains('cam-settling')) return;
+    const token = ++video.settleWatch.token;
+    const done = () => {
+      if (token !== video.settleWatch.token || !video.srcObject) return;
+      video.classList.remove('cam-settling');
+      video.dispatchEvent(new Event('camsettled'));
+    };
+    let frames = 0;
+    if (video.requestVideoFrameCallback) {
+      // un changement de taille du flux (resize) relance le compte avec un nouveau jeton
+      const next = () => {
+        if (token !== video.settleWatch.token) return;
+        if (++frames >= 2) done(); else video.requestVideoFrameCallback(next);
+      };
+      video.requestVideoFrameCallback(next);
+    } else {
+      requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done)));
+    }
+    // filet : jamais plus d'une seconde de noir (navigateur qui ne rappelle pas, flux fige)
+    setTimeout(done, 1000);
+  };
+  video.addEventListener('resize', () => { relayout(); if (video.classList.contains('cam-settling')) settle(); });
+  video.addEventListener('playing', () => { relayout(); settle(); });
+  video.addEventListener('emptied', () => { video.settleWatch.token++; video.classList.add('cam-settling'); });
+}
+
+function settledVideo(video) {
+  return !video.classList.contains('cam-settling');
+}
+
 async function openCamera() {
   $('#camera-error').textContent = '';
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -75,6 +122,7 @@ async function openCamera() {
   // page cachee ou camera arretee pendant l'ouverture : on la rend tout de suite
   if (!cameraShouldRun()) { media.getTracks().forEach((track) => track.stop()); return; }
   stream = media;
+  settleVideo(video);
   video.srcObject = stream;
   await video.play().catch(() => {});
   await reader.prepare();
