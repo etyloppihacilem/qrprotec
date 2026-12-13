@@ -115,6 +115,20 @@ class VerifTests(ApiTestCase):
         back = Items.objects.get(iid=extra[1].iid)
         self.assertEqual((back.status, back.location_id), (ItemStatus.ACTIVE, self.lot.id))
 
+    def test_missing_extra_items_forgotten_by_migration(self) -> None:
+        """Migration 0111 : les items hors definition deja disparus avant la PR #427 quittent leur lot ; les attendus
+        disparus y restent."""
+        lost_expected = self.create(self.compresses, self.today + timedelta(days=90), 1)[0]
+        extra = self.create(self.garrot, None, 1)[0]
+        Items.objects.filter(iid__in=[lost_expected.iid, extra.iid]).update(location=self.lot,
+                                                                            status=ItemStatus.MISSING)
+        module = importlib.import_module('inventory.migrations.0111_forget_missing_extra_items')
+        module.forget_missing_extra(django_apps, None)
+        self.assertIsNone(Items.objects.get(iid=extra.iid).location_id)
+        self.assertEqual(Items.objects.get(iid=lost_expected.iid).location_id, self.lot.id)
+        self.assertTrue(Operation.objects.filter(kind=OperationKind.REMOVE, lot=self.lot,
+                                                 details__forgotten_extra=True).exists())
+
     def test_expired_not_replaced_stays(self) -> None:
         old = self.create(self.compresses, self.today - timedelta(days=1), 1)[0]
         Items.objects.filter(iid=old.iid).update(location=self.lot)
