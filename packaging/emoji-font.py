@@ -7,9 +7,10 @@ est reduite a la construction aux seuls emojis ecrits dans le code du front et d
 sans liste a tenir a jour.
 
 Safari ne lit aucun des deux formats de Noto : la version vectorielle (COLRv1, celle de Fedora) est redessinee en
-documents SVG (table « SVG  »), la version en images PNG (CBDT/CBLC, celle d'Ubuntu) recopiee en table sbix (format
-d'Apple). Les deux sont lues par Safari, iOS et macOS. Le front ne charge la police que sur les appareils Apple
-(viewport.js), Android ayant deja ces emojis.
+SVG puis en images PNG (rsvg-convert), la version en images PNG (CBDT/CBLC, celle d'Ubuntu) recopiee telle quelle ;
+les images vont en table sbix (format d'Apple, celui de ses propres emojis), lue par Safari, iOS et macOS. Pas de
+table « SVG  » : iOS l'accepte mais n'en dessine pas toujours les glyphes, et tout le texte autour disparait.
+Le front ne charge la police que sur les appareils Apple (viewport.js), Android ayant deja ces emojis.
 
 Sortie, dans database/inventory/web/ :
   emoji.ttf  la police reduite (quelques centaines de Ko)
@@ -42,6 +43,7 @@ SKIPPED_DIRS = {'vendor', 'tests', 'migrations', '__pycache__'}
 SUFFIXES = {'.js', '.html', '.css', '.py'}
 WEB_DIR = SCANNED / 'web'
 FAMILY = 'QRProtec Emoji'
+SBIX_PPEM = 109  # taille des images de Noto Color Emoji (CBDT) : 136 x 128 pixels
 
 # Ou les distributions installent Noto Color Emoji (format CBDT, celui d'Android)
 SOURCES = (
@@ -109,7 +111,7 @@ def find_source(given: str | None) -> Path | None:
 
 
 def empty_outlines(font: TTFont) -> None:
-    """Glyphes sans contours en glyf : la police n'est lue que pour ses images (sbix ou SVG)."""
+    """Glyphes sans contours en glyf : la police n'est lue que pour ses images (sbix)."""
     from fontTools.ttLib import newTable
     from fontTools.ttLib.tables._g_l_y_f import Glyph
 
@@ -159,7 +161,7 @@ def number(value: float) -> str:
 
 
 class ColrToSvg:
-    """Emojis COLRv1 (Noto-COLRv1, celle de Fedora) redessines en documents SVG (table « SVG  », lue par Safari) :
+    """Emojis COLRv1 (Noto-COLRv1, celle de Fedora) redessines en documents SVG (rendus ensuite en PNG) :
     chaque peinture (calques, aplats, degrades, transformations, melanges) devient l'element SVG equivalent, en
     unites de la police, l'axe vertical retourne (SVG vers le bas)."""
 
@@ -328,27 +330,62 @@ class ColrToSvg:
             return f'<g transform="matrix({" ".join(map(number, transform))})">{self.render(paint.Paint)}</g>'
         return ''
 
-    def document(self, glyph_id: int, paint: Any) -> str:
+    def document(self, paint: Any, width: int, top: int, height: int) -> str:
+        """Image SVG d'un emoji : la case du glyphe (avance x de la ligne de base a top au-dessus, height de haut),
+        en unites de la police."""
         self.defs = []
         body = self.render(paint)
         defs = f'<defs>{"".join(self.defs)}</defs>' if self.defs else ''
-        return (f'<svg xmlns="http://www.w3.org/2000/svg">{defs}'
-                f'<g id="glyph{glyph_id}" transform="scale(1,-1)">{body}</g></svg>')
+        return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 {-top} {width} {height}">{defs}'
+                f'<g transform="scale(1,-1)">{body}</g></svg>')
 
 
-def colr_to_svg(font: TTFont) -> None:
-    """COLRv1 (Fedora) recopie en table SVG (Safari), puis contours et COLR retires."""
+def rasterizer() -> str | None:
+    """rsvg-convert (paquet librsvg2-tools de Fedora, librsvg2-bin d'Ubuntu) : SVG -> PNG des emojis COLRv1."""
+    import shutil
+
+    return shutil.which('rsvg-convert')
+
+
+def colr_to_sbix(font: TTFont, ppem: int = SBIX_PPEM) -> None:
+    """COLRv1 (Fedora) redessine en SVG puis en images PNG (rsvg-convert), rangees en sbix comme celles de CBDT :
+    meme taille d'image que Noto Color Emoji (109 ppem, 136 x 128). Puis contours et COLR retires.
+
+    Pas de table SVG : Safari l'accepte mais iOS n'en dessine pas toujours les glyphes, et alors tout le texte qui
+    contient un de ces emojis disparait (nom du bouton de connexion, icones des tuiles de l'accueil)."""
+    import subprocess
+    import tempfile
+
     from fontTools.ttLib import newTable
-    from fontTools.ttLib.tables.S_V_G_ import SVGDocument
+    from fontTools.ttLib.tables.sbixGlyph import Glyph as SbixGlyph
+    from fontTools.ttLib.tables.sbixStrike import Strike
 
+    tool = rasterizer()
+    if tool is None:
+        raise RuntimeError('rsvg-convert manquant (paquet librsvg2-tools ou librsvg2-bin)')
     converter = ColrToSvg(font)
-    docs = []
-    for record in converter.colr.BaseGlyphList.BaseGlyphPaintRecord:
-        glyph_id = font.getGlyphID(record.BaseGlyph)
-        docs.append(SVGDocument(converter.document(glyph_id, record.Paint), glyph_id, glyph_id, compressed=True))
-    table = newTable('SVG ')
-    table.docList = sorted(docs, key=lambda doc: doc.startGlyphID)
-    font['SVG '] = table
+    upem = font['head'].unitsPerEm
+    top, bottom = font['hhea'].ascent, font['hhea'].descent
+    height = top - bottom
+    pixels = round(height * ppem / upem)
+    strike = Strike(ppem=ppem, resolution=72)
+    with tempfile.TemporaryDirectory() as tmp:
+        svg = Path(tmp) / 'glyph.svg'
+        png = Path(tmp) / 'glyph.png'
+        for record in converter.colr.BaseGlyphList.BaseGlyphPaintRecord:
+            name = record.BaseGlyph
+            advance = font['hmtx'][name][0]
+            svg.write_text(converter.document(record.Paint, advance, top, height), encoding='utf-8')
+            width = max(1, round(advance * ppem / upem))
+            subprocess.run([tool, '--width', str(width), '--height', str(pixels), '--keep-aspect-ratio',
+                            '--output', str(png), str(svg)], check=True)
+            strike.glyphs[name] = SbixGlyph(glyphName=name, graphicType='png ', imageData=png.read_bytes(),
+                                            originOffsetX=0, originOffsetY=round(bottom * ppem / upem))
+    sbix = newTable('sbix')
+    sbix.version = 1
+    sbix.flags = 1  # comme cbdt_to_sbix : seulement l'image
+    sbix.strikes = {ppem: strike}
+    font['sbix'] = sbix
     for tag in ('COLR', 'CPAL'):
         del font[tag]
     empty_outlines(font)
@@ -406,7 +443,7 @@ CSS = """/* Genere par packaging/emoji-font.py a la construction : ne pas modifi
 @font-face {{
   font-family: "{family}";
   src: url("emoji.ttf") format("truetype");
-  font-display: block;
+  font-display: fallback;
   unicode-range: {ranges};
 }}
 html.emoji-font body, html.emoji-font input, html.emoji-font textarea, html.emoji-font select {{
@@ -430,7 +467,7 @@ def build(source: Path, codes: set[int], out: Path) -> int:
     subsetter.populate(unicodes=codes)
     subsetter.subset(font)
     if 'COLR' in font:
-        colr_to_svg(font)
+        colr_to_sbix(font)
     else:
         cbdt_to_sbix(font)
     rename(font)
@@ -460,6 +497,9 @@ def main(argv: list[str] | None = None) -> int:
     probe = TTFont(source, lazy=True)
     if 'CBDT' not in probe and 'COLR' not in probe:
         print(f'emoji-font : {source} sans emojis en couleur (ni CBDT, ni COLR)', file=sys.stderr)
+        return 1 if args.required else 0
+    if 'CBDT' not in probe and rasterizer() is None and not args.check:
+        print('emoji-font : rsvg-convert manquant pour les emojis COLRv1 (paquet librsvg2-tools)', file=sys.stderr)
         return 1 if args.required else 0
     mapped = set(probe.getBestCmap())
     codes = used_emojis(mapped)

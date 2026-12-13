@@ -117,7 +117,7 @@ ICON_CORNERS := -draw "color 0,0 floodfill" -draw "color 511,0 floodfill" -draw 
 	-draw "color 511,511 floodfill"
 
 # Emojis d'Android (Noto Color Emoji) sur iPhone : police reduite aux emojis du code, dans $(WEB_DIR)/emoji.ttf
-# (pip install fonttools ; police source : paquet google-noto-color-emoji-fonts, ou EMOJI_SOURCE=fichier.ttf)
+# (pip install fonttools + rsvg-convert, paquet librsvg2-tools ; police source : paquet google-noto-color-emoji-fonts, ou EMOJI_SOURCE=fichier.ttf)
 EMOJI_SOURCE ?=
 emoji-font:
 	python3 packaging/emoji-font.py --required $(if $(EMOJI_SOURCE),--source "$(EMOJI_SOURCE)")
