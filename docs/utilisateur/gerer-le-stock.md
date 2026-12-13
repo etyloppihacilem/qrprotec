@@ -509,16 +509,19 @@ passer, son **stock prévu** mois par mois (avec et sans consommation, face au m
 
 La tuile **Échanges** de la Gestion de la TECH liste les items qui périmeraient sans servir là où ils
 sont, un échange par carte (« 2 Compresses, Sac de soin 1 ⇄ Sac PSE A, avant le … »), le **Pourquoi ?**
-replié. **Faire les échanges** ouvre la tournée, qui les fait tous d'un coup, dans l'ordre qui vous
-arrange (tout dans la salle TECH, puis le VPS, puis retour en salle TECH) :
+replié. **Faire les échanges** ouvre le scanner, avec la liste de la tournée dans un tiroir par-dessus la
+caméra. On les fait tous d'un coup, dans l'ordre qui vous arrange (tout dans la salle TECH, puis le
+VPS, puis retour en salle TECH) :
 
-- la page liste les **lieux** (VPS, salle TECH…) avec ce qu'on y **prend** et ce qu'on y **pose** ;
-- **Scanner** ouvre la caméra (la douchette marche aussi). Un item à prendre scanné passe **Dans vos
-  mains** ; l'étiquette d'un lot (ou d'un rangement du stock) scannée y **pose** les items des mains qui
-  vont là, et c'est enregistré tout de suite. Ce n'est pas un réassort : le lot ne passe pas en vérif
-  recommandée ;
-- les mains sont gardées sur le téléphone : on peut fermer l'appli entre deux lieux. **Reposé** rend un
-  item pris par erreur ; **Repartir des échanges à jour** recommence avec les échanges du moment.
+- le tiroir monté liste les **lieux** (VPS, salle TECH…) avec ce qu'on y **prend** et ce qu'on y
+  **pose** ; descendez-le pour mieux viser : il ne reste que vos mains et le dernier scan. La caméra
+  reste ouverte tout du long, et on scanne aussi tiroir monté (la douchette marche aussi) ;
+- un item à prendre scanné passe **Dans vos mains** ; l'étiquette d'un lot (ou d'un rangement du
+  stock) scannée y **pose** les items des mains qui vont là, et c'est enregistré tout de suite. Ce
+  n'est pas un réassort : le lot ne passe pas en vérif recommandée ;
+- les mains sont gardées sur le téléphone : on peut fermer l'appli entre deux lieux (**Reprendre les
+  échanges**). **Reposé** rend un item pris par erreur ; **Repartir des échanges à jour** recommence
+  avec les échanges du moment ; **Terminer** referme le scanner une fois tout à sa place.
 
 La fiche d'un lot concerné montre aussi l'**échange proposé**, pour le faire en passant. Les échanges
 qui évitent de jeter moins de 2 € ne sont pas proposés (réglable au poste : **Règles du serveur**).

@@ -76,8 +76,11 @@ function startTour(fresh = false) {
     tour.plan = buildTourPlan(state.forecast);
     tourSave();
   }
-  if (ficheOpen()) closeFiche();
-  openTech('tour');
+  // le scanner s'ouvre avec la liste des lieux montée dans son tiroir : on la descend pour viser, sans jamais
+  // fermer la caméra (Hippolyte, 2026-12-13)
+  tourDrawer.snap = 'list';
+  tourDrawer.drawn = -1;
+  openSearch({ title: 'Échanges', targets: [], hooks: tourHooks });
 }
 
 // ---- la fiche d'un lot (gestion et admin) : l'échange qui le concerne, pour le faire en passant -----------------
@@ -161,40 +164,113 @@ function handsGroups() {
   return [...groups.values()];
 }
 
-function renderTour(parts) {
-  if (!tour.plan) tourLoad();
-  if (!tour.plan) {
-    if (state.forecast && (state.forecast.transfers || []).length) {
-      tour.plan = buildTourPlan(state.forecast);
-      tourSave();
-    } else {
-      parts.push(el('p', { class: 'hint' }, state.loading === 'stock' ? 'Chargement…' : 'Aucun échange à faire.'));
-      return;
-    }
+// ---- le tiroir de la tournée, dans le scanner (search.js) -------------------------------------------------------
+//
+// La tournée vit dans le scanner de recherche : la caméra tourne tout le temps, et la liste des lieux est dans un
+// tiroir par-dessus. Monté (list), on lit ce qu'il y a à prendre et à poser ; descendu (peek), il ne reste que les
+// mains et ce que dit le dernier scan, et l'on vise. On scanne aussi tiroir monté : toute l'image est lue.
+
+const TOUR_SNAPS = ['peek', 'list'];
+const tourDrawer = { snap: 'list', drag: null, version: 0, drawn: -1 };
+
+function tourSnapHeight(snap) {
+  const height = window.innerHeight;
+  const head = $('#search-drawer-head');
+  const peek = Math.min(height * 0.5, 40 + (head ? head.offsetHeight : 120));
+  return snap === 'peek' ? peek : Math.max(peek + 120, Math.round(height * 0.8));
+}
+
+function layoutTourDrawer() {
+  const root = $('#search');
+  if (!root || tourDrawer.drag) return;
+  root.style.setProperty('--tour-h', `${Math.round(tourSnapHeight(tourDrawer.snap))}px`);
+  root.classList.toggle('tour-peek', tourDrawer.snap === 'peek');
+}
+
+function tourDrawerDown(event) {
+  if (event.target.closest('button, a, input, select, textarea')) return;
+  const start = $('#search-drawer').getBoundingClientRect().height;
+  tourDrawer.drag = { y0: event.clientY, h0: start, height: start, moved: false, samples: [[event.timeStamp, event.clientY]], id: event.pointerId };
+  event.currentTarget.setPointerCapture(event.pointerId);
+}
+
+function tourDrawerMove(event) {
+  const drag = tourDrawer.drag;
+  if (!drag || drag.id !== event.pointerId) return;
+  const dy = drag.y0 - event.clientY;
+  if (!drag.moved && Math.abs(dy) < 6) return;
+  if (!drag.moved) { drag.moved = true; $('#search').classList.add('tour-dragging'); }
+  const min = tourSnapHeight('peek');
+  const max = tourSnapHeight('list');
+  let height = drag.h0 + dy;
+  if (height > max) height = max + (height - max) * 0.25; // elastique au-dela des bouts
+  if (height < min) height = min - (min - height) * 0.25;
+  drag.height = height;
+  drag.samples.push([event.timeStamp, event.clientY]);
+  if (drag.samples.length > 6) drag.samples.shift();
+  $('#search').style.setProperty('--tour-h', `${Math.round(height)}px`);
+}
+
+function tourDrawerUp(event) {
+  const drag = tourDrawer.drag;
+  if (!drag || drag.id !== event.pointerId) return;
+  tourDrawer.drag = null;
+  $('#search').classList.remove('tour-dragging');
+  if (!drag.moved) {
+    tourDrawer.snap = tourDrawer.snap === 'peek' ? 'list' : 'peek'; // toucher la poignee : l'autre position
+  } else {
+    const [t0, y0] = drag.samples[0];
+    const [t1, y1] = drag.samples[drag.samples.length - 1];
+    const velocity = t1 > t0 ? (y0 - y1) / (t1 - t0) : 0; // px/ms, positif vers le haut
+    const projected = drag.height + velocity * 180;
+    tourDrawer.snap = TOUR_SNAPS.reduce((a, b) => (Math.abs(tourSnapHeight(b) - projected) < Math.abs(tourSnapHeight(a) - projected) ? b : a));
   }
+  layoutTourDrawer();
+}
+
+function buildTourDrawer(root) {
+  const handle = el('div', { id: 'search-drawer-handle', role: 'button', tabindex: '0', 'aria-label': 'Monter ou descendre la liste',
+    onkeydown: (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); tourDrawer.snap = tourDrawer.snap === 'peek' ? 'list' : 'peek'; layoutTourDrawer(); } } },
+  el('span', {}));
+  const head = el('div', { id: 'search-drawer-head' });
+  const grip = el('div', { class: 'tour-grip' }, handle, head);
+  grip.addEventListener('pointerdown', tourDrawerDown);
+  grip.addEventListener('pointermove', tourDrawerMove);
+  grip.addEventListener('pointerup', tourDrawerUp);
+  grip.addEventListener('pointercancel', tourDrawerUp);
+  root.append(el('section', { id: 'search-drawer', 'aria-label': 'Échanges à faire' }, grip, el('div', { id: 'search-drawer-body' })));
+  window.addEventListener('resize', () => { if (searchOpen() && search.hooks === tourHooks) layoutTourDrawer(); });
+}
+
+// Tête (toujours visible) : les mains et ce que dit le dernier scan ; corps : les lieux, ce qu'on y prend et y pose
+function renderTourDrawer(line) {
+  const root = $('#search');
+  if (!$('#search-drawer')) buildTourDrawer(root);
   const left = tourLeft().length;
   const total = Object.keys(tour.plan.items).length;
-  parts.push(el('p', { class: 'hint' }, 'Faites les lieux dans l\'ordre qui vous arrange. Scannez un item pour le prendre, '
-    + 'puis l\'étiquette du lot où il va pour l\'y poser : c\'est enregistré tout de suite.'));
-  // dans les mains, toujours en haut
   const hands = handsGroups();
-  parts.push(el('div', { class: 'tour-hands' + (hands.length ? '' : ' empty') },
-    el('div', { class: 'tour-hands-head' }, el('b', {}, '🤲 Dans vos mains'), el('span', { class: 'tech-count' }, String(tour.hands.length))),
-    ...(hands.length ? hands.map(({ leg, iids }) => el('div', { class: 'tour-hand' },
-      el('span', {}, el('b', {}, `${iids.length} ${leg.name}`), ` → ${tourPlaceName(leg.to)}`),
-      el('button', { type: 'button', class: 'text-link', onclick: () => putBack(iids) }, 'Reposé'))) : [el('small', { class: 'hint' }, 'Rien pour l\'instant')])));
-  if (!left) {
-    parts.push(el('div', { class: 'banner ok' }, `✔ Échanges faits (${total} ${pl(total, 'item')} à leur place)`),
-      el('button', { type: 'button', class: 'primary big tour-end', onclick: endTour }, 'Terminer'));
+  $('#search-drawer-head').replaceChildren(
+    el('div', { class: 'tour-hands' + (hands.length ? '' : ' empty') },
+      el('div', { class: 'tour-hands-head' }, el('b', {}, '🤲 Dans vos mains'),
+        el('span', { class: 'tech-count' }, String(tour.hands.length)), el('small', {}, left ? leftText(left, total) : 'Tout est à sa place')),
+      ...hands.map(({ leg, iids }) => el('div', { class: 'tour-hand' },
+        el('span', {}, el('b', {}, `${iids.length} ${leg.name}`), ` → ${tourPlaceName(leg.to)}`),
+        isStock(leg.to) ? el('button', { type: 'button', class: 'text-link', onclick: () => tourDrop(null, leg.key) }, 'Posé au stock') : '',
+        el('button', { type: 'button', class: 'text-link', onclick: () => putBack(iids) }, 'Reposé')))),
+    left ? el('div', { class: 'tour-line' }, line)
+      : el('div', { class: 'tour-done' }, el('b', {}, `✔ Échanges faits (${nb(total, 'item')} à leur place)`),
+        el('button', { type: 'button', class: 'primary big', onclick: endTour }, 'Terminer')));
+  // le corps seulement quand la tournee a change (renderSearch tourne a chaque image lue)
+  if (tourDrawer.drawn !== tourDrawer.version) {
+    tourDrawer.drawn = tourDrawer.version;
+    $('#search-drawer-body').replaceChildren(
+      el('p', { class: 'hint' }, 'Les lieux dans l\'ordre qui vous arrange. Scannez un item pour le prendre, puis '
+        + 'l\'étiquette du lot où il va : c\'est enregistré tout de suite. Descendez la liste pour mieux viser.'),
+      ...tourStops().map(stopCard),
+      el('p', { class: 'tour-foot' }, el('button', { type: 'button', class: 'text-link', onclick: () => restartTour() },
+        'Repartir des échanges à jour')));
   }
-  for (const stop of tourStops()) parts.push(stopCard(stop));
-  if (left) {
-    parts.push(el('div', { class: 'tour-scan' },
-      el('button', { type: 'button', class: 'primary big', onclick: tourScan }, icon('camera'), 'Scanner'),
-      el('small', {}, leftText(left, total))));
-  }
-  parts.push(el('p', { class: 'tour-foot' }, el('button', { type: 'button', class: 'text-link', onclick: () => restartTour() },
-    'Repartir des échanges à jour')));
+  layoutTourDrawer();
 }
 
 function stopCard(stop) {
@@ -237,22 +313,25 @@ function stopCard(stop) {
 async function restartTour() {
   if (tour.hands.length && !await confirmDialog('Repartir des échanges à jour ?',
     `Les ${nb(tour.hands.length, 'item')} de vos mains seront oubliés : reposez-les là où vous les avez pris.`, 'Repartir')) return;
+  await loadStock(); // échanges du moment
   tourReset();
-  if (state.forecast) tour.plan = buildTourPlan(state.forecast);
-  tourSave();
-  renderStock();
+  if (!state.forecast || !(state.forecast.transfers || []).length) { appBack(closeSearch); return; }
+  tour.plan = buildTourPlan(state.forecast);
+  tourChanged();
 }
 
+// fin de la tournee : le scanner se ferme, retour la ou on l'avait ouverte, échanges à jour (ceux faits disparaissent)
 async function endTour() {
   tourReset();
-  techBack();
-  await loadStock(); // échanges à jour (ceux faits disparaissent)
+  appBack(closeSearch);
+  await loadStock();
 }
 
 function tourChanged() {
+  tourDrawer.version += 1;
   tourSave();
-  if (state.homePage === 'stock' && state.homeView === 'tour') renderStock();
-  if (searchOpen()) renderSearch();
+  if (state.homePage === 'stock' && state.homeView === 'transfers') renderStock();
+  if (searchOpen() && search.hooks === tourHooks) renderSearch();
 }
 
 function putBack(iids) {
@@ -327,12 +406,9 @@ const tourHooks = {
     return el('div', {}, tour.hands.length ? 'Scannez l\'étiquette du lot où les poser' : 'Scannez un item à prendre',
       el('small', {}, 'Ou un autre item à prendre : l\'ordre est libre.'));
   },
+  // ligne d'etat du scanner : dans la tete du tiroir (search.js renderSearch)
+  drawer: (line) => renderTourDrawer(line),
 };
-
-function tourScan() {
-  if (!tour.plan) return;
-  openSearch({ title: 'Échanges', targets: [], hooks: tourHooks });
-}
 
 // Pose dans un lot (id de l'étiquette scannée) ou au stock sans rangement (null, un trajet) les items des mains qui
 // y vont. Enregistré tout de suite ; un item qui n'est plus où l'échange l'attendait est refusé (déjà déplacé).

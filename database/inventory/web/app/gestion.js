@@ -232,7 +232,7 @@ function forecastStockChart(type, months) {
     detail);
 }
 
-// Echanges a faire : la page et la tournee sont dans transfers.js
+// Echanges a faire : la page (et la tournee, dans le scanner de recherche) sont dans transfers.js
 
 // Liste de taches de la gestion, par priorite : signalements, lots a sceller, lots invalides, vérifs recommandees,
 // revisions, rappels, vérifs du stock, commandes et deplacements, puis les taches de temps en temps. Le seul endroit
@@ -955,7 +955,6 @@ const TECH_VIEWS = {
   forecast: { slug: 'previsions', title: 'Prévisions', icon: '📈' },
   minimums: { slug: 'minimums', title: 'Minimums', icon: '⚖️' },
   transfers: { slug: 'echanges', title: 'Échanges', icon: '🔁' },
-  tour: { slug: 'tournee', title: 'Tournée', icon: '🔁' },  // tournee des echanges (transfers.js)
   server: { slug: 'serveur', title: 'Serveur', icon: '🖥️' },  // admins (server.js)
   screen: { slug: 'detail', title: 'Détail', icon: '' },  // ecran a la place d'une popup (openTechScreen)
 };
@@ -1046,7 +1045,6 @@ function stockParts(view) {
   else if (view === 'forecast') renderForecast(parts);
   else if (view === 'minimums') renderMinimums(parts);
   else if (view === 'transfers') renderTransfers(parts);
-  else if (view === 'tour') renderTour(parts);
   else if (view === 'server') renderServer(parts);
   else renderStockState(parts);
   return parts;

@@ -46,13 +46,27 @@ function openSearch({ title, sub = '', targets, hooks = null }) {
   const fromScan = ficheFromScan();
   document.body.classList.add('search-open');
   $('#search').hidden = false;
+  // tournee des echanges : sa liste dans un tiroir par-dessus la camera (transfers.js), ligne d'etat comprise
+  const drawer = !!(hooks && hooks.drawer);
+  $('#search').classList.toggle('with-drawer', drawer);
+  if ($('#search-drawer')) $('#search-drawer').hidden = !drawer;
   if (fromScan) replaceApp(location.href, { search: true }); else pushApp(location.href, { search: true });
   syncCamera(); // camera du scanner rendue avant d'ouvrir celle-ci
   renderSearch();
   if (fromScan) ficheIntoSearch(); // scanner-ui.js
   // la loupe d'une fiche ou d'une page : l'ecran se reduit dans l'ile de la recherche (scanner-ui.js) ; sinon
   // l'ecran de la recherche grandit depuis le bouton
-  else if (!screenIntoSearch()) searchMorphIn(lastPressed());
+  else if (!screenIntoSearch()) {
+    // rien a reduire : l'ecran grandit depuis le bouton, mais seulement une fois la camera prete (regle : camera
+    // initialisee avant toute animation, jamais d'ecran noir qui grandit)
+    const node = $('#search');
+    const origin = lastPressed();
+    node.style.visibility = 'hidden';
+    cameraReady($('#search-video'), 2500).then(() => {
+      node.style.visibility = '';
+      if (search.open) searchMorphIn(origin);
+    });
+  }
   searchCamera();
   if (!search.frame) search.frame = requestAnimationFrame(drawTrack);
 }
@@ -61,6 +75,7 @@ function openSearch({ title, sub = '', targets, hooks = null }) {
 function closeSearch() {
   if (!search.open) return;
   search.open = false;
+  $('#search').style.visibility = '';
   dropSearchGhost(); // ecran fige qui attendait la camera (scanner-ui.js)
   stopSearchCamera();
   $('#search').hidden = true;
@@ -178,7 +193,7 @@ function renderSearch() {
   if (hooks) {
     line = search.status === 'other' ? el('div', { class: 'search-other' }, '✘ ' + search.other)
       : search.status === 'found' ? el('div', { class: 'search-done' }, '✔ ' + search.current.label) : hooks.idle();
-    $('#search-status').replaceChildren(line);
+    if (hooks.drawer) { $('#search-status').replaceChildren(); hooks.drawer(line); } else $('#search-status').replaceChildren(line);
   } else {
     if (search.status === 'other') line = el('div', { class: 'search-other' }, '✘ Pas celui-ci', el('small', {}, search.other));
     else if (count > 1 && found === count) line = el('div', { class: 'search-done' }, `✔ Tout est trouvé (${found}/${count})`);
