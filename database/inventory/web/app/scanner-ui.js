@@ -748,6 +748,7 @@ function ficheMorphIn() {
   scanUi.morphing = true;
   document.body.classList.add('fiche-morph', 'fiche-entering');
   const options = { duration: MORPH_MS, easing: SHEET_EASE };
+  statusStrip('#000', topColor(fiche), MORPH_MS); // la barre d'etat reste en place, de la camera a la fiche
   const grow = fiche.animate([{ clipPath: insetOf(from) }, { clipPath: 'inset(0px 0px 0px 0px round 0px)' }], options);
   fiche.querySelector('.morph-veil').animate([{ opacity: 1 }, { opacity: 0 }], { duration: MORPH_MS * 0.6, easing: 'ease-out' });
   const parts = [...fiche.querySelectorAll('#fiche-bar, #fiche-body, #fiche-actions')];
@@ -790,6 +791,7 @@ function ficheMorphRun(fiche) {
   const to = islandRect(scanUi.pending || state.lot ? 'live' : scanUi.island);
   setTimeout(() => { scanUi.hold = false; layoutDrawer(); }, 120);
   const options = { duration: MORPH_MS, easing: SHEET_EASE, fill: 'forwards' };
+  statusStrip(topColor(fiche), '#000', MORPH_MS); // la barre d'etat reste en place, de la fiche a la camera
   const shrink = fiche.animate([{ clipPath: 'inset(0px 0px 0px 0px round 0px)' }, { clipPath: insetOf(to) }], options);
   fiche.querySelector('.morph-veil').animate([{ opacity: 0 }, { opacity: 1 }], { duration: MORPH_MS * 0.55, delay: MORPH_MS * 0.08, easing: 'ease-out', fill: 'forwards' });
   [...fiche.querySelectorAll('#fiche-bar, #fiche-body, #fiche-actions')].forEach((part) => part.animate([
@@ -871,6 +873,8 @@ function searchMorphIn(origin) {
   const rect = origin && origin.getBoundingClientRect ? origin.getBoundingClientRect() : null;
   const from = rect && rect.width ? { top: rect.top, left: rect.left, width: rect.width, height: rect.height, radius: 12 }
     : { top: appHeight() / 2 - 40, left: window.innerWidth / 2 - 40, width: 80, height: 80, radius: 40 };
+  const under = shownScreen(true);
+  if (under) statusStrip(topColor(under), '#000', MORPH_MS); // la barre d'etat reste en place
   node.animate([{ clipPath: insetOf(from) }, { clipPath: 'inset(0px 0px 0px 0px round 0px)' }], { duration: MORPH_MS, easing: SHEET_EASE });
   const head = $('#search-island');
   if (head) head.animate([{ opacity: 0, transform: 'translateY(-24px) scale(.8)' }, { opacity: 1, transform: 'none' }],
@@ -890,6 +894,7 @@ function ficheIntoSearch() {
   const rect = head.getBoundingClientRect();
   const to = { top: rect.top, left: rect.left, width: rect.width, height: rect.height, radius: 24 };
   const options = { duration: MORPH_MS, easing: SHEET_EASE, fill: 'forwards' };
+  statusStrip(topColor(fiche), '#000', MORPH_MS);
   const shrink = fiche.animate([{ clipPath: 'inset(0px 0px 0px 0px round 0px)' }, { clipPath: insetOf(to) }], options);
   fiche.querySelector('.morph-veil').animate([{ opacity: 0 }, { opacity: 1 }], { duration: MORPH_MS * 0.55, delay: MORPH_MS * 0.08, easing: 'ease-out', fill: 'forwards' });
   [...fiche.querySelectorAll('#fiche-bar, #fiche-body, #fiche-actions')].forEach((part) => part.animate([
@@ -983,6 +988,39 @@ function screenGhost(screen) {
 const SLIDE_MS = 380;
 let slide = null; // passage en attente de l'image suivante : { ghost, from, dir }
 
+// Barre d'etat du telephone (heure, batterie) : les ecrans passent dessous (viewport-fit=cover, appli installee),
+// leur barre du haut la colore. Pendant un passage, une bande fixe de sa hauteur la recouvre : elle ne glisse pas
+// avec les ecrans, sa couleur passe seulement de celle de l'ecran quitte a celle du nouveau. Hauteur nulle (pas
+// d'encoche, barre d'etat hors de la page) : rien ne change.
+function topColor(screen) {
+  const box = screen.getBoundingClientRect();
+  const x = box.left + box.width / 2;
+  const y = box.top + 1;
+  let color = getComputedStyle(document.body).backgroundColor;
+  let node = screen;
+  while (node) {
+    const style = getComputedStyle(node);
+    if (/^rgb\(/.test(style.backgroundColor)) color = style.backgroundColor; // opaque (pas un fond translucide)
+    node = [...node.children].find((child) => {
+      if (getComputedStyle(child).display === 'none') return false;
+      const rect = child.getBoundingClientRect();
+      return rect.height > 0 && rect.top <= y && rect.bottom > y && rect.left <= x && rect.right > x;
+    });
+  }
+  return color;
+}
+
+function statusStrip(from, to, duration) {
+  for (const old of document.querySelectorAll('.status-strip')) old.remove();
+  const strip = el('div', { class: 'status-strip', 'aria-hidden': 'true' });
+  strip.style.background = from;
+  document.body.append(strip);
+  if (!strip.offsetHeight) { strip.remove(); return; }
+  const run = strip.animate([{ background: from }, { background: to }], { duration, easing: SHEET_EASE, fill: 'forwards' });
+  const end = () => strip.remove();
+  run.finished.then(end, end);
+}
+
 // Navigation qui commence (dir 'forward' : nouvel ecran ; 'back' : retour) : copie de l'ecran affiche, animee a
 // l'image suivante. Deux navigations a la suite (page de l'accueil puis son ecran) : un seul passage, depuis le
 // premier ecran.
@@ -1000,18 +1038,19 @@ function screenSlide(dir) {
   }
   const ghost = screenGhost(from);
   if (!ghost) return;
-  slide = { ghost, from, dir };
+  slide = { ghost, from, dir, color: topColor(from) };
   requestAnimationFrame(runScreenSlide);
 }
 
 function runScreenSlide() {
-  const { ghost, dir, scan } = slide;
+  const { ghost, dir, scan, color } = slide;
   slide = null;
   const to = shownScreen();
   if (scan) { growFromIsland(scan, to); return; }
   // vers le scanner ou la recherche (leurs propres passages), ou rien de nouveau : pas de glissement
   if (!to || !ghost.isConnected) { ghost.remove(); return; }
   const back = dir === 'back';
+  statusStrip(color, topColor(to), SLIDE_MS);
   const options = { duration: SLIDE_MS, easing: SHEET_EASE };
   // aller : le nouvel ecran passe par-dessus la copie ; retour : la copie (l'ecran qu'on quitte) part a droite
   ghost.style.zIndex = back ? '62' : '58';
@@ -1067,6 +1106,8 @@ function scanOrigin() {
 function growFromIsland(scan, to) {
   const { backdrop, rect } = scan;
   if (!to || !backdrop.isConnected) { backdrop.remove(); return; }
+  // la barre d'etat reste en place : du noir de la camera a la couleur du nouvel ecran
+  statusStrip('#000', topColor(to), MORPH_MS);
   backdrop.style.display = '';
   backdrop.style.zIndex = '58';
   const position = getComputedStyle(to).position === 'static' ? 'relative' : '';
@@ -1107,6 +1148,7 @@ function searchShrink(ghost, head) {
   const rect = head.getBoundingClientRect();
   const to = { top: rect.top, left: rect.left, width: rect.width, height: rect.height, radius: 24 };
   const options = { duration: MORPH_MS, easing: SHEET_EASE, fill: 'forwards' };
+  statusStrip(topColor(ghost.copy), '#000', MORPH_MS);
   const shrink = ghost.animate([{ clipPath: 'inset(0px 0px 0px 0px round 0px)' }, { clipPath: insetOf(to) }], options);
   veil.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MORPH_MS * 0.55, delay: MORPH_MS * 0.08, easing: 'ease-out', fill: 'forwards' });
   ghost.copy.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.94)' }],
