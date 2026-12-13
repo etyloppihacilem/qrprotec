@@ -6,6 +6,13 @@
 // etait coupe : impossible de defiler jusqu'au bout (ex. la version en bas des Reglages). La hauteur reelle
 // (innerHeight, que le clavier ne change pas sur iPhone ni sur Chrome Android) est ecrite dans --app-h, que les
 // pages plein ecran d'app.css utilisent ; la page est aussi remise en haut si le navigateur l'a decalee.
+// Emojis d'Android (Noto Color Emoji, emoji.css) sur iPhone, iPad et Mac : la meme allure que sur les telephones
+// Android, ou ils sont deja ceux du systeme. Ecrit ici (script charge sans defer) : avant le premier affichage.
+(function () {
+  // iPadOS se presente en Macintosh : les deux sont pris
+  if (/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent)) document.documentElement.classList.add('emoji-font');
+})();
+
 (function () {
   let frame = 0;
   function sync() {

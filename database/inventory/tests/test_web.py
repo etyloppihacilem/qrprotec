@@ -47,6 +47,40 @@ class WebFrontTests(ApiTestCase):
         # une autre date (nouvelle version, meme plus ancienne) : fichier renvoye
         self.assertEqual(self.client.get('/web/app/boot.js', HTTP_IF_MODIFIED_SINCE='Mon, 01 Jan 2035 00:00:00 GMT').status_code, 200)
 
+    def test_emoji_font_linked_only_when_built(self) -> None:
+        """Police des emojis (packaging/emoji-font.py) : liee par la page et servie seulement si elle a ete
+        construite ; sinon pas de lien vers un fichier absent, la page garde les emojis du systeme."""
+        from unittest import mock
+
+        from inventory import web_views
+        self.assertIn(web_views.EMOJI_STYLESHEET, (web_views.WEB_DIR / 'index.html').read_text(encoding='utf-8'))
+        without = {name: kind for name, kind in web_views.ASSETS.items() if name not in web_views.EMOJI_FILES}
+        with mock.patch.dict(web_views.ASSETS, without, clear=True):
+            self.assertNotIn(b'web/emoji.css', self.client.get('/').content)
+            self.assertEqual(self.client.get('/web/emoji.ttf').status_code, 404)
+        built = {**without, **web_views.EMOJI_FILES}
+        with mock.patch.dict(web_views.ASSETS, built, clear=True):
+            self.assertIn(b'web/emoji.css', self.client.get('/').content)
+
+    def test_emoji_font_keeps_only_code_emojis(self) -> None:
+        """Emojis retenus : ceux affiches en emoji par defaut, ou suivis de U+FE0F ; les symboles du texte (✔, ↘)
+        gardent la police du texte."""
+        import importlib.util
+        from pathlib import Path
+        path = Path(__file__).resolve().parents[3] / 'packaging' / 'emoji-font.py'
+        spec = importlib.util.spec_from_file_location('emoji_font', path)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertTrue(module.default_emoji(ord('📦')))
+        self.assertTrue(module.default_emoji(ord('✅')))
+        self.assertFalse(module.default_emoji(ord('✔')))
+        self.assertFalse(module.default_emoji(ord('⚠')))
+        mapped = {ord(char) for char in '📦⚠✔↘🚑'} | {0xFE0F}
+        used = module.used_emojis(mapped)
+        self.assertTrue({ord('📦'), ord('🚑'), ord('⚠')} <= used)  # ⚠️ ecrit avec FE0F dans le front
+        self.assertFalse({ord('✔'), ord('↘')} & used)
+
     def test_pages_have_content_security_policy(self) -> None:
         for url in ('/', '/scanner?s=x&k=y'):
             policy = self.client.get(url)['Content-Security-Policy']

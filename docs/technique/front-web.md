@@ -10,6 +10,7 @@ JavaScript **sans framework ni étape de construction** : on modifie le fichier,
 | `sw.js` | Service worker des notifications web (portée `web/`) |
 | `app-sw.js` | Service worker de l'appli (servi à la racine) : l'ouvrir sans réseau |
 | `manifest.webmanifest`, `icon-*.png`, `apple-touch-icon.png`, `favicon.png` | Installation de l'appli « QRprotec » sur l'écran d'accueil (proposée en dernière étape de l'écran de première connexion `welcome.js`, une fois par appareil, et dans Réglages ⚙ > Installer l'appli) ; icônes `any` à coins transparents, `maskable` plein cadre pour les icônes rondes d'Android, `apple-touch-icon` plein cadre pour iOS (`make icon`) |
+| `emoji.css`, `emoji.ttf` (générés) | Emojis d'Android sur iPhone, iPad et Mac (classe `emoji-font` posée par `viewport.js`) : Noto Color Emoji (SIL OFL 1.1) réduite aux emojis écrits dans le code (`.js`, `.html`, `.css`, `.py` de `database/inventory`), images recopiées en table sbix pour Safari. Construite par `packaging/emoji-font.py` à chaque `make rpm` (`%build`), ou `make emoji-font` en développement ; absente, le lien est retiré de la page et les emojis restent ceux du système |
 | `camera-scan.js` | Lecture à la caméra limitée au viseur, partagée par `app/` et `scanner.js` |
 | `decoder.js`, `vendor/zxing-reader.js`, `vendor/zxing-reader-*.wasm` | Worker zxing-cpp en WebAssembly (zxing-wasm, MIT ; zxing-cpp, Apache 2.0), quand `BarcodeDetector` manque |
 | `vendor/jsQR.js` | Décodeur QR de secours (Apache 2.0), le temps que le worker se charge ou sans WebAssembly |

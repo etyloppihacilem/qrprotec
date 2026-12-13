@@ -49,5 +49,10 @@ disable_error_code = [
 module = "inventory.migrations.*"
 ignore_errors = true
 
+[[tool.mypy.overrides]]
+# fontTools (police des emojis, packaging/emoji-font.py) : ni stubs ni py.typed, et absent hors construction
+module = "fontTools.*"
+ignore_missing_imports = true
+
 [tool.django-stubs]
 django_settings_module = "qrprotecDB.settings"

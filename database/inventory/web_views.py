@@ -58,6 +58,11 @@ ASSETS = {
 ASSETS.update({f'app/{path.name}': 'text/javascript; charset=utf-8' for path in (WEB_DIR / 'app').glob('*.js')})
 # Icones des boutons (web/app/) : un fichier SVG par icone, web/icons/<nom>.svg
 ASSETS.update({f'icons/{path.name}': 'image/svg+xml' for path in (WEB_DIR / 'icons').glob('*.svg')})
+# Emojis d'Android sur les appareils Apple : police reduite aux emojis du code, generee a la construction du paquet
+# (packaging/emoji-font.py, `make emoji-font`). Absente (depot sans construction) : emojis du systeme.
+EMOJI_FILES = {'emoji.css': 'text/css; charset=utf-8', 'emoji.ttf': 'font/ttf'}
+if all((WEB_DIR / name).is_file() for name in EMOJI_FILES):
+    ASSETS.update(EMOJI_FILES)
 
 
 def _file(request: HttpRequest, path: Path, content_type: str, cache: str) -> FileResponse | HttpResponseNotModified:
@@ -105,6 +110,7 @@ def _csp(request: HttpRequest) -> str:
 
 
 BARCODE_SCRIPT = '  <script src="web/code128.js" defer></script>\n'
+EMOJI_STYLESHEET = '  <link rel="stylesheet" href="web/emoji.css">\n'
 CODE_PREFIX_META = '<meta name="qrprotec-code-prefix" content="">'
 
 
@@ -116,6 +122,8 @@ def _page(request: HttpRequest, name: str) -> HttpResponse:
     html = html.replace(CODE_PREFIX_META, CODE_PREFIX_META.replace('content=""', f'content="{code_prefix()}"'))
     if not ServerSettings.get().web_barcodes:
         html = html.replace(BARCODE_SCRIPT, '')
+    if 'emoji.css' not in ASSETS:  # police des emojis pas construite : pas de lien vers un fichier absent
+        html = html.replace(EMOJI_STYLESHEET, '')
     response = HttpResponse(html, content_type='text/html; charset=utf-8')
     response['Cache-Control'] = 'no-cache'
     response['X-Content-Type-Options'] = 'nosniff'

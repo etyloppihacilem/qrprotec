@@ -7,6 +7,7 @@
 #   make sources                 archives des sources seulement (dist/sources)
 #   make lint                    shellcheck + rpmlint sur le spec
 #   make icon ICON=image.png     icone du site web et de l'application (ImageMagick)
+#   make emoji-font              police des emojis du front web (fait par make rpm ; ici pour le serveur de dev)
 #   make doc                     documentation en PDF A4 a imprimer dans dist/doc (pandoc + weasyprint)
 #   make flatpak                 front seul (application de bureau) en Flatpak : dist/QRProtec-front.flatpak
 #   make app                     front poste (ImGui) dans app/build, sans empaqueter
@@ -30,7 +31,7 @@ SHELL_SCRIPTS := bootstrap.sh packaging/*.sh packaging/files/qrprotec-manage \
                  packaging/files/qrprotec-kiosk-session packaging/files/qrprotec-front \
                  packaging/files/qrprotec-hotspot
 
-.PHONY: rpm rpm-local image sources lint clean version icon doc flatpak flatpak-umount app app-test
+.PHONY: rpm rpm-local image sources lint clean version icon emoji-font doc flatpak flatpak-umount app app-test
 
 # Dossier de build. Vide (defaut) : emplacements habituels, app/build, dist/rpmbuild, dist/flatpak.
 # Sinon tout va dans BUILD_DIR/qrprotec-build/ (un sous-dossier a nous, pour que make clean ne supprime
@@ -114,6 +115,12 @@ ICON_BG ?= \#004c98
 ICON_SAFE ?= 82%
 ICON_CORNERS := -draw "color 0,0 floodfill" -draw "color 511,0 floodfill" -draw "color 0,511 floodfill" \
 	-draw "color 511,511 floodfill"
+
+# Emojis d'Android (Noto Color Emoji) sur iPhone : police reduite aux emojis du code, dans $(WEB_DIR)/emoji.ttf
+# (pip install fonttools ; police source : paquet google-noto-color-emoji-fonts, ou EMOJI_SOURCE=fichier.ttf)
+EMOJI_SOURCE ?=
+emoji-font:
+	python3 packaging/emoji-font.py --required $(if $(EMOJI_SOURCE),--source "$(EMOJI_SOURCE)")
 
 icon:
 	@test -n "$(ICON)" || { echo "usage : make icon ICON=chemin/vers/image.png"; exit 1; }
