@@ -117,6 +117,43 @@ function stateBadge(kind, title = '') {
 }
 
 // Texte d'un bouton precede de son icone (name vide : texte seul)
+// Bouton touche dont l'effet tarde (camera qui s'allume, reponse du serveur) : il reste enfonce avec une petite roue
+// tant qu'on attend (Hippolyte, 2026-12-13 : une demi-seconde ou l'on se demande si on a bien appuye). pressWait(p)
+// rend p ; seul le dernier bouton touche (il y a moins de PRESS_WINDOW_MS) est marque, la roue n'apparait qu'apres
+// un court delai (CSS) pour ne pas clignoter sur ce qui est immediat.
+const PRESS_WINDOW_MS = 500;
+let lastPress = null;
+document.addEventListener('click', (event) => {
+  const target = event.target instanceof Element ? event.target.closest('button, [role="button"], a.button-link, .tile') : null;
+  lastPress = target ? { target, at: performance.now() } : null;
+}, true);
+
+const pressWaits = new WeakMap(); // attentes en cours par bouton (serveur et camera peuvent se chevaucher)
+function pressWait(promise) {
+  const press = lastPress;
+  if (!press || performance.now() - press.at > PRESS_WINDOW_MS || !press.target.isConnected) return promise;
+  const { target } = press;
+  pressWaits.set(target, (pressWaits.get(target) || 0) + 1);
+  target.classList.add('press-wait');
+  if (getComputedStyle(target).position === 'static') target.classList.add('press-rel'); // place de la roue
+  target.setAttribute('aria-busy', 'true');
+  let done = false;
+  const clear = () => {
+    if (done) return;
+    done = true;
+    press.at = performance.now(); // l'attente suivante de la meme action (serveur puis camera) le reprend
+    const left = (pressWaits.get(target) || 1) - 1;
+    pressWaits.set(target, left);
+    if (left > 0) return;
+    target.classList.remove('press-wait', 'press-rel');
+    target.removeAttribute('aria-busy');
+  };
+  // au plus 8 s : rien ne reste enfonce si l'attente ne finit jamais
+  setTimeout(clear, 8000);
+  Promise.resolve(promise).then(clear, clear);
+  return promise;
+}
+
 function setLabel(button, name, text) {
   button.replaceChildren(...(name ? [icon(name)] : []), text);
 }
