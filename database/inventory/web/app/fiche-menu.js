@@ -6,7 +6,7 @@
 // « J'ai utilisé du matériel ». L'historique et les détails sont des sous-ecrans de la fiche (pas des popups) : une
 // entree d'historique du navigateur chacun ({ ficheView }), le retour ramene a la fiche (login.js popstate).
 
-const FICHE_VIEWS = { history: 'Historique récent', info: 'Détails du lot' };
+const FICHE_VIEWS = { history: 'Historique récent', info: 'Détails du lot', seal: 'Sceller le lot' };
 const ficheMenuButton = $('#fiche-menu-btn');
 const ficheMenuBox = $('#fiche-menu');
 setLabel(ficheMenuButton, 'more', '');
@@ -24,6 +24,11 @@ function ficheMenuEntries() {
     run: () => window.open(new URL(`lots/${encodeURIComponent(lot.id)}/sheet.pdf`, API).href, '_blank', 'noopener') });
   // admins : rapport d'etat du lot a une date donnee (PDF a certifier et signer)
   if (isAdmin()) entries.push({ icon: 'check', label: 'Rapport daté', sub: 'État du lot à une date donnée (PDF à certifier)', run: () => openStateReport(lot) });
+  // comme la Gestion des lots du poste : nouveau scelle, ses deux etiquettes imprimees au poste (Hippolyte, 2026-12-13)
+  if (canSeeStock() && lot.active && !lot.storage && !lot.is_sealed) {
+    entries.push({ icon: 'check', label: 'Sceller le lot', sub: 'Étiquettes du scellé et d\'ouverture imprimées au poste',
+      run: () => openFicheView('seal') });
+  }
   entries.push(...lotManageActions(lot).map((action) => ({ ...action, warn: true })));
   return entries;
 }
@@ -80,6 +85,7 @@ function openFicheView(view) {
 function setFicheView(view) {
   fiche.view = view || '';
   fiche.hist = null;
+  fiche.sealing = null;
   renderFiche();
   $('#fiche-body').scrollTop = 0;
   if (fiche.view) ficheViewLoaded();
@@ -96,6 +102,7 @@ function ficheViewLoaded() {
     fiche.hist = { tab: fiche.kind === 'lot' ? 'operations' : 'item', data: {}, loading: false, error: '' };
     loadFicheHistory();
   }
+  if (fiche.view === 'seal' && fiche.lot && !fiche.sealing) loadSealCheck();
 }
 
 function renderFicheView(body) {
@@ -103,12 +110,52 @@ function renderFicheView(body) {
   const head = el('div', { class: 'fiche-view-head' }, el('h2', {}, FICHE_VIEWS[fiche.view] || ''), el('div', { class: 'sub' }, name));
   if (fiche.view === 'info' && fiche.lot) body.replaceChildren(head, ...lotInfoParts(fiche.lot));
   else if (fiche.view === 'history') body.replaceChildren(head, ...historyParts());
+  else if (fiche.view === 'seal' && fiche.lot) body.replaceChildren(head, ...sealViewParts(fiche.lot));
   else body.replaceChildren(head);
 }
 
-// ---- nouveau scelle ------------------------------------------------------------------------------------------------
+// ---- sceller le lot ------------------------------------------------------------------------------------------------
+// Comme « Sceller le lot » de la Gestion des lots du poste, depuis le telephone : les deux etiquettes du nouveau scelle
+// (celle du scelle, celle d'ouverture) partent au poste, le lot est scelle quand elles s'impriment (label_prints.py).
+// Lot incomplet ou jamais vérifié : « Sceller quand même », comme au poste.
 
-// Comptes rendus de vérif : numero du scelle, envoi des deux etiquettes
+async function loadSealCheck() {
+  const token = fiche.token;
+  const sealing = fiche.sealing = { loading: true, blocker: '', pending: null, error: '', busy: false, sent: null };
+  renderFiche();
+  try {
+    const data = await api(`lots/${encodeURIComponent(fiche.id)}/seal-labels/`, { user: badge(), check: true });
+    if (fiche.token !== token || fiche.sealing !== sealing) return;
+    sealing.blocker = data.blocker || '';
+    sealing.pending = data.pending || null;
+  } catch (e) {
+    if (fiche.token !== token || fiche.sealing !== sealing) return;
+    sealing.error = e.message;
+  }
+  sealing.loading = false;
+  if (fiche.view === 'seal') renderFiche();
+}
+
+function sealViewParts(lot) {
+  const sealing = fiche.sealing || { loading: true };
+  if (sealing.loading) return [el('p', { class: 'sub' }, 'Chargement…')];
+  if (sealing.error) return [el('p', { class: 'error' }, sealing.error)];
+  const steps = el('ol', { class: 'seal-steps' },
+    el('li', {}, 'Faites une vérif complète du lot.'),
+    el('li', {}, 'Envoyez les deux étiquettes au poste, puis lancez l\'impression dans « Impressions en attente » : '
+      + 'le lot est scellé à ce moment-là.'),
+    el('li', {}, 'Rangez l\'étiquette d\'ouverture dans le lot, fermez-le avec le scellé et collez l\'étiquette du scellé dessus.'));
+  return [
+    sealSendCard(lot, { blocker: sealing.blocker, pending: sealing.pending, sent: sealing.sent,
+      onSent: (row) => { sealing.sent = row; sealing.pending = null; renderFiche(); } }),
+    el('h3', {}, 'Comment sceller'),
+    steps,
+    el('p', { class: 'sub' }, 'Un lot scellé est valide sans vérif tant que le scellé est intact. Scanner l\'étiquette '
+      + 'd\'ouverture ouvre le scellé.'),
+  ];
+}
+
+// Bloc commun (sous-ecran « Sceller le lot », comptes rendus de vérif) : numero du scelle, envoi des deux etiquettes
 // au poste. blocker : lot incomplet (« Sceller quand même ») ; pending : demande deja en attente (remplacee) ; sent :
 // demande envoyee, on dit quoi faire ensuite. onSent(demande) : apres l'envoi.
 function sealSendCard(lot, { blocker = '', pending = null, sent = null, onSent = () => {} } = {}) {

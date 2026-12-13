@@ -5,7 +5,7 @@
 // integre), ou d'un lot / item touche dans une fiche. Pas de camera : « Lancer une vérif » ouvre le lecteur sur le
 // bon lot (le lot de la fiche, ou le dernier emplacement connu de l'item).
 
-const fiche = { kind: '', id: '', key: '', seal: '', label: false, lot: null, item: null, pack: null, busy: false, error: '', keyCheck: '', keyError: '', token: 0, folds: new Set(), subFolds: new Map(), contentOpen: null, offline: false, view: '', hist: null };
+const fiche = { kind: '', id: '', key: '', seal: '', label: false, lot: null, item: null, pack: null, busy: false, error: '', keyCheck: '', keyError: '', token: 0, folds: new Set(), subFolds: new Map(), contentOpen: null, offline: false, view: '', hist: null, sealing: null };
 
 function ficheOpen() { return !$('#fiche').hidden; }
 // fiche ouverte depuis le scanner, et c'est l'entree d'historique en cours
@@ -59,7 +59,7 @@ async function openFiche(kind, id, { key = '', seal = '', push = true, label = f
     if (key) storeFicheKey(id, key); else key = storedFicheKey(id);
   }
   const token = fiche.token + 1;
-  Object.assign(fiche, { kind, id, key, seal, label, lot: null, item: null, pack: null, busy: false, error: '', keyCheck: '', keyError: '', token, folds: new Set(), subFolds: new Map(), contentOpen: null, offline: false, view, hist: null });
+  Object.assign(fiche, { kind, id, key, seal, label, lot: null, item: null, pack: null, busy: false, error: '', keyCheck: '', keyError: '', token, folds: new Set(), subFolds: new Map(), contentOpen: null, offline: false, view, hist: null, sealing: null });
   // ouverte depuis le scanner : « Faire la vérif » et « Chercher » y retournent, son entree d'historique s'efface alors
   // (le retour ramene a ce qu'il y avait avant le scanner, pas a la fiche)
   if (push) pushApp(ficheUrl(kind, id, seal), document.body.classList.contains('scan-ui') ? { fromScan: true } : {});
