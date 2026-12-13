@@ -354,10 +354,11 @@ class RecentVerifsTests(ApiTestCase):
         fresh = self.create(self.compresses, self.today + timedelta(days=200), 2)
         code, report = self.call('POST', '/api/verifs/', {
             'lots': [{'id': self.lot.id}], 'items': [item.iid for item in fresh],
-            'places': {item.iid: sub.id for item in fresh}, 'comment': '  QR code   illisible\n' + 'x' * 400})
+            'places': {item.iid: sub.id for item in fresh},
+            'comment': '\n  QR code   illisible\n\n\n\r\nRupture  ' + 'x' * 400})
         self.assertEqual(code, 200, report)
         self.assertFalse(report['complete'])
-        expected = ('QR code illisible ' + 'x' * 400)[:300]
+        expected = ('QR code illisible\n\nRupture ' + 'x' * 400)[:300]  # plusieurs lignes, une seule ligne vide
         self.assertEqual(report['comment'], expected)
         incomplete = Verifs.objects.get(lot=self.lot)
         complete = Verifs.objects.get(lot=sub)

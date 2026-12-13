@@ -102,6 +102,8 @@ bool search_matches(const std::string &query, const std::string &text);
 // collage est ignore. `code` : lettres et chiffres seulement (codes des types). Retourne true si modifie.
 bool input_limited(const char *label, std::string &value, int max_chars, const char *hint = nullptr,
                    ImGuiInputTextFlags flags = 0, bool code = false);
+// Meme limite sur plusieurs lignes (Entree va a la ligne)
+bool input_limited_multiline(const char *label, std::string &value, int max_chars, const ImVec2 &size);
 
 // Nom deja pris dans une liste JSON (meme regle que le serveur : sans accents ni casse, espaces reduits).
 // Retourne le nom existant (vide si libre) ; `skip_key` exclut l'element modifie. `archived` : l'element

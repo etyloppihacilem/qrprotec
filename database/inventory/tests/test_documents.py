@@ -308,10 +308,11 @@ class LotStateReportTests(ApiTestCase):  # meme base que LotSheetTests, sans ses
 
     def test_incomplete_verif_comment(self) -> None:
         """Raison de la vérif incomplete (donnee a la validation) sous « Dernière vérif » du lot."""
-        Verifs.objects.filter(lot=self.lot).update(complete=False, comment='Rupture de stock de compresses',
+        Verifs.objects.filter(lot=self.lot).update(complete=False, comment='Rupture de stock de compresses\nQR code illisible',
                                                    comment_by='M:M001', comment_at=self.ago(7))
         words = self.words(self.report(5))
-        self.assertIn('Raison de la v\xe9rif incompl\xe8te : \xab Rupture de stock de compresses \xbb', words)
+        self.assertIn('Raison de la v\xe9rif incompl\xe8te : \xab Rupture de stock de compresses QR code illisible \xbb',
+                      words)  # une ligne du PDF par ligne de la raison
 
     def test_state_at_past_date(self) -> None:
         i1, i2, i3 = self.items

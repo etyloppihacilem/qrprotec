@@ -593,7 +593,8 @@ Au moment de valider une vérif incomplète, on peut en donner la raison (facult
 la fenêtre « Valider quand même ? », « Valider la vérif incomplète ? » ou « Passer à … ? » ; au poste,
 dans le champ **Si la vérif est incomplète, pourquoi ?** sous la liste tant qu'il manque des items (et
 dans la fenêtre « Passer à … ? »). Des raisons courantes s'ajoutent d'un appui : QR code illisible,
-rupture de stock, item introuvable, pas eu le temps de finir ; le texte reste libre (300 caractères).
+rupture de stock, item introuvable, pas eu le temps de finir, chacune sur sa ligne ; le texte reste libre,
+sur plusieurs lignes (Entrée va à la ligne, 300 caractères).
 La raison est gardée sur les lots incomplets de la vérif, affichée dans le compte rendu et sous
 « Dernière vérif » dans le **rapport d'état daté**. Elle n'est plus modifiable ensuite.
 

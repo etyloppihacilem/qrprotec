@@ -210,7 +210,7 @@ durée de la vérif et dernier scan de chaque item dans le rapport d'état, et d
 vérifs, items scannés par minute). Un item à tâches scanné garde ses tâches cochées dans `VerifItem.tasks`.
 
 Raison d'une vérif incomplète : les fronts l'envoient avec la vérif (`"comment"` de `verifs/` et `lots/<id>/verif/`,
-`views.verif_comment` : une ligne, coupée à 300 caractères), demandée à la confirmation de la vérif incomplète (web)
+`views.verif_comment` : plusieurs lignes, espaces et lignes vides en trop retirés, coupée à 300 caractères), demandée à la confirmation de la vérif incomplète (web)
 ou dans la fenêtre de vérif (poste). `perform_verif` la garde dans `Verifs.comment` (avec `comment_by`, `comment_at`)
 sur les lots vérifiés incomplets seulement, la renvoie dans le compte rendu (`comment`) ; jamais modifiée ensuite. Le
 compte rendu `verifs/<id>/report/` et le rapport d'état daté l'affichent.

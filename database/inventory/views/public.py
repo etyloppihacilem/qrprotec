@@ -1490,11 +1490,17 @@ def verif_report(request: Request, verif_id: int) -> Response:
 
 def verif_comment(data: dict[str, Any]) -> str:
     """"comment" d'une verif : raison facultative d'une vérif incomplete, donnee avant de la valider (QR code illisible,
-    rupture de stock...). Une ligne, COMMENT_MAX caracteres au plus (coupee au-dela : la vérif n'est pas refusee)."""
+    rupture de stock...). Plusieurs lignes possibles (espaces reduits dans chaque ligne, lignes vides du debut, de la
+    fin et en double retirees), COMMENT_MAX caracteres au plus (coupee au-dela : la vérif n'est pas refusee)."""
     value = data.get('comment')
     if not isinstance(value, str):
         return ''
-    return ' '.join(value.split())[:COMMENT_MAX]
+    lines: list[str] = []
+    for line in value.splitlines():
+        line = ' '.join(line.split())
+        if line or (lines and lines[-1]):
+            lines.append(line)
+    return '\n'.join(lines).strip()[:COMMENT_MAX].strip()
 
 
 @api_view(['POST'])
