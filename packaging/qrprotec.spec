@@ -69,6 +69,8 @@ BuildRequires:  systemd-rpm-macros
 # emojis d'Android sur les appareils Apple : police reduite aux emojis du code (packaging/emoji-font.py)
 BuildRequires:  google-noto-color-emoji-fonts
 BuildRequires:  python3-fonttools
+# emojis COLRv1 de Fedora rendus en images PNG (table sbix, la seule que iOS dessine a coup sur)
+BuildRequires:  librsvg2-tools
 %if %{with kiosk}
 BuildRequires:  cmake
 BuildRequires:  gcc-c++
