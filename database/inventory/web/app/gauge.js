@@ -151,6 +151,9 @@ function mountGaugeDial(box, info, level, onChange) {
 // Gaz restant (L) : pression × volume en eau de la bouteille, sans reserve de securite (gauges.remaining_liters)
 const gaugeLiters = (info, level) => (level == null || !info.gauge_volume ? null : Math.round(level * info.gauge_volume));
 
+// Volume en eau de la bouteille (L) : stocke en flottant (5.300000190734863 depuis le poste), 2 decimales au plus
+const fmtVolume = (volume) => Number(volume).toLocaleString('fr-FR', { maximumFractionDigits: 2 });
+
 // O2 en m³ (comme sur les bouteilles) et en litres : « 0,7 m³ (700 L) »
 const fmtGas = (liters) => `${(liters / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} m³ (${liters} L)`;
 
@@ -191,7 +194,7 @@ function gaugeEstimator(item) {
       return;
     }
     table.replaceChildren(
-      el('p', {}, el('b', {}, `≈ ${fmtGas(liters)} d'O2 restants`), ` (${item.gauge_volume} L × ${level} bar)`),
+      el('p', {}, el('b', {}, `≈ ${fmtGas(liters)} d'O2 restants`), ` (${fmtVolume(item.gauge_volume)} L × ${level} bar)`),
       el('table', { class: 'gauge-flows' }, el('tr', {}, el('th', {}, 'Débit'), el('th', {}, 'Autonomie')),
         ...gaugeAutonomy(liters).map((row) => el('tr', {}, el('td', {}, `${row.flow} L/min`), el('td', {}, row.text)))),
       el('p', { class: 'hint' }, 'Estimation sans réserve de sécurité : gardez de la marge.'));
