@@ -62,8 +62,9 @@ Deux règles :
 | Script | Contenu |
 |---|---|
 | `state.js` | Constantes, objet `state`, `save` / `restore` |
+| `codes.js` | `parseCode` : lecture des codes scannés, sans DOM (aussi chargé par `bureau.html`) |
 | `utils.js` | Accords (`pl`, `nb`, `deName`), dates, `el`, icônes |
-| `offline.js` | `api`, hors connexion (`outbox`), cache de vérif (`vcache`), `parseCode` |
+| `offline.js` | `api`, hors connexion (`outbox`), cache de vérif (`vcache`) |
 | `feedback.js` | Bip, vibration, flash, `toast` |
 | `camera.js` | Caméra, lecture dans le viseur, vignette |
 | `scans.js` | `handleCode` et le traitement de chaque scan (items, paquets, étiquettes, scellés) |
