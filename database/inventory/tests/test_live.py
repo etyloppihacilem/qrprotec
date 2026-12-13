@@ -92,13 +92,50 @@ class RemoteScannerTests(TransactionTestCase):
         # mauvaise cle, route du poste sur l'API publique, creation sur l'API publique
         self.assertEqual(self.ws('public', f'/ws/scanner/phone?s={session_id}&k=faux').status, 404)
         self.assertEqual(self.ws('public', f'/ws/scanner/front?s={session_id}').status, 404)
+        # creation sur l'API publique : le bureau seulement (gestion et admin en passkey, test_desk_scanner.py)
         code, _ = self.http('public', 'POST', '/api/remote-scanner/', {})
-        self.assertEqual(code, 404)
+        self.assertEqual(code, 403)
+        self.assertEqual(self.ws('public', f'/ws/scanner/desk?s={session_id}&d=').status, 404)
         code, check = self.http('public', 'GET', f'/api/remote-scanner/check/?s={session_id}&k={key}')
         self.assertEqual(code, 200)
         # les requetes HTTP ordinaires passent toujours
         code, health = self.http('public', 'GET', '/api/health/')
         self.assertTrue(health['remote_scanner'])
+
+    def test_relay_to_the_desk(self) -> None:
+        # bureau (web sur ordinateur) : session creee sur l'API publique avec une session passkey, scans recus par
+        # /ws/scanner/desk avec la cle remise a la creation
+        from .. import web_sessions
+        from ..models import Passkey, Role, Secouristes
+        from .test_web_sessions import FakeDevice
+        user = Secouristes(matricule='G001', nom='Durand', prenom='Lou', role=Role.GESTION)
+        user.renew_key()
+        user.save()
+        Passkey.objects.create(user=user, credential_id='cred-G001', public_key=b'x')
+        token = web_sessions.access_token(web_sessions.open_session(user, 'passkey', FakeDevice().public))
+        import http.client
+        connection = http.client.HTTPConnection('127.0.0.1', self.ports['public'], timeout=5)
+        connection.request('POST', '/api/remote-scanner/', json.dumps({'timeout_minutes': 30}),
+                           {'Content-Type': 'application/json', 'X-QRProtec-Session': token})
+        response = connection.getresponse()
+        self.assertEqual(response.status, 201)
+        body = json.loads(response.read())
+        from urllib.parse import parse_qs, urlsplit
+        session_id, key = body['id'], parse_qs(urlsplit(body['url']).query)['k'][0]
+        self.assertEqual(self.ws('public', f'/ws/scanner/desk?s={session_id}&d={key}').status, 404)  # cle du telephone
+        desk = self.ws('public', f"/ws/scanner/desk?s={session_id}&d={body['desk_key']}")
+        self.assertEqual(desk.status, 101)
+        self.assertEqual(desk.receive()['type'], 'hello')
+        phone = self.ws('public', f'/ws/scanner/phone?s={session_id}&k={key}')
+        self.assertEqual(phone.receive()['front_connected'], True)
+        self.assertEqual(desk.receive(), {**desk.last, 'type': 'phone', 'connected': True})
+        phone.send({'type': 'scan', 'code': 'compre20271231000000A1', 'id': 3})
+        self.assertEqual(desk.receive(), {'type': 'scan', 'code': 'compre20271231000000A1', 'id': 3})
+        self.assertEqual(phone.receive()['ok'], True)
+        desk.send({'type': 'feedback', 'result': 'error', 'message': 'Code non reconnu'})
+        self.assertEqual(phone.receive(), {'type': 'feedback', 'result': 'error', 'message': 'Code non reconnu'})
+        desk.send({'type': 'close'})
+        self.assertEqual(phone.receive()['type'], 'closed')
 
     def test_label_prints_live(self) -> None:
         # poste principal : chaque changement de la file d'impression lui est signale aussitot

@@ -209,6 +209,11 @@ class QRProtecRequestHandler(WSGIRequestHandler):
             session = hub.get(params.get('s', ''))
             if session is None:
                 return self.refuse(404, 'Session inconnue ou fermee')
+        elif path == '/ws/scanner/desk':
+            # bureau (web sur ordinateur) : la cle remise par remote-scanner/ (garde desk_user) tient lieu de jeton
+            session = hub.check_desk_key(params.get('s', ''), params.get('d', ''))
+            if session is None:
+                return self.refuse(404, 'Session inconnue ou fermee')
         elif path == '/ws/label-prints':
             # poste principal, ou autre ordinateur qui lui envoie ses etiquettes (cle de front)
             refusal = self.front_refusal(role)

@@ -14,7 +14,8 @@
 
 Le front cree une session (POST /api/remote-scanner/) et affiche un QR code vers
 <base>/scanner?s=ID&k=CLE. La page du telephone ouvre /ws/scanner/phone?s=ID&k=CLE, le front
-/ws/scanner/front?s=ID (API locale uniquement). Les codes scannes par le telephone sont relayes au front,
+/ws/scanner/front?s=ID (API locale uniquement). Le bureau (page /bureau, gestion et admin en passkey)
+ouvre /ws/scanner/desk?s=ID&d=CLE_DU_BUREAU sur l'API publique, avec la cle remise a la creation de la session. Les codes scannes par le telephone sont relayes au front,
 qui les traite comme un scan de douchette ; le front peut renvoyer un signal d'erreur (produit perime,
 code inconnu) que le telephone restitue (flash rouge, vibration).
 
@@ -171,6 +172,9 @@ class Session:
     def __init__(self, timeout: float) -> None:
         self.id = ''.join(secrets.choice(ALPHABET) for _ in range(12))
         self.key = ''.join(secrets.choice(ALPHABET) for _ in range(24))
+        # cle du bureau (web sur ordinateur) qui a cree la session : son WebSocket /ws/scanner/desk passe par l'API
+        # publique, sans cle de front ni jeton du poste
+        self.desk_key = ''.join(secrets.choice(ALPHABET) for _ in range(24))
         self.timeout = timeout
         now = time.monotonic()
         self.created = time.time()
@@ -223,6 +227,13 @@ class Hub:
     def check_key(self, session_id: str, key: Any) -> Session | None:
         session = self.get(session_id)
         if session is None or not key or not hmac.compare_digest(session.key.encode(), str(key).encode()):
+            return None
+        return session
+
+    def check_desk_key(self, session_id: str, key: Any) -> Session | None:
+        """Session du bureau : la cle remise au web qui l'a creee (remote-scanner/, garde desk_user)."""
+        session = self.get(session_id)
+        if session is None or not key or not hmac.compare_digest(session.desk_key.encode(), str(key).encode()):
             return None
         return session
 
