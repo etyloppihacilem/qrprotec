@@ -221,6 +221,7 @@ struct VerifSession {
     bool                      active = false;
     std::string               lot_id;
     std::string               key; // cle de l'etiquette privee si scannee
+    std::string               comment; // raison facultative si la verif est incomplete (envoyee avec elle)
     Json                      lot; // detail du lot (items attendus, exigences, sous-lots)
     std::vector< VerifExtra > extras;
     std::vector< VerifSealed > sealed;

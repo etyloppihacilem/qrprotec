@@ -1083,7 +1083,8 @@ def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str,
                   strict: bool = False, checked: dict[str, list[str]] | None = None, now: datetime | None = None,
                   started: datetime | None = None, scan_times: dict[str, datetime] | None = None,
                   item_counts: dict[str, dict[str, int]] | None = None, labels: list[str] | None = None,
-                  debug_scan: bool = False, gauge_levels: dict[str, int] | None = None) -> dict[str, Any]:
+                  debug_scan: bool = False, gauge_levels: dict[str, int] | None = None,
+                  comment: str = '') -> dict[str, Any]:
     """Verifie un lot, plusieurs lots d'un meme lot global, ou le stock (lot None), a partir des iids scannes.
 
     - lot peut etre un lot ou une liste de lots : chaque lot est verifie avec ses sous-lots ;
@@ -1102,6 +1103,8 @@ def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str,
       il passe « hors lot » (ni dans un lot ni en stock), sans compter comme utilise ni manquant. Il rejoint le stock
       quand il y est scanne ou remis a la main. Dans un rangement du stock, il manque comme les autres ;
     - participants : autres personnes de la verif a plusieurs (identites stockees), enregistrees sur la verif ;
+    - comment : raison facultative d'une vérif incomplete, donnee avant de valider (QR code illisible, rupture de
+      stock...) : gardee sur les lots verifies incomplets (Verifs.comment), jamais modifiee ensuite ;
     - places : {iid: id du lot} dernier lot dont l'etiquette a ete scannee avant l'item (voir assign_items) ;
     - sealed : lots scelles dont l'etiquette du scelle a ete scannee pendant la verif (scelle intact constate, voir
       views.sealed_targets). Ils comptent comme verifies avec leurs sous-lots, sans etre ouverts ni scannes : leur
@@ -1462,6 +1465,8 @@ def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str,
                 verif.missing_count = counts[sub_lot.id]['missing']
                 verif.expired_count = counts[sub_lot.id]['expired']
                 verif.replaced_count = counts[sub_lot.id]['replaced']
+                if comment and not lot_complete:  # raison donnee avant de valider incomplet, sur les lots incomplets
+                    verif.comment, verif.comment_by, verif.comment_at = comment, identity, now
                 verif.save()
                 row.update({'complete': lot_complete, 'requirements': requirements, 'verif_id': verif.id})
                 _record_verif(sub_lot, identity, now, verif, requirements, partial,
@@ -1522,6 +1527,8 @@ def perform_verif(lot: Lots | list[Lots] | None, iids: list[str], identity: str,
     report['partial'] = group is not None and any(not row['verified'] and not row.get('sealed') for row in lots_report)
     report['sealed_lots'] = [row['name'] for row in lots_report if row.get('sealed')]
     report['complete'] = complete
+    # raison de la vérif incomplete (donnee a la validation), si un lot verifie est incomplet
+    report['comment'] = comment if any(row['verified'] and row['complete'] is False for row in lots_report) else ''
     report['verif_id'] = verifs[None].id if group is None else (verified_rows[0]['verif_id'] if verified_rows else None)
     # exigences des lots verifies (nom du lot precise quand la verif en couvre plusieurs)
     report['requirements'] = [

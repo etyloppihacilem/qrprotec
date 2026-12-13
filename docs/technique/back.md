@@ -209,12 +209,11 @@ la même façon (*réception − (sent_at − heure)*), jamais après la vérif 
 durée de la vérif et dernier scan de chaque item dans le rapport d'état, et de quoi faire des statistiques (durée des
 vérifs, items scannés par minute). Un item à tâches scanné garde ses tâches cochées dans `VerifItem.tasks`.
 
-Raison d'une vérif incomplète : `POST /api/verifs/comment/` (`{"ids": [...], "comment": "..."}`, badge sur le web,
-session au poste) l'écrit dans `Verifs.comment` (300 caractères, une ligne ; vide l'efface), avec `comment_by` et
-`comment_at`, sur chaque lot incomplet des vérifs données et de leur groupe (même instant, même personne), sur toutes
-si aucune ne l'est. Réservé à l'auteur ou un participant de la vérif, à la gestion et aux admins (`may_comment`). Le
-compte rendu (`verifs/<id>/report/`) renvoie `comment`, `comment_by` et `can_comment` ; le rapport d'état daté
-l'imprime sous « Dernière vérif » (avec sa date si écrite après celle du rapport).
+Raison d'une vérif incomplète : les fronts l'envoient avec la vérif (`"comment"` de `verifs/` et `lots/<id>/verif/`,
+`views.verif_comment` : une ligne, coupée à 300 caractères), demandée à la confirmation de la vérif incomplète (web)
+ou dans la fenêtre de vérif (poste). `perform_verif` la garde dans `Verifs.comment` (avec `comment_by`, `comment_at`)
+sur les lots vérifiés incomplets seulement, la renvoie dans le compte rendu (`comment`) ; jamais modifiée ensuite. Le
+compte rendu `verifs/<id>/report/` et le rapport d'état daté l'affichent.
 
 ## Notifications
 

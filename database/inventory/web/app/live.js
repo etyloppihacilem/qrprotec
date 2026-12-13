@@ -678,80 +678,14 @@ function restockRecentRow(row) {
 // à remplacer, à jeter). Gestion et admin : même présentation, avec les comptes, les présents et non
 // scannés à déplier par lot ([+]) et les opérations faites pendant la vérif.
 // ids : une vérif, ou les étapes d'une vérif en cascade terminée (suivi en direct), réunies en un compte rendu
-const reportView = { report: null, open: new Set(), comment: null };
+const reportView = { report: null, open: new Set() };
 
-// raisons courantes d'une vérif incomplète, proposées d'un appui (le texte reste libre)
-const INCOMPLETE_REASONS = ['QR code illisible', 'Rupture de stock', 'Item introuvable', 'Pas eu le temps de finir'];
-const COMMENT_MAX = 300; // Verifs.comment
-
-// Raison d'une vérif incomplète, dans les deux comptes rendus (fin de vérif : #report, Suivi et fin de cascade :
-// #verif-report). c : { ids (vérifs), comment, comment_by, can_comment, ok (vérif complète), editing, draft } ; la
-// boîte se redessine seule (c.node), le reste du compte rendu ne bouge pas
-function verifComment(ids, { comment = '', comment_by = '', can_comment = true, ok = false } = {}) {
-  const c = { ids, comment, comment_by, can_comment, ok, editing: !comment, draft: comment,
-    node: el('div', { class: 'vr-comment-slot' }) };
-  renderVerifComment(c);
-  return c;
-}
-
-// enregistre la raison écrite (vide : effacée) ; quiet : à la fermeture du compte rendu, sans rien redessiner
-async function saveVerifComment(c, quiet = false) {
-  const comment = c.draft.replace(/\s+/g, ' ').trim();
-  if (!c.can_comment || !c.ids.length || comment === c.comment) {
-    if (!quiet) { c.editing = !c.comment; renderVerifComment(c); }
-    return;
-  }
-  try {
-    const saved = await api('verifs/comment/', { user: badge(), ids: c.ids, comment });
-    c.comment = saved.comment;
-    c.comment_by = saved.comment_by;
-    toast(comment ? 'Raison enregistrée' : 'Raison effacée');
-  } catch (e) {
-    toast('Raison non enregistrée : ' + e.message, true);
-    return;
-  }
-  if (quiet) return;
-  c.editing = !c.comment;
-  c.draft = c.comment;
-  renderVerifComment(c);
-}
-
-// raison écrite sans appuyer sur « Enregistrer » : enregistrée en fermant le compte rendu
-function closeVerifComment(c) {
-  if (c && c.editing && c.draft.trim()) saveVerifComment(c, true);
-}
-
-// texte enregistré (avec « Modifier »), ou champ facultatif et raisons courantes
-function renderVerifComment(c) {
-  if (!c.comment && (c.ok || !c.can_comment || !c.ids.length)) { c.node.replaceChildren(); return; }
-  if (c.comment && (!c.editing || !c.can_comment)) {
-    c.node.replaceChildren(el('div', { class: 'vr-comment' },
-      el('div', { class: 'vr-more-head' }, c.ok ? 'Commentaire' : 'Raison de la vérif incomplète'),
-      el('div', { class: 'vr-comment-text' }, `« ${c.comment} »`,
-        c.comment_by ? el('span', { class: 'vr-comment-by' }, ` · ${c.comment_by}`) : null),
-      c.can_comment ? el('button', { type: 'button', class: 'text-link', onclick: () => {
-        c.editing = true;
-        renderVerifComment(c);
-        c.node.querySelector('input').focus();
-      } }, 'Modifier') : null));
-    return;
-  }
-  const input = el('input', { type: 'text', maxlength: String(COMMENT_MAX), value: c.draft,
-    'aria-label': 'Pourquoi la vérif est incomplète', placeholder: 'Ex. : QR code illisible, rupture de stock…', enterkeyhint: 'done',
-    oninput: (event) => { c.draft = event.target.value; },
-    onkeydown: (event) => { if (event.key === 'Enter') { event.preventDefault(); saveVerifComment(c); } } });
-  const add = (reason) => {
-    const text = c.draft.trim();
-    c.draft = !text ? reason : text.toLowerCase().includes(reason.toLowerCase()) ? text : `${text}, ${reason.toLowerCase()}`;
-    input.value = c.draft;
-  };
-  c.node.replaceChildren(el('div', { class: 'vr-comment editing' },
-    el('div', { class: 'vr-more-head' }, 'Pourquoi incomplète ? (facultatif)'),
-    el('div', { class: 'vr-reasons' }, ...INCOMPLETE_REASONS.map((reason) =>
-      el('button', { type: 'button', class: 'vr-reason', onclick: () => add(reason) }, reason))),
-    el('div', { class: 'vr-comment-row' }, input,
-      el('button', { type: 'button', onclick: () => saveVerifComment(c) }, 'Enregistrer')),
-    el('div', { class: 'vr-comment-hint' }, 'Visible dans le compte rendu et le rapport daté du lot.')));
+// Raison de la vérif incomplète, donnée avant de la valider (confirmIncomplete, dialogs.js) : en lecture seule dans
+// les deux comptes rendus (#report de fin de vérif, #verif-report du Suivi et de fin de cascade)
+function verifCommentNote(comment) {
+  if (!comment) return null;
+  return el('div', { class: 'vr-comment' }, el('div', { class: 'vr-more-head' }, 'Raison de la vérif incomplète'),
+    el('div', { class: 'vr-comment-text' }, `« ${comment} »`));
 }
 
 // quiet : fin d'une vérif en cascade, le compte rendu n'est qu'un plus (rien a dire s'il ne vient pas)
@@ -796,20 +730,14 @@ async function openVerifReport(ids, quiet = false, taken = {}) {
   const started = reports.some((one) => one.started)
     ? reports.map((one) => one.started || one.at).sort(byTime)[0] : null;
   const at = reports.map((one) => one.at).sort(byTime).pop();
-  // raison de la vérif incomplète (QR code illisible, rupture de stock...) : la 1re écrite, modifiable par qui a fait
-  // la vérif (ou gestion, admin), enregistrée sur toutes les vérifs du compte rendu (verifs/comment/)
+  // raison de la vérif incomplète, donnée à la validation : la 1re des étapes qui en ont une
   const commented = reports.find((one) => one.comment) || {};
   reportView.report = { ...last, at, started, complete: reports.every((one) => one.complete) && lots.every((lot) => !lot.taken),
-    ids: reports.map((one) => one.id), comment: commented.comment || '', comment_by: commented.comment_by || '',
-    can_comment: reports.some((one) => one.can_comment),
+    comment: commented.comment || '',
     participants: [...new Set(reports.flatMap((one) => [one.by, ...(one.participants || [])]))].filter((who) => who !== last.by),
     lots, sealed: reports.flatMap((one) => one.sealed),
     operations: reports.flatMap((one) => one.operations) };
   reportView.open = new Set();
-  closeVerifComment(reportView.comment); // compte rendu remplacé alors qu'il était ouvert : raison tapée gardée
-  const report = reportView.report;
-  reportView.comment = verifComment(report.ids, { comment: report.comment, comment_by: report.comment_by,
-    can_comment: report.can_comment, ok: report.complete });
   renderVerifReport();
   if (!$('#verif-report').open) $('#verif-report').showModal();
 }
@@ -901,7 +829,7 @@ function renderVerifReport() {
       report.sent ? el('div', { class: 'vr-sub offline-sent' }, sentText(report.sent)) : null,
       stats.length ? el('div', { class: 'vr-stats' }, ...stats.map(([count, one, many, tone]) =>
         el('span', { class: tone }, nb(count, one, many)))) : null),
-    reportView.comment ? reportView.comment.node : null,
+    verifCommentNote(report.comment),
     el('ul', { class: 'vr-lots' }, ...tree.map(lotRow),
       ...report.sealed.map((lot) => el('li', { class: 'vr-lot ok' }, el('div', { class: 'vr-row' },
         el('span', { class: 'vr-ico sealed', 'aria-hidden': 'true' }, '🔒'), el('span', { class: 'vr-name' }, lotLink(lot)),
@@ -912,10 +840,6 @@ function renderVerifReport() {
   );
 }
 $('#verif-report-close').addEventListener('click', () => $('#verif-report').close());
-// raison écrite sans appuyer sur « Enregistrer » : enregistrée en fermant le compte rendu (Fermer, Échap, retour)
-$('#verif-report').addEventListener('close', () => {
-  closeVerifComment(reportView.comment);
-});
 // nom d'un lot : sa fiche s'ouvre a la place du compte rendu (retour : page de suivi)
 $('#verif-report-body').addEventListener('click', (event) => {
   if (event.target.closest('a.link')) $('#verif-report').close();

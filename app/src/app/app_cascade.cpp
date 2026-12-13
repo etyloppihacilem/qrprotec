@@ -516,6 +516,10 @@ void App::submit_step(bool partial) {
     verif_timing(body);
     body["partial"]  = partial;
     body["step"]     = true;
+    if (!verif.comment.empty()) { // raison de la verif incomplete, pour cette etape (le serveur la garde si incomplete)
+      body["comment"] = verif.comment;
+      verif.comment.clear();
+    }
     verif.submitting = true;
     const std::string root = verif.lot_id;
     const std::string name = (*lot)["name"].str(top);
@@ -1003,6 +1007,8 @@ void App::submit_verif(bool partial) {
     body["counts"]   = verif_counts_body();
     verif_timing(body);
     body["partial"]  = partial;
+    if (!verif.comment.empty()) // raison de la verif incomplete (le serveur la garde sur les lots incomplets)
+      body["comment"] = verif.comment;
     verif.submitting  = true;
     const std::string       title = verif_title();
     std::set< std::string > lots, seals;

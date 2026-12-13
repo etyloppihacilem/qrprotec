@@ -61,6 +61,17 @@ class VerifWindow final : public AppWindow {
   private:
     bool was_active_ = false; // vérif en cours à l'image précédente
 
+    // Raison facultative d'une verif incomplete (QR code illisible, rupture de stock...), donnee avant de valider :
+    // envoyee avec la verif (App::verif.comment, gardee sur les lots incomplets, jamais modifiee ensuite), montree
+    // dans le compte rendu et le rapport d'etat date. Meme champ que le web (confirmIncomplete).
+    void draw_reason(App &app, float width = -FLT_MIN) {
+      static const std::vector< std::string > reasons = { "QR code illisible", "Rupture de stock", "Item introuvable",
+                                                          "Pas eu le temps de finir" };
+      ImGui::TextUnformatted("Si la vérif est incomplète, pourquoi ? (facultatif, visible dans le rapport daté)");
+      input_suggest("##verif-reason", app.verif.comment, reasons, 300, "Ex. : QR code illisible, rupture de stock…",
+                    width);
+    }
+
     // vérif en cascade : on quitte un sous-lot incomplet (scan d'un autre lot). Le scan suivant vaut « Passer ».
     void draw_leave_prompt(App &app) {
       const LeavePrompt &prompt = app.verif.leave_prompt;
@@ -83,9 +94,11 @@ class VerifWindow final : public AppWindow {
                   nb(prompt.missing, "item attendu", "items attendus").c_str(), pl(prompt.missing, "scanné").c_str());
       ImGui::Spacing();
       const ImVec2 size(ImGui::GetFontSize() * 30.0f, 0.0f);
-      int          choice = -1;
+      draw_reason(app, size.x);
+      int choice = -1;
+      // Entree dans le champ de la raison : garde le texte, ne valide pas
       if (primary_button(("Valider " + level + " incomplet (les non scannés passent manquants)").c_str(), size)
-          || enter_pressed())
+          || (enter_pressed() && !ImGui::GetIO().WantTextInput))
         choice = 0;
       if (button(("Passer sans valider (" + level + " reste à faire, scans gardés)").c_str(), size))
         choice = 1;
@@ -700,6 +713,8 @@ class VerifWindow final : public AppWindow {
         status_banner(nb(remaining, "item encore attendu", "items encore attendus") + " – "
                         + nb(added, "nouvel item scanné", "nouveaux items scannés"),
                       colors::red, 1.0f);
+      if (!grouping && remaining > 0)
+        draw_reason(app);
 
       // « Faire le réassort » : ce qui a ete note en poste, et ce qui est deja scanne (items nouveaux, par type). Le
       // reassort est une vérif ou l'on ne scanne que ce qu'on ajoute (meme regle que le web, restock-notes.js) : un
@@ -1172,8 +1187,9 @@ class VerifWindow final : public AppWindow {
         status_banner("↷ VÉRIF PARTIELLE ENREGISTRÉE – voir ci-dessous", colors::orange, 1.4f);
       else
         status_banner("✘ VÉRIF ENREGISTRÉE : INCOMPLET – voir ci-dessous", colors::red, 1.4f);
-      if (!report["offline"].boolean() && !report["complete"].boolean())
-        draw_comment(app, report);
+      // raison donnee avant de valider la verif incomplete (draw_reason) : lecture seule
+      if (!report["comment"].str().empty())
+        ImGui::TextWrapped("Raison de la vérif incomplète : « %s »", report["comment"].str().c_str());
       if (report["unsealed"].boolean()) {
         std::string names;
         for (const Json &name : report["unsealed_lots"].items())
@@ -1237,79 +1253,9 @@ class VerifWindow final : public AppWindow {
       draw_list(app, "Codes inconnus ignorés", report["unknown"], colors::red);
       ImGui::EndChild();
       if (button("Fermer le compte rendu", ImVec2(-1, 0))) {
-        // raison tapee sans « Enregistrer » : enregistree en fermant
-        if (!comment_ids_.empty() && comment_ != comment_saved_)
-          save_comment(app);
         app.last_report = Json();
         open            = false;
       }
-    }
-
-    // Raison facultative d'une verif incomplete (QR code illisible, rupture de stock...) : envoyee au serveur
-    // (/api/verifs/comment/) pour les lots verifies du compte rendu, montree dans le compte rendu du web et le
-    // rapport d'etat date. Meme champ que le web, raisons courantes proposees sous le champ.
-    std::string        comment_report_; // compte rendu du champ (remis a zero au suivant)
-    std::string        comment_;
-    std::string        comment_saved_;
-    std::vector< int > comment_ids_;
-    bool               comment_busy_ = false;
-
-    void draw_comment(App &app, const Json &report) {
-      std::string key;
-      std::vector< int > ids;
-      for (const Json &row : report["lots"].items())
-        if (row["verif_id"].integer() > 0) {
-          ids.push_back(row["verif_id"].integer());
-          key += std::to_string(row["verif_id"].integer()) + ",";
-        }
-      if (ids.empty() && report["verif_id"].integer() > 0) {
-        ids.push_back(report["verif_id"].integer());
-        key = std::to_string(report["verif_id"].integer());
-      }
-      if (key != comment_report_) {
-        comment_report_ = key;
-        comment_.clear();
-        comment_saved_.clear();
-        comment_ids_ = ids;
-      }
-      if (ids.empty())
-        return;
-      static const std::vector< std::string > reasons = { "QR code illisible", "Rupture de stock", "Item introuvable",
-                                                          "Pas eu le temps de finir" };
-      ImGui::TextUnformatted("Pourquoi incomplète ? (facultatif, visible dans le rapport daté du lot)");
-      const float save_width = ImGui::CalcTextSize("Enregistrer").x + ImGui::GetStyle().FramePadding.x * 2;
-      input_suggest("##verif-comment", comment_, reasons, 300, "Ex. : QR code illisible, rupture de stock…",
-                    -save_width - ImGui::GetStyle().ItemSpacing.x);
-      ImGui::SameLine();
-      ImGui::BeginDisabled(comment_busy_ || comment_ == comment_saved_);
-      if (button("Enregistrer"))
-        save_comment(app);
-      ImGui::EndDisabled();
-      if (!comment_saved_.empty() && comment_ == comment_saved_)
-        ImGui::TextColored(colors::green, "✔ Raison enregistrée.");
-    }
-
-    void save_comment(App &app) {
-      Json body;
-      body["user"] = app.user_ref();
-      Json ids     = Json::array();
-      for (int id : comment_ids_)
-        ids.push_back(id);
-      body["ids"]          = ids;
-      body["comment"]      = comment_;
-      comment_busy_        = true;
-      const std::string report = comment_report_;
-      const std::string text   = comment_;
-      app.api.post("/api/verifs/comment/", body, [this, &app, report, text](const ApiResult &result) {
-        comment_busy_ = false;
-        if (!result.ok) {
-          app.notify("Raison non enregistrée : " + result.error, true);
-          return;
-        }
-        if (report == comment_report_)
-          comment_saved_ = text;
-        app.notify(text.empty() ? "Raison effacée." : "Raison de la vérif incomplète enregistrée.");
-      });
     }
 };
 

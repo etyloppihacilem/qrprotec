@@ -1595,9 +1595,9 @@ class Verifs(models.Model):
     # version de release du serveur a l'enregistrement de la verif (version.release_version, rapport d'etat date) :
     # '' hors paquet (developpement), None pour les verifs d'avant ce champ
     version = models.CharField(max_length=64, null=True, blank=True)
-    # raison d'une vérif incomplete, facultative, ecrite apres coup dans le compte rendu (QR code illisible, rupture
-    # de stock...) : montree dans le compte rendu et le rapport d'etat date. Meme texte sur chaque lot incomplet de
-    # la vérif (views.verif_comment) ; comment_by / comment_at : qui l'a ecrite et quand
+    # raison d'une vérif incomplete, facultative, donnee avant de la valider (QR code illisible, rupture de stock...),
+    # jamais modifiee ensuite : montree dans le compte rendu et le rapport d'etat date. Meme texte sur chaque lot
+    # incomplet de la vérif (services.perform_verif) ; comment_by / comment_at : qui l'a donnee et quand
     comment = models.CharField(max_length=COMMENT_MAX, blank=True, default='')
     comment_by = models.CharField(max_length=64, blank=True, default='')
     comment_at = models.DateTimeField(null=True, blank=True)

@@ -574,8 +574,6 @@ class ReportWriter:
             verif = state.last_verif
             if verif is not None:
                 found += [verif.by, *verif.participants]
-                if verif.comment:
-                    found.append(verif.comment_by)
             if state.sealed is not None:
                 found.append(state.sealed.by)
             if state.content_change is not None:
@@ -738,14 +736,10 @@ class ReportWriter:
             line += f' · faite hors connexion, reçue par le serveur le {long_datetime(verif.sent_late())}'
         return line + ' · ' + software_version(verif.version)
 
-    def comment_line(self, verif: Verifs) -> str:
-        """Raison d'une vérif incomplete ecrite dans le compte rendu (Verifs.comment), avec son auteur ; ecrite apres
-        la date du rapport : sa date, pour ne pas la faire passer pour connue a cette date."""
-        what = 'Raison de la vérif incomplète' if not verif.complete else 'Commentaire de la vérif'
-        author = [who(verif.comment_by)] if verif.comment_by else []
-        if verif.comment_at is not None and verif.comment_at > self.at:
-            author.append(f'écrit le {long_datetime(verif.comment_at)}')
-        return f'{what} : « {verif.comment} »' + (f" ({', '.join(author)})" if author else '')
+    @staticmethod
+    def comment_line(verif: Verifs) -> str:
+        """Raison de la vérif incomplete, donnee par celui qui l'a validee (Verifs.comment)."""
+        return f'Raison de la vérif incomplète : « {verif.comment} »'
 
     def content_line(self, state: LotState) -> str:
         change = state.content_change
@@ -794,7 +788,7 @@ class ReportWriter:
         verif = state.last_verif
         if verif is not None:  # noms complets : la ligne peut deborder, elle passe a la ligne au lieu d'etre coupee
             self.paragraph(x, self.verif_line(verif, state.verif_start), 9, 12, max_lines=4)
-            if verif.comment:  # raison donnee dans le compte rendu (QR code illisible, rupture de stock...)
+            if verif.comment:  # raison donnee avant de valider la vérif incomplete (QR code illisible...)
                 self.paragraph(x, self.comment_line(verif), 9, 12, bold=True, max_lines=4)
             if verif.debug_scan:
                 self.paragraph(x, "Vérif invalide : un QR code de l'outil de debug du web y a été scanné (vérif de "

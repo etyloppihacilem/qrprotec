@@ -7,6 +7,35 @@ async function confirmDialog(title, text, ok = 'Continuer', cls = 'primary') {
   return (await askDialog({ title, text, choices: [{ label: ok, value: true, cls }] })) === true;
 }
 
+// Raison facultative d'une vérif incomplète, donnée avant de la valider (Verifs.comment, jamais modifiée ensuite) :
+// raisons courantes d'un appui, texte libre. { node, value() }
+const INCOMPLETE_REASONS = ['QR code illisible', 'Rupture de stock', 'Item introuvable', 'Pas eu le temps de finir'];
+const COMMENT_MAX = 300; // Verifs.comment
+function reasonField(value = '') {
+  const input = el('input', { type: 'text', class: 'reason-input', maxlength: String(COMMENT_MAX), value,
+    autocomplete: 'off', enterkeyhint: 'done', 'aria-label': 'Raison de la vérif incomplète',
+    placeholder: 'Ex. : QR code illisible, rupture de stock…' });
+  // Entree : pas de validation par erreur de la vérif incomplète
+  input.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); input.blur(); } });
+  const add = (reason) => {
+    const text = input.value.trim();
+    input.value = !text ? reason : text.toLowerCase().includes(reason.toLowerCase()) ? text : `${text}, ${reason.toLowerCase()}`;
+  };
+  const node = el('div', { class: 'reason-field' },
+    el('div', { class: 'reason-label' }, 'Pourquoi ? (facultatif, visible dans le compte rendu et le rapport daté)'),
+    el('div', { class: 'reasons' }, ...INCOMPLETE_REASONS.map((reason) =>
+      el('button', { type: 'button', class: 'reason-chip', onclick: () => add(reason) }, reason))),
+    input);
+  return { node, value: () => input.value.replace(/\s+/g, ' ').trim().slice(0, COMMENT_MAX) };
+}
+
+// Confirmation d'une vérif incomplète avec sa raison facultative : la raison ('' sans raison), null si annulée
+async function confirmIncomplete(title, text, ok) {
+  const field = reasonField();
+  const answer = await askDialog({ title, text, body: field.node, choices: [{ label: ok, value: true, cls: 'warning' }] });
+  return answer === true ? field.value() : null;
+}
+
 // promptDialog : le texte saisi (Entree valide), null si annule
 function promptDialog({ title, text = '', value = '', placeholder = '', ok = 'Valider', maxlength = 200 }) {
   return new Promise((resolve) => {

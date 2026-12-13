@@ -325,9 +325,13 @@ async function restockValidate(force = false) {
     return;
   }
   // « Valider la vérif incomplète » : on dit ce que ca fait avant (Hippolyte, 2026-12-04 : « est-ce que j'ai le droit ? »)
-  if (force && !await confirmDialog('Valider la vérif incomplète ?',
-    'Le lot restera rouge (incomplet) : le TECH verra ce qui manque. Vous pouvez aussi revenir chercher le matériel.',
-    'Valider incomplet', 'warning')) return;
+  if (force) {
+    const reason = await confirmIncomplete('Valider la vérif incomplète ?',
+      'Le lot restera rouge (incomplet) : le TECH verra ce qui manque. Vous pouvez aussi revenir chercher le matériel.',
+      'Valider incomplet');
+    if (reason === null) return;
+    incompleteReason = reason; // envoyee avec la vérif (validate force, validateStep confirme)
+  }
   restock.stage = 'scan';
   if (!inCascade()) { await validate(false, false, true); return; }
   if (restock.end) {

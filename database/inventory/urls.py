@@ -79,7 +79,6 @@ public_patterns = [
     path('verifs/recent/', views.verifs_recent),
     path('verifs/cache/', views.verifs_cache),  # cache de vérif des fronts (vérif hors connexion)
     path('verifs/<int:verif_id>/report/', views.verif_report),
-    path('verifs/comment/', views.verif_comment),  # raison d'une vérif incomplete (compte rendu)
     path('lots/<str:lot_id>/add/', views.lot_add_items),
     path('lots/<str:lot_id>/unseal/', views.lot_unseal),
     path('lots/<str:lot_id>/seal-open/', views.lot_seal_open),
