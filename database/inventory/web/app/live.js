@@ -32,6 +32,9 @@ const live = (() => {
   let joined = !!(session && session.joined); // vérif rejointe : connexion gardee meme sans scan de notre part
   let solo = false;   // « Quitter » : la nouvelle vérif n'est pas fusionnee avec celle du meme lot
   let answer = null;  // validation en attente de la reponse du serveur
+  // vérif commune : derniere activite des autres (scan, lot valide), qui garde la vérif ouverte (expireIdleVerif)
+  let teamAt = 0;
+  let teamSig = '';
 
   function store() {
     try {
@@ -81,6 +84,8 @@ const live = (() => {
       } else if (message.type === 'error') {
         if (message.join) { join = ''; toast(message.message, true); }
       } else if (message.type === 'team') {
+        const sig = JSON.stringify([message.entries || [], message.done || {}]);
+        if (sig !== teamSig) { teamSig = sig; teamAt = Date.now(); }
         team = message;
         teamChanged();
       } else if (message.type === 'validate') {
@@ -158,6 +163,8 @@ const live = (() => {
       stop();
     },
     identity() { if (ready) send({ type: 'identity', ...who() }); },
+    // heure de la derniere activite des autres participants de la vérif commune (0 : seul)
+    teamActivityAt() { return others().length ? teamAt : 0; },
     // « Rendre la vérif complète » (admins) : partage avec tous les participants. false : pas de vérif commune
     // publiee, le reglage reste sur ce telephone
     setFull(on) {

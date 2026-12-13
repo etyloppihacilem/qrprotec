@@ -879,6 +879,32 @@ async function quitVerif() {
   if (!backToDepart(false)) showHome('menu');
 }
 
+// Vérif laissee ouverte (telephone pose, appli en arriere-plan) : abandonnee apres SESSION_TIMEOUT_MS sans activite,
+// comme « Quitter cette vérif » sans la question. Verifie au retour dans l'appli et chaque minute tant qu'elle est a
+// l'ecran ; au rechargement de la page, c'est restore() qui l'oublie. Une vérif commune reste ouverte tant que les
+// autres scannent ; une partie validee qui attend les autres, un envoi en cours ou une fenetre ouverte la gardent.
+const verifOpen = () => !!(state.restockMode || state.launching || state.scanned.length
+  || (state.lot && ((state.lotKey && !state.lastVerif) || cascadeActive())));
+
+function expireIdleVerif() {
+  if (!state.lotId && !state.scanned.length && !state.launching && !state.restockMode) return;
+  if (verifIdleMs() < SESSION_TIMEOUT_MS || Date.now() - live.teamActivityAt() < SESSION_TIMEOUT_MS) return;
+  if (state.busy || state.waitingTeam || document.querySelector('dialog[open]')) return;
+  const open = verifOpen();
+  const kept = Object.keys(state.done).length; // vérif en cascade : les lots deja valides sont enregistres
+  const scanner = !inHome() && !ficheOpen();
+  if (live.inTeam()) live.leave(false);
+  state.scanned = [];
+  forgetLot(); // remet aussi le reassort (resetCascade, restockMode)
+  if (!open) return; // lot reste affiche apres sa vérif : oublie sans rien dire
+  if (scanner && !backToDepart(false)) showHome('menu');
+  toast('Vérif abandonnée : plus de 20 minutes sans activité. '
+    + (kept ? `${pl(kept, 'Le lot déjà validé reste enregistré', 'Les lots déjà validés restent enregistrés')}.` : 'Rien n\'a été enregistré.'));
+}
+setInterval(() => { if (!document.hidden) expireIdleVerif(); }, 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) expireIdleVerif(); });
+window.addEventListener('pageshow', (event) => { if (event.persisted) expireIdleVerif(); });
+
 $('#user-chip').addEventListener('click', async () => {
   if (state.user) {
     if (await confirmDialog(`Déconnecter ${state.user.prenom} ?`, '', 'Se déconnecter')) logout();
