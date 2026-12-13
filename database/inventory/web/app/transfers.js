@@ -78,7 +78,7 @@ function startTour(fresh = false) {
   }
   // le scanner s'ouvre avec la liste des lieux montée dans son tiroir : on la descend pour viser, sans jamais
   // fermer la caméra (Hippolyte, 2026-12-13)
-  tourDrawer.snap = 'list';
+  tourDrawer.snap = tourDrawer.open = 'list';
   tourDrawer.drawn = -1;
   openSearch({ title: 'Échanges', targets: [], hooks: tourHooks });
 }
@@ -170,15 +170,27 @@ function handsGroups() {
 // tiroir par-dessus. Monté (list), on lit ce qu'il y a à prendre et à poser ; descendu (peek), il ne reste que les
 // mains et ce que dit le dernier scan, et l'on vise. On scanne aussi tiroir monté : toute l'image est lue.
 
-const TOUR_SNAPS = ['peek', 'list'];
-const tourDrawer = { snap: 'list', drag: null, version: 0, drawn: -1 };
+// trois hauteurs, comme le tiroir du scanner : peek (mains et prochaine etape), third (1/3 : le debut de la liste,
+// la camera vise encore bien), list (la liste presque en entier). open : derniere hauteur ouverte (toucher la poignee)
+const TOUR_SNAPS = ['peek', 'third', 'list'];
+const tourDrawer = { snap: 'list', open: 'list', drag: null, version: 0, drawn: -1 };
 
 function tourSnapHeight(snap) {
   const height = window.innerHeight;
   const head = $('#search-drawer-head');
   const peek = Math.min(height * 0.5, 40 + (head ? head.offsetHeight : 120));
-  return snap === 'peek' ? peek : Math.max(peek + 120, Math.round(height * 0.8));
+  const list = Math.max(peek + 220, Math.round(height * 0.8));
+  if (snap === 'peek') return peek;
+  if (snap === 'third') return Math.min(list - 80, Math.max(peek + 110, Math.round(height / 3)));
+  return list;
 }
+
+function setTourSnap(snap) {
+  tourDrawer.snap = snap;
+  if (snap !== 'peek') tourDrawer.open = snap;
+  layoutTourDrawer();
+}
+const toggleTourDrawer = () => setTourSnap(tourDrawer.snap === 'peek' ? tourDrawer.open : 'peek');
 
 function layoutTourDrawer() {
   const root = $('#search');
@@ -216,21 +228,17 @@ function tourDrawerUp(event) {
   if (!drag || drag.id !== event.pointerId) return;
   tourDrawer.drag = null;
   $('#search').classList.remove('tour-dragging');
-  if (!drag.moved) {
-    tourDrawer.snap = tourDrawer.snap === 'peek' ? 'list' : 'peek'; // toucher la poignee : l'autre position
-  } else {
-    const [t0, y0] = drag.samples[0];
-    const [t1, y1] = drag.samples[drag.samples.length - 1];
-    const velocity = t1 > t0 ? (y0 - y1) / (t1 - t0) : 0; // px/ms, positif vers le haut
-    const projected = drag.height + velocity * 180;
-    tourDrawer.snap = TOUR_SNAPS.reduce((a, b) => (Math.abs(tourSnapHeight(b) - projected) < Math.abs(tourSnapHeight(a) - projected) ? b : a));
-  }
-  layoutTourDrawer();
+  if (!drag.moved) { toggleTourDrawer(); return; } // toucher la poignee : replie / deplie
+  const [t0, y0] = drag.samples[0];
+  const [t1, y1] = drag.samples[drag.samples.length - 1];
+  const velocity = t1 > t0 ? (y0 - y1) / (t1 - t0) : 0; // px/ms, positif vers le haut
+  const projected = drag.height + velocity * 180;
+  setTourSnap(TOUR_SNAPS.reduce((a, b) => (Math.abs(tourSnapHeight(b) - projected) < Math.abs(tourSnapHeight(a) - projected) ? b : a)));
 }
 
 function buildTourDrawer(root) {
   const handle = el('div', { id: 'search-drawer-handle', role: 'button', tabindex: '0', 'aria-label': 'Monter ou descendre la liste',
-    onkeydown: (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); tourDrawer.snap = tourDrawer.snap === 'peek' ? 'list' : 'peek'; layoutTourDrawer(); } } },
+    onkeydown: (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggleTourDrawer(); } } },
   el('span', {}));
   const head = el('div', { id: 'search-drawer-head' });
   const grip = el('div', { class: 'tour-grip' }, handle, head);
@@ -253,8 +261,9 @@ function renderTourDrawer(line) {
     el('div', { class: 'tour-hands' + (hands.length ? '' : ' empty') },
       el('div', { class: 'tour-hands-head' }, el('b', {}, '🤲 Dans vos mains'),
         el('span', { class: 'tech-count' }, String(tour.hands.length)), el('small', {}, left ? leftText(left, total) : 'Tout est à sa place')),
-      ...hands.map(({ leg, iids }) => el('div', { class: 'tour-hand' },
-        el('span', {}, el('b', {}, `${iids.length} ${leg.name}`), ` → ${tourPlaceName(leg.to)}`),
+      ...hands.map(({ leg, iids }) => el('div', { class: 'tour-hand' + (legProgress(leg).todo ? '' : ' ready') },
+        el('span', {}, el('b', {}, `${iids.length} ${leg.name}`), ` → ${tourPlaceName(leg.to)}`,
+          el('small', {}, legProgress(leg).todo ? `encore ${legProgress(leg).todo} à prendre dans ${legProgress(leg).where}` : 'tout est pris : à poser')),
         isStock(leg.to) ? el('button', { type: 'button', class: 'text-link', onclick: () => tourDrop(null, leg.key) }, 'Posé au stock') : '',
         el('button', { type: 'button', class: 'text-link', onclick: () => putBack(iids) }, 'Reposé')))),
     left ? el('div', { class: 'tour-line' }, line)
@@ -360,13 +369,70 @@ function handsFor(lotId) {
   });
 }
 
+// ---- accompagnement : ou en est chaque trajet, et quoi faire ensuite ---------------------------------------------
+
+// un trajet : combien a prendre en tout, combien en main, poses, et ou sont ceux qui restent a prendre
+function legProgress(leg) {
+  const todo = leg.iids.filter((iid) => itemState(iid) === 'todo');
+  const where = todo.length ? tour.plan.items[todo[0]].where : null;
+  return { total: leg.iids.length, held: leg.iids.filter((iid) => itemState(iid) === 'hand').length,
+    todo: todo.length, where: where ? where.name : '' };
+}
+
+// ou poser un trajet : le lot d'arrivee, ou un rangement du stock (celui ou ce type se range d'habitude)
+const destText = (leg) => (isStock(leg.to) ? (leg.storage ? `au stock (${leg.storage.name} ou un autre rangement)` : 'au stock')
+  : `dans ${leg.to.name}`);
+
+// Ce que dit un item des mains quand on le (re)scanne, ou ce qu'on vient de prendre : tout est pris, on va le poser ;
+// sinon combien il en reste a prendre, et ou. after : apres l'avoir pris (il n'est pas encore dans les mains)
+function legStep(leg, after = 0) {
+  const p = legProgress(leg);
+  const held = p.held + after;
+  const todo = p.todo - after;
+  if (todo > 0) return { text: `${held}/${p.total} ${leg.name} en main : encore ${todo} à prendre dans ${p.where}`, ready: false };
+  return { text: `${held === p.total ? 'Tout est pris' : `${held} ${leg.name} en main`} : à poser ${destText(leg)}`, ready: true };
+}
+
+// Prochaine etape, en tete du tiroir : d'abord finir de prendre un trajet commence, puis poser ce qui est complet
+// (ou prendre aussi ce qui reste au meme endroit), sinon par ou commencer
+function nextSteps() {
+  const steps = [];
+  const groups = handsGroups();
+  for (const { leg } of groups) {
+    const p = legProgress(leg);
+    if (p.todo) steps.push(`Prenez encore ${p.todo} ${leg.name} dans ${p.where}`);
+  }
+  for (const { leg, iids } of groups) {
+    if (!legProgress(leg).todo) steps.push(`Allez poser ${iids.length} ${leg.name} ${destText(leg)} : scannez son étiquette`);
+  }
+  if (!groups.length) {
+    const leg = tour.plan.legs.find((row) => legProgress(row).todo);
+    if (leg) {
+      const p = legProgress(leg);
+      steps.push(`Commencez par prendre ${p.todo} ${leg.name} dans ${p.where}`);
+    }
+  } else {
+    // au meme endroit que ce qu'on a en main, il reste autre chose a prendre : autant le prendre avant d'y aller
+    const roots = new Set(groups.map(({ iids }) => placeRoot(tour.plan.items[iids[0]].where)));
+    const more = tour.plan.legs.find((leg) => !groups.some((g) => g.leg === leg) && leg.iids.some((iid) =>
+      itemState(iid) === 'todo' && roots.has(placeRoot(tour.plan.items[iid].where))));
+    if (more) {
+      const p = legProgress(more);
+      steps.push(`Au passage, ${p.todo} ${more.name} aussi à prendre dans ${p.where}`);
+    }
+  }
+  return steps;
+}
+
 const tourHooks = {
   match(scan) {
     if (scan.kind === 'item' && tour.plan.items[scan.id]) {
       const st = itemState(scan.id);
       if (st === 'todo' || st === 'hand') {
+        // pris (ou deja en main, rescanne plus tard) : ce qui reste a prendre, ou ou aller le poser
         const leg = legOf(tour.plan.items[scan.id].leg);
-        return { kind: 'item', id: scan.id, level: 'ok', word: 'PRIS', label: `${leg.name} → ${tourPlaceName(leg.to)}`,
+        const step = legStep(leg, st === 'todo' ? 1 : 0);
+        return { kind: 'item', id: scan.id, level: 'ok', word: st === 'todo' ? 'PRIS' : 'EN MAIN', label: step.text,
           tour: st === 'todo' ? 'take' : 'held' };
       }
       return null;
@@ -403,8 +469,10 @@ const tourHooks = {
       el('span', {}, left ? leftText(left, Object.keys(tour.plan.items).length) : 'Tout est à sa place')];
   },
   idle() {
-    return el('div', {}, tour.hands.length ? 'Scannez l\'étiquette du lot où les poser' : 'Scannez un item à prendre',
-      el('small', {}, 'Ou un autre item à prendre : l\'ordre est libre.'));
+    const [first, ...rest] = nextSteps();
+    return el('div', { class: 'tour-next' }, el('span', { class: 'tour-next-kicker' }, 'Prochaine étape'),
+      first || 'Scannez un item à prendre', ...rest.map((text) => el('small', {}, text)),
+      el('small', {}, 'L\'ordre est libre : scannez ce qui vous arrange.'));
   },
   // ligne d'etat du scanner : dans la tete du tiroir (search.js renderSearch)
   drawer: (line) => renderTourDrawer(line),
