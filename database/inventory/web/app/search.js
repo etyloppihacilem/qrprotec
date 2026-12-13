@@ -59,6 +59,7 @@ function openSearch({ title, sub = '', targets }) {
 function closeSearch() {
   if (!search.open) return;
   search.open = false;
+  dropSearchGhost(); // ecran fige qui attendait la camera (scanner-ui.js)
   stopSearchCamera();
   $('#search').hidden = true;
   document.body.classList.remove('search-open');
