@@ -37,6 +37,7 @@ const scanUi = {
   ficheShown: false,     // fiche a l'ecran au dernier changement des classes du body
   toSearch: false,       // fiche repliee dans l'ile de la recherche (pas dans celle du scanner)
   hold: false,           // tiroir garde en bas un instant (il montera en meme temps que la fiche se range)
+  landing: null,         // fiche qui se range dans l'ile : promesse tenue quand elle y est presque
   liveId: '',            // lot que montre l'ile (changement : le texte glisse)
   ask: null,             // etiquette du lot demandee pour valider (askLabel) : { id, more } ; le tiroir s'efface
 };
@@ -686,6 +687,34 @@ function thawCamera() {
 }
 $('#video').addEventListener('playing', () => setTimeout(thawCamera, 120));
 
+// Camera prete (une image a l'ecran) : les passages qui la montrent (fiche qui se range dans l'ile, ecran qui se
+// reduit dans l'ile de la recherche) attendent qu'elle le soit, sinon ils s'animent sur un ecran noir. Au plus
+// maxMs (camera refusee, lente) : on anime quand meme.
+function cameraReady(video, maxMs = 1600) {
+  const ready = () => video.readyState >= 2 && video.videoWidth > 0 && !video.paused;
+  if (!video || ready()) return Promise.resolve();
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      video.removeEventListener('playing', shown);
+      video.removeEventListener('loadeddata', shown);
+      resolve();
+    };
+    // une image vraiment peinte (requestVideoFrameCallback), pas seulement le flux branche
+    const shown = () => {
+      if (!ready()) return;
+      if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(() => finish());
+      else requestAnimationFrame(() => requestAnimationFrame(finish));
+    };
+    const timer = setTimeout(finish, maxMs);
+    video.addEventListener('playing', shown);
+    video.addEventListener('loadeddata', shown);
+  });
+}
+
 // -- passages entre l'ile et la fiche --------------------------------------------------------------------------------
 
 // rectangle de l'ile (a l'ecran), ou celui qu'elle aura dans l'etat mode
@@ -734,12 +763,25 @@ function ficheMorphOut() {
   const fiche = $('#fiche');
   if (!fiche.animate) { release(); return; }
   renderIsland();
-  const to = islandRect(scanUi.pending || state.lot ? 'live' : scanUi.island);
   fiche.classList.add('leaving');
   document.body.classList.add('island-landing');
   // le tiroir part d'en bas et monte pendant que la fiche se range (meme s'il etait deja la avant la fiche)
   scanUi.hold = true;
   layoutDrawer();
+  // pas d'image figee de la camera (fiche ouverte ailleurs qu'au scanner) : la fiche attend, a l'ecran, que la
+  // camera montre une image avant de se ranger (sinon elle se range sur du noir)
+  const frozen = $('#cam-freeze') && $('#cam-freeze').classList.contains('shown');
+  const wait = frozen || !cameraShouldRun() ? Promise.resolve() : cameraReady($('#video'));
+  let landed;
+  scanUi.landing = new Promise((resolve) => { landed = resolve; });
+  wait.then(() => {
+    setTimeout(landed, MORPH_MS - 40);
+    ficheMorphRun(fiche);
+  });
+}
+
+function ficheMorphRun(fiche) {
+  const to = islandRect(scanUi.pending || state.lot ? 'live' : scanUi.island);
   setTimeout(() => { scanUi.hold = false; layoutDrawer(); }, 120);
   const options = { duration: MORPH_MS, easing: SHEET_EASE, fill: 'forwards' };
   const shrink = fiche.animate([{ clipPath: 'inset(0px 0px 0px 0px round 0px)' }, { clipPath: insetOf(to) }], options);
@@ -750,6 +792,7 @@ function ficheMorphOut() {
     fiche.classList.remove('leaving');
     fiche.getAnimations({ subtree: true }).forEach((animation) => animation.cancel());
     document.body.classList.remove('island-landing');
+    scanUi.landing = null;
     const island = $('#island');
     if (island.animate) island.animate([{ transform: 'translateX(-50%) scale(1.04)' }, { transform: 'translateX(-50%) scale(1)' }], { duration: 380, easing: 'cubic-bezier(.34, 1.56, .64, 1)' });
   });
@@ -781,8 +824,8 @@ function showHelpDialog(dialog) {
       { opacity: 0, transform: `translateY(${index ? 28 : -14}px) scale(.97)` }, { opacity: 1, transform: 'none' }],
     { duration: MORPH_MS, delay: 70 + index * 40, easing: SHEET_EASE, fill: 'backwards' }));
   };
-  // fiche en train de se ranger dans l'ile : l'explication en ressort juste apres
-  if (document.body.classList.contains('island-landing')) setTimeout(open, MORPH_MS - 40); else open();
+  // fiche en train de se ranger dans l'ile (ou qui attend la camera) : l'explication en ressort juste apres
+  if (document.body.classList.contains('island-landing') && scanUi.landing) scanUi.landing.then(open); else open();
 }
 function releaseHelpHold() {
   if (!scanUi.hold) return;
@@ -873,19 +916,44 @@ function shownScreen(underSearch = false) {
   return null;
 }
 
-// Copie figee d'un ecran, posee a sa place par-dessus tout (defilements, dessins des graphes et champs compris)
+// Feuille de style de la copie : celle de l'appli, « html » et « body » devenus des classes (la copie vit dans une
+// ombre, shadow DOM, ou ces elements n'existent pas). null : navigateur sans feuilles adoptables (pas de copie).
+let ghostSheet;
+function ghostStyles() {
+  if (ghostSheet !== undefined) return ghostSheet;
+  ghostSheet = null;
+  try {
+    const sheet = new CSSStyleSheet();
+    const swap = (selector) => selector.replace(/(^|[\s,>+~(])(html|body)(?=$|[\s.#:[,>+~)])/g, '$1.ghost-$2');
+    const text = (rules) => [...rules].map((rule) => {
+      if (rule instanceof CSSStyleRule) return `${swap(rule.selectorText)} { ${rule.style.cssText} }`;
+      if (rule.cssRules && rule.conditionText !== undefined) return `@media ${rule.conditionText} { ${text(rule.cssRules)} }`;
+      return rule instanceof CSSKeyframesRule ? rule.cssText : '';
+    }).join('\n');
+    const own = [...document.styleSheets].filter((item) => item.href && item.href.includes('app.css'));
+    sheet.replaceSync(own.map((item) => text(item.cssRules)).join('\n'));
+    ghostSheet = sheet;
+  } catch (e) { /* feuilles adoptables indisponibles */ }
+  return ghostSheet;
+}
+
+// Copie figee d'un ecran, posee a sa place par-dessus tout (defilements, dessins des graphes et champs compris).
+// Elle vit dans une ombre (shadow DOM) : le reste de l'appli, qui cherche ses elements dans toute la page (pages de
+// l'accueil, onglets...), ne la voit pas et ne la modifie pas pendant qu'elle s'anime (copie qui changeait de page
+// ou se vidait). Les classes du body y sont figees telles qu'elles etaient.
 function screenGhost(screen) {
   const rect = screen.getBoundingClientRect();
-  if (!rect.width || !rect.height) return null;
-  const style = getComputedStyle(screen);
+  const sheet = ghostStyles();
+  if (!rect.width || !rect.height || !sheet || !document.body.attachShadow) return null;
   const copy = screen.cloneNode(true);
-  // la copie ne depend plus des classes du body (home-mode, fiche-open) qui vont changer
-  Object.assign(copy.style, { display: style.display, flexDirection: style.flexDirection, width: '100%', height: '100%',
-    background: style.backgroundColor, position: 'relative', inset: 'auto', transform: 'none' });
   copy.removeAttribute('hidden');
-  copy.setAttribute('aria-hidden', 'true');
-  copy.inert = true;
-  const ghost = el('div', { class: 'screen-ghost' }, copy);
+  copy.style.height = '100%';
+  const frame = el('div', { class: 'ghost-html' }, el('div', { class: 'ghost-body ' + document.body.className }, copy));
+  const ghost = el('div', { class: 'screen-ghost', 'aria-hidden': 'true' });
+  ghost.inert = true;
+  const shadow = ghost.attachShadow({ mode: 'open' });
+  shadow.adoptedStyleSheets = [sheet];
+  shadow.append(frame);
   Object.assign(ghost.style, { top: `${rect.top}px`, left: `${rect.left}px`, width: `${rect.width}px`, height: `${rect.height}px` });
   document.body.append(ghost);
   const from = [screen, ...screen.querySelectorAll('*')];
@@ -902,6 +970,7 @@ function screenGhost(screen) {
     }
     if (node instanceof HTMLInputElement) twin.checked = node.checked;
   });
+  ghost.copy = copy;
   return ghost;
 }
 
@@ -938,16 +1007,18 @@ function runScreenSlide() {
   const shadow = '0 0 28px rgba(0, 0, 0, .22)';
   const moving = back ? ghost : to;
   const under = back ? to : ghost;
-  moving.animate([{ transform: back ? 'none' : 'translateX(100%)', boxShadow: shadow },
-    { transform: back ? 'translateX(100%)' : 'none', boxShadow: shadow }], options);
-  const shade = under === ghost ? ghost : null;
+  // la copie garde sa derniere position jusqu'a son retrait (fill) : sans cela, au retour, elle revenait couvrir
+  // l'ecran une image avant d'etre retiree (l'ecran quitte reapparaissait en eclair)
+  const run = moving.animate([{ transform: back ? 'none' : 'translateX(100%)', boxShadow: shadow },
+    { transform: back ? 'translateX(100%)' : 'none', boxShadow: shadow }], { ...options, fill: back ? 'forwards' : 'none' });
   under.animate([{ transform: back ? 'translateX(-28%)' : 'none' }, { transform: back ? 'none' : 'translateX(-28%)' }],
     { ...options, fill: back ? 'none' : 'forwards' });
-  if (shade) shade.animate([{ filter: 'brightness(1)' }, { filter: 'brightness(.82)' }], { ...options, fill: 'forwards' });
-  setTimeout(() => {
+  if (!back) ghost.animate([{ filter: 'brightness(1)' }, { filter: 'brightness(.82)' }], { ...options, fill: 'forwards' });
+  const end = () => {
     ghost.remove();
     if (raised) { to.style.removeProperty('z-index'); to.style.removeProperty('position'); }
-  }, SLIDE_MS + 30);
+  };
+  run.finished.then(end, end);
 }
 
 // La loupe (« Chercher » d'une fiche ou d'une page) : l'ecran se reduit dans l'ile de la recherche, ouverte dessous
@@ -959,21 +1030,32 @@ function screenIntoSearch() {
   const ghost = screenGhost(from);
   if (!ghost) return false;
   ghost.style.zIndex = '60';
+  // l'ecran reste tel quel par-dessus la recherche jusqu'a ce que sa camera montre une image
+  cameraReady($('#search-video'), 2500).then(() => searchShrink(ghost, head));
+  return true;
+}
+
+function searchShrink(ghost, head) {
+  if (!ghost.isConnected || !searchOpen()) { ghost.remove(); return; }
   const veil = el('div', { class: 'morph-veil' });
-  ghost.append(veil);
+  ghost.shadowRoot.append(veil);
   const rect = head.getBoundingClientRect();
   const to = { top: rect.top, left: rect.left, width: rect.width, height: rect.height, radius: 24 };
   const options = { duration: MORPH_MS, easing: SHEET_EASE, fill: 'forwards' };
   const shrink = ghost.animate([{ clipPath: 'inset(0px 0px 0px 0px round 0px)' }, { clipPath: insetOf(to) }], options);
   veil.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MORPH_MS * 0.55, delay: MORPH_MS * 0.08, easing: 'ease-out', fill: 'forwards' });
-  ghost.firstChild.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.94)' }],
+  ghost.copy.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.94)' }],
     { duration: MORPH_MS * 0.5, easing: 'ease-in', fill: 'forwards' });
   head.animate([{ opacity: 0 }, { opacity: 0, offset: 0.75 }, { opacity: 1 }], { duration: MORPH_MS, easing: 'linear' });
   shrink.finished.catch(() => {}).then(() => {
     ghost.remove();
     head.animate([{ transform: 'scale(1.04)' }, { transform: 'scale(1)' }], { duration: 380, easing: 'cubic-bezier(.34, 1.56, .64, 1)' });
   });
-  return true;
+}
+
+// recherche refermee avant que sa camera soit prete : l'ecran fige qui attendait disparait
+function dropSearchGhost() {
+  for (const ghost of document.querySelectorAll('.screen-ghost')) ghost.remove();
 }
 
 // dernier bouton touche (Safari ne donne pas le focus aux boutons) : d'ou part l'ecran de la recherche
