@@ -355,6 +355,12 @@ void App::print_label_request(const Json &request) {
       print_labels(TemplateCategory::PackOpen, { pack_open_parameters(request["pack_data"]) }, "Paquet ouvert");
     return;
   }
+  // nouveau scelle d'un lot demande depuis le compte rendu web d'une verif : etiquette du scelle et d'ouverture
+  if (request["kind"].str() == "seal") {
+    if (!request["lot_data"].is_null())
+      print_seal_labels(request["lot_data"]);
+    return;
+  }
   const Json               &items = request["items"];
   std::vector< Parameters > labels;
   const int                 count = static_cast< int >(items.size());

@@ -82,6 +82,7 @@ public_patterns = [
     path('lots/<str:lot_id>/add/', views.lot_add_items),
     path('lots/<str:lot_id>/unseal/', views.lot_unseal),
     path('lots/<str:lot_id>/seal-open/', views.lot_seal_open),
+    path('lots/<str:lot_id>/seal-labels/', views.lot_seal_labels),  # nouveau scelle : etiquettes au poste (gestion)
     path('lots/<str:lot_id>/used/', views.lot_used),
     path('lots/<str:lot_id>/required/', views.lot_required),
     path('lots/<str:lot_id>/restock-notes/', views.lot_restock_notes),

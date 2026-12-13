@@ -2311,3 +2311,13 @@ button:not(:disabled):active { filter: brightness(.93); }
 @keyframes press-spin { to { transform: rotate(360deg); } }
 @keyframes press-show { to { opacity: .85; } }
 
+
+/* Nouveau scelle : etiquettes envoyees au poste (sous-ecran « Sceller le lot » de la fiche, comptes rendus de vérif) */
+.seal-send { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; display: grid; gap: 8px; }
+.seal-send.warn { border-color: var(--orange); }
+.seal-send.done { border-color: var(--green); }
+.seal-send p { margin: 0; }
+.seal-send .seal-blocker { color: var(--orange); }
+.seal-send .seal-number { display: flex; align-items: center; gap: 8px; }
+.seal-send .seal-number input { flex: 1; min-width: 0; }
+.seal-steps { margin: 4px 0 8px; padding-left: 20px; }

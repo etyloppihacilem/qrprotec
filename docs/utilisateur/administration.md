@@ -168,6 +168,13 @@ Dans la fiche d'un lot (rôle gestion) :
 3. Rangez l'étiquette d'ouverture **à l'intérieur** du lot, bien visible à l'ouverture, puis posez le
    scellé et collez l'étiquette du scellé à côté.
 
+**Depuis le téléphone** (gestion et admins) : après la vérif complète d'un lot à scellé obligatoire (kit
+accouchement), le compte rendu propose d'envoyer ses deux étiquettes au poste (« Impressions en attente ») ;
+le lot est scellé quand on lance leur impression. Un nouvel envoi remplace celui qui attend encore.
+
+Une vérif lancée sur un lot à scellé obligatoire rangé dans un lot global (kit accouchement du VPS) s'arrête
+une fois ce lot validé, complet ou non : elle n'enchaîne pas sur la vérif du VPS.
+
 Celui qui ouvre le lot scanne l'étiquette d'ouverture : le scellé est marqué ouvert, même s'il n'est
 pas connecté. Un écran en grand (téléphone ou poste) confirme que l'ouverture est enregistrée et que le
 TECH en est informé, indique si le scellé était valide et jusqu'à quand, et montre le contenu du scellé ;

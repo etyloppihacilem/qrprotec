@@ -427,6 +427,22 @@ void App::preview_seal_labels(const Json &lot) {
   preview_jobs(std::move(jobs), "Scellé " + lot["name"].str());
 }
 
+// Memes etiquettes, envoyees du compte rendu web d'une vérif (gestion, admins) : le serveur a scelle le lot au
+// lancement de l'impression, elles partent directement a l'imprimante comme les autres impressions en attente
+void App::print_seal_labels(const Json &lot) {
+  const Parameters        parameters = lot_parameters(lot);
+  std::vector< PrintJob > jobs;
+  build_label_jobs(TemplateCategory::LotSeal, { parameters }, "Scellé " + lot["name"].str(), jobs);
+  if (!lot["seal_open_url"].str().empty())
+    build_label_jobs(TemplateCategory::LotSealOpen, { parameters }, "Ouverture " + lot["name"].str(), jobs);
+  if (jobs.empty())
+    return;
+  print_documents(std::move(jobs));
+  notify("Lot " + lot["name"].str()
+         + " scellé : rangez l'étiquette d'ouverture dans le lot et collez celle du scellé sur le scellé.");
+  refresh_lots();
+}
+
 void App::preview_jobs(std::vector< PrintJob > jobs, const std::string &title) {
   if (jobs.empty())
     return;

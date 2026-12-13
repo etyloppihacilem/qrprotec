@@ -106,6 +106,47 @@ function renderFicheView(body) {
   else body.replaceChildren(head);
 }
 
+// ---- nouveau scelle ------------------------------------------------------------------------------------------------
+
+// Comptes rendus de vérif : numero du scelle, envoi des deux etiquettes
+// au poste. blocker : lot incomplet (« Sceller quand même ») ; pending : demande deja en attente (remplacee) ; sent :
+// demande envoyee, on dit quoi faire ensuite. onSent(demande) : apres l'envoi.
+function sealSendCard(lot, { blocker = '', pending = null, sent = null, onSent = () => {} } = {}) {
+  if (sent) {
+    return el('div', { class: 'seal-send done' },
+      el('b', {}, `✓ Étiquettes du scellé de ${lot.name} envoyées au poste` + (sent.seal_number ? ` (n°${sent.seal_number})` : '')),
+      el('p', {}, 'Lancez l\'impression dans « Impressions en attente » du poste : le lot est scellé à ce moment-là. '
+        + 'Rangez l\'étiquette d\'ouverture dans le lot et collez l\'autre sur le scellé.'));
+  }
+  const input = el('input', { type: 'text', maxlength: '32', placeholder: 'facultatif', 'aria-label': 'Numéro du scellé',
+    value: pending ? pending.seal_number || '' : '' });
+  const button = el('button', { type: 'button', class: blocker ? 'secondary' : 'primary' },
+    blocker ? 'Sceller quand même' : 'Envoyer les 2 étiquettes au poste');
+  button.onclick = async () => {
+    if (blocker && !await confirmDialog(`Sceller ${lot.name} quand même ?`, `${blocker}. Le lot sera scellé tel quel `
+      + 'quand ses étiquettes s\'imprimeront au poste.', 'Sceller quand même', 'warning')) return;
+    button.disabled = true;
+    try {
+      const result = await api(`lots/${encodeURIComponent(lot.id)}/seal-labels/`,
+        { user: badge(), seal_number: input.value.trim(), ...(blocker ? { force: true } : {}) });
+      feedback.good();
+      toast('2 étiquettes envoyées au poste : lancez l\'impression dans « Impressions en attente ».');
+      onSent(result.print);
+    } catch (e) {
+      feedback.bad();
+      toast(e.message, true);
+      button.disabled = false;
+    }
+  };
+  return el('div', { class: 'seal-send' + (blocker ? ' warn' : '') },
+    el('b', {}, `🔒 Nouveau scellé : ${lot.name}`),
+    blocker ? el('p', { class: 'seal-blocker' }, `⚠ ${blocker}.`) : '',
+    pending ? el('p', { class: 'sub' }, `Étiquettes déjà envoyées au poste${pending.seal_number ? ` (n°${pending.seal_number})` : ''}, `
+      + 'pas encore imprimées : un nouvel envoi les remplace.') : '',
+    el('label', { class: 'seal-number' }, el('span', {}, 'Numéro du scellé'), input),
+    button);
+}
+
 // ---- détails du lot ---------------------------------------------------------------------------------------------
 
 function lotInfoParts(lot) {

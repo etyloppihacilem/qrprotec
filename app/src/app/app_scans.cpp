@@ -1108,6 +1108,15 @@ void App::scan_lot(const ParsedScan &scan, ScanSource source) {
         return;
       }
     }
+    // verif d'un kit a scelle : l'etiquette d'un autre lot n'y fait pas entrer (pas de cascade vers le lot parent)
+    if (verif_seal_kit() && scan.id != verif_level() && !verif_under(scan.id, verif_level())) {
+      feedback.error(source, settings);
+      notify("Vérif de " + (*verif_lot(verif_level()))["name"].str()
+               + " en cours : validez-le (ou quittez sa vérif) avant de vérifier un autre lot.",
+             true);
+      open_window("verif");
+      return;
+    }
     if (!scan.key.empty()) {
       if (scan.id == verif.lot_id)
         verif.key = scan.key;

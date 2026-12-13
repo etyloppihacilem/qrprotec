@@ -1696,23 +1696,30 @@ def notify_verif_problem(lot: Lots, identity: str, requirements: list[dict[str, 
         url=f'../verif?lot={lot.id}', tag=f'verif-{lot.id}', tab='lot')
 
 
+def seal_blocker(lot: Lots) -> str:
+    """Ce qui empeche de sceller le lot sans forcer, '' sinon : un lot global est scelle avec ses sous-lots, tous
+    doivent etre complets et sans perime."""
+    today = timezone.localdate()
+    for sub_lot in lot.descendants():
+        rows = requirements_status(sub_lot, today)
+        expired = Items.objects.filter(Q(pack__peremption__lt=today) | Q(unusable=True) | Q(disabled=True)
+                                       | revision_blocked_q(today),
+                                       location=sub_lot,
+                                       status=ItemStatus.ACTIVE).exists()
+        if expired or any(row['present'] < row['required'] for row in rows):
+            what = 'Lot' if sub_lot.id == lot.id else f'Sous-lot {sub_lot.name}'
+            return f'{what} incomplet ou contenant des périmés : faites une vérif complète avant de sceller'
+    return ''
+
+
 def seal_lot(lot: Lots, identity: str, seal_number: str = '', force: bool = False) -> Lots:
     """Scelle un lot : il reste valide sans verif tant que le scelle n'est pas brise."""
     if not lot.active:
         raise ValueError('Lot inactif')
     if not force:
-        # un lot global est scelle avec ses sous-lots : tous doivent etre complets
-        today = timezone.localdate()
-        for sub_lot in lot.descendants():
-            rows = requirements_status(sub_lot, today)
-            expired = Items.objects.filter(Q(pack__peremption__lt=today) | Q(unusable=True) | Q(disabled=True)
-                                           | revision_blocked_q(today),
-                                           location=sub_lot,
-                                           status=ItemStatus.ACTIVE).exists()
-            if expired or any(row['present'] < row['required'] for row in rows):
-                what = 'Lot' if sub_lot.id == lot.id else f'Sous-lot {sub_lot.name}'
-                raise ValueError(f'{what} incomplet ou contenant des périmés : faites une vérif complète avant de '
-                                 'sceller (ou forcez le scellage)')
+        blocker = seal_blocker(lot)
+        if blocker:
+            raise ValueError(blocker + ' (ou forcez le scellage)')
     now = timezone.now()
     lot.is_sealed = True
     lot.sealed = now

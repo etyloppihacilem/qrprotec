@@ -388,6 +388,74 @@ class LabelPrintTests(ApiTestCase):
         self.assertEqual(self.call('POST', '/api/label-prints/queues/stop/', {'queue': 'M:M001'})[0], 404)
 
 
+    def seal_labels(self, user: dict[str, str] | None = None, **data: Any) -> tuple[int, Any]:
+        return self.call('POST', f'/api/lots/{self.lot.id}/seal-labels/', {'user': user or self.admin(), **data},
+                         local=False)
+
+    def test_seal_labels_sent_from_the_web_seal_at_print(self) -> None:
+        """Hippolyte (2026-12-13) : « Sceller le lot » du menu de la fiche web, comme au poste. Les deux etiquettes
+        partent au poste, le lot n'est scelle qu'a l'impression."""
+        secouriste = {'matricule': 'M001', 'key': self.user.new_key}
+        self.assertEqual(self.seal_labels(secouriste)[0], 403)
+        # jamais vérifié : sceller demande de forcer
+        code, check = self.seal_labels(check=True)
+        self.assertEqual(code, 200)
+        self.assertTrue(check['blocker'])
+        self.assertFalse(check['reseal'])  # pas de scelle obligatoire : rien a proposer au compte rendu
+        self.assertIsNone(check['pending'])
+        self.assertEqual(self.seal_labels(seal_number='S1')[0], 400)
+        code, first = self.seal_labels(seal_number='S1', force=True)
+        self.assertEqual(code, 200, first)
+        # nouvel envoi : remplace la demande en attente
+        code, body = self.seal_labels(seal_number='  S 2 ', force=True)
+        self.assertEqual(code, 200, body)
+        sent = body['print']
+        self.assertEqual((sent['kind'], sent['count'], sent['seal_number'], sent['lot']), ('seal', 2, 'S 2', self.lot.id))
+        self.assertIn('Sac A', sent['what'])
+        self.assertFalse(models.LabelPrint.objects.get(id=first['print']['id']).pending)
+        self.assertEqual(self.seal_labels(check=True)[1]['pending']['id'], sent['id'])
+        self.lot.refresh_from_db()
+        self.assertFalse(self.lot.is_sealed)  # pas avant l'impression
+        code, printed = self.call('POST', f"/api/label-prints/{sent['id']}/print/", {}, session=False)
+        self.assertEqual(code, 200, printed)
+        self.lot.refresh_from_db()
+        self.assertTrue(self.lot.is_sealed)
+        self.assertEqual((self.lot.seal_number, self.lot.sealed_by), ('S 2', 'M:P001'))
+        self.assertIn(self.lot.seal_code, printed['lot_data']['seal_url'])
+        self.assertIn(self.lot.seal_open_code, printed['lot_data']['seal_open_url'])
+        self.assertTrue(Operation.objects.filter(kind='seal', lot_id=self.lot.id).exists())
+        # deja scelle : plus d'envoi
+        self.assertEqual(self.seal_labels(force=True)[0], 409)
+
+    def test_seal_labels_refused_at_print_if_sealed_meanwhile(self) -> None:
+        self.lot.lot_type.seal_required = True
+        self.lot.lot_type.save()
+        items = self.create(self.compresses, self.today + timedelta(days=200), 2)
+        code, _ = self.call('POST', f'/api/lots/{self.lot.id}/verif/', {'items': [item.iid for item in items]})
+        self.assertEqual(code, 200)
+        verif = models.Verifs.objects.filter(lot=self.lot).latest('id')
+        # compte rendu du web : a resceller, pour la gestion et les admins seulement
+        code, report = self.call('POST', f'/api/verifs/{verif.id}/report/', {'user': self.admin()}, local=False)
+        self.assertEqual(code, 200)
+        self.assertTrue(report['lots'][0]['reseal'])
+        self.assertIsNone(report['lots'][0]['seal_print'])
+        code, report = self.call('POST', f'/api/verifs/{verif.id}/report/',
+                                 {'user': {'matricule': 'M001', 'key': self.user.new_key}}, local=False)
+        self.assertNotIn('reseal', report['lots'][0])
+        code, check = self.seal_labels(check=True)
+        self.assertEqual((check['blocker'], check['reseal']), ('', True))
+        code, body = self.seal_labels(seal_number='S3')
+        self.assertEqual(code, 200, body)
+        code, report = self.call('POST', f'/api/verifs/{verif.id}/report/', {'user': self.admin()}, local=False)
+        self.assertEqual(report['lots'][0]['seal_print']['seal_number'], 'S3')
+        # scelle entre-temps au poste : l'impression est refusee (ses codes ne seraient plus ceux du scelle)
+        self.assertEqual(self.call('POST', f'/api/lots/{self.lot.id}/seal/', {})[0], 200)
+        code, _ = self.call('POST', f"/api/label-prints/{body['print']['id']}/print/", {}, session=False)
+        self.assertEqual(code, 409)
+        self.lot.refresh_from_db()
+        self.assertEqual(self.lot.seal_number, '')
+
+
 class PrintCountTests(ApiTestCase):
     """Compteur d'impressions : etiquettes envoyees a l'imprimante, par mois et par categorie d'etiquette."""
 

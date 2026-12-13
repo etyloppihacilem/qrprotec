@@ -607,6 +607,7 @@ class App {
     // valide le lot en cours (partial : verif partielle ou reassort de ce lot) et revient au lot qui le contient
     void                        submit_step(bool partial = false);
     bool                        verif_level_complete() const; // lot en cours complet, validable sans question
+    bool                        verif_seal_kit() const; // dans le kit a scelle dont on a lance la verif
     bool                        leave_complete_level(const std::string &id, bool enter); // validation auto, true si lancee
     // sous-lot en cours incomplet, deja commence : ouvre la popup « Passer a target ? » (true si ouverte)
     bool                        ask_leave(const std::string &target, int entry_id);
@@ -778,6 +779,7 @@ class App {
     void preview_jobs(std::vector< PrintJob > jobs, const std::string &title);
     // etiquettes d'un scellage (Gestion des lots, compte rendu de vérif) : scelle et ouverture seulement
     void preview_seal_labels(const Json &lot);
+    void print_seal_labels(const Json &lot); // nouveau scelle demande depuis le web : imprime sans apercu
     bool build_label_jobs(TemplateCategory category, const std::vector< Parameters > &labels, const std::string &what,
                           std::vector< PrintJob > &jobs);
     void print_documents(std::vector< PrintJob > jobs); // documents deja remplis (test de l'editeur)

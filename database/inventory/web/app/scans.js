@@ -651,7 +651,8 @@ async function wrongLabel(scan) {
   if (!base || scan.id === base.id || withinLot(scan.id, base.id)) return false;
   // vérif en cascade, lot choisi entierement scanne : l'etiquette d'un autre lot du meme lot global le valide et y
   // fait passer, comme avant (leaveCompleteLevels). Seul le passage depuis un lot incomplet est signale ici.
-  if (inCascade() && lotById(scan.id) && withinLot(levelId(), base.id) && levelComplete()) return false;
+  // (pas depuis un kit a scelle dont on fait la vérif : on ne remonte pas vers son lot parent, la fenetre le dit)
+  if (inCascade() && lotById(scan.id) && withinLot(levelId(), base.id) && levelComplete() && !sealNextLevel()) return false;
   if (wrongLabelOpen) return true; // la camera relit l'etiquette pendant que la fenetre est ouverte
   wrongLabelOpen = true;
   try {
@@ -741,6 +742,14 @@ async function joinVerif(scan) {
     if (!lotById(scan.id)) return false;
     const lot = lotById(visibleId(scan.id));
     if (scan.key && !(await keyAccepted(scan.id, scan.key))) return true;
+    // vérif d'un kit a scelle (lancee dessus, dans le VPS) : l'etiquette d'un autre lot n'y fait pas entrer, la
+    // vérif de scelle n'enchaine pas sur la vérif en cascade du lot parent (Hippolyte, 2026-12-13)
+    if (sealNextLevel() && lot.id !== levelId() && !isUnder(lot.id, levelId())) {
+      feedback.warn();
+      showInfo('warn', `🔒 Vérif de ${levelLot().name} en cours`, `${lot.name} n'en fait pas partie.`,
+        `Validez ${levelLot().name} (ou quittez sa vérif) avant de vérifier un autre lot.`);
+      return true;
+    }
     if (scan.key) setKey(scan.id, scan.key);
     if (scan.code) addLabel(scan.id);
     // etiquette d'un lot hors de celui ou l'on est, alors que celui-ci est complet : il est valide automatiquement

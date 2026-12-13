@@ -574,16 +574,18 @@ void App::submit_step(bool partial) {
       verif.sealed.erase(std::remove_if(verif.sealed.begin(), verif.sealed.end(),
                                         [&](const VerifSealed &sealed) { return sent_seals.count(sealed.id) > 0; }),
                          verif.sealed.end());
-      // kit a scelle obligatoire dont on a lance la verif (dans le VPS) : valide complet, la verif s'arrete la, sur le
-      // compte rendu qui propose de le sceller (on ne voit que l'etiquette exterieure des lots scelles du VPS)
+      // kit a scelle obligatoire dont on a lance la verif (dans le VPS) : une fois valide, complet ou non, la verif
+      // s'arrete la, sur le compte rendu (qui propose de le sceller s'il est complet). Demande d'Hippolyte
+      // (2026-12-13) : une vérif de scelle n'enchaine jamais sur la vérif en cascade du lot qui le contient.
       const Json *top_lot = verif_lot(top);
-      if (!at_root && finished && top == verif.started_in && top_lot && (*top_lot)["seal_required"].boolean()
-          && verif.done.count(top) && verif.done[top].complete) {
-        last_report     = result.data;
-        last_report_lot = name;
+      if (!at_root && finished && top == verif.started_in && top_lot && (*top_lot)["seal_required"].boolean()) {
+        const bool complete = verif.done.count(top) && verif.done[top].complete;
+        last_report         = result.data;
+        last_report_lot     = name;
         verif.after_step.clear();
-        finish_cascade(name + (privileged() ? " validé complet : scellez-le depuis le compte rendu."
-                                            : " validé complet : à resceller par le TECH."));
+        finish_cascade(!complete ? name + " validé incomplet : vérif terminée."
+                       : name + (privileged() ? " validé complet : scellez-le depuis le compte rendu."
+                                              : " validé complet : à resceller par le TECH."));
         open_window("verif");
         return;
       }
@@ -770,10 +772,19 @@ bool App::verif_level_complete() const {
   return true;
 }
 
+// Verif lancee sur un kit a scelle obligatoire du lot global (kit accouchement du VPS), et l'on y est : la vérif de
+// scelle n'enchaine jamais sur la vérif en cascade du lot parent (Hippolyte, 2026-12-13)
+bool App::verif_seal_kit() const {
+  if (!verif_cascade() || verif.started_in.empty() || verif_level() != verif.started_in)
+    return false;
+  const Json *lot = verif_lot(verif.started_in);
+  return lot && (*lot)["seal_required"].boolean();
+}
+
 // Scan d'un lot `id` hors du lot en cours : si celui-ci est complet, il est valide automatiquement (submit_step), puis
-// on continue vers `id`. true si la validation est lancee.
+// on continue vers `id`. true si la validation est lancee. Jamais depuis le kit a scelle dont on fait la vérif.
 bool App::leave_complete_level(const std::string &id, bool enter) {
-  if (!verif_level_complete())
+  if (verif_seal_kit() || !verif_level_complete())
     return false;
   verif.after_step  = id;
   verif.after_enter = enter;
