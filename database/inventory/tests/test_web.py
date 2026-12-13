@@ -35,6 +35,28 @@ class WebFrontTests(ApiTestCase):
         for name in loaded:
             self.assertEqual(self.client.get(f'/web/app/{name}').status_code, 200, name)
 
+    def test_desk_page(self) -> None:
+        """Page du bureau (/bureau, ordinateur) : servie avec la meme politique de securite, ses scripts (web/bureau/)
+        tous charges par bureau.html, boot.js en dernier ; jamais gardee hors connexion par le telephone."""
+        import re
+        from pathlib import Path
+        from inventory import web_views
+        response = self.client.get('/bureau')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("script-src 'self'", response['Content-Security-Policy'])
+        web = Path(__file__).resolve().parents[1] / 'web'
+        html = (web / 'bureau.html').read_text(encoding='utf-8')
+        loaded = re.findall(r'<script src="web/bureau/([\w-]+\.js)" defer></script>', html)
+        self.assertEqual(sorted(loaded), sorted(path.name for path in (web / 'bureau').glob('*.js')))
+        self.assertEqual(loaded[-1], 'boot.js')
+        for name in ['bureau.css', 'bureau.webmanifest', *(f'bureau/{name}' for name in loaded)]:
+            self.assertEqual(self.client.get(f'/web/{name}').status_code, 200, name)
+            self.assertNotIn(f'web/{name}', web_views.offline_files())
+        # scripts de base du web reutilises tels quels
+        for name in re.findall(r'<script src="web/app/([\w-]+\.js)" defer></script>', html):
+            self.assertEqual(self.client.get(f'/web/app/{name}').status_code, 200, name)
+        self.assertEqual(self.client.get('/web/bureau/inconnu.js').status_code, 404)
+
     def test_assets_revalidated_with_etag(self) -> None:
         """Ressources en cache revalidees (304 sans corps) au lieu d'etre retelechargees a chaque ouverture."""
         response = self.client.get('/web/app/boot.js')

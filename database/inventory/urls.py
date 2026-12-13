@@ -214,6 +214,7 @@ local_patterns = [
 # Front web mobile : repond aux URLs des QR codes (a la racine du domaine public)
 web_patterns = [path(name, web_views.page) for name in web_views.PAGES] + [
     path('scanner', web_views.scanner_page),
+    path('bureau', web_views.bureau_page),  # page du bureau, sur ordinateur (gestion et admin en passkey)
     path('app-sw.js', web_views.app_service_worker),  # appli ouverte sans reseau (a la racine : portee = tout le site)
     path('favicon.ico', web_views.favicon),
     path('robots.txt', web_views.robots_txt),
