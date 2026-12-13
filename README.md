@@ -401,6 +401,11 @@ douchette (`ScanSource::Phone`).
    plus et il faut en générer un nouveau. Les reconnexions courtes (écran éteint, réseau) sont
    automatiques. `GET /api/remote-scanner/check/?s=..&k=..` (public) indique si la session existe.
 
+Le bureau (page `/bureau` sur un ordinateur, gestion et admin connectés par passkey) fait de même : il crée
+la session par l'API publique (`POST /api/remote-scanner/`, garde `desk_user`), reçoit une clé `desk_key` et
+se connecte à `/ws/scanner/desk?s=SESSION&d=DESK_KEY` (API publique). Il ne peut lire ou fermer que sa
+propre session (`?d=DESK_KEY`).
+
 Le relais est dans `inventory/remote_scanner.py` (protocole détaillé en tête de fichier), la page du
 téléphone dans `inventory/web/scanner.html` et `scanner.js`.
 
@@ -473,6 +478,7 @@ Locales uniquement : `item-types/`, `item-types/<type>/`, `items/` (recherche), 
 
 Ouvertes aussi au web « bureau » (ordinateur, gestion et admin connectés par passkey, garde `desk_user`, voir
 `docs/technique/web-bureau.md`), en lecture seulement : `items/`, `item-types/`, `lot-types/`, `operations/` (GET) ;
+téléphone-douchette du bureau : `remote-scanner/` (POST), `remote-scanner/<id>/?d=DESK_KEY` (GET, DELETE) ;
 `me/desk/` dit au web si la personne y a droit et pourquoi pas.
 
 Sur l'API publique, l'utilisateur est transmis sous la forme `"user": {"matricule": ..., "key": ...}`

@@ -77,8 +77,16 @@ desk_patterns = [
     path('items/', views.items),            # GET
     path('lot-types/', views.lot_types),    # GET (POST : poste)
     path('operations/', views.operations),  # GET
+    path('remote-scanner/check/', views.remote_scanner_check),  # public (telephone), avant <session_id>/
+    path('remote-scanner/', views.remote_scanner_sessions),     # POST : session du telephone-douchette
+    path('remote-scanner/<str:session_id>/', views.remote_scanner_session),  # GET, DELETE (bureau : ?d=desk_key)
 ]
 ```
+
+Le téléphone-douchette garde le poste inchangé (création sans personne de connecté) : la vue n'appelle
+`desk_user` que pour le web. Le bureau reçoit en plus une clé `desk_key`, qui ouvre son WebSocket
+`/ws/scanner/desk` sur l'API publique (un navigateur ne peut pas y joindre d'en-tête) et seule permet de lire ou
+fermer sa session.
 
 Elle est montée par les trois API, devant les autres listes (`desk_patterns + local_patterns +
 public_patterns` pour le poste, `desk_patterns + public_patterns` pour l'API publique). Une route qui y entre

@@ -94,7 +94,6 @@ public_patterns = [
     path('packs/<str:pack_id>/', views.sealed_pack_detail),
     path('packs/<str:pack_id>/send-labels/', views.sealed_pack_send_labels),  # web : ouvrir, etiquettes au poste
     path('packs/<str:pack_id>/prelabel/', views.sealed_pack_prelabel),  # contenu deja etiquete (gestion, admin)
-    path('remote-scanner/check/', views.remote_scanner_check),
     path('push/key/', views.push_key),
     path('push/subscription/', views.push_subscription),
     path('push/unsubscribe/', views.push_unsubscribe),
@@ -128,6 +127,11 @@ desk_patterns = [
     path('items/', views.items),            # GET
     path('lot-types/', views.lot_types),    # GET (POST : poste)
     path('operations/', views.operations),  # GET
+    # telephone-douchette : sessions creees par le poste ou par le bureau (qui recoit ses scans par /ws/scanner/desk).
+    # check/ est publique (page du telephone) : avant <session_id>/, qui la prendrait sinon sur l'API publique
+    path('remote-scanner/check/', views.remote_scanner_check),
+    path('remote-scanner/', views.remote_scanner_sessions),
+    path('remote-scanner/<str:session_id>/', views.remote_scanner_session),
 ]
 
 # Servies uniquement par l'API locale (poste de gestion). Elles doivent preceder les routes publiques
@@ -205,8 +209,6 @@ local_patterns = [
     # path('notifications/recipients/', views.sms_recipients),
     # path('notifications/recipients/<int:recipient_id>/', views.sms_recipient_detail),
     # path('notifications/test/', views.sms_test),
-    path('remote-scanner/', views.remote_scanner_sessions),
-    path('remote-scanner/<str:session_id>/', views.remote_scanner_session),
 ]
 
 # Front web mobile : repond aux URLs des QR codes (a la racine du domaine public)
