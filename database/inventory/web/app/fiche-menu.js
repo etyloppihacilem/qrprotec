@@ -204,6 +204,29 @@ function historyDay(value) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+// Couleur d'une ligne d'historique (pastille du libelle) : vert ce qui remet le lot en etat, orange ce qui reste a
+// faire, rouge ce qui sort pour de bon ou va mal, bleu les gestes de réassort et de stock, marine les scelles
+const KIND_TONES = {
+  verif: 'green', stock_verif: 'green', restock: 'blue', remove: 'grey', seal: 'navy', unseal: 'orange',
+  reception: 'green', item_delete: 'red', item_restore: 'blue', item_disable: 'red', item_enable: 'green',
+  item_split: 'grey', item_out: 'orange', item_out_used: 'red', pack_open: 'blue', pack_close: 'grey', pack_label: 'grey',
+  lot: 'grey', lot_key: 'grey', report: 'red', revision: 'teal', disinfection: 'teal', depart: 'navy',
+  lot_used: 'orange', lot_report: 'grey', order: 'blue', cancel: 'grey', todo: 'grey',
+  // evenements de la fiche d'un item
+  movement: 'blue', added: 'green',
+};
+const OUT_TONES = { 'Utilisé': 'orange', 'Jeté (périmé)': 'red', 'Remplacé (périmé)': 'red', 'Supprimé': 'red', 'Sorti sans lot': 'orange' };
+
+function historyTone(row) {
+  if (row.cancelled) return 'grey';
+  if (row.direction) return row.direction === 'in' ? 'green' : OUT_TONES[row.label] || (row.label.startsWith('Remplacé') ? 'red' : 'orange');
+  if (row.complete === false) return 'orange';
+  if (row.kind === 'movement' && OUT_TONES[row.label]) return OUT_TONES[row.label];
+  return KIND_TONES[row.kind] || 'grey';
+}
+
+const historyLabel = (row) => el('span', { class: 'history-label tone-' + historyTone(row) }, row.label);
+
 const historyTime = (value) => new Date(value).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
 // Lignes regroupees par jour, du plus recent au plus ancien
@@ -224,7 +247,7 @@ function operationRows(rows) {
     + (row.complete === false ? ' incomplete' : row.complete === true ? ' complete' : '') },
   el('span', { class: 'history-time' }, historyTime(row.at)),
   el('div', { class: 'history-main' },
-    el('div', { class: 'history-what' }, el('b', {}, row.label),
+    el('div', { class: 'history-what' }, historyLabel(row),
       row.lot_name ? [' · ', row.lot ? ficheLink('lot', row.lot, row.lot_name) : row.lot_name] : '',
       row.cancelled ? el('span', { class: 'history-tag' }, row.note || 'annulée') : ''),
     row.summary ? el('div', { class: 'history-summary' }, row.summary) : '',
@@ -243,7 +266,7 @@ function flowParts(data) {
     el('span', { class: 'history-time' }, historyTime(row.at)),
     el('span', { class: 'history-count' }, (row.direction === 'in' ? '+' : '−') + row.count),
     el('div', { class: 'history-main' },
-      el('div', { class: 'history-what' }, el('b', {}, row.label), row.where ? ` · ${row.where}` : ''),
+      el('div', { class: 'history-what' }, historyLabel(row), row.where ? ` · ${row.where}` : ''),
       // un seul type (stock d'un type) : rien a detailler
       row.types.length > 1 || fiche.kind === 'lot'
         ? el('div', { class: 'history-summary' }, row.types.map((type) => `${type.count} × ${type.name}`).join(', ')) : '',
