@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from .common import *  # noqa: F401,F403
 from .public import *  # noqa: F401,F403
-from .. import gauges, precompute
+from .. import gauges, history, precompute
 
 if TYPE_CHECKING:
     from django.http.response import HttpResponse
@@ -1749,16 +1749,7 @@ def operation_cancel(request: Request, operation_id: int) -> Response:
 
 def lot_and_sub_lot_ids(lot: Lots) -> list[str]:
     """Le lot et tous ses sous-lots, archives compris (l'historique d'un sous-lot archive reste celui du lot)."""
-    by_parent: dict[str, list[str]] = {}
-    for lot_id, parent_id in Lots.objects.filter(parent__isnull=False).values_list('id', 'parent_id'):
-        by_parent.setdefault(parent_id, []).append(lot_id)
-    result, pending = [], [lot.id]
-    while pending:
-        current = pending.pop()
-        if current not in result:
-            result.append(current)
-            pending.extend(by_parent.get(current, []))
-    return result
+    return history.lot_tree_ids(lot)
 
 
 def admin_count() -> int:
