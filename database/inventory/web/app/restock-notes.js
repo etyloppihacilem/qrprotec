@@ -70,7 +70,7 @@ function liveVerifsChanged() {
 const ficheLotIds = (lot) => [lot.id, ...(lot.descendants || []).map((row) => row.id)];
 
 function refreshFiche() {
-  openFiche('lot', fiche.id, { key: fiche.key, seal: fiche.seal, push: false, label: fiche.label });
+  openFiche('lot', fiche.id, { key: fiche.key, seal: fiche.seal, push: false, label: fiche.label, view: fiche.view });
 }
 
 // Qui verifie ce lot ailleurs (vérif en cours du lot ou d'un lot qui le contient), '' sinon
@@ -113,8 +113,7 @@ function ficheRestockParts(lot, current) {
   return parts;
 }
 
-// Boutons de la fiche : « Faire le réassort » a cote de la vérif, « Noter le réassort », « Vérif nécessaire » et
-// « Vérif recommandée » (gestion, admin)
+// Boutons de la fiche : « Faire le réassort » a cote de la vérif et « Noter le réassort »
 function ficheRestockButtons(lot, current, noVerif) {
   const who = current ? '' : verifElsewhere(lot);
   const restock = $('#fiche-restock');
@@ -127,16 +126,26 @@ function ficheRestockButtons(lot, current, noVerif) {
   restock.onclick = () => startRestock(lot);
   const buttons = [];
   if (can && !who) buttons.push(notesButton(lot));
-  if (canSeeStock() && lot.active && !lot.storage) {
-    // « Vérif nécessaire » : seule une vérif complète la retire, même pour un admin (pas de bouton pour l'enlever)
-    // lot scelle : la demande ne se fait que sur sa fiche (jamais par celle d'un lot parent), remarque a l'appui
-    if (!lot.verif_required) buttons.push(el('button', { type: 'button', class: 'used-btn', onclick: () => markRequired(lot, true) }, icon('verif'),
-        el('span', { class: 'used-text' }, el('span', {}, lot.is_sealed ? 'Vérif nécessaire (lot scellé)' : 'Vérif nécessaire'),
-          el('span', { class: 'used-sub' }, lot.is_sealed ? `(🔒 ${sealName(lot)} : le lot passe en rouge jusqu'à une vérif complète)`
-            : '(le lot passe en rouge jusqu\'à une vérif complète)'))));
-    if (state.usedButtonManagers && !lot.is_sealed) buttons.push(usedButton(lot));
-  }
+  // « Vérif nécessaire » et « Vérif recommandée » (gestion, admin) : dans le menu « ⋯ » de la fiche (lotManageActions)
   return buttons;
+}
+
+// Demandes de la gestion et des admins sur un lot, pour le menu « ⋯ » de la fiche (fiche-menu.js) :
+// { icon, label, sub, run }
+function lotManageActions(lot) {
+  const actions = [];
+  if (!canSeeStock() || !lot.active || lot.storage) return actions;
+  // « Vérif nécessaire » : seule une vérif complète la retire, même pour un admin (pas de bouton pour l'enlever)
+  // lot scelle : la demande ne se fait que sur sa fiche (jamais par celle d'un lot parent), remarque a l'appui
+  if (!lot.verif_required) {
+    actions.push({ icon: 'verif', label: lot.is_sealed ? 'Vérif nécessaire (lot scellé)' : 'Vérif nécessaire',
+      sub: 'Le lot passe en rouge jusqu\'à une vérif complète', run: () => markRequired(lot, true) });
+  }
+  if (state.usedButtonManagers && !lot.is_sealed) {
+    actions.push({ icon: 'used', label: "J'ai utilisé du matériel de ce lot", sub: 'Une vérif sera demandée pour les suivants',
+      run: () => markUsed(lot) });
+  }
+  return actions;
 }
 
 function notesButton(lot) {

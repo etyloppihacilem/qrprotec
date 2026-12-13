@@ -547,6 +547,42 @@ body.fiche-open #toast { bottom: calc(90px + env(safe-area-inset-bottom)); }
 /* gros bouton, facile a toucher du doigt en bas de l'ecran */
 #fiche-launch { background: var(--navy); min-height: 76px; padding-top: 20px; padding-bottom: 20px; font-size: 1.25rem; }
 #fiche-bar .chip { background: rgba(255, 255, 255, .14); }
+/* Accueil et menu « ⋯ » (gestion, admin) a droite de la barre de la fiche (web/app/fiche-menu.js) */
+#fiche-bar .fiche-bar-right { display: flex; gap: 8px; }
+#fiche-menu-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; }
+#fiche-menu-btn[hidden] { display: none; }
+#fiche-menu-btn > .icon { margin: 0; width: 20px; height: 20px; }
+#fiche-menu-btn[aria-expanded="true"] { background: rgba(255, 255, 255, .3); }
+#fiche-menu { position: absolute; z-index: 30; top: calc(52px + env(safe-area-inset-top)); right: 10px; width: min(320px, calc(100vw - 20px));
+  max-height: calc(var(--app-h) - 80px); overflow-y: auto; padding: 6px 0; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .22); }
+#fiche-menu[hidden] { display: none; }
+#fiche-menu .fiche-menu-item { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; border-radius: 0;
+  background: transparent; color: var(--text); text-align: left; font-weight: 600; }
+#fiche-menu .fiche-menu-item:hover, #fiche-menu .fiche-menu-item:focus-visible { background: var(--navy-bg); }
+#fiche-menu .fiche-menu-item > .icon { width: 22px; height: 22px; margin: 0; color: var(--navy); }
+#fiche-menu .fiche-menu-text { display: flex; flex-direction: column; line-height: 1.25; }
+#fiche-menu .fiche-menu-sub { color: var(--muted); font-size: .82rem; font-weight: 400; }
+#fiche-menu .fiche-menu-sep { height: 1px; margin: 6px 0; background: var(--line); }
+/* sous-ecrans de la fiche : historique recent, details du lot */
+#fiche-body .fiche-view-head { margin-bottom: 10px; }
+#fiche-body .history-day { margin: 16px 0 4px; color: var(--muted); font-size: .85rem; font-weight: 600; }
+.history-list { list-style: none; margin: 0; padding: 0; }
+.history-row { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.history-time { flex: none; width: 3.1em; color: var(--muted); font-size: .85rem; padding-top: 1px; font-variant-numeric: tabular-nums; }
+.history-main { flex: 1; min-width: 0; }
+.history-summary { font-size: .92rem; overflow-wrap: anywhere; }
+.history-row .sub { font-size: .82rem; }
+.history-row.incomplete .history-what b { color: var(--orange); }
+.history-row.cancelled .history-what b, .history-row.cancelled .history-summary { text-decoration: line-through; color: var(--muted); }
+.history-tag { margin-left: 6px; padding: 1px 6px; border-radius: 6px; background: var(--button); color: var(--muted); font-size: .75rem; }
+.history-count { flex: none; min-width: 2.6em; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.history-row.flow.in .history-count { color: var(--green); }
+.history-row.flow.out .history-count { color: var(--red); }
+.history-totals { display: flex; align-items: baseline; gap: 14px; margin: 10px 0 0; font-weight: 600; }
+.history-totals .in { color: var(--green); }
+.history-totals .out { color: var(--red); }
+.history-more { display: block; width: 100%; margin: 14px 0 4px; }
 #fiche-body { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px 12px 20px; }
 #fiche-body h2 { margin: 0; font-size: 1.25rem; }
 #fiche-body h3 { margin: 16px 0 6px; font-size: 1rem; }
@@ -599,10 +635,6 @@ body.fiche-open #toast { bottom: calc(90px + env(safe-area-inset-bottom)); }
 #fiche-more:empty { display: none; }
 #fiche-more .used-btn { margin: 0; padding: 6px 12px; }
 .title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
-.pdf-links { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
-/* fiche d'inventaire PDF : discrete (pas l'action principale) mais visible */
-a.pdf-link { flex: none; padding: 4px 9px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted);
-  font-size: .8rem; text-decoration: none; white-space: nowrap; }
 /* lot ou item cliquable dans une fiche ou l'onglet Lot : ouvre sa fiche */
 a.link { color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }
 .list li a.link { color: inherit; text-decoration: none; }
@@ -1407,7 +1439,6 @@ dialog.order-explain .legend { row-gap: 2px; }
 .state-card .state-main { display: flex; align-items: center; gap: 8px; font-size: 1.05rem; }
 .state-card .state-main .state-badge { font-size: 1.1rem; }
 .state-card .state-sub { margin: 2px 0 0 calc(1.1rem * 1.45 + 8px); font-weight: 400; font-size: .88rem; opacity: .95; }
-.global-line .state-badge { font-size: .95rem; }
 
 /* Fiche d'un lot : en-tete colle en haut au defilement (nom du lot) ; la bulle d'etat y apparait progressivement
    (--collapse de 0 a 1, ficheHeadScroll) quand le cadre d'etat passe dessous. Hauteur fixe : pas de saut. */
@@ -1418,8 +1449,6 @@ dialog.order-explain .legend { row-gap: 2px; }
 #fiche-body .fiche-head.single h2 { font-size: 1.6rem; }
 #fiche-body .fiche-head .head-state { flex: none; font-size: 1.35rem; line-height: 0; opacity: var(--collapse);
   transform: scale(calc(.5 + .5 * var(--collapse))); transform-origin: right center; }
-#fiche-body .fiche-subrow { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
-#fiche-body .fiche-subrow .pdf-links { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; }
 
 /* sous-lots de la fiche : chacun replie sous sa ligne (carre [+]), le contenu propre du lot sous « Contenu de <lot> » */
 #fiche-body .list li.lot-head { align-items: center; }

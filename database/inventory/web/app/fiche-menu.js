@@ -1,0 +1,252 @@
+'use strict';
+
+// Menu « ⋯ » des fiches d'un lot ou d'un item, pour la gestion et les admins (Hippolyte, 2026-12-13 : la fiche du
+// lot etait encombree en gestion et admin). Ce qui ne sert pas d'un regard y passe : historique recent, détails du
+// lot (toutes les dates, lot global, credit du reassort...), fiche PDF, rapport daté, « Vérif nécessaire » et
+// « J'ai utilisé du matériel ». L'historique et les détails sont des sous-ecrans de la fiche (pas des popups) : une
+// entree d'historique du navigateur chacun ({ ficheView }), le retour ramene a la fiche (login.js popstate).
+
+const FICHE_VIEWS = { history: 'Historique récent', info: 'Détails du lot' };
+const ficheMenuButton = $('#fiche-menu-btn');
+const ficheMenuBox = $('#fiche-menu');
+setLabel(ficheMenuButton, 'more', '');
+
+function ficheMenuEntries() {
+  if (!detailed() || fiche.error || fiche.offline) return [];
+  const lot = fiche.kind === 'lot' ? fiche.lot : null;
+  const item = fiche.kind === 'item' ? fiche.item : null;
+  if (!lot && !item) return [];
+  const entries = [{ icon: 'history', label: 'Historique récent', sub: lot ? 'Vérifs, réassorts, entrées et sorties'
+    : 'Cet item et le stock de son type', run: () => openFicheView('history') }];
+  if (!lot) return entries;
+  entries.push({ icon: 'info', label: 'Détails du lot', sub: 'Toutes les dates, lot global, scellé, réassort', run: () => openFicheView('info') });
+  entries.push({ icon: 'template', label: 'Fiche PDF', sub: "Fiche d'inventaire papier",
+    run: () => window.open(new URL(`lots/${encodeURIComponent(lot.id)}/sheet.pdf`, API).href, '_blank', 'noopener') });
+  // admins : rapport d'etat du lot a une date donnee (PDF a certifier et signer)
+  if (isAdmin()) entries.push({ icon: 'check', label: 'Rapport daté', sub: 'État du lot à une date donnée (PDF à certifier)', run: () => openStateReport(lot) });
+  entries.push(...lotManageActions(lot).map((action) => ({ ...action, warn: true })));
+  return entries;
+}
+
+// A chaque rendu de la fiche : le bouton « ⋯ » n'apparait que s'il y a quelque chose dedans, et pas sur un sous-ecran
+function syncFicheMenu() {
+  ficheMenuButton.hidden = !!fiche.view || !ficheMenuEntries().length;
+  if (ficheMenuButton.hidden) closeFicheMenu();
+}
+
+function openFicheMenu() {
+  const entries = ficheMenuEntries();
+  if (!entries.length) return;
+  const items = entries.map((entry, index) => [
+    // les demandes sur le lot (vérif nécessaire, lot utilise) a part, sous un filet
+    index && entry.warn && !entries[index - 1].warn ? el('div', { class: 'fiche-menu-sep', role: 'separator' }) : '',
+    el('button', { type: 'button', role: 'menuitem', class: 'fiche-menu-item',
+      onclick: () => { closeFicheMenu(); entry.run(); } },
+    icon(entry.icon), el('span', { class: 'fiche-menu-text' }, el('span', {}, entry.label),
+      entry.sub ? el('span', { class: 'fiche-menu-sub' }, entry.sub) : '')),
+  ]).flat();
+  ficheMenuBox.replaceChildren(...items);
+  ficheMenuBox.hidden = false;
+  ficheMenuButton.setAttribute('aria-expanded', 'true');
+  const first = ficheMenuBox.querySelector('button');
+  if (first) first.focus({ preventScroll: true });
+}
+
+function closeFicheMenu() {
+  if (ficheMenuBox.hidden) return;
+  ficheMenuBox.hidden = true;
+  ficheMenuButton.setAttribute('aria-expanded', 'false');
+}
+
+ficheMenuButton.addEventListener('click', (event) => {
+  event.stopPropagation();
+  if (ficheMenuBox.hidden) openFicheMenu(); else closeFicheMenu();
+});
+document.addEventListener('click', (event) => {
+  if (!ficheMenuBox.hidden && !ficheMenuBox.contains(event.target)) closeFicheMenu();
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !ficheMenuBox.hidden) { closeFicheMenu(); ficheMenuButton.focus(); }
+});
+
+// ---- sous-ecrans de la fiche ------------------------------------------------------------------------------------
+
+function openFicheView(view) {
+  pushApp(location.href, { ficheView: view });
+  setFicheView(view);
+}
+
+// Sous-ecran affiche (ou '' : la fiche) ; appele aussi par le retour du navigateur sur la meme fiche (login.js)
+function setFicheView(view) {
+  fiche.view = view || '';
+  fiche.hist = null;
+  renderFiche();
+  $('#fiche-body').scrollTop = 0;
+  if (fiche.view) ficheViewLoaded();
+}
+
+// Meme fiche deja ouverte et chargee : le retour du navigateur change seulement de sous-ecran (pas de rechargement)
+function ficheSameRoute(kind, id) {
+  return ficheOpen() && fiche.kind === kind && fiche.id === id && !fiche.error && !!(fiche.lot || fiche.item);
+}
+
+// Fiche chargee sur un sous-ecran : l'historique se charge
+function ficheViewLoaded() {
+  if (fiche.view === 'history' && !fiche.hist && (fiche.lot || fiche.item)) {
+    fiche.hist = { tab: fiche.kind === 'lot' ? 'operations' : 'item', data: {}, loading: false, error: '' };
+    loadFicheHistory();
+  }
+}
+
+function renderFicheView(body) {
+  const name = fiche.lot ? fiche.lot.name : fiche.item.type_name;
+  const head = el('div', { class: 'fiche-view-head' }, el('h2', {}, FICHE_VIEWS[fiche.view] || ''), el('div', { class: 'sub' }, name));
+  if (fiche.view === 'info' && fiche.lot) body.replaceChildren(head, ...lotInfoParts(fiche.lot));
+  else if (fiche.view === 'history') body.replaceChildren(head, ...historyParts());
+  else body.replaceChildren(head);
+}
+
+// ---- détails du lot ---------------------------------------------------------------------------------------------
+
+function lotInfoParts(lot) {
+  const fact = (label, ...value) => [el('dt', {}, label), el('dd', {}, ...value)];
+  const replacing = (lot.slots || []).flatMap((slot) => slot.lots.filter((child) => child.replaces_name));
+  const credit = lot.restock_credit && !lot.verif_recommended ? lot.restock_credit : null;
+  return [
+    el('dl', { class: 'facts' },
+      fact('Type', withId(lotKind(lot) || '–', lot.id)),
+      lot.global && lot.global.id !== lot.id
+        ? fact('Lot global', ficheLink('lot', lot.global.id, lot.global.name), ' ', stateBadge(lot.global.kind, stateText(lot.global.label))) : [],
+      lot.is_sealed ? fact('Scellé', `${lot.seal_number ? 'n°' + lot.seal_number + ', ' : ''}posé ${fmtOn(lot.sealed, { long: true })}`
+        + (lot.sealed_by ? ' par ' + lot.sealed_by : '')) : [],
+      lot.seal_required && !lot.is_sealed ? fact('Scellé', '🔒 Obligatoire pour ce type de lot : il reste à traiter tant qu\'un nouveau scellé n\'est pas posé.') : [],
+      // credit de confiance du reassort (reglage du serveur decoche) : reassorts sans vérif encore possibles
+      credit ? fact('Réassort sans vérif', `Encore ${nb(credit.outings_left, 'sortie')} et `
+        + `${nb(credit.items_left, 'objet réassorti', 'objets réassortis')}, jusqu'au ${fmtDate(credit.until)}.`) : [],
+      replacing.length ? fact('Remplacements', ...replacing.map((child) => el('div', {}, '↔ ', ficheLink('lot', child.id, child.name),
+        ` remplace ${child.replaces_name}`))) : []),
+    el('h3', {}, 'Dates'),
+    lotDatesLines(lot, true),
+  ];
+}
+
+// ---- historique récent -------------------------------------------------------------------------------------------
+
+const HISTORY_TABS = {
+  lot: [{ key: 'operations', label: 'Opérations' }, { key: 'flows', label: 'Entrées et sorties' }],
+  item: [{ key: 'item', label: 'Cet item' }, { key: 'stock', label: 'Stock du type' }],
+};
+
+async function loadFicheHistory(more = false) {
+  const hist = fiche.hist;
+  if (!hist || hist.loading) return;
+  const tab = hist.tab;
+  const current = hist.data[tab];
+  const token = fiche.token;
+  const body = { user: badge(), view: tab };
+  if (more && current && tab === 'operations') body.before = current.operations[current.operations.length - 1].id;
+  if (more && current && current.next_days) body.days = current.next_days;
+  hist.loading = true;
+  hist.error = '';
+  renderFiche();
+  try {
+    const path = fiche.kind === 'lot' ? `lots/${encodeURIComponent(fiche.id)}/history/` : `items/${encodeURIComponent(fiche.id)}/history/`;
+    const data = await api(path, body);
+    if (fiche.token !== token || fiche.hist !== hist) return;
+    hist.data[tab] = more && tab === 'operations' ? { ...data, operations: [...current.operations, ...data.operations] } : data;
+  } catch (e) {
+    if (fiche.token !== token || fiche.hist !== hist) return;
+    hist.error = e.message;
+    if (sessionLost(e)) { state.user = null; save(); }
+  }
+  hist.loading = false;
+  if (fiche.view === 'history') renderFiche();
+}
+
+function historyTab(tab) {
+  fiche.hist.tab = tab;
+  if (!fiche.hist.data[tab]) loadFicheHistory(); else renderFiche();
+}
+
+function historyParts() {
+  const hist = fiche.hist;
+  if (!hist) return [el('p', { class: 'sub' }, 'Chargement…')];
+  const tabs = HISTORY_TABS[fiche.kind === 'lot' ? 'lot' : 'item'];
+  const data = hist.data[hist.tab];
+  const parts = [el('div', { class: 'segmented', role: 'tablist', 'aria-label': 'Historique' }, ...tabs.map((tab) =>
+    el('button', { type: 'button', role: 'tab', class: tab.key === hist.tab ? 'active' : '', 'aria-selected': String(tab.key === hist.tab),
+      onclick: () => historyTab(tab.key) }, tab.key === 'stock' && data && data.type_name ? `Stock : ${data.type_name}` : tab.label)))];
+  if (hist.tab === 'stock' && fiche.item) parts.push(el('p', { class: 'hint' }, `Entrées et sorties du stock (rangements compris) pour ${fiche.item.type_name}, toutes étiquettes confondues.`));
+  if (hist.tab === 'flows') parts.push(el('p', { class: 'hint' }, 'Matériel arrivé dans le lot ou ses sous-lots, et parti (réassort, retrait, utilisé, jeté…). Les déplacements entre ses sous-lots ne comptent pas.'));
+  if (hist.error) parts.push(el('div', { class: 'banner bad' }, hist.error));
+  if (data) {
+    if (hist.tab === 'operations') parts.push(...operationRows(data.operations));
+    else if (hist.tab === 'item') parts.push(...operationRows(data.events));
+    else parts.push(...flowParts(data));
+  }
+  if (hist.loading) parts.push(el('p', { class: 'sub' }, 'Chargement…'));
+  else if (data && ((hist.tab === 'operations' && data.more) || data.next_days)) {
+    parts.push(el('button', { type: 'button', class: 'secondary history-more', onclick: () => loadFicheHistory(true) },
+      data.next_days ? `Voir sur ${data.next_days} jours` : 'Plus ancien'));
+  }
+  return parts;
+}
+
+// Jour d'un groupe de lignes : « Aujourd'hui », « Hier », « Lundi 7 décembre »
+function historyDay(value) {
+  const d = new Date(value);
+  const day = new Date(d); day.setHours(0, 0, 0, 0);
+  const diff = Math.round((today() - day) / 86400000);
+  if (diff === 0) return "Aujourd'hui";
+  if (diff === 1) return 'Hier';
+  const text = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long',
+    ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+const historyTime = (value) => new Date(value).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+
+// Lignes regroupees par jour, du plus recent au plus ancien
+function byDay(rows, line) {
+  const parts = [];
+  let last = '';
+  for (const row of rows) {
+    const day = historyDay(row.at);
+    if (day !== last) { parts.push(el('h3', { class: 'history-day' }, day)); last = day; }
+    parts.push(line(row));
+  }
+  return parts;
+}
+
+function operationRows(rows) {
+  if (!rows.length) return [el('p', { class: 'sub' }, 'Rien sur cette période.')];
+  return [el('ul', { class: 'history-list' }, ...byDay(rows, (row) => el('li', { class: 'history-row' + (row.cancelled ? ' cancelled' : '')
+    + (row.complete === false ? ' incomplete' : row.complete === true ? ' complete' : '') },
+  el('span', { class: 'history-time' }, historyTime(row.at)),
+  el('div', { class: 'history-main' },
+    el('div', { class: 'history-what' }, el('b', {}, row.label),
+      row.lot_name ? [' · ', row.lot ? ficheLink('lot', row.lot, row.lot_name) : row.lot_name] : '',
+      row.cancelled ? el('span', { class: 'history-tag' }, row.note || 'annulée') : ''),
+    row.summary ? el('div', { class: 'history-summary' }, row.summary) : '',
+    row.by ? el('div', { class: 'sub' }, row.by) : ''))))];
+}
+
+function flowParts(data) {
+  const rows = data.flows || [];
+  const total = (direction) => rows.filter((row) => row.direction === direction).reduce((sum, row) => sum + row.count, 0);
+  const parts = [el('div', { class: 'history-totals' },
+    el('span', { class: 'in' }, `↓ ${nb(total('in'), 'entrée', 'entrées')}`),
+    el('span', { class: 'out' }, `↑ ${nb(total('out'), 'sortie', 'sorties')}`),
+    el('span', { class: 'sub' }, `sur ${data.days} jours`))];
+  if (!rows.length) return [...parts, el('p', { class: 'sub' }, 'Aucun mouvement sur cette période.')];
+  parts.push(el('ul', { class: 'history-list' }, ...byDay(rows, (row) => el('li', { class: 'history-row flow ' + row.direction },
+    el('span', { class: 'history-time' }, historyTime(row.at)),
+    el('span', { class: 'history-count' }, (row.direction === 'in' ? '+' : '−') + row.count),
+    el('div', { class: 'history-main' },
+      el('div', { class: 'history-what' }, el('b', {}, row.label), row.where ? ` · ${row.where}` : ''),
+      // un seul type (stock d'un type) : rien a detailler
+      row.types.length > 1 || fiche.kind === 'lot'
+        ? el('div', { class: 'history-summary' }, row.types.map((type) => `${type.count} × ${type.name}`).join(', ')) : '',
+      row.by ? el('div', { class: 'sub' }, row.by) : '')))));
+  return parts;
+}

@@ -72,7 +72,7 @@ function afterLogin() {
   if (gateOpen()) closeGate(true);
   if (readerOpen()) closeReader();
   if (ficheOpen()) { // connexion depuis une fiche (signalement) : on y reste, avec les actions du role
-    openFiche(fiche.kind, fiche.id, { key: fiche.key, seal: fiche.seal, push: false, label: fiche.label });
+    openFiche(fiche.kind, fiche.id, { key: fiche.key, seal: fiche.seal, push: false, label: fiche.label, view: fiche.view });
     return;
   }
   if (next === 'stock' && !canSeeStock()) toast("La gestion de la TECH est réservée aux rôles gestion et admin.", true);
@@ -190,12 +190,23 @@ window.addEventListener('popstate', () => {
   if (restockListOpen() && !entry.restock) closeRestock();
   const route = location.pathname.replace(/\/+$/, '').split('/').pop();
   const { params } = labelParams(route, location.search);  // ids sans le code de l'antenne
-  if (route === 'verif' && params.get('lot')) { openFiche('lot', params.get('lot'), { push: false }); return; }
+  // meme fiche, autre sous-ecran (historique recent, details : fiche-menu.js) : rien a recharger
+  const view = entry.ficheView || '';
+  if (route === 'verif' && params.get('lot') && ficheSameRoute('lot', params.get('lot'))) { setFicheView(view); return; }
+  if ((route === 'item' || route === 'task') && expandIid(params.get('id')) && ficheSameRoute('item', expandIid(params.get('id')))) {
+    setFicheView(view);
+    return;
+  }
+  if (route === 'verif' && params.get('lot')) { openFiche('lot', params.get('lot'), { push: false, view }); return; }
+  if (route === 'seal' && params.get('lot') && params.get('s') && ficheSameRoute('lot', params.get('lot')) && fiche.seal === params.get('s')) {
+    setFicheView(view);
+    return;
+  }
   if (route === 'seal' && params.get('lot') && params.get('s')) {
     openFiche('lot', params.get('lot'), { seal: params.get('s'), push: false });
     return;
   }
-  if ((route === 'item' || route === 'task') && expandIid(params.get('id'))) { openFiche('item', expandIid(params.get('id')), { push: false }); return; }
+  if ((route === 'item' || route === 'task') && expandIid(params.get('id'))) { openFiche('item', expandIid(params.get('id')), { push: false, view }); return; }
   if (route === 'pack' && params.get('id')) { openFiche('pack', params.get('id'), { key: params.get('o') || '', push: false }); return; }
   closeFiche();
   const departId = new URLSearchParams(location.search).get('depart') || '';
