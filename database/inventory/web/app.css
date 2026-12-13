@@ -1934,7 +1934,16 @@ body.search-open #toast { bottom: calc(120px + env(safe-area-inset-bottom)); }
 .tour-hand.ready small { color: var(--green); font-weight: 600; }
 /* la camera vise dans ce que le tiroir laisse libre ; l'etat du scan est dans le tiroir, pas en bas */
 #search.with-drawer #search-viewfinder { bottom: var(--tour-h, 80%); top: calc(var(--island-top, 0px) + 56px); transition: bottom .5s var(--sheet-ease); }
-#search.with-drawer #search-viewfinder span { width: min(60vw, calc((var(--app-h) - var(--tour-h, 80%)) * .55)); }
+/* tournee des echanges, mode scan : le meme viseur que le scanner de la vérif (grand cadre + petit carre en
+   pointilles au centre, meme taille et meme voile), vert quand l'etiquette est lue */
+#search.with-drawer #search-viewfinder span { width: min(66vw, 300px, calc((var(--app-h) - var(--tour-h, 80%) - var(--island-top, 0px) - 56px) * .68));
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .35); border-color: rgba(255, 255, 255, .9); border-radius: 16px;
+  transition: width .5s var(--sheet-ease), border-color .15s; }
+#search-viewfinder span { display: grid; place-items: center; }
+#search-viewfinder span::before { content: ''; width: 40%; aspect-ratio: 1; border-radius: 8px;
+  border: 2px dashed rgba(255, 255, 255, .95); filter: drop-shadow(0 0 1px rgba(0, 0, 0, .8)); transition: border-color .15s; }
+#search.found #search-viewfinder span, #search.found #search-viewfinder span::before { border-color: var(--found); }
+#search.tour-dragging :is(#search-viewfinder, #search-viewfinder span) { transition: none; }
 #search.with-drawer #search-found { top: auto; bottom: calc(var(--tour-h, 80%) + 12px); transform: none; }
 #search.with-drawer #search-status { display: none; }
 #search.with-drawer #search-start { bottom: var(--tour-h, 80%); }
@@ -2211,5 +2220,7 @@ body.scan-ui-enter :is(#panel, #island, #island > div, #viewfinder, #viewfinder 
 #search-drawer .tour-modes button { border: 0; border-radius: 999px; padding: 6px 14px; background: transparent; color: inherit;
   font: inherit; font-size: .9rem; min-height: 0; }
 #search-drawer .tour-modes button.on { background: var(--blue); color: #fff; font-weight: 600; }
-#search.mode-search #search-viewfinder span { border-style: dashed; opacity: .35; }
+/* mode recherche : toute l'image est lue, le viseur s'efface (plus de voile, cadre discret) */
+#search.mode-search #search-viewfinder span { box-shadow: none; border-style: dashed; opacity: .35; }
+#search.mode-search #search-viewfinder span::before { display: none; }
 .tour-date { white-space: nowrap; }
