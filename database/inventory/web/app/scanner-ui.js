@@ -981,7 +981,10 @@ function screenGhost(screen) {
 }
 
 const SLIDE_MS = 380;
-let slide = null; // passage en attente de l'image suivante : { ghost, from, dir }
+let slide = null; // passage en attente de l'image suivante : { ghost, bar, from, dir }
+
+// Barre du haut d'un ecran (retour, titre, connexion) : elle ne glisse pas avec l'ecran (screenSlide)
+const screenBar = (screen) => screen.querySelector(':scope > header');
 
 // Navigation qui commence (dir 'forward' : nouvel ecran ; 'back' : retour) : copie de l'ecran affiche, animee a
 // l'image suivante. Deux navigations a la suite (page de l'accueil puis son ecran) : un seul passage, depuis le
@@ -1000,19 +1003,34 @@ function screenSlide(dir) {
   }
   const ghost = screenGhost(from);
   if (!ghost) return;
-  slide = { ghost, from, dir };
+  // copie figee de sa barre du haut, prise maintenant (la barre de l'accueil change avec la page)
+  const head = screenBar(from);
+  const bar = head ? screenGhost(head) : null;
+  if (bar) bar.style.zIndex = '64';
+  slide = { ghost, bar, from, dir };
   requestAnimationFrame(runScreenSlide);
 }
 
 function runScreenSlide() {
-  const { ghost, dir, scan } = slide;
+  const { ghost, bar, dir, scan } = slide;
   slide = null;
   const to = shownScreen();
   if (scan) { growFromIsland(scan, to); return; }
   // vers le scanner ou la recherche (leurs propres passages), ou rien de nouveau : pas de glissement
-  if (!to || !ghost.isConnected) { ghost.remove(); return; }
+  if (!to || !ghost.isConnected) { ghost.remove(); if (bar) bar.remove(); return; }
   const back = dir === 'back';
   const options = { duration: SLIDE_MS, easing: SHEET_EASE };
+  // la barre du haut reste en place : seul ce qui est dessous glisse ; l'ancienne barre s'efface sur la nouvelle
+  // (meme barre d'un ecran a l'autre : rien ne bouge, seuls le titre ou les boutons qui changent se fondent)
+  const head = bar && bar.isConnected ? screenBar(to) : null;
+  const newBar = head ? screenGhost(head) : null;
+  if (newBar) {
+    newBar.style.zIndex = '63';
+    const cut = Math.min(parseFloat(bar.style.height), parseFloat(newBar.style.height));
+    ghost.style.clipPath = `inset(${cut}px 0px 0px 0px)`;
+    to.style.clipPath = `inset(${cut}px 0px 0px 0px)`;
+    bar.animate([{ opacity: 1 }, { opacity: 0 }], { duration: SLIDE_MS * 0.7, easing: 'ease-out', fill: 'forwards' });
+  } else if (bar) bar.remove();
   // aller : le nouvel ecran passe par-dessus la copie ; retour : la copie (l'ecran qu'on quitte) part a droite
   ghost.style.zIndex = back ? '62' : '58';
   const raised = !back;
@@ -1029,6 +1047,8 @@ function runScreenSlide() {
   if (!back) ghost.animate([{ filter: 'brightness(1)' }, { filter: 'brightness(.82)' }], { ...options, fill: 'forwards' });
   const end = () => {
     ghost.remove();
+    if (bar) bar.remove();
+    if (newBar) { newBar.remove(); to.style.removeProperty('clip-path'); }
     if (raised) { to.style.removeProperty('z-index'); to.style.removeProperty('position'); }
   };
   run.finished.then(end, end);
