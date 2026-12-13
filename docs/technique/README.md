@@ -19,6 +19,8 @@ Lire dans l'ordre :
    sessions en mémoire, fusion, envoi de la vérif commune, cascade, anonymisation des noms).
    [Passkeys du front web](passkeys.md) : connexion sans carte ni PIN, QR code de connexion au poste,
    domaine des passkeys et débogage.
+   [Web « bureau »](web-bureau.md) : le poste depuis un ordinateur, garde `desk_user` (passkey,
+   gestion et admin), routes `desk_patterns`, règles du chantier `total_web`.
 6. [Front poste (ImGui, C++)](front-imgui.md) : organisation de `app/`, threads, fenêtres, pile de
    scans, impression des étiquettes, douchette.
 7. [Front web (téléphone)](front-web.md) : la page unique servie aux adresses des QR codes.

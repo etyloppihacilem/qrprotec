@@ -38,6 +38,7 @@ public_patterns = [
     path('me/sessions/', views.my_sessions),     # appareils connectes au web (liste, deconnexion)
     path('me/passkeys/', views.my_passkeys),     # passkeys de l'utilisateur (liste, creation, suppression)
     path('me/prefs/', views.my_prefs),           # reglages du front web (ligne d'info, explication de la vérif)
+    path('me/desk/', views.my_desk),             # droit au web bureau (passkey, gestion/admin) et pourquoi pas
     path('items/out/', views.items_out),         # avant items/<iid>/
     path('items/<str:iid>/', views.item_detail),
     path('items/<str:iid>/history/', views.item_history),  # historique recent (fiche web, gestion et admin)
@@ -118,6 +119,17 @@ public_patterns = [
     path('label-prints/queues/<str:action>/', views.label_print_queue_action),
 ]
 
+# Routes du poste ouvertes au web « bureau » (ordinateur, gestion et admin connectes par passkey) : servies par les
+# trois API. Chaque vue passe par views.desk_user (poste : comme require_front ; web : passkey, 12 h, pas de web
+# partage). Une route n'y entre qu'avec son test d'acces (tests/test_desk_access.py) : voir docs/technique/web-bureau.md.
+# Pour l'instant, la lecture seulement : les ecritures de ces vues restent au poste (require_front).
+desk_patterns = [
+    path('item-types/', views.item_types),  # GET (POST : poste)
+    path('items/', views.items),            # GET
+    path('lot-types/', views.lot_types),    # GET (POST : poste)
+    path('operations/', views.operations),  # GET
+]
+
 # Servies uniquement par l'API locale (poste de gestion). Elles doivent preceder les routes publiques
 # quand un meme prefixe est utilise (ex: items/batch/ avant items/<iid>/).
 local_patterns = [
@@ -128,9 +140,7 @@ local_patterns = [
     path('server-problem/', views.server_problem_report),  # kiosk distant : sauvegarde ou envoi en echec
     path('front-configs/', views.front_configs),
     path('front-configs/<str:name>/', views.front_config_detail),
-    path('item-types/', views.item_types),
     path('item-types/<str:type_code>/', views.item_type_detail),
-    path('items/', views.items),
     path('revisions/', views.revisions_due),
     path('items/batch/', views.items_batch),
     path('items/disable/', views.items_disable),
@@ -160,7 +170,6 @@ local_patterns = [
     path('packs/<str:pack_id>/open/', views.sealed_pack_open),
     path('packs/<str:pack_id>/close/', views.sealed_pack_close),
     path('packs/<str:pack_id>/printed/', views.sealed_pack_printed),
-    path('lot-types/', views.lot_types),
     path('lot-types/<str:type_code>/', views.lot_type_detail),
     path('lot-types/<str:type_code>/requirements/', views.lot_type_requirements),
     path('lot-types/<str:type_code>/coverage/', views.lot_type_coverage),
@@ -172,7 +181,6 @@ local_patterns = [
     path('lots/<str:lot_id>/rotate-key/', views.lot_rotate_key),
     path('lots/<str:lot_id>/seal/', views.lot_seal),
     path('lots/<str:lot_id>/verifs/', views.lot_verifs),
-    path('operations/', views.operations),
     path('operations/<int:operation_id>/cancel/', views.operation_cancel),
     path('setup/', views.setup),
     path('users/', views.users),

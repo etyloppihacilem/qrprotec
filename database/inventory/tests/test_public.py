@@ -51,8 +51,11 @@ class PublicApiTests(ApiTestCase):
             version.release_version.cache_clear()
 
     def test_management_routes_are_local_only(self) -> None:
-        code, _ = self.call('GET', '/api/item-types/', local=False)
+        code, _ = self.call('GET', '/api/users/', local=False)
         self.assertEqual(code, 404)
+        # route du poste ouverte au web bureau (desk_patterns) : servie, mais refusee sans session passkey
+        code, body = self.call('GET', '/api/item-types/', local=False)
+        self.assertEqual((code, body['desk']), (403, 'login'))
         code, body = self.call('GET', '/api/item-types/')
         self.assertEqual(code, 200)
         self.assertEqual(len(body), 2)
@@ -215,7 +218,7 @@ class PublicApiTests(ApiTestCase):
         self.assertEqual((health['api'], health['front']), ('local', 'accueil'))
         self.assertIsNotNone(front.last_used)
         # la cle ne vaut que sur l'API distante, pas sur l'API publique
-        self.assertEqual(self.client.get('/api/item-types/', HTTP_X_QRPROTEC_KEY=key).status_code, 404)
+        self.assertEqual(self.client.get('/api/stock/', HTTP_X_QRPROTEC_KEY=key).status_code, 404)
         front.revoked = True
         front.save()
         self.assertEqual(self.client.get('/api/stock/', HTTP_X_QRPROTEC_KEY=key, **remote).status_code, 401)

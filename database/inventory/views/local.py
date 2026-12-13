@@ -33,9 +33,12 @@ if TYPE_CHECKING:
 @api_view(['GET', 'POST'])
 @handle_errors
 def item_types(request: Request) -> Response:
-    """Types d'items, archives compris (champ archived) : les fronts ne proposent que les types actifs."""
+    """Types d'items, archives compris (champ archived) : les fronts ne proposent que les types actifs.
+    Lecture aussi ouverte au web bureau (desk_user) ; le poste lit sans personne de connecte, comme avant."""
     if request.method != 'GET':
         require_front(request, GESTION)
+    elif not is_front(request):
+        desk_user(request, GESTION)
     if request.method == 'GET':
         return Response([ser.item_type_dict(item_type) for item_type in ItemType.objects.order_by('name')])
     data = request.data
@@ -299,7 +302,8 @@ def apply_referentiel(lot_type: LotType, data: dict[str, Any]) -> None:
 @api_view(['GET'])
 @handle_errors
 def items(request: Request) -> Response:
-    require_front(request, GESTION)
+    """Liste des items (Inventaire du poste), lecture ouverte au web bureau (desk_user)."""
+    desk_user(request, GESTION)
     queryset = Items.objects.select_related('pack__item_type', 'location__lot_type').order_by('-added', 'iid')
     params = request.query_params
     if params.get('type'):
@@ -763,9 +767,13 @@ def lot_types(request: Request) -> Response:
 
     Un type « lot unique » (ex : un VPS, une armoire du VPS) est cree avec son lot, du meme nom : `parent` (lot global) s'applique alors a ce lot, renvoye dans `created_lot`. Un rangement du stock est
     toujours un lot unique.
+
+    Lecture aussi ouverte au web bureau (desk_user) ; le poste lit sans personne de connecte, comme avant.
     """
     if request.method != 'GET':
         require_front(request, GESTION)
+    elif not is_front(request):
+        desk_user(request, GESTION)
     if request.method == 'GET':
         return Response([ser.lot_type_dict(lot_type) for lot_type in LotType.objects.order_by('name')])
     data = request.data
@@ -1664,8 +1672,9 @@ def operations(request: Request) -> Response:
     compris, sauf sub=0), since / until (dates AAAA-MM-JJ incluses), q (texte cherche dans le resume, le nom du lot,
     le nom ou le matricule de la personne), iids (items separes par des virgules, pile de scans du poste : operations
     qui les ont modifies). Pages : before (id de la derniere ligne recue), limit.
-    facets=1 ajoute les personnes presentes dans le journal et les types d'operations (listes des filtres)."""
-    require_front(request, GESTION)
+    facets=1 ajoute les personnes presentes dans le journal et les types d'operations (listes des filtres).
+    Lecture ouverte au web bureau (desk_user)."""
+    desk_user(request, GESTION)
     params = request.query_params
     queryset = Operation.objects.select_related('cancelled_by').order_by('-at', '-id')
     if params.get('kind'):

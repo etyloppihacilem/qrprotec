@@ -84,6 +84,8 @@ Pourquoi ce choix : [decisions.md](decisions.md#deux-api-sur-deux-ports).
 `local_patterns` ne sont servies que par l'API locale, et **doivent précéder** les routes publiques
 quand un préfixe est partagé (`items/batch/` avant `items/<iid>/`, `lots/summary/` avant
 `lots/<id>/`). La liste complète et à jour est dans `inventory/urls.py` ; le README racine la résume.
+`desk_patterns` sont des routes du poste ouvertes au web « bureau » (ordinateur, gestion et admin
+connectés par passkey) : servies par les trois API, gardées par `desk_user`. Voir [web-bureau.md](web-bureau.md).
 
 Conventions des réponses :
 

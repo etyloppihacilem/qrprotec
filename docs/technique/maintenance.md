@@ -54,6 +54,8 @@ refuse aussi la clé de développement du dépôt (le paquet génère la sienne 
    pour une erreur.
 2. La déclarer dans `inventory/urls.py` :
    - `local_patterns` si c'est de la gestion (poste uniquement) ;
+   - `desk_patterns` si c'est de la gestion que le web « bureau » doit aussi faire : garde `desk_user`, voir
+     [web-bureau.md](web-bureau.md) ;
    - `public_patterns` si un téléphone en a besoin. Alors : **toute écriture exige une clé**
      (`require_lot_key`, `verif_targets`) ou un badge (`badge_user`), et rien de secret ne doit être
      renvoyé.
