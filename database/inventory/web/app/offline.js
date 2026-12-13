@@ -356,7 +356,12 @@ setTimeout(() => { adoptLostSteps(); showOffline(); flushOutbox(); }, 1500);
 // Appel de l'API. Personne connectee avec une session liee a l'appareil (web/app/device.js) : jeton court a jour avant
 // l'appel, cle publique de l'appareil jointe a une connexion, et PIN ou passkey redemandes quand le serveur l'exige
 // (outil de debug et deblocage d'un PIN, toutes les 12 h) : l'appel repart une fois la personne verifiee.
-async function api(path, body, retried = false) {
+// Appel du serveur ; le bouton qui l'a lance attend avec lui, enfonce (pressWait, utils.js)
+function api(path, body, retried = false) {
+  return pressWait(apiCall(path, body, retried));
+}
+
+async function apiCall(path, body, retried = false) {
   if (needsDeviceAccess(path, body)) {
     await ensureDeviceAccess();
     body = withCurrentCredentials(body);
@@ -367,7 +372,7 @@ async function api(path, body, retried = false) {
   } catch (e) {
     const user = state.user;
     if (!retried && e.status === 403 && e.data && e.data.verify_required && user && user.device
-      && await askDeviceVerification()) return api(path, body, true);
+      && await askDeviceVerification()) return apiCall(path, body, true);
     if (e.status === 401 && e.data && e.data.session_ended && user && user.device && !path.startsWith('auth/')) {
       endDeviceSession(user, e.message);
     }

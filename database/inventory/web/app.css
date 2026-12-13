@@ -2264,3 +2264,15 @@ body.scan-ui-enter :is(#panel, #island, #island > div, #viewfinder, #viewfinder 
 #search.mode-search #search-viewfinder span { box-shadow: none; border-style: dashed; opacity: .35; }
 #search.mode-search #search-viewfinder span::before { display: none; }
 .tour-date { white-space: nowrap; }
+
+/* Bouton touche dont l'effet tarde (camera, serveur : pressWait, utils.js) : il reste enfonce, une roue tourne a
+   droite apres un court delai (rien ne clignote sur ce qui est immediat) */
+button:not(:disabled):active { filter: brightness(.93); }
+.press-wait.press-rel { position: relative; }
+.press-wait { filter: brightness(.93); transform: scale(.985); transition: transform .08s; }
+.press-wait::after { content: ''; position: absolute; top: 50%; right: 12px; width: 16px; height: 16px; margin-top: -8px;
+  box-sizing: border-box; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+  opacity: 0; pointer-events: none; animation: press-spin .7s linear infinite, press-show .15s ease-out .15s forwards; }
+@keyframes press-spin { to { transform: rotate(360deg); } }
+@keyframes press-show { to { opacity: .85; } }
+

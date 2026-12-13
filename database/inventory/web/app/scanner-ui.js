@@ -689,7 +689,8 @@ $('#video').addEventListener('playing', () => setTimeout(thawCamera, 120));
 function cameraReady(video, maxMs = 1600) {
   const ready = () => video.readyState >= 2 && video.videoWidth > 0 && !video.paused;
   if (!video || ready()) return Promise.resolve();
-  return new Promise((resolve) => {
+  // le bouton touche (« Faire la vérif », « Chercher ») reste enfonce, avec sa roue, le temps que la camera demarre
+  return pressWait(new Promise((resolve) => {
     let done = false;
     const finish = () => {
       if (done) return;
@@ -708,7 +709,7 @@ function cameraReady(video, maxMs = 1600) {
     const timer = setTimeout(finish, maxMs);
     video.addEventListener('playing', shown);
     video.addEventListener('loadeddata', shown);
-  });
+  }));
 }
 
 // -- passages entre l'ile et la fiche --------------------------------------------------------------------------------
