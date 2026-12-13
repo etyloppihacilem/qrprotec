@@ -5,7 +5,7 @@
 // integre), ou d'un lot / item touche dans une fiche. Pas de camera : « Lancer une vérif » ouvre le lecteur sur le
 // bon lot (le lot de la fiche, ou le dernier emplacement connu de l'item).
 
-const fiche = { kind: '', id: '', key: '', seal: '', label: false, lot: null, item: null, pack: null, busy: false, error: '', keyCheck: '', keyError: '', token: 0, folds: new Set(), subFolds: new Map(), contentOpen: null, offline: false };
+const fiche = { kind: '', id: '', key: '', seal: '', label: false, lot: null, item: null, pack: null, busy: false, error: '', keyCheck: '', keyError: '', token: 0, folds: new Set(), subFolds: new Map(), contentOpen: null, offline: false, view: '', hist: null };
 
 function ficheOpen() { return !$('#fiche').hidden; }
 // fiche ouverte depuis le scanner, et c'est l'entree d'historique en cours
@@ -53,12 +53,13 @@ function storeFicheKey(id, key) {
 // seal : code de l'etiquette du scelle scannee (fiche du lot scelle, sans vérif tant que le scelle est intact)
 // label : fiche ouverte par l'etiquette du lot (« Lancer une vérif » la compte comme scannee)
 // pack : key est la cle de l'etiquette de paquet ouvert scannee (paquet pre-etiquete)
-async function openFiche(kind, id, { key = '', seal = '', push = true, label = false } = {}) {
+// view : sous-ecran de la fiche rouvert par le retour du navigateur (historique recent, details : fiche-menu.js)
+async function openFiche(kind, id, { key = '', seal = '', push = true, label = false, view = '' } = {}) {
   if (kind === 'lot' && !seal) {
     if (key) storeFicheKey(id, key); else key = storedFicheKey(id);
   }
   const token = fiche.token + 1;
-  Object.assign(fiche, { kind, id, key, seal, label, lot: null, item: null, pack: null, busy: false, error: '', keyCheck: '', keyError: '', token, folds: new Set(), subFolds: new Map(), contentOpen: null, offline: false });
+  Object.assign(fiche, { kind, id, key, seal, label, lot: null, item: null, pack: null, busy: false, error: '', keyCheck: '', keyError: '', token, folds: new Set(), subFolds: new Map(), contentOpen: null, offline: false, view, hist: null });
   // ouverte depuis le scanner : « Faire la vérif » et « Chercher » y retournent, son entree d'historique s'efface alors
   // (le retour ramene a ce qu'il y avait avant le scanner, pas a la fiche)
   if (push) pushApp(ficheUrl(kind, id, seal), document.body.classList.contains('scan-ui') ? { fromScan: true } : {});
@@ -103,6 +104,7 @@ async function openFiche(kind, id, { key = '', seal = '', push = true, label = f
       : 'Objet inconnu dans la base') : e.message;
   }
   renderFiche();
+  if (fiche.view) ficheViewLoaded();
 }
 
 // Hors connexion (etiquette scannee dans la reserve, appli ouverte sans reseau) : fiche tiree du cache de vérif,
@@ -242,6 +244,7 @@ function renderFiche() {
   const body = $('#fiche-body');
   const launch = $('#fiche-launch');
   const add = $('#fiche-add');
+  syncFicheMenu(); // « ⋯ » de la gestion et des admins (fiche-menu.js)
   add.hidden = true;
   $('#fiche-more').replaceChildren();
   $('#fiche-search').replaceChildren();
@@ -258,6 +261,12 @@ function renderFiche() {
   if (fiche.error) {
     body.replaceChildren(el('div', { class: 'banner bad' }, fiche.error), showIds() ? el('p', { class: 'sub' }, fiche.id) : '');
     launch.disabled = true;
+    return;
+  }
+  // sous-ecran de la fiche (historique recent, details) : la fiche reste dessous, sans ses boutons du bas
+  if (fiche.view && (fiche.lot || fiche.item) && !fiche.offline) {
+    $('#fiche-actions').hidden = true;
+    renderFicheView(body);
     return;
   }
   if (fiche.kind === 'lot' && fiche.lot) renderLotFiche(body, fiche.lot);
@@ -339,7 +348,7 @@ function renderLotFiche(body, lot) {
   // depart et lot utilise sous le bouton de la vérif, en bas de l'ecran : il remonte et se voit mieux
   const more = $('#fiche-more');
   // « Vérif recommandée » (lot utilise) : plus pour les secouristes, qui notent le reassort ; gestion et admin
-  // l'ont si le reglage du serveur est coche (ficheRestockButtons), avec « Vérif nécessaire »
+  // l'ont dans le menu « ⋯ » si le reglage du serveur est coche, avec « Vérif nécessaire » (lotManageActions)
   more.replaceChildren(departButton(lot), ...ficheRestockButtons(lot, current, noVerif));
   // recherche a la camera : ce lot parmi d'autres, et ses items a remplacer (search.js)
   $('#fiche-search').replaceChildren(...lotSearchButtons(lot));
@@ -352,15 +361,8 @@ function renderLotFiche(body, lot) {
     el('div', { class: 'fiche-head' + (single ? ' single' : '') },
       el('h2', {}, lot.name),
       sealIntact ? '' : el('span', { class: 'head-state' }, stateBadge(status.kind, stateText(full ? status.label : shortStatus(lot, status).word)))),
-    single && !full ? '' : el('div', { class: 'fiche-subrow' },
-      single ? el('span', {}) : el('div', { class: 'sub' }, withId(lotKind(lot), lot.id)),
-      // fiche PDF et rapport date : gestion et admin seulement
-      full ? el('div', { class: 'pdf-links' },
-        el('a', { class: 'pdf-link', href: new URL(`lots/${encodeURIComponent(lot.id)}/sheet.pdf`, API).href,
-          target: '_blank', rel: 'noopener', title: "Fiche d'inventaire papier (PDF)" }, '📄 Fiche PDF'),
-        // admins : rapport d'etat du lot a une date donnee (PDF a certifier et signer)
-        isAdmin() ? el('a', { class: 'pdf-link', href: '#', title: "État du lot à une date donnée (PDF A4 à certifier)",
-          onclick: (event) => { event.preventDefault(); openStateReport(lot); } }, '📋 Rapport daté') : '') : ''),
+    // fiche PDF et rapport date (gestion, admin) : dans le menu « ⋯ » de la barre (fiche-menu.js)
+    single ? '' : el('div', { class: 'sub' }, withId(lotKind(lot), lot.id)),
     (lot.path || []).length ? el('p', { class: 'sub' }, 'Dans : ',
       ...lot.path.filter((parent) => !parent.hidden) // lot cache dans la hierarchie (B+ du VPS) : saute
         .flatMap((parent, index) => [index ? ' › ' : '', lotLink(parent)])) : '',
@@ -378,20 +380,13 @@ function renderLotFiche(body, lot) {
     lot.is_sealed && !sealIntact ? el('p', { class: 'seal-no-verif' }, `🔒 Scellé${full && lot.seal_number ? ' n°' + lot.seal_number : ''}`
       + " : on ne le vérifie pas tant que le scellé est intact. Pour l'utiliser, ouvrez-le et scannez l'étiquette"
       + " d'ouverture rangée à l'intérieur.") : '',
-    // credit de confiance du reassort (reglage du serveur decoche) : reassorts sans vérif encore possibles
-    !full || !lot.restock_credit || lot.verif_recommended ? '' : el('p', { class: 'hint' },
-      `Réassort sans vérif complète : encore ${nb(lot.restock_credit.outings_left, 'sortie')} et `
-      + `${nb(lot.restock_credit.items_left, 'objet réassorti', 'objets réassortis')}, jusqu'au ${fmtDate(lot.restock_credit.until)}.`),
-    lotDatesLines(lot, full),
-    lot.seal_required && !lot.is_sealed && full
-      ? el('p', {}, '🔒 Scellé obligatoire pour ce type de lot : il reste à traiter tant qu\'un nouveau scellé n\'est pas posé.') : '',
-    lot.global && lot.global.id !== lot.id && full
-      ? el('p', { class: 'global-line' }, 'Lot global : ', ficheLink('lot', lot.global.id, lot.global.name), ' ', stateBadge(lot.global.kind, stateText(lot.global.label))) : '',
-    // lots exiges : place fixe vide (rouge), lot qui en remplace un autre
+    // gestion et admin : seulement les dates qui demandent quelque chose (peremption, entretien en retard ou
+    // proche) ; le reste (credit du reassort, lot global, scelle obligatoire, remplacements, toutes les dates) est
+    // dans « Détails du lot » du menu « ⋯ » (fiche-menu.js)
+    full ? lotUrgentDates(lot) : lotDatesLines(lot, false),
+    // lots exiges : place fixe vide (rouge)
     (lot.slots_missing || []).length
       ? el('p', { class: 'danger-text' }, `✘ Lot manquant : ${lot.slots_missing.join(', ')}`) : '',
-    ...(lot.slots || []).flatMap((slot) => slot.lots.filter((child) => child.replaces_name).map((child) =>
-      el('p', {}, '↔ ', ficheLink('lot', child.id, child.name), ` remplace ${child.replaces_name}`))),
   ];
 
   // etiquette privee : scannee (cle verifiee par le serveur) ou ou la trouver
@@ -624,6 +619,12 @@ function lotDatesLines(lot, full = true) {
   const cards = [expiryCard(lot)];
   if (full) cards.push(...revisionCards(lot), ...lotMaintenanceCards(lot));
   return el('div', { class: 'date-cards' }, ...cards);
+}
+
+// Fiche de la gestion et des admins : la peremption, et les entretiens seulement en retard ou dans les 30 jours
+function lotUrgentDates(lot) {
+  const due = [...revisionCards(lot), ...lotMaintenanceCards(lot)].filter((card) => card && card.classList.contains('soon'));
+  return el('div', { class: 'date-cards' }, expiryCard(lot), ...due);
 }
 
 // Echeance dans les 30 jours (ou depassee) : carte au contour orange

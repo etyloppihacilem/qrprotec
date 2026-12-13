@@ -202,8 +202,14 @@
     <div class="morph-veil" aria-hidden="true"></div>
     <header id="fiche-bar">
       <button id="fiche-back" class="chip" type="button">← Retour</button>
-      <button id="fiche-home" class="chip" type="button">Accueil</button>
+      <div class="fiche-bar-right">
+        <button id="fiche-home" class="chip" type="button">Accueil</button>
+        <!-- gestion et admin : historique récent, détails, PDF, demandes sur le lot (web/app/fiche-menu.js) -->
+        <button id="fiche-menu-btn" class="chip icon" type="button" hidden aria-haspopup="menu" aria-expanded="false"
+                aria-controls="fiche-menu" aria-label="Plus d'options" title="Plus d'options"></button>
+      </div>
     </header>
+    <div id="fiche-menu" role="menu" hidden></div>
     <div id="fiche-body"></div>
     <footer id="fiche-actions">
       <!-- recherche a la camera (web/app/search.js) : au meme endroit sur toutes les fiches, a gauche au-dessus des
@@ -668,6 +674,7 @@
   <script src="web/app/welcome.js" defer></script>
   <script src="web/app/gestion.js" defer></script>
   <script src="web/app/fiches.js" defer></script>
+  <script src="web/app/fiche-menu.js" defer></script>
   <script src="web/app/search.js" defer></script>
   <script src="web/app/transfers.js" defer></script>
   <script src="web/app/scanner-ui.js" defer></script>
