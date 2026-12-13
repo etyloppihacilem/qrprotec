@@ -161,7 +161,11 @@ function searchCode(raw) {
     search.seenAt = now;
     search.status = 'found';
     if (fresh) {
-      feedback.found(target.level || 'ok');
+      // mode scan : discret comme un scan de vérif (un bip, viseur vert, le texte dans le tiroir) ; le mode recherche
+      // fait les trois bips, le « TROUVÉ » en grand et le cadre de couleur (Hippolyte, 2026-12-13)
+      const quiet = !searchTracking();
+      search.current.quiet = quiet;
+      if (quiet) feedback.good(); else feedback.found(target.level || 'ok');
       // trouve en mode recherche : valide, et l'on repasse en mode scan
       if (search.hooks && search.hooks.modes) search.mode = 'scan';
       if (search.hooks && search.hooks.found) search.hooks.found(target, scan);
@@ -169,7 +173,7 @@ function searchCode(raw) {
   } else if (search.status !== 'found' || now - search.seenAt > SEARCH_HOLD_MS) {
     // une autre etiquette juste a cote d'une trouvee ne cache pas « TROUVÉ » tout de suite
     const text = searchDescribe(scan);
-    if (text !== search.other || now - search.otherAt > SEARCH_REPEAT_MS) feedback.notIt();
+    if (searchTracking() && (text !== search.other || now - search.otherAt > SEARCH_REPEAT_MS)) feedback.notIt();
     search.status = 'other';
     search.other = text;
     search.otherAt = now;
@@ -195,13 +199,15 @@ function renderSearch() {
   $('#search-what').replaceChildren(...(hooks ? hooks.island() : [el('small', {}, 'Recherche de'), el('b', {}, search.title),
     search.sub ? el('span', {}, search.sub) : '']));
   const root = $('#search');
-  root.classList.toggle('found', search.status === 'found');
+  const loud = search.status === 'found' && !search.current.quiet;
+  root.classList.toggle('found', loud);
+  root.classList.toggle('scan-hit', search.status === 'found' && !loud); // viseur vert, comme le scanner de la vérif
   for (const level of ['ok', 'warn', 'bad']) {
-    root.classList.toggle('found-' + level, search.status === 'found' && (search.current.level || 'ok') === level);
+    root.classList.toggle('found-' + level, loud && (search.current.level || 'ok') === level);
   }
   root.classList.toggle('other', search.status === 'other');
   root.classList.toggle('mode-search', !!(hooks && hooks.modes) && search.mode === 'search');
-  $('#search-found').replaceChildren(...(search.status === 'found' ? [el('b', {}, (hooks && search.current.word) || 'TROUVÉ'),
+  $('#search-found').replaceChildren(...(loud ? [el('b', {}, (hooks && search.current.word) || 'TROUVÉ'),
     count > 1 || hooks ? el('span', {}, search.current.label) : ''] : []));
   let line;
   if (hooks) {
@@ -254,7 +260,7 @@ function searchFrame(codes) {
   // mode scan : aucune etiquette suivie, seule celle du viseur est lue (comme le scanner)
   const tracking = searchTracking();
   for (const code of codes) (tracking && searchMatch(parsedCode(code.text)) ? hits : others).push(code);
-  search.others = others.map(screenCorners);
+  search.others = tracking ? others.map(screenCorners) : []; // mode scan : pas de pointilles sur toute l'image
   search.othersAt = now;
   if (hits.length) {
     // plusieurs bonnes etiquettes (echange de 2 items) : on garde celle deja suivie, sinon la plus proche du centre
