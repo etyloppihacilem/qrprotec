@@ -1883,12 +1883,13 @@ body.search-open #toast { bottom: calc(120px + env(safe-area-inset-bottom)); }
 .transfer-why ol { margin: 4px 0 0; padding-left: 20px; }
 .transfer-hidden { margin-top: 14px; }
 .transfer-hidden summary { cursor: pointer; }
-.tour-hands { position: sticky; top: 0; z-index: 2; margin: 6px 0 10px; padding: 10px 12px; border: 1px solid var(--navy-line);
-  border-radius: 10px; background: var(--navy-bg); }
-.tour-hands.empty { position: static; }
-.tour-hands-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.tour-hands { padding: 8px 12px; border: 1px solid var(--navy-line); border-radius: 14px; background: var(--navy-bg); }
+.tour-hands-head { display: flex; align-items: center; gap: 8px; }
+.tour-hands-head small { margin-left: auto; color: var(--muted); }
+.tour-hands .tour-hand:first-of-type { margin-top: 4px; }
 .tour-hands-head .tech-count { position: static; background: var(--navy); }
 .tour-hand { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; }
+.tour-hand > span { flex: 1; }
 .tour-hand .text-link { padding: 2px 0; font-size: .85rem; white-space: nowrap; }
 .tour-stop { margin: 10px 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 .tour-stop.done { opacity: .6; }
@@ -1908,10 +1909,31 @@ body.search-open #toast { bottom: calc(120px + env(safe-area-inset-bottom)); }
 .tour-row.ready small { color: var(--text); font-weight: 600; }
 .tour-count { color: var(--muted); font-variant-numeric: tabular-nums; }
 .tour-refused { color: var(--red) !important; }
-.tour-scan { position: sticky; bottom: 0; z-index: 2; display: flex; flex-direction: column; align-items: stretch; gap: 4px;
-  margin: 12px -12px 0; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: var(--bg); text-align: center; }
-.tour-scan small { color: var(--muted); }
-.tour-end { width: 100%; }
+/* tiroir de la tournee dans le scanner de recherche : monte, la liste ; descendu, les mains et le dernier scan */
+#search-drawer { position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; height: var(--tour-h, 80%); display: flex;
+  flex-direction: column; background: var(--panel); color: var(--text); border-radius: 24px 24px 0 0;
+  box-shadow: 0 -10px 36px rgba(0, 0, 0, .35); overflow: hidden; transition: height .5s var(--sheet-ease); }
+#search-drawer[hidden] { display: none; }
+#search.tour-dragging #search-drawer { transition: none; }
+#search-drawer .tour-grip { flex: none; touch-action: none; padding: 0 10px 8px; }
+#search-drawer-handle { display: flex; justify-content: center; align-items: center; height: 22px; cursor: grab; outline: none; }
+#search-drawer-handle span { width: 40px; height: 5px; border-radius: 3px; background: #c7cad0; transition: width .2s, background .2s; }
+#search.tour-dragging #search-drawer-handle span, #search-drawer-handle:focus-visible span { width: 52px; background: #9aa0a8; }
+#search-drawer-head { display: flex; flex-direction: column; gap: 8px; }
+#search-drawer-head .tour-line { padding: 2px 4px; font-weight: 700; }
+#search-drawer-head .tour-line small { display: block; font-weight: 400; color: var(--muted); }
+#search-drawer-head .tour-line .search-other { color: var(--red); }
+#search-drawer-head .tour-line .search-done { color: var(--green); }
+#search-drawer-head .tour-done { display: flex; flex-direction: column; gap: 8px; color: var(--green); }
+#search-drawer-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 0 12px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line); }
+#search.tour-peek #search-drawer-body { visibility: hidden; }
+/* la camera vise dans ce que le tiroir laisse libre ; l'etat du scan est dans le tiroir, pas en bas */
+#search.with-drawer #search-viewfinder { bottom: var(--tour-h, 80%); top: calc(var(--island-top, 0px) + 56px); transition: bottom .5s var(--sheet-ease); }
+#search.with-drawer #search-viewfinder span { width: min(60vw, calc((var(--app-h) - var(--tour-h, 80%)) * .55)); }
+#search.with-drawer #search-found { top: auto; bottom: calc(var(--tour-h, 80%) + 12px); transform: none; }
+#search.with-drawer #search-status { display: none; }
+#search.with-drawer #search-start { bottom: var(--tour-h, 80%); }
 .tour-foot { text-align: center; margin: 18px 0 8px; }
 
 /* ==== Scanner en plein ecran (web/app/scanner-ui.js) : la camera prend tout l'ecran, l'ile du lot flotte en haut,
