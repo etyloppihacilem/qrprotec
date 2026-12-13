@@ -2213,8 +2213,9 @@ body.scan-ui.head-third #scan-strip:not([hidden]) { display: flex; flex: none; a
    progression passent dans la bande ; seulement « À scanner », lignes plus serrees */
 body.scan-ui :is(#scan-head, #scan-count b, #info .title) { transition: padding .3s var(--sheet-ease), font-size .3s var(--sheet-ease), border-radius .3s; }
 body.scan-ui.head-third #scan-head { padding: 6px 12px; border-radius: 14px; }
-body.scan-ui.head-third #info > :not(.title) { display: none; }
-body.scan-ui.head-third #info .title { font-size: .95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* le texte du scan reste en entier (« Scannez l'etiquette de VPS pour pouvoir valider. »), seulement plus petit */
+body.scan-ui.head-third #info .title { font-size: .95rem; }
+body.scan-ui.head-third #info > :not(.title) { font-size: .82rem; }
 body.scan-ui.head-third #scan-count b { font-size: 1.35rem; }
 body.scan-ui.head-third #scan-count span { font-size: .85rem; }
 body.scan-ui.head-third :is(#scan-place, #scan-progress, #tabs, #team, .list-tools) { display: none !important; }
@@ -2225,8 +2226,7 @@ body.scan-ui.head-third #todo-list > li .sub { font-size: .74rem; }
 body.scan-ui.head-third #restock-banner, body.scan-ui.head-third #restock-mode { max-height: 30vh; overflow-y: auto; }
 /* 2/3 : la tete garde le titre et la premiere ligne, la pochette passe a cote de la progression */
 body.scan-ui.head-two #scan-head { padding: 7px 14px; }
-body.scan-ui.head-two #info > :not(.title):not(:nth-child(2)) { display: none; }
-body.scan-ui.head-two #info > :nth-child(2) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .85rem; }
+body.scan-ui.head-two #info > :not(.title) { font-size: .85rem; }
 body.scan-ui.head-two #scan-count b { font-size: 1.6rem; }
 body.scan-ui.head-two #scan-place:not([hidden]) { margin-top: 5px; font-size: .78rem; padding: 2px 9px; }
 body.scan-ui.head-two #scan-progress:not([hidden]) { margin: 6px 14px 4px; }

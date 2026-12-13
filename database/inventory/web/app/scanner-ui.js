@@ -484,8 +484,8 @@ function snapHeight(snap) {
 }
 
 // Tete du tiroir selon sa hauteur : replie, le scan actuel en entier (type et messages, combien, pochette, progression
-// du lot) ; a 1/3, une ligne (le type et combien) et une bande (pochette, progression) pour laisser la place a la
-// liste ; a 2/3, la tete reduite (titre et premiere ligne), la progression et les onglets
+// du lot) ; a 1/3, le texte du scan en plus petit (en entier) et une bande (pochette, progression) pour laisser la
+// place a la liste ; a 2/3, la tete reduite (texte en entier, plus petit), la progression et les onglets
 const DRAWER_HEADS = ['head-peek', 'head-third', 'head-two'];
 function setDrawerHead(snap) {
   const name = 'head-' + snap;
