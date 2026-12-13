@@ -1,0 +1,139 @@
+# Web « bureau » : le poste depuis un ordinateur
+
+Le web « bureau » (page `/bureau`, branche d'intégration `total_web`) doit permettre de faire depuis un
+navigateur d'ordinateur tout ce que fait le mode gestion du poste. Il est réservé aux rôles **gestion** et
+**admin** connectés avec leur **passkey**. Le web du téléphone ne change pas.
+
+Côté serveur, cela tient en deux pièces :
+
+- le garde `desk_user(request, roles)` (`inventory/views/common.py`) ;
+- la liste `desk_patterns` (`inventory/urls.py`) : les routes du poste ouvertes au web.
+
+## Le garde `desk_user`
+
+```python
+user = desk_user(request, GESTION)   # ou ADMIN
+```
+
+- **Poste** (API locale, ou API distante avec une clé de front) : exactement `require_front`. Le poste
+  garde ses connexions (carte, carte + PIN, nom + PIN) ; rien ne change pour lui.
+- **Web** : la requête passe si, et seulement si :
+  1. elle porte un jeton de session valide (session pas finie, badge pas renouvelé, PIN pas bloqué) ;
+  2. la personne a l'un des rôles demandés ;
+  3. la session n'est pas un « Web partagé » (`WebSession.shared`, case des tablettes de l'antenne) ;
+  4. la session a été ouverte avec une passkey (`sessions.passkey_session`) ;
+  5. la passkey ou le PIN ont été vérifiés il y a moins de 12 h (`sessions.session_verified`).
+
+Les refus sont vérifiés dans cet ordre, pour que le web propose la bonne suite.
+
+### Où le web met le jeton
+
+- Dans le corps, comme les autres routes du web : `{"user": {"matricule", "session"}}`. À utiliser pour
+  toutes les écritures : c'est ce corps que lit le journal des opérations (« Web : passkey »).
+- Pour une lecture en `GET` (pas de corps) : l'en-tête `X-QRProtec-Session`, avec le même jeton court de la
+  session web. Sur l'API publique, cet en-tête n'a pas d'autre sens (le poste l'envoie, mais sur l'API locale
+  ou distante).
+
+La clé de la carte n'est jamais acceptée : elle ne vaut pas une passkey.
+
+### Les refus
+
+Toujours `403`, avec `error` (message à montrer tel quel) et `desk` (raison) :
+
+| `desk` | Quand | Champs en plus | Le web propose |
+| --- | --- | --- | --- |
+| `login` | pas de jeton, jeton invalide, session finie | `login_required`, `passkey_required` | se connecter avec la passkey |
+| `role` | rôle secouriste ou chef | — | rien (« Réservé aux rôles gestion et admin ») |
+| `shared` | session d'un « Web partagé » | — | ouvrir sur son propre ordinateur |
+| `passkey` | session ouverte par carte, carte + PIN, nom + PIN, QR… | `passkey_required` | « Connectez-vous avec votre passkey pour ouvrir cet écran » |
+| `verify` | passkey ou PIN vérifiés il y a plus de 12 h | `verify_required`, `pin_required` | reconfirmer (`auth/verify/`) puis refaire l'appel |
+
+`verify` a la même forme que le refus de `badge_user` pour l'outil de debug : `api()` du web sait déjà
+redemander la confirmation et rejouer l'appel.
+
+Un jeton de session passkey de 12 h (navigateur sans clé d'appareil, d'avant les sessions liées à l'appareil)
+passe aussi : il a été ouvert par une passkey et ne dure que 12 h. Le serveur ne sait pas s'il vient d'un web
+partagé.
+
+### `me/desk/`
+
+`GET` (en-tête `X-QRProtec-Session`) ou `POST` (`{"user": {"matricule", "session"}}`), servie par toutes les
+API. Répond toujours `200`, même en cas de refus, pour que le web décide quoi montrer avant d'ouvrir un écran :
+
+```json
+{"allowed": false, "reason": "passkey", "message": "Connectez-vous avec votre passkey pour ouvrir cet écran",
+ "passkey_required": true, "verify_required": false, "has_passkey": false, "role": "gestion"}
+```
+
+`reason` vaut `null` quand l'accès est accordé, sinon l'une des raisons ci-dessus. `has_passkey` : le compte a
+déjà une passkey (se connecter avec), sinon il faut d'abord en créer une (⚙ Réglages du web). Au poste,
+`allowed` dit si une personne gestion ou admin est connectée.
+
+## La liste `desk_patterns`
+
+```python
+desk_patterns = [
+    path('item-types/', views.item_types),  # GET (POST : poste)
+    path('items/', views.items),            # GET
+    path('lot-types/', views.lot_types),    # GET (POST : poste)
+    path('operations/', views.operations),  # GET
+]
+```
+
+Elle est montée par les trois API, devant les autres listes (`desk_patterns + local_patterns +
+public_patterns` pour le poste, `desk_patterns + public_patterns` pour l'API publique). Une route qui y entre
+quitte `local_patterns`.
+
+Pour l'instant, seulement de la lecture. Les écritures de ces vues (`POST item-types/`, `POST lot-types/`)
+restent au poste : sur le web, `require_front` les refuse.
+
+Les noms restent raccourcis sur l'API publique (prénom et initiale, voir `idendity.anonymized`), y compris pour
+le bureau. Un écran qui aura besoin des noms complets (Utilisateurs, Journal) devra le traiter à part.
+
+## Ouvrir une route du poste au web
+
+1. Déplacer la route de `local_patterns` vers `desk_patterns` (un commentaire dit quelles méthodes sont
+   ouvertes). Une route qui partage un préfixe avec une route publique reste avant elle, comme dans
+   `local_patterns` (`items/batch/` avant `items/<iid>/`).
+2. Dans la vue, remplacer `require_front(request, roles)` par `desk_user(request, roles)` pour les méthodes
+   ouvertes. Si une méthode reste au poste, garder `require_front` pour elle. Si le poste lisait la route sans
+   personne de connecté (`item-types/`, `lot-types/`), ne mettre le garde que pour le web :
+   `elif not is_front(request): desk_user(request, GESTION)`.
+3. Vérifier ce que la vue renvoie : rien qui ne doive sortir du poste (clés, secrets de front, chemins de la
+   machine). Les routes du poste principal (`label-prints/pending/`, `setup/`, `server-problem/`,
+   `front-configs/`) restent fermées au web.
+4. Une écriture lit l'identité avec `front_identity` ? Elle ne vaut que pour le poste : utiliser l'utilisateur
+   rendu par `desk_user` (`f'{SOURCE_VERIFIED}:{user.matricule}'`), et le web envoie `{"user": ...}` dans le
+   corps pour que le journal note « Web : passkey ».
+5. Ajouter le test dans `inventory/tests/test_desk_access.py` (ou un test du domaine qui reprend ses aides) :
+   - refus sans session (`login`) et en carte + PIN (`passkey`) ;
+   - refus en rôle secouriste et chef (`role`) ;
+   - refus sur un web partagé (`shared`) ;
+   - accord en gestion (ou admin) avec une passkey ;
+   - le poste marche toujours (API locale, et distante avec une clé de front).
+6. Mettre à jour la liste des routes du README racine.
+
+## Règles `total_web`
+
+Rappel des règles du chantier (bloc commun des prompts) :
+
+- Base et cible des PR : la branche `total_web`, jamais `main`. Si `total_web` a bougé, rebaser dessus, jamais
+  de merge. Une seule PR `total_web` → `main` à la fin.
+- Le web du téléphone ne change ni de comportement ni de rendu (`index.html`, `web/app/*.js`, `web/app.css`).
+  Le code ordinateur vit à part : `bureau.html`, `web/bureau/*.js`, `web/bureau.css`. Un utilitaire de
+  `web/app/` peut être réutilisé tel quel ; s'il faut le modifier, extraire une fonction sans changer ce
+  qu'elle fait pour le téléphone, et le dire dans la PR.
+- Un fichier par domaine (`web/bureau/items.js`, `web/bureau/lots.js`…). Côté serveur, les nouvelles vues
+  vont au bon fichier de `views/` ou dans un nouveau `views/bureau_<domaine>.py`.
+- Accès : écrans réservés à gestion et admin connectés par passkey (`desk_user`). Les fonctions de gestion
+  déjà sur le web du téléphone restent comme elles sont.
+- Toute route du poste ouverte au web passe par `desk_user` et a son test d'accès (voir ci-dessus).
+- Python entièrement typé, `QRPROTEC_DEBUG=1 mypy` sans erreur (CLAUDE.md). Tests :
+  `cd database && QRPROTEC_DEBUG=1 python manage.py test --parallel 8`.
+- Ne jamais réécrire une migration déjà poussée : en ajouter une.
+- Écrans : pas de popup sauf confirmation courte (sinon un écran avec retour), ce qui demande de l'attention
+  en haut des listes, contours fins plutôt que liserés, flèche de retour = retour du navigateur.
+- Garder toutes les fonctions du poste : comparer bouton par bouton avec la fenêtre ImGui avant d'ouvrir la
+  PR, et lister dans la PR ce qui manque encore.
+- La PR dit quoi tester à la main sur l'ordinateur, puis sur le téléphone (rien ne doit avoir changé).
+- Pas de captures ni de vidéos sauf nécessité.
