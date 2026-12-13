@@ -153,6 +153,102 @@ def require_front(request: Request, roles: Any) -> Secouristes:
     return user
 
 
+# Web « bureau » (branche total_web, docs/technique/web-bureau.md) : routes du poste ouvertes au web sur un
+# ordinateur, aux roles gestion et admin connectes par passkey. Raisons d'un refus (champ `desk` de l'erreur et de
+# me/desk/), pour que le web dise quoi faire : se connecter, passer par la passkey, confirmer son identite...
+DESK_LOGIN = 'login'        # personne de connecte, ou session finie
+DESK_ROLE = 'role'          # role hors de ceux de l'ecran
+DESK_PASSKEY = 'passkey'    # session ouverte autrement que par une passkey (carte, carte + PIN, nom + PIN, QR...)
+DESK_SHARED = 'shared'      # « Web partagé » (tablette de l'antenne) : jamais de bureau
+DESK_VERIFY = 'verify'      # passkey ou PIN pas verifies depuis plus de 12 h
+DESK_PASSKEY_MESSAGE = "Connectez-vous avec votre passkey pour ouvrir cet écran"
+
+
+class DeskRefusal(ApiError):
+    """Refus du garde desk_user : `reason` (une des raisons DESK_*) en plus du message."""
+
+    def __init__(self, message: str, reason: str, **extra: Any) -> None:
+        super().__init__(message, status.HTTP_403_FORBIDDEN, desk=reason, **extra)
+        self.reason = reason
+
+
+def desk_token(request: Request) -> str:
+    """Jeton de session d'une requete du web bureau : {"user": {"session"}} dans le corps (comme badge_user), sinon
+    l'en-tete X-QRProtec-Session (lectures en GET, qui n'ont pas de corps). Seulement un jeton : la cle de la carte
+    ne vaut jamais une passkey."""
+    try:
+        credentials = request.data.get('user') if hasattr(request, 'data') else None
+    except Exception:  # corps illisible : on se rabat sur l'en-tete  # noqa: BLE001
+        credentials = None
+    if isinstance(credentials, dict) and credentials.get('session'):
+        return str(credentials['session'])
+    return str(request.META.get(SESSION_HEADER, '') or '')
+
+
+def _desk_web_user(request: Request, roles: Any) -> Secouristes:
+    """desk_user sur le web (pas un poste) : voir desk_user. Ordre des refus : connexion, role, web partage,
+    passkey, verification de moins de 12 h (le web propose a chaque fois la bonne suite)."""
+    token = desk_token(request)
+    user = session_user(token) if token else None
+    if user is None:
+        raise DeskRefusal(DESK_PASSKEY_MESSAGE, DESK_LOGIN, login_required=True, passkey_required=True)
+    credentials = request.data.get('user') if hasattr(request, 'data') else None
+    if isinstance(credentials, dict) and credentials.get('matricule') and str(credentials['matricule']) != user.matricule:
+        raise DeskRefusal(DESK_PASSKEY_MESSAGE, DESK_LOGIN, login_required=True, passkey_required=True)
+    if user.role not in roles:
+        raise DeskRefusal("Réservé aux administrateurs" if tuple(roles) == ADMIN
+                          else "Réservé aux rôles gestion et admin", DESK_ROLE)
+    session = web_session(user, token)
+    if session is not None and session.shared:
+        raise DeskRefusal("Écran fermé sur un web partagé : ouvrez-le sur votre ordinateur, connecté avec votre "
+                          "passkey", DESK_SHARED)
+    if not passkey_session(user, token):
+        raise DeskRefusal(DESK_PASSKEY_MESSAGE, DESK_PASSKEY, passkey_required=True)
+    if not session_verified(user, token):
+        # meme champ que badge_user : le web redemande la passkey (ou le PIN, auth/verify/) et refait l'appel
+        raise DeskRefusal("Confirmez votre identité (passkey ou code PIN) pour ouvrir cet écran", DESK_VERIFY,
+                          pin_required=True, verify_required=True)
+    request.qrprotec_desk_user = user
+    return user
+
+
+def desk_user(request: Request, roles: Any) -> Secouristes:
+    """Garde des routes du poste ouvertes au web « bureau » (urls.desk_patterns).
+
+    - Poste (API locale, ou distante avec une cle de front) : exactement require_front, rien ne change.
+    - Web : jeton de session (corps {"user": {"session"}} ou en-tete X-QRProtec-Session) d'une session ouverte avec une
+      passkey (sessions.passkey_session), passkey ou PIN verifies il y a moins de 12 h (sessions.session_verified),
+      role dans `roles`, et pas sur un « Web partagé » (WebSession.shared).
+    Refus : 403 avec `error` (message a montrer), `desk` (raison DESK_*), `passkey_required` quand la passkey regle le
+    probleme (le web la propose), `verify_required` quand il suffit de la reconfirmer."""
+    if is_front(request):
+        return require_front(request, roles)
+    return _desk_web_user(request, roles)
+
+
+def desk_status(request: Request, roles: Any = GESTION) -> dict[str, Any]:
+    """Droit au bureau de la requete, sans refus (me/desk/) : {"allowed", "reason" (raison DESK_* ou null),
+    "message", "passkey_required", "verify_required", "has_passkey" (le compte a deja une passkey : la proposer,
+    sinon en creer une), "role"}."""
+    result: dict[str, Any] = {'allowed': True, 'reason': None, 'message': '', 'passkey_required': False,
+                              'verify_required': False, 'has_passkey': False, 'role': None}
+    try:
+        user = desk_user(request, roles)
+    except DeskRefusal as exc:
+        result.update(allowed=False, reason=exc.reason, message=exc.message,
+                      passkey_required=bool(exc.extra.get('passkey_required')),
+                      verify_required=bool(exc.extra.get('verify_required')))
+        token = desk_token(request)
+        user = session_user(token) if token and exc.reason != DESK_LOGIN else None
+    except ApiError as exc:  # poste : require_front
+        result.update(allowed=False, reason=DESK_ROLE if not exc.extra.get('login_required') else DESK_LOGIN,
+                      message=exc.message)
+        user = front_user(request)
+    if user is not None:
+        result.update(has_passkey=user.passkeys.exists(), role=user.role)
+    return result
+
+
 def debug_options(request: Request) -> bool:
     """Options de debug du poste (reglage « Activer les options de débug ») : {"debug": true} n'est pris en compte
     que pour un admin connecte sur un poste. Elles levent les refus des deplacements d'items (items perimes,

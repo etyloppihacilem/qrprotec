@@ -471,6 +471,10 @@ Locales uniquement : `item-types/`, `item-types/<type>/`, `items/` (recherche), 
 `notifications/recipients/` (POST), `notifications/recipients/<id>/` (PATCH, DELETE),
 `notifications/test/` (POST).
 
+Ouvertes aussi au web « bureau » (ordinateur, gestion et admin connectés par passkey, garde `desk_user`, voir
+`docs/technique/web-bureau.md`), en lecture seulement : `items/`, `item-types/`, `lot-types/`, `operations/` (GET) ;
+`me/desk/` dit au web si la personne y a droit et pourquoi pas.
+
 Sur l'API publique, l'utilisateur est transmis sous la forme `"user": {"matricule": ..., "key": ...}`
 (vérifié) ou `"name": ...` (déclaré). Sur l'API locale, `"user": "MATRICULE"` suffit.
 

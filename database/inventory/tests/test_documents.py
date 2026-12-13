@@ -231,8 +231,9 @@ class OperationJournalTests(ApiTestCase):
         self.user.save()
         code, _ = self.call('GET', '/api/operations/', session=views.session_token(self.user))
         self.assertEqual(code, 200)
-        code, _ = self.call('GET', '/api/operations/', local=False)
-        self.assertEqual(code, 404)
+        # API publique : ouvert au web bureau (desk_patterns), refuse sans session passkey
+        code, body = self.call('GET', '/api/operations/', local=False)
+        self.assertEqual((code, body['desk']), (403, 'login'))
 
     def test_reconstruct_history(self) -> None:
         items = self.create(self.compresses, self.today + timedelta(days=60), 2)
