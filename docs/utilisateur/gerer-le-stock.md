@@ -521,6 +521,12 @@ VPS, puis retour en salle TECH) :
 - un item à prendre scanné passe **Dans vos mains** ; l'étiquette d'un lot (ou d'un rangement du
   stock) scannée y **pose** les items des mains qui vont là, et c'est enregistré tout de suite. Ce
   n'est pas un réassort : le lot ne passe pas en vérif recommandée ;
+- la liste dit quelle **date** chercher (« ceux du 27/01/2027 ») : dans un sac qui en a plusieurs, n'importe
+  lequel du même type à cette date convient. Un autre de ce type mais pas à la bonne date dit laquelle chercher ;
+- deux modes, sans changer d'écran : **Scan** (seule l'étiquette visée dans le cadre compte) et **Recherche**
+  (toute l'image est lue, ce qu'il faut prendre ou l'étiquette où poser est entouré). En Recherche, la première
+  trouvée est prise (ou posée) et l'on repasse en Scan. Une fois un échange commencé, la prochaine étape
+  dit ce qui vient **ensuite** (reprendre les plus récents à leur place) ;
 - les mains sont gardées sur le téléphone : on peut fermer l'appli entre deux lieux (**Reprendre les
   échanges**). **Reposé** rend un item pris par erreur ; **Repartir des échanges à jour** recommence
   avec les échanges du moment ; **Terminer** referme le scanner une fois tout à sa place.

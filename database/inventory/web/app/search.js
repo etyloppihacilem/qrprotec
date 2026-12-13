@@ -26,19 +26,30 @@ const ARROW_MS = 5000;         // fleche « par là » pendant 5 s apres l'avoir
 
 // targets : [{ kind: 'item' | 'lot', id, label, level: 'ok' | 'warn' | 'bad' }] ; found : ids trouves ; status : searching | found | other
 // hooks : recherche qui change en cours de route (tournee des echanges, transfers.js) : match(scan) -> cible ou null,
-// found(cible) a chaque nouvelle trouvaille, describe(scan) -> texte de « Pas celui-ci » ou null, island() et idle()
-const search = { open: false, title: '', sub: '', targets: [], hooks: null, found: new Set(), status: 'searching', current: null,
+// found(cible) a chaque nouvelle trouvaille, describe(scan) -> texte de « Pas celui-ci » ou null, island() et idle() ;
+// modes: true -> deux modes dans le meme ecran (Hippolyte, 2026-12-13) : mode 'scan', seule l'etiquette visee dans le
+// viseur compte ; mode 'search', toute l'image est lue et les bonnes etiquettes suivies. Une trouvaille en mode
+// recherche est validee et repasse en mode scan.
+const search = { open: false, title: '', sub: '', targets: [], hooks: null, mode: 'scan', found: new Set(), status: 'searching', current: null,
   seenAt: 0, other: '', otherAt: 0, stream: null, reader: null, wakeLock: null, opening: null, error: '', torch: false,
   // suivi : track = { corners (ecran, cible), shown (ecran, affiches, lisses), at, level } ; others : autres codes lus
   track: null, others: [], othersAt: 0, frame: 0, parsed: new Map() };
 
 function searchOpen() { return search.open; }
+// suivi des bonnes etiquettes sur toute l'image : toujours pour une recherche simple, en mode recherche seulement sinon
+const searchTracking = () => !(search.hooks && search.hooks.modes) || search.mode === 'search';
+function setSearchMode(mode) {
+  if (search.mode === mode) return;
+  search.mode = mode;
+  search.track = null;
+  renderSearch();
+}
 
 // Ouvre la recherche. title : ce qu'on cherche (« Sérum phy 10 mL ») ; sub : ou et lequel (date, lieu)
 function openSearch({ title, sub = '', targets, hooks = null }) {
   if (!hooks && (!targets || !targets.length)) return;
   unlockAudio();
-  Object.assign(search, { open: true, title, sub, targets: targets || [], hooks, found: new Set(), status: 'searching', current: null,
+  Object.assign(search, { open: true, title, sub, targets: targets || [], hooks, mode: 'scan', found: new Set(), status: 'searching', current: null,
     seenAt: 0, other: '', otherAt: 0, error: '', track: null, others: [], othersAt: 0 });
   if (!$('#search')) buildSearch();
   // fiche ouverte depuis le scanner : elle se replie dans l'ile de la recherche, et la recherche prend sa place dans
@@ -151,6 +162,8 @@ function searchCode(raw) {
     search.status = 'found';
     if (fresh) {
       feedback.found(target.level || 'ok');
+      // trouve en mode recherche : valide, et l'on repasse en mode scan
+      if (search.hooks && search.hooks.modes) search.mode = 'scan';
       if (search.hooks && search.hooks.found) search.hooks.found(target, scan);
     }
   } else if (search.status !== 'found' || now - search.seenAt > SEARCH_HOLD_MS) {
@@ -187,6 +200,7 @@ function renderSearch() {
     root.classList.toggle('found-' + level, search.status === 'found' && (search.current.level || 'ok') === level);
   }
   root.classList.toggle('other', search.status === 'other');
+  root.classList.toggle('mode-search', !!(hooks && hooks.modes) && search.mode === 'search');
   $('#search-found').replaceChildren(...(search.status === 'found' ? [el('b', {}, (hooks && search.current.word) || 'TROUVÉ'),
     count > 1 || hooks ? el('span', {}, search.current.label) : ''] : []));
   let line;
@@ -237,7 +251,9 @@ function searchFrame(codes) {
   const now = Date.now();
   const hits = [];
   const others = [];
-  for (const code of codes) (searchMatch(parsedCode(code.text)) ? hits : others).push(code);
+  // mode scan : aucune etiquette suivie, seule celle du viseur est lue (comme le scanner)
+  const tracking = searchTracking();
+  for (const code of codes) (tracking && searchMatch(parsedCode(code.text)) ? hits : others).push(code);
   search.others = others.map(screenCorners);
   search.othersAt = now;
   if (hits.length) {
