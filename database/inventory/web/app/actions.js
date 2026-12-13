@@ -772,8 +772,16 @@ function iidLabel(iid) {
   return info ? `${info.type_name} – ${info.peremption ? fmtDate(info.peremption) : 'non périssable'}` : idText(iid) || 'Code non reconnu';
 }
 
+// raison de la vérif incomplète du compte rendu de fin de vérif (verifComment, live.js)
+let reportComment = null;
+
 function showReport(report) {
   const full = detailed();
+  closeVerifComment(reportComment); // compte rendu remplacé alors qu'il était ouvert : raison tapée gardée
+  // vérifs enregistrées par le serveur (pas hors connexion ni en attente) : une par lot vérifié
+  const verifIds = report.offline || report.pending ? []
+    : [...new Set((report.lots || []).map((row) => row.verif_id).filter(Boolean).concat(report.verif_id ? [report.verif_id] : []))];
+  reportComment = verifComment(verifIds, { can_comment: !!badge(), ok: !!report.complete });
   const section = (title, list) => list && list.length
     ? [el('h3', {}, `${title} (${list.length})`), el('ul', {}, list.map((iid) => el('li', {}, iidLabel(iid))))]
     : [];
@@ -782,6 +790,7 @@ function showReport(report) {
     el('h2', { style: `color:var(--${report.complete ? 'green' : report.partial ? 'orange' : 'red'})` },
       report.complete ? ((report.lots || []).length > 1 ? '✅ Lots complets' : '✅ Lot complet')
         : report.partial ? '↷ Vérif partielle enregistrée' : '⚠️ Incomplet'),
+    reportComment.node,
     // secouristes et chefs : pas de comptes ni de liste d'items un par un (le manque par type suffit, en dessous)
     !full || (!report.present.length && (report.sealed_lots || []).length) ? '' : el('p', {}, `${nb(report.present.length, 'objet présent', 'objets présents')}.`),
     (report.participants || []).length > 1 ? el('p', {}, `👥 Vérif à plusieurs : ${report.participants.join(', ')}.`) : '',
@@ -822,6 +831,7 @@ function forgetLot(message = "Scannez l'étiquette d'un lot.") {
 }
 
 $('#report-close').addEventListener('click', () => $('#report').close());
+$('#report').addEventListener('close', () => closeVerifComment(reportComment));
 $('#validate').addEventListener('click', () => (takingOut() ? takeOut() : restockScanning() ? restockValidate(false)
   : inCascade() ? validateStep(false) : validate(false)));
 // Suite de la question du reassort : le lot passe en verif recommandee (reglage du serveur, coche par defaut), sauf
