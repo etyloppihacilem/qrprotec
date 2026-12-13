@@ -507,7 +507,10 @@ function peekHeight() {
   const height = parts.reduce((sum, node) => {
     if (node.hidden) return sum;
     const style = getComputedStyle(node);
-    return sum + node.offsetHeight + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0);
+    // #actions est pousse en bas par margin-top: auto, que getComputedStyle rend en pixels (toute la place libre du
+    // tiroir) : la compter donnait au tiroir replie la hauteur qu'il avait en se repliant
+    const top = node.id === 'actions' ? 0 : parseFloat(style.marginTop) || 0;
+    return sum + node.offsetHeight + top + (parseFloat(style.marginBottom) || 0);
   }, 0) + 4;
   if (full) peekCache = height;
   return full ? height : height + 70; // pas encore mesuree en entier : a peu pres
@@ -539,7 +542,8 @@ function setSnap(snap) {
 function drawerPointerDown(event) {
   if (!document.body.classList.contains('scan-ui') || scanUi.empty) return;
   if (event.target.closest('button, a, input, select, textarea')) return;
-  const start = parseFloat(getComputedStyle(document.body).getPropertyValue('--drawer-h')) || snapHeight(scanUi.snap);
+  // hauteur a l'ecran, pas la cible : saisi pendant qu'il glisse encore vers sa place, il ne saute pas
+  const start = $('#panel').getBoundingClientRect().height || snapHeight(scanUi.snap);
   scanUi.drag = { y0: event.clientY, h0: start, height: start, moved: false, samples: [[event.timeStamp, event.clientY]], id: event.pointerId };
   event.currentTarget.setPointerCapture(event.pointerId);
 }
