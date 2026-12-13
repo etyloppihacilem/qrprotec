@@ -604,11 +604,11 @@ body.fiche-open #toast { bottom: calc(90px + env(safe-area-inset-bottom)); }
   border: 1.5px solid var(--muted); border-radius: 3px; font-size: 15px; font-weight: 700; line-height: 15px; text-align: center; }
 #fiche-body .fiche-content[open] > summary::before { content: '\2212'; }
 /* etat des lots : meme petit carre [+] / [-] pour derouler les sous-lots d'un lot */
-.list li .lot-fold, #verif-report .lot-fold { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px;
+.list li .lot-fold, #verif-report .lot-fold, .sub-card-head .lot-fold { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px;
   margin: -6px -4px -6px -6px; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; }
-.list li .lot-fold::before, #verif-report .lot-fold::before { content: '+'; display: inline-block; width: 18px; height: 18px; box-sizing: border-box;
+.list li .lot-fold::before, #verif-report .lot-fold::before, .sub-card-head .lot-fold::before { content: '+'; display: inline-block; width: 18px; height: 18px; box-sizing: border-box;
   border: 1.5px solid var(--muted); border-radius: 3px; font-size: 15px; font-weight: 700; line-height: 15px; text-align: center; }
-.list li .lot-fold.open::before, #verif-report .lot-fold.open::before { content: '\2212'; }
+.list li .lot-fold.open::before, #verif-report .lot-fold.open::before, .sub-card-head .lot-fold.open::before { content: '\2212'; }
 .banner .when, .info .when { font-weight: 400; }
 #fiche-body p { margin: 4px 0; }
 #fiche-body .sub { color: var(--muted); font-size: .85rem; }
@@ -1464,7 +1464,29 @@ dialog.order-explain .legend { row-gap: 2px; }
 #fiche-body .list li.lot-head { align-items: center; }
 #fiche-body .list li.lot-head .lot-fold { margin-left: -6px; color: #fff; }
 #fiche-body .list li.lot-head .lot-fold::before { border-color: rgba(255, 255, 255, .7); }
-#fiche-body .sub-block { padding-left: 10px; border-left: 2px solid #2c3a45; margin-left: 0; }
+/* sous-lots de la fiche : cartes claires, contour fin de la couleur de leur etat, imbriquees (pas de barres sombres) */
+#fiche-body .sub-card { margin: 8px 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+#fiche-body .sub-card.ok { border-color: var(--green-line); }
+#fiche-body .sub-card.warn { border-color: var(--orange-line); }
+#fiche-body .sub-card.bad { border-color: var(--red-line); }
+#fiche-body .sub-card-head { display: flex; align-items: center; gap: 10px; padding: 8px 10px; cursor: pointer; border-radius: 8px; }
+#fiche-body .sub-card.open > .sub-card-head { border-radius: 8px 8px 0 0; }
+#fiche-body .sub-card.ok > .sub-card-head { background: var(--green-bg); }
+#fiche-body .sub-card.warn > .sub-card-head { background: var(--orange-bg); }
+#fiche-body .sub-card.bad > .sub-card-head { background: var(--red-bg); }
+#fiche-body .sub-card-head .main { flex: 1; min-width: 0; }
+#fiche-body .sub-card-head .name { font-weight: 700; }
+#fiche-body .sub-card-head .name a.link { color: inherit; text-decoration: none; }
+#fiche-body .sub-card-head .sub { font-size: .82rem; }
+#fiche-body .sub-card-head .state-badge { flex: none; font-size: 1.05rem; }
+#fiche-body .sub-card-state { font-size: .85rem; font-weight: 600; }
+#fiche-body .sub-card.bad .sub-card-state { color: var(--red); }
+#fiche-body .sub-card.warn .sub-card-state { color: #a85a00; }
+#fiche-body .sub-card-body { padding: 2px 10px 6px; border-top: 1px solid var(--line); }
+#fiche-body .sub-card-body > .sub-card { margin: 6px 0; }
+#fiche-body .sub-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 4px 0 6px; font-size: .9rem; color: var(--muted); }
+#fiche-body .sub-summary-part { display: inline-flex; align-items: center; gap: 2px; font-weight: 600; color: var(--text); }
+#fiche-body .sub-summary-part .state-badge { font-size: .95rem; }
 #fiche-body .content-own { margin: 14px 0 4px; font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
 
 /* Mini-cartes des dates d'un lot (peremption, revision, desinfection) : moins voyantes que l'etat et le signalement.

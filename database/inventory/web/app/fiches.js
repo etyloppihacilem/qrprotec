@@ -402,10 +402,14 @@ function renderLotFiche(body, lot) {
   if (!noVerif && state.declaredAllowed) parts.push(el('h3', {}, 'Étiquette clé'),
     el('div', { class: 'key-box' + (fiche.keyCheck && fiche.keyCheck !== 'valid' ? ' bad' : '') }, ...keyBox));
 
-  // contenu, comme la liste du lecteur : les sous-lots (ce qui est a traiter en haut), chacun replie sous sa ligne et
-  // depliable a part, puis le contenu propre du lot sous « Contenu de <lot> »
+  // contenu, comme la liste du lecteur : les sous-lots (ce qui est a traiter en haut), chacun dans une carte claire au
+  // contour de la couleur de son etat, repliee sur une ligne et depliable a part ; ses sous-lots dans la carte, puis le
+  // contenu propre du lot sous « Contenu de <lot> » (Hippolyte, 2026-12-13 : un lot global avec tous ses sous-lots en
+  // barres sombres etait illisible)
   const ordered = attentionTree(lot.descendants || []);
   const kids = (id) => ordered.filter((row) => row.parent === id && row.id !== id);
+  // objets d'un lot et de tous ses sous-lots (une armoire n'a souvent rien a elle)
+  const objects = (row) => (row.item_count || 0) + kids(row.id).reduce((sum, child) => sum + objects(child), 0);
   const block = (sub, depth) => {
     const nodes = [];
     let shortage = false;
@@ -418,16 +422,19 @@ function renderLotFiche(body, lot) {
       const open = fiche.subFolds.has(child.id) ? fiche.subFolds.get(child.id) : inner.shortage;
       const subStatus = lotStatus(child);
       const toggle = () => { fiche.subFolds.set(child.id, !open); renderFiche(); };
-      nodes.push(el('ul', { class: 'list' }, el('li', { class: 'lot-head ' + subStatus.kind + (open ? ' open' : ''),
-        style: `padding-left:${12 + depth * 14}px`, onclick: toggle },
-      el('button', { type: 'button', class: 'lot-fold' + (open ? ' open' : ''), 'aria-expanded': String(open),
-        'aria-label': open ? `Replier ${child.name}` : `Afficher le contenu de ${child.name}`,
-        onclick: (event) => { event.stopPropagation(); toggle(); } }),
-      el('div', { class: 'main' }, el('div', { class: 'name' }, ficheLink('lot', child.id, child.name)),
-        (full || lotKindShown(child)) ? el('div', { class: 'sub' }, [lotKindShown(child), full ? nb(child.item_count, 'objet') : '']
-          .filter(Boolean).join(' · ')) : null),
-      stateBadge(subStatus.kind, stateText(subStatus.label)))));
-      if (open) nodes.push(el('div', { class: 'sub-block' }, ...inner.nodes));
+      const below = kids(child.id).length;
+      const facts = [lotKindShown(child), below ? nb(below, 'sous-lot') : '', full ? nb(objects(child), 'objet') : ''].filter(Boolean);
+      nodes.push(el('div', { class: `sub-card ${subStatus.kind}${open ? ' open' : ''}` },
+        el('div', { class: 'sub-card-head', onclick: toggle },
+          el('button', { type: 'button', class: 'lot-fold' + (open ? ' open' : ''), 'aria-expanded': String(open),
+            'aria-label': open ? `Replier ${child.name}` : `Afficher le contenu de ${child.name}`,
+            onclick: (event) => { event.stopPropagation(); toggle(); } }),
+          el('div', { class: 'main' }, el('div', { class: 'name' }, ficheLink('lot', child.id, child.name)),
+            // ce qui ne va pas, en clair sous le nom ; sinon le genre du lot et ce qu'il contient
+            subStatus.kind !== 'ok' ? el('div', { class: 'sub-card-state' }, stateText(subStatus.label)) : '',
+            facts.length ? el('div', { class: 'sub' }, facts.join(' · ')) : ''),
+          stateBadge(subStatus.kind, stateText(subStatus.label))),
+        open && inner.nodes.length ? el('div', { class: 'sub-card-body' }, ...inner.nodes) : ''));
     }
     const own = ownLines(sub);
     shortage = shortage || own.shortage;
@@ -438,6 +445,16 @@ function renderLotFiche(body, lot) {
     return { nodes, shortage };
   };
   const { nodes: content, shortage } = block(lot, 1);
+  // lot avec des sous-lots : en tete du contenu, combien sont a traiter, a surveiller, en ordre
+  const subLots = ordered.filter((row) => row.id !== lot.id && ((row.requirements || []).length || kids(row.id).length));
+  if (subLots.length > 1) {
+    const counts = { bad: 0, warn: 0, ok: 0 };
+    for (const row of subLots) counts[lotStatus(row).kind in counts ? lotStatus(row).kind : 'bad'] += 1;
+    const words = { bad: ['à traiter', 'à traiter'], warn: ['à surveiller', 'à surveiller'], ok: ['en ordre', 'en ordre'] };
+    content.unshift(el('div', { class: 'sub-summary' }, el('span', {}, nb(subLots.length, 'sous-lot')),
+      ...['bad', 'warn', 'ok'].filter((kind) => counts[kind]).map((kind) => el('span', { class: 'sub-summary-part ' + kind },
+        stateBadge(kind), ` ${counts[kind]} ${words[kind][0]}`))));
+  }
   if (!content.length) content.push(el('p', { class: 'sub' }, 'Aucun objet enregistré.'));
   // contenu replie par defaut pour tout le monde, titre discret avec un petit carre [+] : la liste ne doit pas
   // servir a une verif « a la main » ; la verif passe par « Faire la vérif ». Deplie s'il manque quelque chose

@@ -116,7 +116,6 @@ function stateBadge(kind, title = '') {
     icon('state-' + known));
 }
 
-// Texte d'un bouton precede de son icone (name vide : texte seul)
 // Bouton touche dont l'effet tarde (camera qui s'allume, reponse du serveur) : il reste enfonce avec une petite roue
 // tant qu'on attend (Hippolyte, 2026-12-13 : une demi-seconde ou l'on se demande si on a bien appuye). pressWait(p)
 // rend p ; seul le dernier bouton touche (il y a moins de PRESS_WINDOW_MS) est marque, la roue n'apparait qu'apres
@@ -154,6 +153,7 @@ function pressWait(promise) {
   return promise;
 }
 
+// Texte d'un bouton precede de son icone (name vide : texte seul)
 function setLabel(button, name, text) {
   button.replaceChildren(...(name ? [icon(name)] : []), text);
 }
