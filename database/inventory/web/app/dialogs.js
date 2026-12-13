@@ -12,21 +12,25 @@ async function confirmDialog(title, text, ok = 'Continuer', cls = 'primary') {
 const INCOMPLETE_REASONS = ['QR code illisible', 'Rupture de stock', 'Item introuvable', 'Pas eu le temps de finir'];
 const COMMENT_MAX = 300; // Verifs.comment
 function reasonField(value = '') {
-  const input = el('input', { type: 'text', class: 'reason-input', maxlength: String(COMMENT_MAX), value,
-    autocomplete: 'off', enterkeyhint: 'done', 'aria-label': 'Raison de la vérif incomplète',
+  // plusieurs lignes : Entrée va à la ligne (jamais de validation par erreur de la vérif incomplète)
+  const input = el('textarea', { class: 'reason-input', maxlength: String(COMMENT_MAX), rows: '3',
+    autocomplete: 'off', enterkeyhint: 'enter', 'aria-label': 'Raison de la vérif incomplète',
     placeholder: 'Ex. : QR code illisible, rupture de stock…' });
-  // Entree : pas de validation par erreur de la vérif incomplète
-  input.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); input.blur(); } });
+  input.value = value;
+  // raison courante : sur sa propre ligne
   const add = (reason) => {
-    const text = input.value.trim();
-    input.value = !text ? reason : text.toLowerCase().includes(reason.toLowerCase()) ? text : `${text}, ${reason.toLowerCase()}`;
+    const text = input.value.replace(/\s+$/, '');
+    if (text.toLowerCase().includes(reason.toLowerCase())) return;
+    input.value = (text ? `${text}\n` : '') + reason;
   };
   const node = el('div', { class: 'reason-field' },
     el('div', { class: 'reason-label' }, 'Pourquoi ? (facultatif, visible dans le compte rendu et le rapport daté)'),
     el('div', { class: 'reasons' }, ...INCOMPLETE_REASONS.map((reason) =>
       el('button', { type: 'button', class: 'reason-chip', onclick: () => add(reason) }, reason))),
     input);
-  return { node, value: () => input.value.replace(/\s+/g, ' ').trim().slice(0, COMMENT_MAX) };
+  // espaces réduits dans chaque ligne, lignes vides en trop retirées (comme views.verif_comment)
+  return { node, value: () => input.value.split('\n').map((line) => line.replace(/\s+/g, ' ').trim())
+    .filter((line, index, lines) => line || (index > 0 && lines[index - 1])).join('\n').trim().slice(0, COMMENT_MAX) };
 }
 
 // Confirmation d'une vérif incomplète avec sa raison facultative : la raison ('' sans raison), null si annulée

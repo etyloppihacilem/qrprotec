@@ -68,8 +68,22 @@ class VerifWindow final : public AppWindow {
       static const std::vector< std::string > reasons = { "QR code illisible", "Rupture de stock", "Item introuvable",
                                                           "Pas eu le temps de finir" };
       ImGui::TextUnformatted("Si la vérif est incomplète, pourquoi ? (facultatif, visible dans le rapport daté)");
-      input_suggest("##verif-reason", app.verif.comment, reasons, 300, "Ex. : QR code illisible, rupture de stock…",
-                    width);
+      // raisons courantes : chacune sur sa propre ligne
+      ImGui::PushID("verif-reasons");
+      for (std::size_t index = 0; index < reasons.size(); ++index) {
+        if (index > 0)
+          ImGui::SameLine();
+        if (ImGui::SmallButton(reasons[index].c_str()) && app.verif.comment.find(reasons[index]) == std::string::npos) {
+          std::string &text = app.verif.comment;
+          while (!text.empty() && (text.back() == '\n' || text.back() == ' '))
+            text.pop_back();
+          text += (text.empty() ? "" : "\n") + reasons[index];
+        }
+      }
+      ImGui::PopID();
+      // plusieurs lignes : Entree va a la ligne (le serveur reduit les espaces et les lignes vides en trop)
+      input_limited_multiline("##verif-reason", app.verif.comment, 300,
+                              ImVec2(width, ImGui::GetTextLineHeightWithSpacing() * 3.5f));
     }
 
     // vérif en cascade : on quitte un sous-lot incomplet (scan d'un autre lot). Le scan suivant vaut « Passer ».

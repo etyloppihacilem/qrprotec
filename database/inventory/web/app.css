@@ -302,7 +302,8 @@ button.dialog-x { flex: none; width: 36px; height: 36px; padding: 0; border-radi
 .reason-field .reasons { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .reason-field button.reason-chip { width: auto; padding: 5px 10px; border-radius: 999px; background: var(--panel); color: inherit;
   border: 1px solid var(--line); font-size: .85rem; font-weight: 500; }
-.reason-field .reason-input { width: 100%; box-sizing: border-box; padding: 10px 12px; font: inherit; }
+.reason-field .reason-input { display: block; width: 100%; box-sizing: border-box; padding: 10px 12px; font: inherit; resize: vertical; }
+#report .vr-comment-text, #verif-report .vr-comment-text { white-space: pre-line; }
 .pin { -webkit-text-security: disc; }
 
 /* ---- Retours visuels ---- */

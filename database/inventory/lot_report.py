@@ -789,7 +789,7 @@ class ReportWriter:
         if verif is not None:  # noms complets : la ligne peut deborder, elle passe a la ligne au lieu d'etre coupee
             self.paragraph(x, self.verif_line(verif, state.verif_start), 9, 12, max_lines=4)
             if verif.comment:  # raison donnee avant de valider la vérif incomplete (QR code illisible...)
-                self.paragraph(x, self.comment_line(verif), 9, 12, bold=True, max_lines=4)
+                self.paragraph(x, self.comment_line(verif), 9, 12, bold=True, max_lines=10)  # sur plusieurs lignes
             if verif.debug_scan:
                 self.paragraph(x, "Vérif invalide : un QR code de l'outil de debug du web y a été scanné (vérif de "
                                   'test).', 9, 12, bold=True, grey=RED, max_lines=2)

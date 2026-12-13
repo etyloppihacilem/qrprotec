@@ -433,6 +433,14 @@ bool input_limited(const char *label, std::string &value, int max_chars, const c
   return changed;
 }
 
+bool input_limited_multiline(const char *label, std::string &value, int max_chars, const ImVec2 &size) {
+  LimitState limit{ max_chars, false };
+  const bool changed = ImGui::InputTextMultiline(label, &value, size, ImGuiInputTextFlags_CallbackEdit, limit_callback, &limit);
+  if (ImGui::IsItemActive() && utf8_length(value.data(), static_cast< int >(value.size())) >= max_chars)
+    ImGui::SetTooltip("%d caractères maximum", max_chars);
+  return changed;
+}
+
 std::string name_taken(const Json &list, const char *key_field, const std::string &name, const std::string &skip_key,
                        bool *archived) {
   const std::string key = name_key(name);
