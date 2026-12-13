@@ -24,6 +24,7 @@ function markDebugScan() {
 const debugScanBody = () => (state.debugScan ? { debug_scan: true } : {});
 
 async function handleCode(raw) {
+  touchVerif(); // un scan, meme sans effet (doublon), garde la vérif en cours ouverte (expireIdleVerif)
   const debug = debugMarked(raw);
   if (debug) markDebugScan(); // avant : une etape de la cascade peut partir pendant ce scan
   try { return await handleScan(raw); } finally { if (debug) markDebugScan(); } // apres : vérif lancee par ce scan

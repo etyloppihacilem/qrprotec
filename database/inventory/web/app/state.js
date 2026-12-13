@@ -80,8 +80,9 @@ const STORAGE_FICHE_KEY = 'qrprotec.fiche-key';
 // « Bulle de scan » du dernier connecte sur ce telephone (reglage web scan_bubble) : vaut aussi avant la connexion,
 // pour montrer ou non le bouton ↘ qui reduit la camera de l'ecran de scan dans un coin
 const STORAGE_SCAN_BUBBLE = 'qrprotec.scan-bubble';
-// Vérif en cours oubliee au rechargement de la page (ou a l'ouverture d'une etiquette hors du lecteur) apres
-// 20 minutes sans activite : on ne retombe pas sur le lot d'une vérif commencee il y a une heure.
+// Vérif en cours abandonnee apres 20 minutes sans activite (aucun scan, aucun changement de la vérif) : au
+// rechargement de la page, au retour dans l'appli laissee ouverte et pendant que le lecteur reste a l'ecran
+// (expireIdleVerif, actions.js). On ne retombe pas sur le lot d'une vérif commencee il y a une heure.
 const SESSION_TIMEOUT_MS = 20 * 60 * 1000;
 
 const $ = (selector) => document.querySelector(selector);
@@ -221,10 +222,17 @@ function keptUser(user) {
   return kept;
 }
 
-function save() {
-  try {
-    localStorage.setItem(STORAGE_SESSION, JSON.stringify({
-      at: Date.now(), // derniere activite (SESSION_TIMEOUT_MS)
+// Derniere activite de la vérif (SESSION_TIMEOUT_MS) : l'heure a laquelle son etat a change pour la derniere fois.
+// save() est aussi appele pour la connexion, les reglages, l'accueil... : seul un changement de la vérif compte.
+let verifAt = 0;
+let verifSig = '';
+const verifIdleMs = () => (verifAt ? Date.now() - verifAt : 0);
+// code lu par le lecteur pendant la vérif (meme un doublon qui ne change rien) : la vérif est active
+function touchVerif() { if (verifAt) verifAt = Date.now(); }
+
+// Etat de la vérif en cours tel qu'il est garde dans la session (rechargement de la page)
+function verifSnapshot() {
+  return {
       lotId: state.lotId, lotKey: state.lotKey, lastVerif: state.lastVerif,
       launched: state.launched, launchedLot: state.launchedLot, current: state.current, full: state.full, fullHidden: state.fullHidden,
       path: state.path, done: state.done, keys: state.keys, entered: state.entered, reopened: state.reopened, doneScans: state.doneScans, startedIn: state.startedIn,
@@ -234,7 +242,15 @@ function save() {
       launching: state.launching, loginAsked: state.loginAsked, helpShown: state.helpShown,
       extra: state.extra.map(({ id, key }) => ({ id, key })),
       scanned: state.scanned.map(({ code, kind, iid, key, info, expired, error, items, place, at }) => ({ code, kind, iid, key, info, expired, error, items, place, at })),
-    }));
+  };
+}
+
+function save() {
+  try {
+    const snapshot = verifSnapshot();
+    const sig = JSON.stringify(snapshot);
+    if (sig !== verifSig || !verifAt) { verifSig = sig; verifAt = Date.now(); }
+    localStorage.setItem(STORAGE_SESSION, JSON.stringify({ at: verifAt, ...snapshot }));
     // web partage : la connexion reste dans l'onglet, jamais dans les donnees gardees de l'appareil
     const kept = sharedWeb() ? sessionStorage : localStorage;
     const other = kept === localStorage ? sessionStorage : localStorage;
@@ -295,6 +311,8 @@ function restore() {
       state.scanned = Array.isArray(session.scanned) ? session.scanned : [];
       state.lastVerif = session.lastVerif || null;
       state.extra = Array.isArray(session.extra) ? session.extra.map(({ id, key }) => ({ id, key, lot: null })) : [];
+      verifAt = session.at;
+      verifSig = JSON.stringify(verifSnapshot());
     }
   } catch (e) { /* ignore */ }
   if (state.expiredSession) save(); // vérif oubliee : on ne la signale qu'une fois
