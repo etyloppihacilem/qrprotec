@@ -88,7 +88,9 @@ Pour l'instant, seulement de la lecture. Les écritures de ces vues (`POST item-
 restent au poste : sur le web, `require_front` les refuse.
 
 Les noms restent raccourcis sur l'API publique (prénom et initiale, voir `idendity.anonymized`), y compris pour
-le bureau. Un écran qui aura besoin des noms complets (Utilisateurs, Journal) devra le traiter à part.
+le bureau. Exception décidée par Hippolyte (2026-12-13) : la gestion des utilisateurs (création, fiche) passera au
+web avec les noms complets. Elle se fait route par route, dans la PR qui ouvre l'écran, après `desk_user` : jamais
+pour tout le bureau d'un coup.
 
 ## Ouvrir une route du poste au web
 
