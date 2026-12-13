@@ -203,21 +203,17 @@ class VerifWindow final : public AppWindow {
         ImGui::TextColored(colors::green, "Étiquette clé scannée : la vérif peut être validée.");
       else
         ImGui::TextColored(colors::green, "Étiquette du lot scannée : la vérif peut être validée.");
-      // vérif en cascade : sous-lots au-dessus du contenu propre du lot en cours, sauf si ce contenu est commence
-      // (un type en partie scanne, meme facultatif, ex. casques 1/4) et passe avant eux : dernier scan plus recent
-      // que tout sous-lot commence, et aucun sous-lot rouge. Il est alors dessine en premier (comme le web).
+      // vérif en cascade : ce qu'il reste a vérifier dans le contenu propre du lot en cours (attendus obligatoires,
+      // facultatif commence) passe avant les sous-lots, le facultatif pas commence et les autres items du lot apres
+      // eux, dans le meme tableau (split). Rien a y vérifier : sous-lots au-dessus du tableau. Comme le web.
       std::vector< CascadeRow > cascade_rows;
-      bool                      own_first = false;
+      bool                      split = false;
       if (cascade) {
         if (draw_cascade_back(app, level))
           return;
         cascade_rows = cascade_children(app, level);
-        own_first    = !cascade_rows.empty() && own_started(level, plan) && [&] {
-          const int own_last = last_scan_in(app, { level });
-          const CascadeRow &top = cascade_rows.front();
-          return top.rank > 1 || (top.rank == 1 && top.last < own_last);
-        }();
-        if (!own_first && draw_cascade_children(app, cascade_rows))
+        split        = !cascade_rows.empty() && own_to_check(app, level, plan);
+        if (!split && draw_cascade_children(app, cascade_rows))
           return;
       } else {
         ImGui::TextWrapped("Scannez chaque item du lot : il passe dans la pile et disparaît de la liste ci-dessous. "
@@ -325,8 +321,8 @@ class VerifWindow final : public AppWindow {
                            && !level_lot["storage"].boolean();
       if (!grouping)
         ImGui::SeparatorText("À scanner");
-      const float footer = ImGui::GetFrameHeightWithSpacing() * (orange ? 5.9f : 4.7f)
-                           + (own_first ? ImGui::GetFrameHeightWithSpacing() * (cascade_rows.size() + 1.5f) : 0.0f);
+      const float footer = ImGui::GetFrameHeightWithSpacing() * (orange ? 5.9f : 4.7f);
+      bool        moved  = false; // sous-lot clique dans le tableau : on y entre
       if (grouping)
         ImGui::Dummy(ImVec2(0, std::max(0.0f, ImGui::GetContentRegionAvail().y - footer)));
       else if (ImGui::BeginTable("expected", 3,
@@ -337,327 +333,360 @@ class VerifWindow final : public AppWindow {
         ImGui::TableSetupColumn("Péremption", ImGuiTableColumnFlags_WidthFixed, 110.0f);
         ImGui::TableSetupColumn("Scannés / attendus", ImGuiTableColumnFlags_WidthFixed, 220.0f);
         ImGui::TableHeadersRow();
-        for (const VerifPlanLot &plan_row : plan) {
-          const Json &lot = *plan_row.lot;
-          if (cascade && lot["id"].str() != level)
-            continue; // vérif en cascade : le contenu du lot en cours, ses sous-lots sont au-dessus
-          // items du lot pas encore scannes, par type
-          std::map< std::string, std::vector< const Json * > > known_by_type;
-          for (const Json &item : lot["items"].items())
-            if (!scanned.count(item["iid"].str())) // sous-type : sous son type a unites (200 mL de serum phy)
-              known_by_type[display_row(lot["requirements"], item["type"].str())].push_back(&item);
-          // verif groupee : titre de chaque lot (un lot qui ne contient rien et n'attend rien n'est qu'un regroupement)
-          if (multi) {
-            if (lot["requirements"].size() == 0 && lot["items"].size() == 0)
-              continue;
+        // part : Top = ce qu'il faut vérifier (avant les sous-lots), Bottom = le facultatif pas commence et les
+        // autres items du lot (apres eux), All = tout (pas de sous-lots, ou rien a vérifier dans le lot lui-meme)
+        enum class Part { All, Top, Bottom };
+        const auto own_rows = [&](Part part, const std::string &title) {
+          bool titled = title.empty();
+          const auto title_row = [&] { // titre de la partie, seulement si elle a des lignes
+            if (titled)
+              return;
+            titled = true;
             ImGui::TableNextRow();
-            row_color(plan_row.complete ? colors::green : colors::grey, 0.55f);
             ImGui::TableNextColumn();
-            ImGui::Indent(plan_row.depth * 16.0f + 1.0f);
-            ImGui::Text("%s", lot["name"].str().c_str());
-            ImGui::Unindent(plan_row.depth * 16.0f + 1.0f);
-            ImGui::TableNextColumn();
-            ImGui::TextUnformatted(plan_row.complete ? "complet" : "");
-            ImGui::TableNextColumn();
-          }
-          // ordre des types : en cours (orange, dernier type scanne en haut), puis rien de scanne (rouge),
-          // puis les autres items du lot, et les types complets (vert) en bas
-          struct TypeRow {
-              std::string type, type_name, location;
-              int         required, done, missing, rank, last_scan;
-              bool        storage;
-              int         order = 0; // tri : rank, mais un facultatif commence (casques 1/4) monte avec ceux en cours
-              int         extra; // items en trop : « + x »
-              bool        optional = false; // facultatif (casques du VPS) : rien ne manque, required = nombre prevu
-              bool        check    = false; // item sans etiquette (gobelets) : une case, comptee a la main
-              const Json *row      = nullptr; // type a unites (unit_row) : required, done, missing en unites
-              bool        counted  = false; // item compte (sucres) : un compteur, done = le compte
+            ImGui::TextDisabled("%s", title.c_str());
           };
-          std::vector< TypeRow >  type_rows;
-          std::set< std::string > required_types;
-          // rangs : 0 en cours, 1 rien de scanne, 2 facultatif pas tout vu (ni a faire ni un probleme), 3 complet
-          const auto add_type = [&](const std::string &type, const std::string &type_name,
-                                    const std::string &location, int required, int done, bool storage, int extra,
-                                    bool optional = false, bool check = false, const Json *unit = nullptr) {
-            const int missing = optional ? 0 : std::max(0, required - done);
-            int       last    = -1; // dernier scan du type, ou d'un de ses sous-types pour un type a unites
-            for (const auto &[scan_type, rank] : last_scan)
-              if (scan_type == type || (unit && (*unit)["fills"].contains(scan_type)))
-                last = std::max(last, rank);
-            required_types.insert(type);
-            // une case a cocher, pas `required` scans ; un type a unites : les items qui remplissent ce qui manque
-            remaining += check ? (missing > 0 ? 1 : 0) : unit ? row_items(*unit, missing) : missing;
-            const int rank = missing == 0 ? (optional && done < required ? 2 : 3) : done == 0 ? 1 : 0;
-            type_rows.push_back({ type, type_name, location, required, done, missing, rank, last, storage,
-                                  optional && !check && done > 0 && done < required ? 0 : rank, extra, optional, check,
-                                  unit });
-          };
-          // types ajoutes au lot pendant la verif sans y etre attendus : une ligne « + x » chacun (ses items connus
-          // non scannes sont listes sous cette ligne, sans etre attendus)
-          const auto add_added = [&](bool storage) {
-            for (const auto &[type, count] : plan_row.added) {
-              if (required_types.count(type))
+          // attendu facultatif pas commence (rien de scanne, ou tout vu) : apres les sous-lots
+          const auto shown = [&](bool idle) { return part == Part::All || (part == Part::Bottom) == idle; };
+          for (const VerifPlanLot &plan_row : plan) {
+            const Json &lot = *plan_row.lot;
+            if (cascade && lot["id"].str() != level)
+              continue; // vérif en cascade : le contenu du lot en cours, ses sous-lots sont a part
+            // items du lot pas encore scannes, par type
+            std::map< std::string, std::vector< const Json * > > known_by_type;
+            for (const Json &item : lot["items"].items())
+              if (!scanned.count(item["iid"].str())) // sous-type : sous son type a unites (200 mL de serum phy)
+                known_by_type[display_row(lot["requirements"], item["type"].str())].push_back(&item);
+            // verif groupee : titre de chaque lot (un lot qui ne contient rien et n'attend rien n'est qu'un regroupement)
+            if (multi) {
+              if (lot["requirements"].size() == 0 && lot["items"].size() == 0)
                 continue;
-              const auto name = type_names.find(type);
-              add_type(type, name == type_names.end() ? type : name->second, "", 0, 0, storage, count);
-              if (storage) // rangement : chaque item range est attendu ; lot ordinaire : items en plus, pas attendus
-                remaining += static_cast< int >(known_by_type[type].size());
-            }
-          };
-          const auto added_of = [&](const std::string &type) {
-            const auto found = plan_row.added.find(type);
-            return found == plan_row.added.end() ? 0 : found->second;
-          };
-          if (lot["storage"].boolean()) {
-            // rangement du stock : pas de contenu attendu par type, chaque item range est attendu (on verifie
-            // qu'il est toujours la), compte par type sur les items connus du rangement
-            std::map< std::string, std::pair< std::string, std::pair< int, int > > > by_type; // nom, connus, scannes
-            for (const Json &item : lot["items"].items()) {
-              auto &entry = by_type[item["type"].str()];
-              entry.first = item["type_name"].str();
-              const bool seen = scanned.count(item["iid"].str()) > 0;
-              // perime (a remplacer) non scanne : pas attendu, il passe disparu (jete) sans rendre le rangement
-              // incomplet (services._complete_lots)
-              if (seen || !item["expired"].boolean())
-                ++entry.second.first;
-              if (seen)
-                ++entry.second.second;
-            }
-            for (const auto &[type, entry] : by_type)
-              add_type(type, entry.first, "", entry.second.first, entry.second.second, true, added_of(type));
-            add_added(true);
-          } else {
-            for (const Json &row : lot["requirements"].items()) {
-              const std::string type     = row["type"].str();
-              if (row["check"].boolean() && row["counted"].boolean()) {
-                // item compte : le compte de la verif, complet au minimum
-                const int need  = static_cast< int >(row["required"].integer());
-                const int count = app.verif_count(lot["id"].str(), type);
-                add_type(type, row["type_name"].str(), row["location"].str(), need, std::max(0, count), false, 0,
-                         row["optional"].boolean(), true);
-                type_rows.back().counted = true;
-                continue;
-              }
-              if (row["check"].boolean()) {
-                // item sans etiquette : tout est la une fois coche
-                const int  expected = static_cast< int >(row["expected"].integer(row["required"].integer()));
-                const bool ticked   = app.verif_checked(lot["id"].str(), type);
-                add_type(type, row["type_name"].str(), row["location"].str(), expected, ticked ? expected : 0, false, 0,
-                         row["optional"].boolean(), true);
-                continue;
-              }
-              const auto        found    = plan_row.fresh.find(type);
-              const int         fresh    = found == plan_row.fresh.end() ? 0 : found->second;
-              // facultatif : compte sur le nombre prevu, sans jamais manquer (le lot se valide sans)
-              const bool        optional = row["optional"].boolean();
-              const int required = optional ? static_cast< int >(row["expected"].integer()) : row["required"].integer();
-              add_type(type, requirement_name(row), row["location"].str(), required, std::min(fresh, required), false,
-                       std::max(0, fresh - required), optional, false, unit_row(row) ? &row : nullptr);
-            }
-            add_added(false);
-          }
-          // emplacements (pochettes) dans l'ordre du type de lot (celui des attendus), « sans emplacement » en dernier
-          std::vector< std::string > places;
-          for (const TypeRow &entry : type_rows)
-            if (std::find(places.begin(), places.end(), entry.location) == places.end())
-              places.push_back(entry.location);
-          std::stable_partition(places.begin(), places.end(), [](const std::string &place) { return !place.empty(); });
-          const bool placed = !places.empty() && !places.front().empty();
-          std::stable_sort(type_rows.begin(), type_rows.end(), [](const TypeRow &a, const TypeRow &b) {
-            return a.order != b.order ? a.order < b.order : a.order == 0 && a.last_scan > b.last_scan;
-          });
-          const auto type_row = [&](const TypeRow &entry) {
-            const std::string &type = entry.type;
-            // ligne du type : progression coloree (rouge = rien, orange = partiel, vert = complet)
-            ImGui::TableNextRow();
-            row_color(entry.rank == 2   ? colors::grey
-                      : entry.missing == 0 ? colors::green
-                      : entry.done == 0    ? colors::red
-                                           : colors::orange,
-                      entry.rank == 2 ? 0.10f : 0.25f);
-            ImGui::TableNextColumn();
-            // retrait avant la case a cocher : Indent apres SameLine ramenait le texte a gauche, par-dessus la case
-            if (placed)
-              ImGui::Indent(12.0f);
-            ImGui::PushID((lot["id"].str() + ":" + type).c_str());
-            if (entry.counted) {
-              if (small_button("Compter"))
-                app.open_counter(lot["id"].str(), { type });
-              ImGui::SetItemTooltip("Item compté : ouvre le compteur (ou scannez l'étiquette « Combien de … ? »).");
-              ImGui::SameLine();
-            } else if (entry.check) {
-              bool ticked = entry.missing == 0 && entry.done > 0;
-              if (ImGui::Checkbox("##check", &ticked))
-                app.toggle_verif_check(lot["id"].str(), type);
-              ImGui::SetItemTooltip("Item sans étiquette : comptez-les à la main, puis cochez.");
-              ImGui::SameLine();
-            }
-            ImGui::PopID();
-            if (entry.counted)
-              ImGui::Text("Combien de %s ?", entry.type_name.c_str());
-            else if (entry.check)
-              ImGui::Text("%d × %s", entry.required, entry.type_name.c_str());
-            else
-              ImGui::Text("%s", entry.type_name.c_str());
-            if (placed)
-              ImGui::Unindent(12.0f);
-            if (!placed && !entry.location.empty()) {
-              ImGui::SameLine();
-              ImGui::TextColored(colors::grey, "– %s", entry.location.c_str());
-            }
-            ImGui::TableNextColumn();
-            if (entry.rank == 2) {
-              ImGui::TextColored(colors::grey, "facultatif");
-              help_marker("Facultatif : le lot se valide sans, mais scannez ceux que vous voyez pour savoir où ils "
-                          "sont. Non scannés, ils restent où ils étaient.");
-            } else if (entry.counted) {
-              const int count = app.verif_count(lot["id"].str(), type);
-              if (count < 0)
-                ImGui::TextColored(colors::red, "à compter (minimum %d)", entry.required);
-              else
-                ImGui::TextColored(entry.missing > 0 ? colors::orange : colors::green, "compté : %d (minimum %d)",
-                                   count, entry.required);
-            } else if (entry.check)
-              ImGui::TextColored(entry.missing > 0 ? colors::red : colors::green,
-                                 entry.missing > 0 ? "à compter, puis cocher" : "coché");
-            else if (entry.missing > 0 && entry.row)
-              ImGui::TextColored(entry.done == 0 ? colors::red : colors::orange, "encore %d%s", entry.missing,
-                                 unit_suffix(*entry.row).c_str());
-            else if (entry.missing > 0)
-              ImGui::TextColored(entry.done == 0 ? colors::red : colors::orange, "encore %d", entry.missing);
-            else if (entry.required > 0)
-              ImGui::TextColored(colors::green, "complet");
-            if (entry.extra > 0) {
-              if (entry.missing > 0 || entry.required > 0)
-                ImGui::SameLine();
-              if (entry.row)
-                ImGui::TextColored(colors::blue, "%d%s en plus", entry.extra, unit_suffix(*entry.row).c_str());
-              else
-                ImGui::TextColored(colors::blue, "%d en plus", entry.extra);
-            }
-            ImGui::TableNextColumn();
-            if (entry.optional)
-              optional_bar(entry.done + entry.extra, entry.required, ImVec2(-1, 0));
-            else
-              stock_bar(entry.done, entry.required, ImVec2(-1, 0), entry.extra);
-            // items connus du lot pour ce type, puis ce qu'il faut ajouter depuis le stock
-            int known_fresh = 0; // en unites pour un type a unites
-            for (const Json *item : known_by_type[type]) {
-              item_row(*item);
-              const std::string item_type = (*item)["type"].str();
-              const int units = entry.row && item_type != type ? (*entry.row)["fills"][item_type].integer(1) : 1;
-              known_fresh += (*item)["expired"].boolean() ? 0 : units;
-            }
-            if (!entry.storage && !entry.check && entry.missing > known_fresh) {
               ImGui::TableNextRow();
+              row_color(plan_row.complete ? colors::green : colors::grey, 0.55f);
               ImGui::TableNextColumn();
-              ImGui::Indent();
-              if (entry.row) // type a unites : ce qui manque en mL, et le sous-type a prendre
-                ImGui::TextColored(colors::orange, "+ %s à prendre dans le stock",
-                                   lacking_text(*entry.row, entry.missing - known_fresh).c_str());
-              else
-                ImGui::TextColored(colors::orange, "+ %d à prendre dans le stock", entry.missing - known_fresh);
-              ImGui::Unindent();
+              ImGui::Indent(plan_row.depth * 16.0f + 1.0f);
+              ImGui::Text("%s", lot["name"].str().c_str());
+              ImGui::Unindent(plan_row.depth * 16.0f + 1.0f);
+              ImGui::TableNextColumn();
+              ImGui::TextUnformatted(plan_row.complete ? "complet" : "");
+              ImGui::TableNextColumn();
             }
-          };
-          // items du lot dont le type n'est pas (ou plus) dans la definition
-          const auto other_rows = [&] {
-            bool header = false;
-            for (const auto &[type, items] : known_by_type) {
-              if (required_types.count(type))
-                continue;
-              if (!header) {
+            // ordre des types : en cours (orange, dernier type scanne en haut), puis rien de scanne (rouge),
+            // puis les autres items du lot, et les types complets (vert) en bas
+            struct TypeRow {
+                std::string type, type_name, location;
+                int         required, done, missing, rank, last_scan;
+                bool        storage;
+                int         order = 0; // tri : rank, mais un facultatif commence (casques 1/4) monte avec ceux en cours
+                int         extra; // items en trop : « + x »
+                bool        optional = false; // facultatif (casques du VPS) : rien ne manque, required = nombre prevu
+                bool        check    = false; // item sans etiquette (gobelets) : une case, comptee a la main
+                const Json *row      = nullptr; // type a unites (unit_row) : required, done, missing en unites
+                bool        counted  = false; // item compte (sucres) : un compteur, done = le compte
+            };
+            std::vector< TypeRow >  type_rows;
+            std::set< std::string > required_types;
+            // rangs : 0 en cours, 1 rien de scanne, 2 facultatif pas tout vu (ni a faire ni un probleme), 3 complet
+            const auto add_type = [&](const std::string &type, const std::string &type_name,
+                                      const std::string &location, int required, int done, bool storage, int extra,
+                                      bool optional = false, bool check = false, const Json *unit = nullptr) {
+              const int missing = optional ? 0 : std::max(0, required - done);
+              int       last    = -1; // dernier scan du type, ou d'un de ses sous-types pour un type a unites
+              for (const auto &[scan_type, rank] : last_scan)
+                if (scan_type == type || (unit && (*unit)["fills"].contains(scan_type)))
+                  last = std::max(last, rank);
+              required_types.insert(type);
+              // une case a cocher, pas `required` scans ; un type a unites : les items qui remplissent ce qui manque
+              // (compte une seule fois : la partie Bottom relit les memes attendus)
+              if (part != Part::Bottom)
+                remaining += check ? (missing > 0 ? 1 : 0) : unit ? row_items(*unit, missing) : missing;
+              const int rank = missing == 0 ? (optional && done < required ? 2 : 3) : done == 0 ? 1 : 0;
+              type_rows.push_back({ type, type_name, location, required, done, missing, rank, last, storage,
+                                    optional && !check && done > 0 && done < required ? 0 : rank, extra, optional, check,
+                                    unit });
+            };
+            // types ajoutes au lot pendant la verif sans y etre attendus : une ligne « + x » chacun (ses items connus
+            // non scannes sont listes sous cette ligne, sans etre attendus)
+            const auto add_added = [&](bool storage) {
+              for (const auto &[type, count] : plan_row.added) {
+                if (required_types.count(type))
+                  continue;
+                const auto name = type_names.find(type);
+                add_type(type, name == type_names.end() ? type : name->second, "", 0, 0, storage, count);
+                if (storage && part != Part::Bottom) // rangement : chaque item range est attendu ; lot ordinaire : items en plus
+                  remaining += static_cast< int >(known_by_type[type].size());
+              }
+            };
+            const auto added_of = [&](const std::string &type) {
+              const auto found = plan_row.added.find(type);
+              return found == plan_row.added.end() ? 0 : found->second;
+            };
+            if (lot["storage"].boolean()) {
+              // rangement du stock : pas de contenu attendu par type, chaque item range est attendu (on verifie
+              // qu'il est toujours la), compte par type sur les items connus du rangement
+              std::map< std::string, std::pair< std::string, std::pair< int, int > > > by_type; // nom, connus, scannes
+              for (const Json &item : lot["items"].items()) {
+                auto &entry = by_type[item["type"].str()];
+                entry.first = item["type_name"].str();
+                const bool seen = scanned.count(item["iid"].str()) > 0;
+                // perime (a remplacer) non scanne : pas attendu, il passe disparu (jete) sans rendre le rangement
+                // incomplet (services._complete_lots)
+                if (seen || !item["expired"].boolean())
+                  ++entry.second.first;
+                if (seen)
+                  ++entry.second.second;
+              }
+              for (const auto &[type, entry] : by_type)
+                add_type(type, entry.first, "", entry.second.first, entry.second.second, true, added_of(type));
+              add_added(true);
+            } else {
+              for (const Json &row : lot["requirements"].items()) {
+                const std::string type     = row["type"].str();
+                if (row["check"].boolean() && row["counted"].boolean()) {
+                  // item compte : le compte de la verif, complet au minimum
+                  const int need  = static_cast< int >(row["required"].integer());
+                  const int count = app.verif_count(lot["id"].str(), type);
+                  add_type(type, row["type_name"].str(), row["location"].str(), need, std::max(0, count), false, 0,
+                           row["optional"].boolean(), true);
+                  type_rows.back().counted = true;
+                  continue;
+                }
+                if (row["check"].boolean()) {
+                  // item sans etiquette : tout est la une fois coche
+                  const int  expected = static_cast< int >(row["expected"].integer(row["required"].integer()));
+                  const bool ticked   = app.verif_checked(lot["id"].str(), type);
+                  add_type(type, row["type_name"].str(), row["location"].str(), expected, ticked ? expected : 0, false, 0,
+                           row["optional"].boolean(), true);
+                  continue;
+                }
+                const auto        found    = plan_row.fresh.find(type);
+                const int         fresh    = found == plan_row.fresh.end() ? 0 : found->second;
+                // facultatif : compte sur le nombre prevu, sans jamais manquer (le lot se valide sans)
+                const bool        optional = row["optional"].boolean();
+                const int required = optional ? static_cast< int >(row["expected"].integer()) : row["required"].integer();
+                add_type(type, requirement_name(row), row["location"].str(), required, std::min(fresh, required), false,
+                         std::max(0, fresh - required), optional, false, unit_row(row) ? &row : nullptr);
+              }
+              add_added(false);
+            }
+            // emplacements (pochettes) dans l'ordre du type de lot (celui des attendus), « sans emplacement » en dernier
+            std::vector< std::string > places;
+            for (const TypeRow &entry : type_rows)
+              if (std::find(places.begin(), places.end(), entry.location) == places.end())
+                places.push_back(entry.location);
+            std::stable_partition(places.begin(), places.end(), [](const std::string &place) { return !place.empty(); });
+            const bool placed = !places.empty() && !places.front().empty();
+            std::stable_sort(type_rows.begin(), type_rows.end(), [](const TypeRow &a, const TypeRow &b) {
+              return a.order != b.order ? a.order < b.order : a.order == 0 && a.last_scan > b.last_scan;
+            });
+            const auto idle     = [](const TypeRow &entry) { return entry.optional && entry.order != 0; };
+            const auto type_row = [&](const TypeRow &entry) {
+              title_row();
+              const std::string &type = entry.type;
+              // ligne du type : progression coloree (rouge = rien, orange = partiel, vert = complet)
+              ImGui::TableNextRow();
+              row_color(entry.rank == 2   ? colors::grey
+                        : entry.missing == 0 ? colors::green
+                        : entry.done == 0    ? colors::red
+                                             : colors::orange,
+                        entry.rank == 2 ? 0.10f : 0.25f);
+              ImGui::TableNextColumn();
+              // retrait avant la case a cocher : Indent apres SameLine ramenait le texte a gauche, par-dessus la case
+              if (placed)
+                ImGui::Indent(12.0f);
+              ImGui::PushID((lot["id"].str() + ":" + type).c_str());
+              if (entry.counted) {
+                if (small_button("Compter"))
+                  app.open_counter(lot["id"].str(), { type });
+                ImGui::SetItemTooltip("Item compté : ouvre le compteur (ou scannez l'étiquette « Combien de … ? »).");
+                ImGui::SameLine();
+              } else if (entry.check) {
+                bool ticked = entry.missing == 0 && entry.done > 0;
+                if (ImGui::Checkbox("##check", &ticked))
+                  app.toggle_verif_check(lot["id"].str(), type);
+                ImGui::SetItemTooltip("Item sans étiquette : comptez-les à la main, puis cochez.");
+                ImGui::SameLine();
+              }
+              ImGui::PopID();
+              if (entry.counted)
+                ImGui::Text("Combien de %s ?", entry.type_name.c_str());
+              else if (entry.check)
+                ImGui::Text("%d × %s", entry.required, entry.type_name.c_str());
+              else
+                ImGui::Text("%s", entry.type_name.c_str());
+              if (placed)
+                ImGui::Unindent(12.0f);
+              if (!placed && !entry.location.empty()) {
+                ImGui::SameLine();
+                ImGui::TextColored(colors::grey, "– %s", entry.location.c_str());
+              }
+              ImGui::TableNextColumn();
+              if (entry.rank == 2) {
+                ImGui::TextColored(colors::grey, "facultatif");
+                help_marker("Facultatif : le lot se valide sans, mais scannez ceux que vous voyez pour savoir où ils "
+                            "sont. Non scannés, ils restent où ils étaient.");
+              } else if (entry.counted) {
+                const int count = app.verif_count(lot["id"].str(), type);
+                if (count < 0)
+                  ImGui::TextColored(colors::red, "à compter (minimum %d)", entry.required);
+                else
+                  ImGui::TextColored(entry.missing > 0 ? colors::orange : colors::green, "compté : %d (minimum %d)",
+                                     count, entry.required);
+              } else if (entry.check)
+                ImGui::TextColored(entry.missing > 0 ? colors::red : colors::green,
+                                   entry.missing > 0 ? "à compter, puis cocher" : "coché");
+              else if (entry.missing > 0 && entry.row)
+                ImGui::TextColored(entry.done == 0 ? colors::red : colors::orange, "encore %d%s", entry.missing,
+                                   unit_suffix(*entry.row).c_str());
+              else if (entry.missing > 0)
+                ImGui::TextColored(entry.done == 0 ? colors::red : colors::orange, "encore %d", entry.missing);
+              else if (entry.required > 0)
+                ImGui::TextColored(colors::green, "complet");
+              if (entry.extra > 0) {
+                if (entry.missing > 0 || entry.required > 0)
+                  ImGui::SameLine();
+                if (entry.row)
+                  ImGui::TextColored(colors::blue, "%d%s en plus", entry.extra, unit_suffix(*entry.row).c_str());
+                else
+                  ImGui::TextColored(colors::blue, "%d en plus", entry.extra);
+              }
+              ImGui::TableNextColumn();
+              if (entry.optional)
+                optional_bar(entry.done + entry.extra, entry.required, ImVec2(-1, 0));
+              else
+                stock_bar(entry.done, entry.required, ImVec2(-1, 0), entry.extra);
+              // items connus du lot pour ce type, puis ce qu'il faut ajouter depuis le stock
+              int known_fresh = 0; // en unites pour un type a unites
+              for (const Json *item : known_by_type[type]) {
+                item_row(*item);
+                const std::string item_type = (*item)["type"].str();
+                const int units = entry.row && item_type != type ? (*entry.row)["fills"][item_type].integer(1) : 1;
+                known_fresh += (*item)["expired"].boolean() ? 0 : units;
+              }
+              if (!entry.storage && !entry.check && entry.missing > known_fresh) {
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
-                ImGui::TextDisabled("Autres items du lot (hors définition du type de lot)");
-                header = true;
+                ImGui::Indent();
+                if (entry.row) // type a unites : ce qui manque en mL, et le sous-type a prendre
+                  ImGui::TextColored(colors::orange, "+ %s à prendre dans le stock",
+                                     lacking_text(*entry.row, entry.missing - known_fresh).c_str());
+                else
+                  ImGui::TextColored(colors::orange, "+ %d à prendre dans le stock", entry.missing - known_fresh);
+                ImGui::Unindent();
               }
-              // items en plus (hors definition) : listes, jamais comptes « encore attendus » (non scannes, non vus)
-              for (const Json *item : items)
-                item_row(*item);
-            }
-          };
-          if (!placed) {
-            for (const TypeRow &entry : type_rows)
-              if (entry.order < 2)
-                type_row(entry);
-            other_rows();
-            for (const TypeRow &entry : type_rows)
-              if (entry.order >= 2)
-                type_row(entry);
-            continue;
-          }
-          // un titre par emplacement, pour faire une pochette a la fois. Emplacements tries comme les types : en cours
-          // (le dernier scanne en haut), puis rien de scanne, puis complets en bas (le scan qui complete un
-          // emplacement le fait descendre), l'ordre de la TECH a egalite ; un emplacement complet est replie sur son
-          // titre (touche pour le deplier). Les autres items du lot a la fin.
-          struct PlaceRow {
-              std::string place;
-              int         done = 0, required = 0, missing = 0, last_scan = -1, rank = 0, extra = 0, pending = 0;
-              int         order = 0; // emplacement commence, meme seulement du facultatif : monte avec ceux en cours
-              bool        only_optional = true; // que du facultatif : replie par defaut
-          };
-          std::vector< PlaceRow > place_rows;
-          for (const std::string &place : places) {
-            PlaceRow row{ place };
-            for (const TypeRow &entry : type_rows)
-              if (entry.location == place) {
-                // type a unites (200 mL) : compte pour une ligne, faite ou non
-                row.done += entry.row ? (entry.missing == 0 ? 1 : 0) : std::min(entry.done, entry.required);
-                row.required += entry.row ? 1 : entry.required;
-                row.missing += entry.row ? row_items(*entry.row, entry.missing) : entry.missing;
-                row.pending += entry.optional ? entry.required - entry.done : 0;
-                row.only_optional = row.only_optional && entry.optional;
-                row.extra += entry.row ? 0 : entry.extra;
-                row.last_scan = std::max(row.last_scan, entry.last_scan);
+            };
+            // items du lot dont le type n'est pas (ou plus) dans la definition
+            const auto other_rows = [&] {
+              bool header = false;
+              for (const auto &[type, items] : known_by_type) {
+                if (required_types.count(type))
+                  continue;
+                if (!header) {
+                  ImGui::TableNextRow();
+                  ImGui::TableNextColumn();
+                  ImGui::TextDisabled("Autres items du lot (hors définition du type de lot)");
+                  header = true;
+                }
+                // items en plus (hors definition) : listes, jamais comptes « encore attendus » (non scannes, non vus)
+                for (const Json *item : items)
+                  item_row(*item);
               }
-            row.rank  = row.missing == 0 ? (row.pending > 0 ? 2 : 3) : row.done == 0 ? 1 : 0;
-            row.order = row.done > 0 && (row.missing > 0 || row.pending > 0) ? 0 : row.rank;
-            place_rows.push_back(row);
-          }
-          std::stable_sort(place_rows.begin(), place_rows.end(), [](const PlaceRow &a, const PlaceRow &b) {
-            return a.order != b.order ? a.order < b.order : a.order == 0 && a.last_scan > b.last_scan;
-          });
-          for (const PlaceRow &row : place_rows) {
-            const std::string key  = lot["id"].str() + "@" + row.place;
-            const auto        fold = place_folds_.find(key);
-            // que du facultatif : replie tant qu'on n'y scanne rien, deplie des qu'un de ses items est scanne. Plie
-            // ou deplie a la main, il le reste jusqu'a ce qu'il change d'etat ou qu'un nouveau scan tombe dedans
-            const bool open = fold != place_folds_.end() && fold->second.complete == (row.missing == 0)
-                                      && fold->second.last_scan == row.last_scan
-                              ? fold->second.open
-                              : row.missing > 0 || (row.pending > 0 && (!row.only_optional || row.done > 0));
-            ImGui::TableNextRow();
-            row_color(row.rank == 3   ? colors::green
-                      : row.rank == 2 ? colors::grey
-                      : row.rank == 1 ? colors::red
-                                      : colors::orange,
-                      0.12f);
-            ImGui::TableNextColumn();
-            ImGui::SetNextItemOpen(open, ImGuiCond_Always);
-            const bool now = ImGui::TreeNodeEx(key.c_str(), ImGuiTreeNodeFlags_SpanAllColumns
-                                                              | ImGuiTreeNodeFlags_NoTreePushOnOpen,
-                                               "%s", row.place.empty() ? "Sans emplacement" : row.place.c_str());
-            if (now != open)
-              place_folds_[key] = { now, row.missing == 0, row.last_scan };
-            ImGui::TableNextColumn();
-            ImGui::TableNextColumn();
-            ImGui::Text("%d / %d", row.done, row.required);
-            if (row.extra > 0) {
-              ImGui::SameLine(0.0f, 4.0f);
-              ImGui::TextColored(colors::blue, "+ %d", row.extra);
-            }
-            if (!open)
+            };
+            if (!placed) {
+              for (const TypeRow &entry : type_rows)
+                if (entry.order < 2 && shown(idle(entry)))
+                  type_row(entry);
+              if (part != Part::Top)
+                other_rows();
+              for (const TypeRow &entry : type_rows)
+                if (entry.order >= 2 && shown(idle(entry)))
+                  type_row(entry);
               continue;
-            for (const TypeRow &entry : type_rows)
-              if (entry.location == row.place)
-                type_row(entry);
+            }
+            // un titre par emplacement, pour faire une pochette a la fois. Emplacements tries comme les types : en cours
+            // (le dernier scanne en haut), puis rien de scanne, puis complets en bas (le scan qui complete un
+            // emplacement le fait descendre), l'ordre de la TECH a egalite ; un emplacement complet est replie sur son
+            // titre (touche pour le deplier). Les autres items du lot a la fin.
+            struct PlaceRow {
+                std::string place;
+                int         done = 0, required = 0, missing = 0, last_scan = -1, rank = 0, extra = 0, pending = 0;
+                int         order = 0; // emplacement commence, meme seulement du facultatif : monte avec ceux en cours
+                bool        only_optional = true; // que du facultatif : replie par defaut
+            };
+            std::vector< PlaceRow > place_rows;
+            for (const std::string &place : places) {
+              PlaceRow row{ place };
+              for (const TypeRow &entry : type_rows)
+                if (entry.location == place) {
+                  // type a unites (200 mL) : compte pour une ligne, faite ou non
+                  row.done += entry.row ? (entry.missing == 0 ? 1 : 0) : std::min(entry.done, entry.required);
+                  row.required += entry.row ? 1 : entry.required;
+                  row.missing += entry.row ? row_items(*entry.row, entry.missing) : entry.missing;
+                  row.pending += entry.optional ? entry.required - entry.done : 0;
+                  row.only_optional = row.only_optional && entry.optional;
+                  row.extra += entry.row ? 0 : entry.extra;
+                  row.last_scan = std::max(row.last_scan, entry.last_scan);
+                }
+              row.rank  = row.missing == 0 ? (row.pending > 0 ? 2 : 3) : row.done == 0 ? 1 : 0;
+              row.order = row.done > 0 && (row.missing > 0 || row.pending > 0) ? 0 : row.rank;
+              place_rows.push_back(row);
+            }
+            std::stable_sort(place_rows.begin(), place_rows.end(), [](const PlaceRow &a, const PlaceRow &b) {
+              return a.order != b.order ? a.order < b.order : a.order == 0 && a.last_scan > b.last_scan;
+            });
+            for (const PlaceRow &row : place_rows) {
+              if (!shown(row.only_optional && row.order != 0)) // emplacement de facultatif pas commence
+                continue;
+              title_row();
+              const std::string key  = lot["id"].str() + "@" + row.place;
+              const auto        fold = place_folds_.find(key);
+              // que du facultatif : replie tant qu'on n'y scanne rien, deplie des qu'un de ses items est scanne. Plie
+              // ou deplie a la main, il le reste jusqu'a ce qu'il change d'etat ou qu'un nouveau scan tombe dedans
+              const bool open = fold != place_folds_.end() && fold->second.complete == (row.missing == 0)
+                                        && fold->second.last_scan == row.last_scan
+                                ? fold->second.open
+                                : row.missing > 0 || (row.pending > 0 && (!row.only_optional || row.done > 0));
+              ImGui::TableNextRow();
+              row_color(row.rank == 3   ? colors::green
+                        : row.rank == 2 ? colors::grey
+                        : row.rank == 1 ? colors::red
+                                        : colors::orange,
+                        0.12f);
+              ImGui::TableNextColumn();
+              ImGui::SetNextItemOpen(open, ImGuiCond_Always);
+              const bool now = ImGui::TreeNodeEx(key.c_str(), ImGuiTreeNodeFlags_SpanAllColumns
+                                                                | ImGuiTreeNodeFlags_NoTreePushOnOpen,
+                                                 "%s", row.place.empty() ? "Sans emplacement" : row.place.c_str());
+              if (now != open)
+                place_folds_[key] = { now, row.missing == 0, row.last_scan };
+              ImGui::TableNextColumn();
+              ImGui::TableNextColumn();
+              ImGui::Text("%d / %d", row.done, row.required);
+              if (row.extra > 0) {
+                ImGui::SameLine(0.0f, 4.0f);
+                ImGui::TextColored(colors::blue, "+ %d", row.extra);
+              }
+              if (!open)
+                continue;
+              for (const TypeRow &entry : type_rows)
+                if (entry.location == row.place)
+                  type_row(entry);
+            }
+            if (part != Part::Top)
+              other_rows();
           }
-          other_rows();
-        }
+        };
+        if (split) {
+          const std::string name = (*app.verif_lot(level))["name"].str();
+          own_rows(Part::Top, "");
+          moved = table_cascade_children(app, cascade_rows);
+          if (!moved) // on vient d'entrer dans un sous-lot : rien de plus a dessiner pour celui-ci
+            own_rows(Part::Bottom, "Contenu facultatif de " + name + " (validable sans)");
+        } else
+          own_rows(Part::All, "");
         ImGui::EndTable();
       }
-      if (own_first && draw_cascade_children(app, cascade_rows))
+      if (moved)
         return;
       if (grouping)
         status_banner(level == verif.lot_id ? "Les sous-lots validés sont enregistrés : terminez quand vous avez fini"
@@ -849,19 +878,34 @@ class VerifWindow final : public AppWindow {
       return last;
     }
 
-    // Contenu propre du lot commence : un type attendu en partie scanne, facultatif compris (casques 1/4)
-    static bool own_started(const std::string &level, const std::vector< VerifPlanLot > &plan) {
+    // Contenu propre du lot en cours a vérifier : un attendu obligatoire qui manque encore (items, case a cocher,
+    // compte) ou un facultatif commence (casques 1/4). Il passe alors avant les sous-lots (ownToCheck du web).
+    static bool own_to_check(const App &app, const std::string &level, const std::vector< VerifPlanLot > &plan) {
       for (const VerifPlanLot &row : plan) {
         if ((*row.lot)["id"].str() != level)
           continue;
+        if ((*row.lot)["storage"].boolean()) // rangement : chaque item range est attendu
+          return !row.complete;
         for (const Json &requirement : (*row.lot)["requirements"].items()) {
-          if (requirement["check"].boolean())
+          const std::string type     = requirement["type"].str();
+          const bool        optional = requirement["optional"].boolean();
+          if (requirement["check"].boolean()) {
+            if (optional)
+              continue;
+            if (requirement["counted"].boolean()) {
+              const int need = static_cast< int >(requirement["required"].integer());
+              if (need > 0 && std::max(0, app.verif_count(level, type)) < need)
+                return true;
+            } else if (requirement["expected"].integer(requirement["required"].integer()) > 0
+                       && !app.verif_checked(level, type))
+              return true;
             continue;
-          const auto found    = row.fresh.find(requirement["type"].str());
+          }
+          const auto found    = row.fresh.find(type);
           const int  fresh    = found == row.fresh.end() ? 0 : found->second;
-          const int  required = static_cast< int >(requirement["optional"].boolean() ? requirement["expected"].integer()
-                                                                                     : requirement["required"].integer());
-          if (fresh > 0 && fresh < required)
+          const int  required = static_cast< int >(optional ? requirement["expected"].integer()
+                                                            : requirement["required"].integer());
+          if (optional ? fresh > 0 && fresh < required : fresh < required)
             return true;
         }
       }
@@ -944,24 +988,46 @@ class VerifWindow final : public AppWindow {
       ImGui::SeparatorText(rows.size() > 1 ? "Ce qu'il contient : scannez l'étiquette de l'un d'eux (ou cliquez-le) pour y entrer"
                                            : "Ce qu'il contient : scannez son étiquette (ou cliquez-le) pour y entrer");
       bool moved = false;
+      for (const CascadeRow &row : rows)
+        moved = cascade_child_row(app, row, ImGuiSelectableFlags_None) || moved;
+      return moved;
+    }
+
+    // Meme liste, dans le tableau des attendus : entre ce qu'il reste a vérifier dans le lot en cours et son
+    // facultatif pas commence. Renvoie true si l'on vient de changer de lot.
+    bool table_cascade_children(App &app, const std::vector< CascadeRow > &rows) {
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      ImGui::TextDisabled("%s", rows.size() > 1 ? "Ce qu'il contient : scannez l'étiquette de l'un d'eux (ou cliquez-le) pour y entrer"
+                                                : "Ce qu'il contient : scannez son étiquette (ou cliquez-le) pour y entrer");
+      bool moved = false;
       for (const CascadeRow &row : rows) {
-        const ImVec4 &color = row.color;
-        ImGui::PushID(row.id.c_str());
-        ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(color.x, color.y, color.z, 0.45f));
-        ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(color.x, color.y, color.z, 0.65f));
-        if (ImGui::Selectable(row.text.c_str(), true)) {
-          app.enter_level(row.id);
-          moved = true;
-        }
-        if (row.state != StateKind::None) { // bulle d'etat au bout de la ligne (code commun web et poste)
-          const ImVec2 max    = ImGui::GetItemRectMax();
-          const float  radius = ImGui::GetTextLineHeight() * 0.5f;
-          draw_state_badge(ImGui::GetWindowDrawList(), ImVec2(max.x - radius - 4.0f, (ImGui::GetItemRectMin().y + max.y) * 0.5f),
-                           radius, row.state);
-        }
-        ImGui::PopStyleColor(2);
-        ImGui::PopID();
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        moved = cascade_child_row(app, row, ImGuiSelectableFlags_SpanAllColumns) || moved;
       }
+      return moved;
+    }
+
+    // Une ligne de sous-lot (couleur de son etat, bulle d'etat d'avant la verif au bout) : cliquee, on y entre
+    bool cascade_child_row(App &app, const CascadeRow &row, ImGuiSelectableFlags flags) {
+      const ImVec4 &color = row.color;
+      bool          moved = false;
+      ImGui::PushID(row.id.c_str());
+      ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(color.x, color.y, color.z, 0.45f));
+      ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(color.x, color.y, color.z, 0.65f));
+      if (ImGui::Selectable(row.text.c_str(), true, flags)) {
+        app.enter_level(row.id);
+        moved = true;
+      }
+      if (row.state != StateKind::None) { // bulle d'etat au bout de la ligne (code commun web et poste)
+        const ImVec2 max    = ImGui::GetItemRectMax();
+        const float  radius = ImGui::GetTextLineHeight() * 0.5f;
+        draw_state_badge(ImGui::GetWindowDrawList(), ImVec2(max.x - radius - 4.0f, (ImGui::GetItemRectMin().y + max.y) * 0.5f),
+                         radius, row.state);
+      }
+      ImGui::PopStyleColor(2);
+      ImGui::PopID();
       return moved;
     }
 

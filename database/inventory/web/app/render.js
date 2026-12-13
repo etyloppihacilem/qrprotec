@@ -218,7 +218,9 @@ const placeFolds = new Map();
 // les autres items du lot, et les types complets (vert) en bas. Avec des emplacements (pochettes), un titre par
 // emplacement, pour faire une pochette a la fois : emplacements et types dans chacun tries de la meme facon,
 // l'emplacement complet replie sur son titre, et les autres items du lot a la fin.
-function lotGroupRows(lot, groups, others, lastScan) {
+// part (vérif en cascade avec des sous-lots) : 'top' = ce qu'il faut vérifier (affiche avant les sous-lots),
+// 'bottom' = le facultatif pas commence et les autres items du lot (affiches apres eux) ; sans part, tout.
+function lotGroupRows(lot, groups, others, lastScan, part = null) {
   const rows = [];
   const lastScanOf = (group) => Math.max(-1, ...[group.row.type, ...Object.keys(group.row.fills || {})]
     .map((type) => (type in lastScan ? lastScan[type] : -1)));
@@ -291,14 +293,16 @@ function lotGroupRows(lot, groups, others, lastScan) {
   const order = (group) => (group.optional && group.scanned > 0 && group.pending > 0 ? 0 : rank(group));
   const sorted = (list) => list.sort((a, b) => order(a) - order(b)
     || (order(a) === 0 ? lastScanOf(b) - lastScanOf(a) : 0));
-  const othersRows = () => (others.length ? groupHead(`${lot.id}:others`, 'other', others,
+  const shown = (idle) => !part || (part === 'bottom') === idle;
+  const othersRows = () => (others.length && part !== 'top' ? groupHead(`${lot.id}:others`, 'other', others,
     el('div', { class: 'main' }, 'Autres objets du lot (hors définition)'),
     el('span', { class: 'count' }, String(others.length))) : []);
   if (!placed) {
     sorted(groups);
-    for (const group of groups) if (order(group) < 1.5) rows.push(...groupRows(group));
+    const kept = groups.filter((group) => shown(optionalIdle(group)));
+    for (const group of kept) if (order(group) < 1.5) rows.push(...groupRows(group));
     rows.push(...othersRows());
-    for (const group of groups) if (order(group) >= 1.5) rows.push(...groupRows(group));
+    for (const group of kept) if (order(group) >= 1.5) rows.push(...groupRows(group));
     return rows;
   }
   // emplacements tries comme les types : en cours (le dernier scanne en haut), puis rien de scanne, puis complets
@@ -316,6 +320,7 @@ function lotGroupRows(lot, groups, others, lastScan) {
   });
   placeRows.sort((a, b) => a.order - b.order || (a.order === 0 ? b.last - a.last : 0));
   for (const { place, list, scanned, missing, pending, extra, required, rank: placeRank, last } of placeRows) {
+    if (!shown(list.every(optionalIdle))) continue; // emplacement de facultatif pas commence : apres les sous-lots
     const key = `${lot.id}@${place}`;
     const fold = placeFolds.get(key);
     // un emplacement qui ne contient que du facultatif est replie (sauf en vérif complete, ou il est obligatoire)
@@ -335,6 +340,17 @@ function lotGroupRows(lot, groups, others, lastScan) {
   }
   rows.push(...othersRows());
   return rows;
+}
+
+// Attendu facultatif pas commence (rien de scanne, ou tout vu) : dans une vérif en cascade, il passe sous les
+// sous-lots ; commence (casques 1/4), il reste avec ce qu'il faut vérifier
+function optionalIdle(group) {
+  return !!group.optional && !(group.scanned > 0 && group.pending > 0);
+}
+
+// Contenu propre a vérifier : un attendu obligatoire qui manque encore, ou un facultatif commence
+function ownToCheck(groups) {
+  return groups.some((group) => !optionalIdle(group) && (group.missing > 0 || (group.optional && group.pending > 0)));
 }
 
 // rang du dernier scan de chaque type d'item
@@ -464,7 +480,8 @@ function restockTodo(list) {
 const SUB_LOT_RANK = { bad: 0, partial: 1, todo: 2, optional: 3, ok: 4 };
 
 // Vérif en cascade : le lot en cours (fil depuis le lot global, retour au lot qui le contient), ses sous-lots (faits
-// en vert, en cours, a faire ; touchez-en un ou scannez son etiquette pour y entrer), puis ses propres attendus.
+// en vert, en cours, a faire ; touchez-en un ou scannez son etiquette pour y entrer) et ses propres attendus : ceux
+// qu'il reste a vérifier avant les sous-lots, le facultatif pas commence apres eux.
 function renderCascade(list) {
   const plan = planSession();
   const level = levelLot();
@@ -547,25 +564,30 @@ function renderCascade(list) {
   }
   // ordre general des listes : rouge en haut, orange, a faire, facultatif, vert en bas ; a egalite, le dernier
   // scanne monte (sauf les verts), puis l'ordre d'origine (tri stable)
-  // Contenu propre du lot en cours : sous les sous-lots, sauf s'il est commence (un type en partie scanne, meme
-  // facultatif, ex. casques 1/4) : il se range alors avec eux comme un sous-lot commence, dernier scan compris
+  // Contenu propre du lot en cours : ce qu'il reste a y vérifier (attendus obligatoires, facultatif commence) passe
+  // avant les sous-lots ; le facultatif pas commence (ni scanne, ni tout vu) et les autres items du lot, apres eux.
+  // Rien a y vérifier (tout est scanne, ou seulement du facultatif) : tout le contenu propre apres les sous-lots.
   const { groups, others: loose, remaining } = level.storage || ownContent(level) ? expectedGroups(level, plan)
     : { groups: [], others: [], remaining: 0 };
+  const ownHead = (text) => el('li', { class: 'cascade-own' }, text);
+  let topRows = [];
   let ownRows = [];
   if (groups.length || loose.length) {
-    // « Contenu de <lot> » : separe le contenu propre des sous-lots, et dit dans quel sous-lot on est entre
-    if (childrenOf(level.id).length || level.id !== state.lotId) ownRows.push(el('li', { class: 'cascade-own' }, `Contenu de ${level.name}`));
-    ownRows.push(...lotGroupRows(level, groups, loose, lastScanRanks()));
-    const started = groups.some((group) => group.scanned > 0 && (group.missing > 0 || group.pending > 0));
-    if (started && subRows.length) {
-      let last = -1;
-      scansNow.forEach((entry, index) => { if (!entry.error && (entry.place || state.lotId) === level.id) last = index; });
-      subRows.push({ rank: SUB_LOT_RANK.partial, last, rows: ownRows });
-      ownRows = [];
+    const ranks = lastScanRanks();
+    if (subRows.length && ownToCheck(groups)) {
+      topRows = [ownHead(`Contenu de ${level.name}`), ...lotGroupRows(level, groups, loose, ranks, 'top')];
+      const rest = lotGroupRows(level, groups, loose, ranks, 'bottom');
+      // titre seulement pour du facultatif : les autres objets du lot ont deja le leur
+      const optional = rest.length && groups.some(optionalIdle);
+      ownRows = [...(optional ? [ownHead(`Contenu facultatif de ${level.name}`)] : []), ...rest];
+    } else {
+      // « Contenu de <lot> » : separe le contenu propre des sous-lots, et dit dans quel sous-lot on est entre
+      if (childrenOf(level.id).length || level.id !== state.lotId) ownRows.push(ownHead(`Contenu de ${level.name}`));
+      ownRows.push(...lotGroupRows(level, groups, loose, ranks));
     }
   }
   subRows.sort((a, b) => a.rank - b.rank || b.last - a.last);
-  rows.push(...subRows.flatMap((entry) => entry.rows || [entry.row]), ...ownRows);
+  rows.push(...topRows, ...subRows.map((entry) => entry.row), ...ownRows);
   const later = level.id === state.lotId ? pendingLater() : [];
   if (!left && !remaining && !restockScanning()) {
     rows.unshift(el('li', { class: 'group ok' }, `✅ Tout est fait : validez ${level.name}`
