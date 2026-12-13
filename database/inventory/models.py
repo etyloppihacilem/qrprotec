@@ -2382,6 +2382,7 @@ class LabelPrintKind(models.TextChoices):
     ITEMS = 'items', "Nouvelles étiquettes d'items (web)"
     LABELS = 'labels', "Étiquettes d'un autre ordinateur"
     PACK = 'pack', "Étiquettes d'un paquet ouvert (web)"
+    SEAL = 'seal', "Étiquettes d'un nouveau scellé (web)"
 
 
 class LabelPrint(models.Model):
@@ -2397,6 +2398,10 @@ class LabelPrint(models.Model):
     - `pack` : etiquettes d'un paquet ferme ouvert depuis le web (gestion et admins, fiche du paquet) : celles de ses
       items (deja crees a la reception), ou son etiquette de paquet ouvert (`open_label`, paquet pre-etiquete, voir
       packs.py). L'impression marque les etiquettes des items comme imprimees (SealedPacks.labels_printed).
+    - `seal` : les deux etiquettes d'un nouveau scelle (celle du scelle et celle d'ouverture), demandees depuis le web
+      (gestion et admins) : compte rendu d'une vérif complete d'un lot a scelle obligatoire, ou « Sceller le lot » du
+      menu de sa fiche. Le lot (`lot`) est scelle a l'impression (numero `seal_number`, au nom de qui l'a demande,
+      `seal_force` : scelle meme incomplet) : les etiquettes portent toujours les codes du scelle pose.
 
     Le poste ouvre la fenetre « Impressions en attente » meme sans personne de connecte, une file par personne qui
     demande (`queue`). Une demande pas imprimee expire au bout de 24h (EXPIRY_HOURS). `printed_on` : nom du front qui a imprime, vide pour le poste local.
@@ -2423,6 +2428,10 @@ class LabelPrint(models.Model):
     # etiquettes d'un paquet (kind pack) : celles de ses items, ou son etiquette de paquet ouvert
     sealed_pack = models.ForeignKey(SealedPacks, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     open_label = models.BooleanField(default=False)
+    # etiquettes d'un nouveau scelle (kind seal) : le lot scelle a l'impression, numero du scelle physique (facultatif)
+    lot = models.ForeignKey(Lots, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    seal_number = models.CharField(max_length=32, blank=True, default='')
+    seal_force = models.BooleanField(default=False)  # « Sceller quand même » : lot incomplet scelle tel quel
 
     @property
     def queue(self) -> str:

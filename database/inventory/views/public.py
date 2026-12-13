@@ -1406,10 +1406,10 @@ REPORT_OPERATION_KINDS = (OperationKind.RESTOCK, OperationKind.REMOVE, Operation
 def verif_report(request: Request, verif_id: int) -> Response:
     """Compte rendu d'une verif passee (clic sur une ligne de « Vérifs récentes ») : tout badge valide, comme la
     liste. Une verif groupee (meme instant, meme personne) est rendue en entier, un lot par sous-lot verifie."""
-    badge_user(request)
+    user = badge_user(request)
     first = get_object_or_404(Verifs.objects.select_related('lot'), id=verif_id, lot__isnull=False)
-    verifs = list(Verifs.objects.select_related('lot').filter(datetime=first.datetime, by=first.by, lot__isnull=False)
-                  .order_by('id'))
+    verifs = list(Verifs.objects.select_related('lot__lot_type').filter(datetime=first.datetime, by=first.by,
+                                                                        lot__isnull=False).order_by('id'))
     by_lot = {verif.lot_id: verif for verif in verifs}
     operations = list(Operation.objects.filter(at=first.datetime, by=first.by).order_by('id'))
     details = {op.details.get('verif'): op.details for op in operations if op.kind == OperationKind.VERIF}
@@ -1456,6 +1456,9 @@ def verif_report(request: Request, verif_id: int) -> Response:
             'replaced_count': verif.replaced_count, 'lacking': info.get('lacking', []),
             # non scannes perimes ou a remplacer (compris dans missing_count) : listes 'missing' / 'missing_expired'
             'missing_expired_count': sum(entries[verif.id]['missing_expired'].values()),
+            # gestion et admins : lot a scelle obligatoire trouve complet et pas encore rescelle, ses deux etiquettes de
+            # scelle peuvent partir au poste (lot_seal_labels) ; seal_print : demande deja en attente
+            **_reseal_info(verif, user),
             **{section: [{'type_name': name, 'peremption': ser._date(peremption), 'count': count}
                          for (name, peremption), count in sorted(entries[verif.id][section].items(),
                                                                  key=lambda row: (row[0][0], str(row[0][1])))]
@@ -1486,6 +1489,38 @@ def verif_report(request: Request, verif_id: int) -> Response:
                         'lot_name': op.lot_name, 'summary': op.summary}
                        for op in operations if op.kind in REPORT_OPERATION_KINDS],
     })
+
+
+def _reseal_info(verif: Verifs, user: Secouristes) -> dict[str, Any]:
+    lot = verif.lot
+    if (user.role not in GESTION or not verif.complete or lot is None or not lot.active or lot.is_sealed
+            or not lot.lot_type.seal_required or lot.storage):
+        return {}
+    pending = label_prints.pending_seal(lot)
+    return {'reseal': True,
+            'seal_print': {'id': pending.id, 'seal_number': pending.seal_number} if pending is not None else None}
+
+
+@api_view(['POST'])
+@handle_errors
+def lot_seal_labels(request: Request, lot_id: str) -> Response:
+    """Web, gestion et admins : {"user", "seal_number"?, "force"?} envoie au poste les deux etiquettes du nouveau
+    scelle du lot (compte rendu d'une vérif, menu de la fiche). Le lot est scelle a l'impression. {"user", "check":
+    true} n'envoie rien : ce qui empeche de sceller sans forcer (blocker) et la demande deja en attente (pending)."""
+    user = connected_user(request, GESTION)
+    lot = get_object_or_404(Lots.objects.select_related('lot_type'), id=lot_id)
+    if request.data.get('check'):
+        pending = label_prints.pending_seal(lot)
+        return Response({'blocker': services.seal_blocker(lot) if lot.active and not lot.is_sealed else '',
+                         'pending': label_prints.print_dict(pending) if pending is not None else None,
+                         # lot a scelle obligatoire a resceller : proposé dans le compte rendu de fin de vérif
+                         'reseal': lot.active and not lot.is_sealed and lot.lot_type.seal_required and not lot.storage})
+    try:
+        row = label_prints.send_seal_labels(lot, f'{SOURCE_VERIFIED}:{user.matricule}',
+                                            str(request.data.get('seal_number') or ''), bool(request.data.get('force')))
+    except label_prints.PrintError as error:
+        raise ApiError(error.message, error.code)
+    return Response({'print': label_prints.print_dict(row)})
 
 
 def verif_comment(data: dict[str, Any]) -> str:

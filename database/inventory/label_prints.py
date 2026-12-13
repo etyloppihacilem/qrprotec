@@ -16,6 +16,8 @@ models.LabelPrint).
   demandes) puis imprime.
 - Web (gestion et admins, fiche d'un paquet ferme) : etiquettes des items du paquet qu'on ouvre (items deja crees a
   la reception), ou son etiquette de paquet ouvert (paquet pre-etiquete, voir packs.py).
+- Web (gestion et admins, compte rendu d'une vérif complete d'un lot a scelle obligatoire) : les deux etiquettes du
+  nouveau scelle (scelle et ouverture). Le lot est scelle a l'impression (send_seal_labels, print_now).
 - Front d'un autre ordinateur (API distante) : « Imprimer » envoie les etiquettes deja rendues (images 1 bit), que le
   poste imprime telles quelles. Le poste est le poste principal : front de l'API locale du
   serveur, ou kiosk d'une autre machine dont la cle est marquee poste (FrontKey.poste, back sans kiosk).
@@ -51,7 +53,7 @@ from .print_live import hub as live
 from . import serializers as ser
 from .idendity import SOURCE_VERIFIED, identity_name
 from . import packs
-from .models import ItemsPacks, Items, ItemType, LabelPrint, LabelPrintKind, OperationKind
+from .models import ItemsPacks, Items, ItemType, LabelPrint, LabelPrintKind, Lots, OperationKind
 
 if TYPE_CHECKING:
     from datetime import date, datetime
@@ -76,7 +78,7 @@ def _expiry() -> datetime:
 
 def pending_rows() -> QuerySet:
     """Demandes a imprimer : ni imprimees, ni annulees, ni expirees (plus de 24h)."""
-    return LabelPrint.objects.select_related('item_type').filter(printed__isnull=True, cancelled__isnull=True,
+    return LabelPrint.objects.select_related('item_type', 'lot').filter(printed__isnull=True, cancelled__isnull=True,
                                                                  created__gte=_expiry())
 
 
@@ -86,6 +88,10 @@ def what(row: LabelPrint) -> str:
         return journal.plural(row.count, 'étiquette') + (f' : {row.title}' if row.title else '')
     if row.kind == LabelPrintKind.PACK and row.open_label:
         return f'Étiquette de paquet ouvert : {row.item_type.name}'
+    if row.kind == LabelPrintKind.SEAL:
+        name = row.lot.name if row.lot is not None else 'lot supprimé'
+        return (f'Nouveau scellé{f" n°{row.seal_number}" if row.seal_number else ""} : {name} '
+                '(étiquettes du scellé et d\'ouverture)')
     text = f'{row.count} × {row.item_type.name}'
     if row.peremption:
         text += f", péremption {row.peremption.strftime('%d/%m/%Y')}"
@@ -148,7 +154,12 @@ def print_dict(row: LabelPrint, full: bool = False) -> dict[str, Any]:
         'launch_requested_by': identity_name(row.launch_requested_by) if row.launch_requested_by else '',
         'pack': row.sealed_pack_id or '',
         'open_label': row.open_label,
+        'lot': row.lot_id or '',
+        'seal_number': row.seal_number,
     }
+    if full and row.kind == LabelPrintKind.SEAL and row.lot is not None:
+        # lot scelle a l'impression : ses etiquettes portent les codes du scelle pose (seal_url, seal_open_url)
+        data['lot_data'] = ser.lot_dict(row.lot, local=True)
     if full and row.open_label and row.sealed_pack is not None:
         # etiquette de paquet ouvert : imprimee avec la cle actuelle du paquet (une reimpression apres un nouveau
         # pre-etiquetage prend la nouvelle)
@@ -257,11 +268,43 @@ def create_labels(by: str, front: str, title: str, labels: list[dict[str, Any]],
     return row
 
 
+def pending_seal(lot: Lots) -> LabelPrint | None:
+    """Etiquettes d'un nouveau scelle du lot encore en attente au poste."""
+    return pending_rows().filter(kind=LabelPrintKind.SEAL, lot=lot).order_by('-created').first()
+
+
+def send_seal_labels(lot: Lots, by: str, seal_number: str = '', force: bool = False) -> LabelPrint:
+    """Web, gestion et admins (compte rendu d'une vérif complete d'un lot a scelle obligatoire, ou « Sceller le lot »
+    du menu de la fiche, comme la Gestion des lots du poste) : les deux etiquettes du nouveau scelle partent au poste.
+    Le lot n'est scelle qu'a l'impression (print_now), avec ce numero : une demande jamais imprimee ne laisse pas un
+    scelle sans etiquettes. force : « Sceller quand même » un lot incomplet. Une demande deja en attente pour ce lot
+    est remplacee (nouveau numero)."""
+    from . import services
+    if not lot.active:
+        raise PrintError('Lot inactif')
+    if lot.storage:
+        raise PrintError('Un rangement du stock ne se scelle pas')
+    if lot.is_sealed:
+        raise PrintError(f'{lot.name} est déjà scellé', 409)
+    if not force:
+        blocker = services.seal_blocker(lot)
+        if blocker:
+            raise PrintError(blocker)
+    number = ' '.join(str(seal_number or '').split())[:32]
+    with transaction.atomic():
+        now = timezone.now()
+        pending_rows().filter(kind=LabelPrintKind.SEAL, lot=lot).update(cancelled=now, cancelled_by=by[:64])
+        row = LabelPrint.objects.create(by=by[:64], kind=LabelPrintKind.SEAL, count=2, lot=lot, seal_number=number,
+                                        seal_force=force)
+    live.changed()
+    return row
+
+
 def web_list() -> dict[str, Any]:
     """Types proposes (non archives) et etiquettes d'items demandees depuis le web : en attente, puis recentes."""
     since = timezone.now() - timedelta(days=WEB_RECENT_DAYS)
-    rows = LabelPrint.objects.select_related('item_type').filter(
-        kind__in=[LabelPrintKind.ITEMS, LabelPrintKind.PACK]).filter(
+    rows = LabelPrint.objects.select_related('item_type', 'lot').filter(
+        kind__in=[LabelPrintKind.ITEMS, LabelPrintKind.PACK, LabelPrintKind.SEAL]).filter(
         Q(created__gte=since) | Q(printed__isnull=True, cancelled__isnull=True, created__gte=_expiry()))
     rows = sorted(rows, key=lambda row: (not row.pending, -row.created.timestamp()))
     types = [{'type': t.type, 'name': t.name, 'perissable': t.perissable, 'description': t.description,
@@ -273,7 +316,7 @@ def web_list() -> dict[str, Any]:
 
 def cancel(print_id: int, by: str) -> LabelPrint:
     with transaction.atomic():
-        row = LabelPrint.objects.select_related('item_type').filter(id=print_id).first()
+        row = LabelPrint.objects.select_related('item_type', 'lot').filter(id=print_id).first()
         if row is None:
             raise PrintError('Impression introuvable', 404)
         if row.printed is not None:
@@ -290,7 +333,7 @@ def poste_list() -> dict[str, Any]:
     """Fenetre du poste (interrogee toutes les 20 s, donc sans les images ni les items) : demandes en attente (les
     plus anciennes d'abord) et impressions des dernieres 24h."""
     since = timezone.now() - timedelta(hours=RECENT_HOURS)
-    recent = LabelPrint.objects.select_related('item_type').filter(printed__gte=since).order_by('-printed')
+    recent = LabelPrint.objects.select_related('item_type', 'lot').filter(printed__gte=since).order_by('-printed')
     pending = list(pending_rows().order_by('created'))
     # live : un autre ordinateur est connecte en direct (il envoie des etiquettes pendant sa session) ; le poste ouvre
     # alors son WebSocket sans attendre une nouvelle demande, ses prochains envois sont imprimes aussitot
@@ -344,7 +387,7 @@ def cancel_queue(queue: str, by: str) -> int:
 
 def detail(print_id: int) -> dict[str, Any]:
     """Demande complete (items ou images), pour « Réimprimer » au poste."""
-    row = LabelPrint.objects.select_related('item_type').filter(id=print_id).first()
+    row = LabelPrint.objects.select_related('item_type', 'lot').filter(id=print_id).first()
     if row is None:
         raise PrintError('Impression introuvable', 404)
     return print_dict(row, full=True)
@@ -355,7 +398,7 @@ def print_now(print_id: int, front_name: str = '') -> dict[str, Any]:
     demandes, au stock). Repond la demande complete, dont le poste imprime les etiquettes. Une seule fois : un second
     poste qui lance la meme demande est refuse, comme une demande annulee ou expiree."""
     with transaction.atomic():
-        row = LabelPrint.objects.select_for_update().select_related('item_type').filter(id=print_id).first()
+        row = LabelPrint.objects.select_for_update().select_related('item_type', 'lot').filter(id=print_id).first()
         if row is None:
             raise PrintError('Impression introuvable', 404)
         if row.cancelled is not None:
@@ -385,9 +428,27 @@ def print_now(print_id: int, front_name: str = '') -> dict[str, Any]:
         if row.kind == LabelPrintKind.PACK and row.sealed_pack is not None and row.open_label \
                 and not row.sealed_pack.open_label_key:
             raise PrintError("Ce paquet n'est plus pré-étiqueté : refaites la demande depuis sa fiche", 409)
+        if row.kind == LabelPrintKind.SEAL:
+            _seal_at_print(row)
         row.save(update_fields=['printed', 'printed_on', 'items'])
         live.changed()
     return print_dict(row, full=True)
+
+
+def _seal_at_print(row: LabelPrint) -> None:
+    """Etiquettes d'un nouveau scelle : le lot est scelle maintenant, au nom de qui les a demandees."""
+    from . import services
+    lot = Lots.objects.select_related('lot_type').filter(id=row.lot_id).first() if row.lot_id else None
+    if lot is None:
+        raise PrintError('Lot supprimé : rien à sceller', 410)
+    if lot.is_sealed:
+        raise PrintError(f'{lot.name} a été scellé depuis la demande : imprimez ses étiquettes depuis la Gestion '
+                         'des lots', 409)
+    try:
+        services.seal_lot(lot, row.by, row.seal_number, force=row.seal_force)
+    except ValueError as error:
+        raise PrintError(f'{lot.name} : {error}', 409)
+    row.lot = lot
 
 
 def pending_tasks() -> list[tuple[LabelPrint, str]]:

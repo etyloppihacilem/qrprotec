@@ -678,12 +678,12 @@ function restockRecentRow(row) {
 // à remplacer, à jeter). Gestion et admin : même présentation, avec les comptes, les présents et non
 // scannés à déplier par lot ([+]) et les opérations faites pendant la vérif.
 // ids : une vérif, ou les étapes d'une vérif en cascade terminée (suivi en direct), réunies en un compte rendu
-const reportView = { report: null, open: new Set() };
+const reportView = { report: null, open: new Set(), sealSent: {} };
 
 // Raison de la vérif incomplète, donnée avant de la valider (confirmIncomplete, dialogs.js) : en lecture seule dans
 // les deux comptes rendus (#report de fin de vérif, #verif-report du Suivi et de fin de cascade)
 function verifCommentNote(comment) {
-  if (!comment) return null;
+  if (!comment) return ''; // replaceChildren ecrirait « null »
   return el('div', { class: 'vr-comment' }, el('div', { class: 'vr-more-head' }, 'Raison de la vérif incomplète'),
     el('div', { class: 'vr-comment-text' }, `« ${comment} »`));
 }
@@ -738,6 +738,7 @@ async function openVerifReport(ids, quiet = false, taken = {}) {
     lots, sealed: reports.flatMap((one) => one.sealed),
     operations: reports.flatMap((one) => one.operations) };
   reportView.open = new Set();
+  reportView.sealSent = {};
   renderVerifReport();
   if (!$('#verif-report').open) $('#verif-report').showModal();
 }
@@ -834,6 +835,11 @@ function renderVerifReport() {
       ...report.sealed.map((lot) => el('li', { class: 'vr-lot ok' }, el('div', { class: 'vr-row' },
         el('span', { class: 'vr-ico sealed', 'aria-hidden': 'true' }, '🔒'), el('span', { class: 'vr-name' }, lotLink(lot)),
         el('span', { class: 'vr-word' }, 'scellé intact'))))),
+    // gestion et admins : lot a scelle obligatoire trouve complet, pas encore rescelle (le serveur le dit : reseal) :
+    // ses deux etiquettes de scelle partent au poste d'ici
+    ...report.lots.filter((lot) => lot.reseal && lot.complete).map((lot) => sealSendCard(lot, {
+      pending: lot.seal_print, sent: reportView.sealSent[lot.id] || null,
+      onSent: (row) => { reportView.sealSent[lot.id] = row; renderVerifReport(); } })),
     full && report.operations.length ? el('div', { class: 'vr-ops' }, el('div', { class: 'vr-more-head' }, 'Pendant cette vérif'),
       ...report.operations.map((op) => el('div', {}, op.kind_label,
         op.lot ? [' · ', lotLink({ id: op.lot, name: op.lot_name })] : '', op.summary ? ` : ${op.summary}` : ''))) : '',

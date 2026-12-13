@@ -274,7 +274,8 @@ function stepDone(report, sent, by = '') {
 
 // Valider le lot en cours de la vérif en cascade (partial : vérif partielle ou reassort de ce lot). Il est enregistre
 // tout de suite, avec ses sous-lots commences ; on revient au lot qui le contient. Au lot global, la vérif se termine.
-// Vérif lancee sur un kit a scelle obligatoire du lot global, et l'on y est : sa validation termine la vérif
+// Vérif lancee sur un kit a scelle obligatoire du lot global, et l'on y est : sa validation (complet ou non) termine
+// la vérif. Hippolyte (2026-12-13) : une vérif de scelle n'enchaine jamais sur la vérif en cascade du lot parent.
 const sealNextLevel = () => inCascade() && !!state.startedIn && levelId() === state.startedIn
   && !!(lotById(state.startedIn) || {}).seal_required;
 
@@ -298,6 +299,7 @@ function levelComplete() {
 async function leaveCompleteLevels(id, ask = false) {
   const names = [];
   while (!isUnder(id, levelId()) && levelId() !== state.lotId) {
+    if (sealNextLevel()) break; // kit a scelle dont on fait la vérif : on n'en remonte pas vers son lot parent
     const before = levelLot();
     if (closeReopened(before.id)) { // lot valide rouvert pour le voir, rien change : il reste valide
       state.path.pop();
@@ -481,12 +483,15 @@ async function validateStep(partial = false, confirmed = false) {
         ? `Vous pouvez arrêter ici, ou continuer avec ${others.map((lot) => lot.name).join(', ')}.` : 'Vous pouvez arrêter ici.') : '',
       report.offline ? '📶 Hors connexion : gardé sur ce téléphone, envoyé dès le retour du réseau.' : '');
     if (!report.offline && !report.pending && (incomplete.length || (report.unknown || []).length)) showReport(report);
-    // kit a scelle obligatoire dont on a lance la vérif (scanne dans le VPS) : valide complet, la vérif s'arrete la,
-    // sur le compte rendu ; le lot est a resceller (on n'a vu que l'etiquette exterieure des autres lots)
-    const sealNext = !atRoot && finished && sealNextLevel() && done.some((row) => row.id === top.id && row.complete);
+    // kit a scelle obligatoire dont on a lance la vérif (scanne dans le VPS) : valide, complet ou non, la vérif
+    // s'arrete la, sur le compte rendu ; complet, le lot est a resceller (gestion et admins : etiquettes du nouveau
+    // scelle envoyees au poste depuis le compte rendu)
+    const sealNext = !atRoot && finished && sealNextLevel();
     if (sealNext) {
-      if (!report.offline) showReport(report);
-      finishCascade(report, `${top.name} validé complet : à resceller (le TECH le scelle depuis le poste).`);
+      const complete = done.some((row) => row.id === top.id && row.complete);
+      if (!report.offline && complete) showReport(report);
+      finishCascade(report, !complete ? `${top.name} validé incomplet : vérif terminée.`
+        : `${top.name} validé complet : à resceller${canSeeStock() ? ' (étiquettes du scellé depuis le compte rendu)' : ' par le TECH'}.`);
     } else if (stored && (atRoot || top.id === state.startedIn)) {
       finishCascade(report, `${nb((report.restocked || []).length, 'objet rangé', 'objets rangés')} dans ${top.name} : vérif terminée.`);
     } else if (atRoot && finished) {
@@ -828,6 +833,25 @@ function showReport(report) {
   );
   if (report.complete) feedback.good(); else feedback.warn();
   $('#report').showModal();
+  addResealCards(report, body);
+}
+
+// Compte rendu de fin de vérif, gestion et admins : un lot a scelle obligatoire trouve complet (kit accouchement) peut
+// etre rescelle d'ici, ses deux etiquettes envoyees au poste (sealSendCard). Le serveur dit s'il est a resceller.
+async function addResealCards(report, body) {
+  if (!canSeeStock() || report.offline || report.pending) return;
+  for (const row of (report.lots || []).filter((one) => one.verified && one.complete)) {
+    let check;
+    try {
+      check = await api(`lots/${encodeURIComponent(row.id)}/seal-labels/`, { user: badge(), check: true });
+    } catch (e) { continue; } // rien a proposer
+    if (!check.reseal || !$('#report').open || !body.isConnected) continue;
+    const lot = { id: row.id, name: row.name };
+    const place = el('div', {});
+    const draw = (sent) => place.replaceChildren(sealSendCard(lot, { pending: check.pending, sent, onSent: draw }));
+    draw(null);
+    body.append(place);
+  }
 }
 
 // Plus de lot selectionne (« Changer de lot », ou vérif enregistree : le lot n'est plus « en cours »)
