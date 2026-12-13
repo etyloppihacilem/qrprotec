@@ -207,6 +207,27 @@ std::set< std::string > App::verif_scope(const std::string &top) const {
   return result;
 }
 
+// Au lot global de la vérif en cascade sans rien y avoir fait soi-meme (aucun scan, case ou compteur a son niveau ni dans
+// un sous-lot commence pas encore valide, aucun scelle constate) : on n'a vérifié que des sous-lots, valider termine la
+// vérif sans verif du lot global (Hippolyte, 2026-12-13 : armoire 1 du VPS validee, puis bloque a devoir scanner tout le
+// VPS). Meme regle que le web (rootUntouched).
+bool App::verif_root_untouched() const {
+  if (!verif_cascade() || verif_level() != verif.lot_id || !verif.sealed.empty())
+    return false;
+  const std::set< std::string > scope = verif_scope(verif.lot_id);
+  for (const ScanEntry &entry : stack.entries())
+    if (entry.state != EntryState::Error && !entry.tasks_pending
+        && scope.count(entry.place.empty() ? verif.lot_id : entry.place))
+      return false;
+  for (const auto &[lot, types] : verif.checked)
+    if (!types.empty() && scope.count(lot))
+      return false;
+  for (const auto &[lot, types] : verif.counts)
+    if (!types.empty() && scope.count(lot))
+      return false;
+  return true;
+}
+
 void App::enter_level(const std::string &target) {
   const std::string id = verif_visible(target); // lot cache : on entre dans le lot affiche qui le contient
   if (!verif_lot(id))
@@ -397,8 +418,10 @@ void App::submit_step(bool partial) {
           places[iid] = place;
         }
     }
-    if (!own_content(*lot) && !(*lot)["storage"].boolean() && sent.empty() && scope.size() <= 1 && verif.sealed.empty()) {
-      // lot de regroupement sans rien a enregistrer : ses sous-lots sont faits ou laisses tels quels
+    if ((!own_content(*lot) && !(*lot)["storage"].boolean() && sent.empty() && scope.size() <= 1 && verif.sealed.empty())
+        || verif_root_untouched()) {
+      // lot de regroupement sans rien a enregistrer : ses sous-lots sont faits ou laisses tels quels ; lot global ou l'on
+      // n'a rien fait (verif_root_untouched) : pas de verif du lot global, la verif se termine
       if (at_root)
         finish_cascade();
       else
