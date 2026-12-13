@@ -2288,8 +2288,6 @@ body.scan-ui-enter :is(#panel, #island, #island > div, #viewfinder, #viewfinder 
 .scan-backdrop { background: #000; }
 .scan-backdrop canvas { width: 100%; height: 100%; object-fit: cover; display: block; }
 .scan-veil { position: fixed; z-index: 100; }
-/* barre d'etat du telephone pendant un passage (statusStrip) : fixe, par-dessus les ecrans qui glissent */
-.status-strip { position: fixed; z-index: 120; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); pointer-events: none; }
 
 /* tournee des echanges : mode scan (l'etiquette visee) / mode recherche (toute l'image), dans le meme ecran */
 #search-drawer .tour-modes { display: flex; gap: 4px; margin: 0 auto 8px; padding: 3px; width: max-content; max-width: 100%;
