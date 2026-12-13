@@ -1448,7 +1448,8 @@ class InventoryWindow final : public AppWindow {
           body["gauge_ticks"].push_back(tick);
       body["gauge_start_angle"] = form_gauge_start_;
       body["gauge_end_angle"]   = form_gauge_end_;
-      body["gauge_volume"]      = static_cast< double >(form_gauge_volume_);
+      // float -> double garde le bruit du float (5.3f -> 5.300000190734863) : centieme de litre au plus
+      body["gauge_volume"]      = std::round(static_cast< double >(form_gauge_volume_) * 100.0) / 100.0;
       body["web_search_hidden"] = form_web_search_hidden_;
       body["depart_show"]       = form_depart_show_;
       body["tasks"]             = Json::array();
