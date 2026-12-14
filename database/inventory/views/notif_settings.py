@@ -166,16 +166,19 @@ def server_settings(request: Request) -> Response:
 @handle_errors
 def lost_object_message(request: Request) -> Response:
     """Message « objet perdu », le meme pour tous les types d'items coches lost_object : {"message"}. Lecture par
-    tous (il s'affiche sur la fiche publique de ces objets), modification par la gestion (comme les types d'items)."""
+    tout poste (il s'affiche sur la fiche publique de ces objets), modification par la gestion (comme les types
+    d'items). Ouverte au web bureau (desk_user), lecture et modification : ecran Types d'items."""
+    if request.method == 'GET' and not is_front(request):
+        desk_user(request, GESTION)
     if request.method == 'PATCH':
-        require_front(request, GESTION)
+        user = desk_user(request, GESTION)
         settings_row = ServerSettings.get()
         message = str(request.data.get('message') or '').strip()
         if len(message) > LOST_OBJECT_MESSAGE_MAX:
             raise ApiError(f'Message objet perdu : {LOST_OBJECT_MESSAGE_MAX} caractères au plus')
         settings_row.lost_object_message = message
         settings_row.save(update_fields=['lost_object_message'])
-        journal.record(OperationKind.SETTINGS, front_identity(request), 'message objet perdu modifié')
+        journal.record(OperationKind.SETTINGS, f'{SOURCE_VERIFIED}:{user.matricule}', 'message objet perdu modifié')
     return Response({'message': ServerSettings.get().lost_object_message})
 
 

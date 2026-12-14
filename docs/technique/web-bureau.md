@@ -73,7 +73,9 @@ déjà une passkey (se connecter avec), sinon il faut d'abord en créer une (⚙
 
 ```python
 desk_patterns = [
-    path('item-types/', views.item_types),  # GET (POST : poste)
+    path('item-types/', views.item_types),  # GET, POST (écran Types d'items)
+    path('item-types/<str:type_code>/', views.item_type_detail),  # GET, PATCH
+    path('lost-object-message/', views.lost_object_message),  # GET, PATCH (message objet perdu des types d'items)
     path('items/', views.items),            # GET
     # ecran Items du bureau (web/bureau/items.js) : avant items/<iid>/ des routes publiques
     path('items/disable/', views.items_disable),    # POST, admins (rappel produit)
@@ -104,9 +106,10 @@ Elle est montée par les trois API, devant les autres listes (`desk_patterns + l
 public_patterns` pour le poste, `desk_patterns + public_patterns` pour l'API publique). Une route qui y entre
 quitte `local_patterns`.
 
-Les écritures de `item-types/` et `lot-types/` (`POST`) restent au poste jusqu'à leurs écrans : sur le web,
-`require_front` les refuse. `items/batch/` (création d'items : la réception) reste au poste jusqu'à l'écran Réception.
-`revisions/` se lit au poste sans garde, comme avant : `desk_user` seulement pour le web.
+Les écritures de `lot-types/` (`POST`) restent au poste jusqu'à leur écran : sur le web, `require_front` les
+refuse. Celles des types d'items (`POST item-types/`, `PATCH item-types/<code>/`, `PATCH lost-object-message/`) sont
+ouvertes avec l'écran Types d'items. `items/batch/` (création d'items : la réception) reste au poste jusqu'à l'écran
+Réception. `revisions/` se lit au poste sans garde, comme avant : `desk_user` seulement pour le web.
 
 Les noms restent raccourcis sur l'API publique (prénom et initiale, voir `idendity.anonymized`), y compris pour
 le bureau. Exception décidée par Hippolyte (2026-12-13) : la gestion des utilisateurs (création, fiche) passera au
@@ -143,14 +146,15 @@ Servie par `web_views.bureau_page` (`bureau.html`), fichiers dans `web_views.BUR
 `web/bureau/*.js`. Ils ne sont pas gardés hors connexion : le téléphone ne les télécharge jamais.
 
 Scripts de base du web chargés tels quels : `state.js`, `codes.js` (lecture des codes, extraite d'`offline.js`
-sans changement), `device.js`, `utils.js`, `dialogs.js`, `feedback.js`. `offline.js` et `passkey.js`
+sans changement), `device.js`, `utils.js`, `dialogs.js`, `feedback.js`, `gauge-dial.js` (dessin du cadran des
+jauges d'O2, extrait de `gauge.js` sans changement). `offline.js` et `passkey.js`
 branchent des boutons d'`index.html` dès leur chargement : `web/bureau/api.js` reprend le strict nécessaire
 (`api`, connexion par passkey). La connexion est celle du navigateur (même `localStorage` que la version
 téléphone).
 
 | Script | Contenu |
 |---|---|
-| `api.js` | `api`, `deskApi` (routes du bureau : GET avec `X-QRProtec-Session`, POST avec `user`), passkey |
+| `api.js` | `api`, `deskApi` (routes du bureau : GET avec `X-QRProtec-Session`, POST avec `user`), `deskPatch` (PATCH avec `user`), passkey |
 | `auth.js` | `me/desk/` (repli sur le rôle sans la route), écran de connexion et ses raisons, déconnexion |
 | `table.js` | `deskTable` : tableau triable, filtre texte et par colonne, sélection Ctrl/Maj-clic, clavier |
 | `layout.js` | `deskSplit` : volets liste / fiche, séparation réglable gardée par écran |
@@ -161,6 +165,7 @@ téléphone).
 | `print.js` | `deskPrint` : demandes d'impression au poste et leur état (voir ci-dessous) |
 | `labels.js` | Écran Étiquettes (F10) : items à remplacer, étiquettes d'un lot, carte de connexion |
 | `items.js` | Écran Items (F7) : liste et fiche des items, actions du poste (seul ou en groupe), onglet Entretien |
+| `item-types.js` | Écran Types d'items : arbre des types et sous-types, fiche (tous les champs du poste), création, archivage, message objet perdu |
 | `boot.js` | Démarrage |
 
 Un domaine (`web/bureau/items.js`…) se branche par `deskScreen('items', { render, update, scan, escape })` :

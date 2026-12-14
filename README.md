@@ -467,7 +467,7 @@ un jeton de session (12h) utilisé pour l'état des stocks à la place du PIN.
 Le rôle se choisit dans la fenêtre **Utilisateurs** (menu Administration) (admin). La migration `0003_roles` transforme les
 anciens responsables en administrateurs ; `createadmin` crée ou répare un administrateur.
 
-Locales uniquement : `item-types/`, `item-types/<type>/`, `items/` (recherche), `items/batch/`
+Locales uniquement : `items/` (recherche), `items/batch/`
 (réception), `stock/`,
 `stock/forecast/` (GET `months`, `lead_days`, `history_months`), `stock/verif/`, `packs/`, `packs/<id>/open/`, `packs/<id>/close/`, `lot-types/`, `lot-types/<type>/`,
 `lot-types/<type>/requirements/`, `lots/`, `lots/<id>/update/`, `lots/<id>/content/` (PUT contenu propre du lot : content [{type, extra, location}], locations), `lots/<id>/rotate-key/`,
@@ -477,9 +477,10 @@ Locales uniquement : `item-types/`, `item-types/<type>/`, `items/` (recherche), 
 `notifications/test/` (POST).
 
 Ouvertes aussi au web « bureau » (ordinateur, gestion et admin connectés par passkey, garde `desk_user`, voir
-`docs/technique/web-bureau.md`), en lecture : `items/`, `item-types/`, `lot-types/`, `operations/` (GET) ; écran Items :
+`docs/technique/web-bureau.md`), en lecture : `items/`, `lot-types/`, `operations/` (GET) ; écran Items :
 `items/disable/` (admins), `items/to-stock/`, `items/<iid>/delete/`, `items/<iid>/restore/`, `items/<iid>/split/`,
-`receptions/` (GET), `maintenance/` (GET), `revisions/` (GET) ;
+`receptions/` (GET), `maintenance/` (GET), `revisions/` (GET) ; écran Types d'items : `item-types/` (GET, POST),
+`item-types/<type>/` (GET, PATCH), `lost-object-message/` (GET, PATCH) ;
 téléphone-douchette du bureau : `remote-scanner/` (POST), `remote-scanner/<id>/?d=DESK_KEY` (GET, DELETE) ;
 étiquettes rendues par le poste : `label-prints/desk/` (GET mes envois, lots et utilisateurs ; POST `kind` reprint
 (items), lot (lot, options) ou card (matricule, admins)), `label-prints/desk/lots/<id>/` (GET), `label-prints/desk/<id>/cancel/` (POST) ;

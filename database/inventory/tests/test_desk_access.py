@@ -138,14 +138,13 @@ class DeskAccessTests(ApiTestCase):
         self.assertRefused('/api/items/', token, 'login')
 
     def test_writes_stay_at_the_poste(self) -> None:
+        # (types d'items : ouverts en ecriture avec leur ecran, voir test_desk_item_types.py)
         token = self.passkey_token()
-        code, body = self.web('POST', '/api/item-types/', token, {'type': 'bandeX', 'name': 'Bandes'})
-        self.assertEqual(code, 403, body)
         code, body = self.web('POST', '/api/lot-types/', token, {'type': 'sacO2X', 'name': 'Sac O2'})
         self.assertEqual(code, 403, body)
-        self.assertEqual(len(self.web('GET', '/api/item-types/', token)[1]), 2)
+        self.assertEqual(len(self.web('GET', '/api/lot-types/', token)[1]), len(self.call('GET', '/api/lot-types/')[1]))
         # routes du poste pas encore ouvertes : toujours absentes de l'API publique
-        for path in ('/api/users/', '/api/stock/', '/api/item-types/compre/'):
+        for path in ('/api/users/', '/api/stock/', '/api/lot-types/sacpse/'):
             self.assertEqual(self.client.get(path, HTTP_X_QRPROTEC_SESSION=token).status_code, 404, path)
 
     # --- poste inchange ---------------------------------------------------------------------------------------
