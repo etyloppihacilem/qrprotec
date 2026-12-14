@@ -22,7 +22,10 @@ const DESK_DOMAINS = [
   { id: 'lots', title: 'Lots', icon: '🎒', key: 'F8', poste: 'Lots et Types de lots',
     soon: ['État des lots et fiche', 'Nouveau lot, contenu propre, emplacements', 'Clé du lot, scellé, étiquettes du lot', 'Types de lots, contenu attendu, couverture'] },
   { id: 'items', title: 'Items', icon: '🩹', key: 'F7', poste: 'Items',
-    soon: ['Tous les items, filtres et sélection multiple', 'Modifier en groupe, désactiver (rappel produit), scinder', 'Types d\'items et sous-types', 'Entretien : révisions et désinfections'] },
+    soon: ['Tous les items, filtres et sélection multiple', 'Modifier en groupe, désactiver (rappel produit), scinder', 'Entretien : révisions et désinfections'] },
+  // rempli par item-types.js
+  { id: 'item-types', title: 'Types d\'items', icon: '📋', key: '', poste: 'Items › Types d\'items',
+    soon: ['Types d\'items et sous-types'] },
   { id: 'stock', title: 'Stock', icon: '📦', key: 'F6', poste: 'Stock',
     soon: ['État du stock et minimums', 'Projection et péremptions', 'Vérif de la réserve à la douchette'] },
   { id: 'reception', title: 'Réception', icon: '📥', key: 'F9', poste: 'Réception',
