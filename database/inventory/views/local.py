@@ -1746,8 +1746,9 @@ def operation_cancel(request: Request, operation_id: int) -> Response:
     GET : ce qui sera annule avec elle {"operation": ligne, "together": [operations de la meme requete],
     "dependents": [operations posterieures qui en dependent, annulees aussi]} ou une erreur si elle ne peut pas
     l'etre. POST {"reason"} (motif obligatoire) : annule, renvoie la ligne d'annulation du journal. Une annulation
-    s'annule de la meme facon (l'operation annulee est retablie)."""
-    user = require_front(request, ADMIN)
+    s'annule de la meme facon (l'operation annulee est retablie). Ouverte au web bureau (desk_user, admins) : memes
+    refus qu'au poste (connexions jamais annulables, deja annulee, rien a defaire...)."""
+    user = desk_user(request, ADMIN)
     operation = get_object_or_404(Operation.objects.select_related('cancelled_by'), id=operation_id)
     if request.method == 'GET':
         own, others = undo.preview(operation)

@@ -167,8 +167,8 @@ class UndoTests(ApiTestCase):
         manager.save()
         code, _ = self.cancel(used, session=views.session_token(manager))
         self.assertEqual(code, 403)  # admins seulement
-        code, _ = self.cancel(used, local=False)
-        self.assertEqual(code, 404)  # route du poste
+        code, body = self.cancel(used, local=False)
+        self.assertEqual((code, body['desk']), (403, 'login'))  # web : bureau seulement (passkey, test_desk_journal)
         old = Operation.objects.create(kind='lot_used', by='M:M001', summary='avant')
         code, body = self.cancel(old)
         self.assertEqual(code, 400)

@@ -80,8 +80,11 @@ async function apiFailed(e, path, retry, retried) {
     && await askDeviceVerification()) return retry();
   if (e.status === 401 && e.data && e.data.session_ended && user && user.device && !path.startsWith('auth/')) {
     endDeviceSession(user, e.message);
-  } else if (e.status === 403 && e.data && e.data.desk && !e.data.verify_required) {
-    deskRefused(e.data); // garde desk_user du serveur : l'ecran de connexion dit pourquoi (auth.js)
+  } else if (e.status === 403 && e.data && e.data.desk && !e.data.verify_required
+    && !(e.data.desk === 'role' && user && DESK_ROLES.includes(user.role))) {
+    // garde desk_user du serveur : l'ecran de connexion dit pourquoi (auth.js). Sauf une action reservee aux admins
+    // refusee a une personne gestion (annuler une operation...) : elle garde le bureau, l'erreur est montree sur place
+    deskRefused(e.data);
   }
   throw e;
 }

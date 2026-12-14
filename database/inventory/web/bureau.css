@@ -239,6 +239,34 @@ body.scans-closed #desk-scans { display: none; }
 .desk-back { padding: 0; margin-bottom: 8px; }
 .desk-type-counts { margin: 0 0 8px; padding-left: 20px; }
 .desk-history .history-day { margin: 10px 0 4px; font-size: .9rem; color: var(--muted); }
+/* --- journal (journal.js) --- */
+.desk-body button.small { padding: 5px 10px; font-size: .85rem; }
+.desk-journal-list { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.desk-journal-filters { padding: 10px 12px 4px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.desk-journal-row { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+.desk-jfield { display: flex; flex-direction: column; gap: 2px; font-size: .78rem; color: var(--muted); min-width: 0; }
+.desk-jfield.grow { flex: 1; min-width: 180px; }
+.desk-jfield select, .desk-jfield input { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit;
+  font-size: .9rem; color: var(--text); background: var(--panel); max-width: 240px; }
+.desk-jfield.grow input { max-width: none; }
+.desk-journal-check { display: flex; gap: 6px; align-items: center; font-size: .88rem; padding-bottom: 6px; }
+.desk-jchip { display: flex; gap: 6px; align-items: center; font-size: .85rem; padding: 5px 10px; border: 1px solid var(--line);
+  border-radius: 999px; cursor: pointer; white-space: nowrap; }
+.desk-jchip.on { border-color: var(--blue-line); background: var(--blue-bg); }
+.desk-journal-foot { display: flex; gap: 12px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--line); }
+.desk-op.ok { color: var(--green); }
+.desk-op.warn, .desk-warn-text { color: #8a4b00; }
+.desk-op.bad, .desk-bad-text { color: var(--red); }
+.desk-op.muted, .desk-table tr.desk-cancelled td { color: var(--muted); }
+.desk-journal-summary { font-size: 1rem; }
+.desk-journal-details { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 12px 0 0; }
+.desk-journal-details dt { color: var(--muted); }
+.desk-journal-details dd { margin: 0; overflow-wrap: anywhere; }
+.desk-journal-iids { display: flex; flex-wrap: wrap; gap: 4px 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; }
+.desk-journal-cancel > button:first-child { margin-bottom: 8px; }
+.desk-journal-ops { padding-left: 20px; line-height: 1.5; }
+.desk-journal-reason { width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; margin: 6px 0 10px; }
+.desk-journal-actions { display: flex; gap: 10px; }
 
 /* --- « Aller à... » --- */
 dialog.desk-goto { width: min(92vw, 560px); padding: 0; margin-top: 12vh; overflow: hidden; }

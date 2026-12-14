@@ -37,7 +37,7 @@ const DESK_DOMAINS = [
   { id: 'impression', title: 'Impression', icon: '🖨', key: '', poste: 'Impressions et consommables',
     soon: ['Files d\'impression du poste', 'Compteur d\'impressions et consommables', 'Étiquettes perdues'] },
   { id: 'admin', title: 'Administration', icon: '⚙', key: 'F12', poste: 'Administration',
-    soon: ['Utilisateurs et cartes d\'invités', 'Journal et annulation', 'Règles du serveur, notifications', 'Documentation'] },
+    soon: ['Utilisateurs et cartes d\'invités', 'Règles du serveur, notifications', 'Documentation'] },
 ];
 
 const deskScreens = new Map(); // id -> definition (ordre de la barre laterale)

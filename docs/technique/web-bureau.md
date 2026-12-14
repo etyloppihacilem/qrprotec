@@ -88,6 +88,7 @@ desk_patterns = [
     path('revisions/', views.revisions_due),  # GET
     path('lot-types/', views.lot_types),    # GET (POST : poste)
     path('operations/', views.operations),  # GET
+    path('operations/<int:operation_id>/cancel/', views.operation_cancel),  # GET (aperçu), POST : admins
     path('remote-scanner/check/', views.remote_scanner_check),  # public (telephone), avant <session_id>/
     path('remote-scanner/', views.remote_scanner_sessions),     # POST : session du telephone-douchette
     path('remote-scanner/<str:session_id>/', views.remote_scanner_session),  # GET, DELETE (bureau : ?d=desk_key)
@@ -109,7 +110,9 @@ quitte `local_patterns`.
 Les écritures de `lot-types/` (`POST`) restent au poste jusqu'à leur écran : sur le web, `require_front` les
 refuse. Celles des types d'items (`POST item-types/`, `PATCH item-types/<code>/`, `PATCH lost-object-message/`) sont
 ouvertes avec l'écran Types d'items. `items/batch/` (création d'items : la réception) reste au poste jusqu'à l'écran
-Réception. `revisions/` se lit au poste sans garde, comme avant : `desk_user` seulement pour le web.
+Réception. `revisions/` se lit au poste sans garde, comme avant : `desk_user` seulement pour le web. L'annulation d'une opération du journal (`operations/<id>/cancel/`) est ouverte aux
+admins seulement (`desk_user(request, ADMIN)`) : une personne gestion connectée au bureau reçoit un refus `role`,
+que le bureau montre sans la renvoyer à l'écran de connexion (elle garde le droit au bureau).
 
 Les noms restent raccourcis sur l'API publique (prénom et initiale, voir `idendity.anonymized`), y compris pour
 le bureau. Exception décidée par Hippolyte (2026-12-13) : la gestion des utilisateurs (création, fiche) passera au
@@ -166,6 +169,7 @@ téléphone).
 | `labels.js` | Écran Étiquettes (F10) : items à remplacer, étiquettes d'un lot, carte de connexion |
 | `items.js` | Écran Items (F7) : liste et fiche des items, actions du poste (seul ou en groupe), onglet Entretien |
 | `item-types.js` | Écran Types d'items : arbre des types et sous-types, fiche (tous les champs du poste), création, archivage, message objet perdu |
+| `journal.js` | Journal des opérations (filtres, détail) et annulation d'une opération (admins), `#journal/<id>/annuler` |
 | `boot.js` | Démarrage |
 
 Un domaine (`web/bureau/items.js`…) se branche par `deskScreen('items', { render, update, scan, escape })` :
