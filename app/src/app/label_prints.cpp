@@ -13,7 +13,10 @@
 //   rentre de poste avec du reassort lance l'impression et colle lui-meme les etiquettes. Les items sont crees par le
 //   serveur au moment ou l'on lance l'impression, au nom de l'admin ;
 // - etiquettes d'un front sur un autre ordinateur (cle de front, sans imprimante) : « Imprimer » y rend chaque
-//   etiquette en image 1 bit et l'envoie (send_to_poste) ; le poste l'imprime telle quelle.
+//   etiquette en image 1 bit et l'envoie (send_to_poste) ; le poste l'imprime telle quelle ;
+// - etiquettes demandees depuis le web bureau (/bureau, ordinateur, gestion et admins) que le web ne sait pas rendre :
+//   reimpression d'items existants, etiquettes d'un lot (publique, cle, emplacements, comptage), carte de connexion.
+//   Le poste les rend avec le meme code que ses boutons (print_desk_lot_labels, print_label_request).
 // Sur le poste (le seul front branche sur l'API locale), la fenetre « Impressions en attente » s'ouvre d'elle-meme a
 // chaque nouvelle demande, meme sans personne de connecte. Une demande pas imprimee expire en 24h (serveur).
 // Le poste interroge la file toutes les 20 s. Des qu'il y voit une nouvelle demande, il ouvre un WebSocket
@@ -361,6 +364,34 @@ void App::print_label_request(const Json &request) {
       print_seal_labels(request["lot_data"]);
     return;
   }
+  // bureau : etiquettes d'un lot (onglet Etiquettes de la fiche d'un lot)
+  if (request["kind"].str() == "lot") {
+    if (!request["lot_data"].is_null())
+      print_desk_lot_labels(request["lot_data"], request["options"]);
+    return;
+  }
+  // bureau (admins) : carte de connexion, badge renouvele par le serveur au lancement de l'impression. Sa cle n'est
+  // que dans la reponse du lancement : une reimpression depuis « Imprimées dans les dernières 24h » ne l'a plus
+  if (request["kind"].str() == "card") {
+    const Json &card = request["user_data"];
+    if (card.is_null() || card["badge_url"].str().empty()) {
+      notify("Carte de connexion : la clé du badge n'est connue qu'à son renouvellement. Redemandez la carte depuis "
+             "le bureau (l'ancienne ne marche plus) ou renouvelez-la au poste.", true);
+      return;
+    }
+    print_labels(TemplateCategory::User, { user_parameters(card) },
+                 "Badge de " + card["prenom"].str() + " " + card["nom"].str());
+    return;
+  }
+  // bureau : etiquettes d'items existants a remplacer, comme « Réimprimer » de la fenetre Items
+  if (request["kind"].str() == "reprint") {
+    std::vector< Parameters > labels;
+    for (const Json &item : request["items"].items())
+      labels.push_back(item_parameters(item));
+    if (!labels.empty())
+      print_labels(TemplateCategory::Item, labels, "Remplacement");
+    return;
+  }
   const Json               &items = request["items"];
   std::vector< Parameters > labels;
   const int                 count = static_cast< int >(items.size());
@@ -371,6 +402,49 @@ void App::print_label_request(const Json &request) {
   }
   if (!labels.empty())
     print_labels(TemplateCategory::Item, labels, request["type_name"].str());
+}
+
+// Etiquettes d'un lot demandees depuis le bureau, rendues comme l'onglet Etiquettes de la fiche d'un lot
+// (lot_admin_window.cpp : print_lot, draw_location_labels, draw_count_labels). options : {public, key, rotate,
+// locations, copies, count} (label_prints.LOT_OPTIONS) ; le serveur a deja renouvele la cle si rotate.
+void App::print_desk_lot_labels(const Json &lot, const Json &options) {
+  const Parameters        parameters = lot_parameters(lot);
+  const std::string       name       = lot["name"].str();
+  const int               copies     = std::clamp(static_cast< int >(options["copies"].integer()), 1, 20);
+  std::vector< PrintJob > jobs;
+  if (lot["storage"].boolean()) {
+    if (options["key"].boolean())
+      build_label_jobs(TemplateCategory::LotStorage, { parameters }, "Rangement " + name, jobs);
+  } else {
+    if (options["public"].boolean())
+      build_label_jobs(TemplateCategory::LotPublic, { parameters }, "Lot " + name + " (publique)", jobs);
+    if (options["key"].boolean())
+      build_label_jobs(TemplateCategory::LotPrivate, { parameters }, "Lot " + name + " (clé)", jobs);
+    std::vector< Parameters >        locations;
+    const std::vector< std::string > known = lot_locations(lot);
+    for (const Json &location : options["locations"].items())
+      if (std::find(known.begin(), known.end(), location.str()) != known.end())
+        for (int copy = 0; copy < copies; ++copy)
+          locations.push_back(location_parameters(lot, location.str()));
+    if (!locations.empty())
+      build_label_jobs(TemplateCategory::LotLocation, locations, "Emplacements " + name, jobs);
+  }
+  if (options["count"].boolean()) {
+    std::vector< Parameters > counts;
+    for (const Json &label : lot["count_labels"].items())
+      for (int copy = 0; copy < copies; ++copy)
+        counts.push_back(count_parameters(&lot, label));
+    if (!counts.empty())
+      build_label_jobs(TemplateCategory::CountLabel, counts, "Comptage " + name, jobs);
+  }
+  if (jobs.empty()) {
+    notify("Étiquettes du lot " + name + " : aucun modèle d'étiquette pour ce qui est demandé.", true);
+    return;
+  }
+  print_documents(std::move(jobs));
+  if (options["rotate"].boolean())
+    notify("Lot " + name + " : nouvelle clé, l'ancienne étiquette clé ne marche plus. Collez la nouvelle à sa place.");
+  refresh_lots();
 }
 
 // Demandes envoyees une par une : le serveur cree les items de chacune, puis leurs etiquettes partent a l'imprimante
