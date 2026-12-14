@@ -687,21 +687,28 @@ def _periodic_tasks(today: date) -> list[dict[str, Any]]:
     lots = Lots.objects.filter(active=True, verif_key_expires__isnull=False, verif_key_expires__lte=today + warning)
     for lot in lots.order_by('verif_key_expires') if lot_keys_expire() else ():
         expired = lot.verif_key_expires < today
-        tasks.append(task('periodic', 'warn' if expired else 'info', f"Renouveler l'étiquette clé de {lot.name}",
-                          ('Elle a expiré le ' if expired else 'Elle expire le ') + _day(lot.verif_key_expires) + '.',
-                          lot.verif_key_expires, 'lot_admin', lot=lot.id, sort=(0, lot.verif_key_expires.toordinal()),
-                          how='Au poste : fiche du lot (Lots, F2), onglet Étiquettes, renouveler puis réimprimer '
-                              'l\'étiquette clé et la coller à la place de l\'ancienne.'))
+        row = task('periodic', 'warn' if expired else 'info', f"Renouveler l'étiquette clé de {lot.name}",
+                   ('Elle a expiré le ' if expired else 'Elle expire le ') + _day(lot.verif_key_expires) + '.',
+                   lot.verif_key_expires, 'lot_admin', lot=lot.id, sort=(0, lot.verif_key_expires.toordinal()),
+                   how='Sur un ordinateur (web bureau, passkey) : Étiquettes, « Étiquettes d\'un lot », cochez « Nouvelle '
+                       'clé » : le poste imprime la nouvelle étiquette clé (l\'ancienne ne marche plus dès '
+                       'l\'impression). Ou au poste : fiche du lot, onglet Étiquettes. Collez-la à la place de '
+                       'l\'ancienne.')
+        row['desk'] = f'etiquettes/lot/{lot.id}/cle'  # ecran du bureau qui la traite (web/bureau/labels.js)
+        tasks.append(row)
     # badges qui expirent (pas pour qui a une passkey : elle remplace la carte, Hippolyte 2026-12-05)
     for user in Secouristes.objects.filter(active=True, guest=False, key_expires__isnull=False, passkeys__isnull=True,
                                            key_expires__lte=today + warning).order_by('key_expires'):
         expired = user.key_expires < today
         name = identity_name(format_identity_verified(user.matricule))
-        tasks.append(task('periodic', 'warn' if expired else 'info', f'Renouveler la carte de connexion de {name}',
-                          ('Elle a expiré le ' if expired else 'Elle expire le ') + _day(user.key_expires) + '.',
-                          user.key_expires, 'users', sort=(0, user.key_expires.toordinal()),
-                          how='Au poste (admin) : Administration › Utilisateurs, renouveler la clé puis réimprimer la '
-                              'carte de connexion.'))
+        row = task('periodic', 'warn' if expired else 'info', f'Renouveler la carte de connexion de {name}',
+                   ('Elle a expiré le ' if expired else 'Elle expire le ') + _day(user.key_expires) + '.',
+                   user.key_expires, 'users', sort=(0, user.key_expires.toordinal()),
+                   how='Sur un ordinateur (web bureau, admin, passkey) : Étiquettes, « Carte de connexion » : le '
+                       'poste imprime la nouvelle carte (l\'ancienne ne marche plus dès l\'impression). Ou au poste : '
+                       'Administration › Utilisateurs, renouveler la clé puis réimprimer la carte.')
+        row['desk'] = 'etiquettes/carte'  # ecran du bureau qui la traite (web/bureau/labels.js)
+        tasks.append(row)
     # perimes (ou inutilisables) qui restent dans le stock
     expired_items = [item for item in Items.objects.select_related('pack__item_type', 'location__lot_type')
                      .filter(services.in_stock_q(), status=ItemStatus.ACTIVE) if item.needs_replacement(today)]
