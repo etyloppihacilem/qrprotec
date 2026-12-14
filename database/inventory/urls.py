@@ -138,6 +138,7 @@ desk_patterns = [
     path('revisions/', views.revisions_due),  # GET
     path('lot-types/', views.lot_types),    # GET (POST : poste)
     path('operations/', views.operations),  # GET
+    path('operations/<int:operation_id>/cancel/', views.operation_cancel),  # GET (apercu), POST : admins
     # telephone-douchette : sessions creees par le poste ou par le bureau (qui recoit ses scans par /ws/scanner/desk).
     # check/ est publique (page du telephone) : avant <session_id>/, qui la prendrait sinon sur l'API publique
     path('remote-scanner/check/', views.remote_scanner_check),
@@ -191,7 +192,6 @@ local_patterns = [
     path('lots/<str:lot_id>/rotate-key/', views.lot_rotate_key),
     path('lots/<str:lot_id>/seal/', views.lot_seal),
     path('lots/<str:lot_id>/verifs/', views.lot_verifs),
-    path('operations/<int:operation_id>/cancel/', views.operation_cancel),
     path('setup/', views.setup),
     path('users/', views.users),
     path('users/guests/', views.guest_cards),  # cartes d'invites (admins)

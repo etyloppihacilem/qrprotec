@@ -485,6 +485,7 @@ téléphone-douchette du bureau : `remote-scanner/` (POST), `remote-scanner/<id>
 étiquettes rendues par le poste : `label-prints/desk/` (GET mes envois, lots et utilisateurs ; POST `kind` reprint
 (items), lot (lot, options) ou card (matricule, admins)), `label-prints/desk/lots/<id>/` (GET), `label-prints/desk/<id>/cancel/` (POST) ;
 `me/desk/` dit au web si la personne y a droit et pourquoi pas.
+Journal : `operations/<id>/cancel/` (admins seulement, GET aperçu, POST reason), écran Journal du bureau.
 
 Sur l'API publique, l'utilisateur est transmis sous la forme `"user": {"matricule": ..., "key": ...}`
 (vérifié) ou `"name": ...` (déclaré). Sur l'API locale, `"user": "MATRICULE"` suffit.
