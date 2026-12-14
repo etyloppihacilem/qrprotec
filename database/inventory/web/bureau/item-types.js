@@ -341,7 +341,7 @@ async function leaveTypeForm() {
   const choice = await askDialog({
     title: 'Modifications non enregistrées',
     text: `${subject} a des modifications pas encore enregistrées${problem ? ` (impossible de l'enregistrer : ${problem.replace(/\.$/, '').toLowerCase()})` : ''}.`,
-    body: el('ul', { class: 'desk-changes' }, ...changes.slice(0, 12).map((change) => el('li', {}, change)),
+    body: el('ul', { class: 'dt-changes' }, ...changes.slice(0, 12).map((change) => el('li', {}, change)),
       changes.length > 12 ? el('li', {}, `et ${changes.length - 12} de plus`) : ''),
     choices: [
       ...(problem ? [] : [{ label: editing.code ? 'Enregistrer' : 'Créer le type', value: 'save', cls: 'primary' }]),
@@ -433,7 +433,7 @@ function typeRows() {
   return rows;
 }
 
-const yesNo = (value) => (value ? 'oui' : el('span', { class: 'desk-muted' }, 'non'));
+const yesNo = (value) => (value ? 'oui' : el('span', { class: 'dt-muted' }, 'non'));
 
 function maintenanceText(type) {
   if (type.consumable !== false) return '';
@@ -445,15 +445,15 @@ function maintenanceText(type) {
 
 const TYPE_COLUMNS = [
   { key: 'name', label: 'Type d\'item', value: (row) => `${row.type.name} ${row.search}`,
-    render: (row) => el('span', { class: 'desk-type-name', style: row.depth ? 'padding-left:1.4em' : null },
-      row.depth ? el('span', { class: 'desk-muted' }, '└ ') : '', row.type.name, ' ',
-      el('span', { class: 'desk-muted' }, [row.type.type, row.type.archived ? ' · archivé' : '',
+    render: (row) => el('span', { class: 'dt-type-name', style: row.depth ? 'padding-left:1.4em' : null },
+      row.depth ? el('span', { class: 'dt-muted' }, '└ ') : '', row.type.name, ' ',
+      el('span', { class: 'dt-muted' }, [row.type.type, row.type.archived ? ' · archivé' : '',
         unitSummary(row.type, row.depth > 0) ? ` · ${unitSummary(row.type, row.depth > 0)}` : ''].join(''))) },
   { key: 'min', label: 'Min.', align: 'right', sort: 'number', value: (row) => row.type.min_quantity,
     render: (row) => {
       const advice = itemTypes.advice && itemTypes.advice.get(row.type.type);
       return el('span', {}, String(row.type.min_quantity),
-        advice && advice.status === 'low' ? el('span', { class: 'tag orange desk-tag', title: advice.summary || '' }, 'à relever') : '');
+        advice && advice.status === 'low' ? el('span', { class: 'tag orange dt-tag', title: advice.summary || '' }, 'à relever') : '');
     } },
   { key: 'perissable', label: 'Périssable', value: (row) => (row.type.perissable ? 'oui' : 'non'), render: (row) => yesNo(row.type.perissable) },
   { key: 'pack', label: 'Paquet', align: 'right', sort: 'number', value: (row) => row.type.default_pack_size || 1 },
@@ -463,9 +463,9 @@ const TYPE_COLUMNS = [
   { key: 'consumable', label: 'Consomm.', value: (row) => (row.type.consumable !== false ? 'oui' : 'non'),
     render: (row) => yesNo(row.type.consumable !== false) },
   { key: 'tasks', label: 'Tâches', align: 'right', sort: 'number', value: (row) => (row.type.tasks || []).length || '',
-    render: (row) => ((row.type.tasks || []).length ? String(row.type.tasks.length) : el('span', { class: 'desk-muted' }, '-')) },
+    render: (row) => ((row.type.tasks || []).length ? String(row.type.tasks.length) : el('span', { class: 'dt-muted' }, '-')) },
   { key: 'maintenance', label: 'Entretien', value: (row) => maintenanceText(row.type),
-    render: (row) => maintenanceText(row.type) || el('span', { class: 'desk-muted' }, '-') },
+    render: (row) => maintenanceText(row.type) || el('span', { class: 'dt-muted' }, '-') },
 ];
 
 function renderItemTypes() {
@@ -476,11 +476,11 @@ function renderItemTypes() {
   const pileCount = pileTypes().size;
   const pile = el('input', { type: 'checkbox', checked: itemTypes.pileOnly, disabled: !pileCount && !itemTypes.pileOnly });
   pile.addEventListener('change', () => { itemTypes.pileOnly = pile.checked; itemTypes.table.setRows(typeRows()); selectEditedRow(); });
-  const bar = el('div', { class: 'desk-list-bar' },
+  const bar = el('div', { class: 'dt-list-bar' },
     el('button', { type: 'button', class: 'primary', onclick: () => showType('new') }, 'Nouveau type d\'item'),
     el('button', { type: 'button', class: 'secondary', onclick: refreshItemTypes }, 'Rafraîchir'),
-    el('label', { class: 'desk-check' }, archived, 'Types archivés'),
-    el('label', { class: 'desk-check', title: 'Seulement les types des items scannés (Derniers scans)' }, pile,
+    el('label', { class: 'dt-check' }, archived, 'Types archivés'),
+    el('label', { class: 'dt-check', title: 'Seulement les types des items scannés (Derniers scans)' }, pile,
       `Pile de scans${pileCount ? ` (${nb(pileCount, 'type')})` : ''}`));
   const table = deskTable({
     columns: TYPE_COLUMNS, rows: typeRows(), rowId: (row) => row.type.type, multi: false,
@@ -490,7 +490,7 @@ function renderItemTypes() {
     onSelect: (rows, row) => { if (row) showType(row.type.type); },
   });
   itemTypes.table = table;
-  const split = deskSplit({ list: el('div', { class: 'desk-list-box' }, bar, table.node), id: 'item-types',
+  const split = deskSplit({ list: el('div', { class: 'dt-list-box' }, bar, table.node), id: 'item-types',
     empty: 'Choisissez un type pour voir et modifier sa fiche, ou « Nouveau type d\'item ».' });
   itemTypes.split = split;
   root.replaceChildren(split.node);
@@ -520,21 +520,36 @@ async function refreshItemTypes() {
 // Fiche
 
 // Petit « ? » avec l'aide du poste (info-bulle)
-const help = (text) => el('span', { class: 'desk-help', title: text, tabindex: '0', 'aria-label': text }, '?');
+const help = (text) => el('span', { class: 'dt-help', title: text, tabindex: '0', 'aria-label': text }, '?');
+
+// Mise en page de la fiche : chaque champ est une ligne de deux colonnes alignees, libelle a gauche (avec son « ? »),
+// champ a droite ; une case a cocher et une note sont dans la colonne des champs ; dt-sub decale ce qui depend du
+// champ du dessus (sous la colonne des champs, avec un filet)
+let fieldSeq = 0;
+function dtRow(label, control, { hint = '', cls = '', id = '' } = {}) {
+  return el('div', { class: `dt-row ${cls}`.trim() },
+    el('div', { class: 'dt-label' }, label ? el('label', { for: id || null }, label) : '',
+      hint ? help(hint) : el('span', { class: 'dt-help-slot' })),
+    el('div', { class: 'dt-control' }, ...[].concat(control)));
+}
+const dtNote = (node) => el('div', { class: 'dt-row dt-row-note' }, el('div', { class: 'dt-label' }), el('div', { class: 'dt-control' }, node));
+const dtSub = (...rows) => el('div', { class: 'dt-sub' }, ...rows);
 
 // Champs : chacun met a jour le formulaire ; `again` : la fiche se redessine (champs qui en montrent ou cachent d'autres)
 function check(label, key, { again = true, disabled = false, hint = '' } = {}) {
   const f = itemTypes.editing.form;
   const input = el('input', { type: 'checkbox', checked: !!f[key], disabled, 'data-key': key });
   input.addEventListener('change', () => { f[key] = input.checked; if (again) renderTypeFiche(); else renderTypeChecks(); });
-  return el('div', { class: 'desk-field desk-field-check' }, el('label', { class: 'desk-check' }, input, label), hint ? help(hint) : '');
+  return el('div', { class: 'dt-row dt-row-check' + (disabled ? ' off' : '') }, el('div', { class: 'dt-label' }),
+    el('div', { class: 'dt-control' }, el('label', { class: 'dt-check' }, input, el('span', {}, label)), hint ? help(hint) : ''));
 }
 
-function numberField(label, key, { min = 0, max = 100000, step = 1, disabled = false, hint = '', width = '7em', float = false,
+function numberField(label, key, { min = 0, max = 100000, step = 1, disabled = false, hint = '', float = false,
   again = false, after = '' } = {}) {
   const f = itemTypes.editing.form;
-  const input = el('input', { type: 'number', min: String(min), max: String(max), step: String(step), value: String(f[key]),
-    disabled, style: `width:${width}`, 'data-key': key });
+  const id = `dt-f${++fieldSeq}`;
+  const input = el('input', { id, type: 'number', min: String(min), max: String(max), step: String(step), value: String(f[key]),
+    disabled, class: 'dt-input dt-num', 'data-key': key });
   const read = () => {
     const value = float ? Number(String(input.value).replace(',', '.')) || 0 : clampInt(input.value, min, max);
     f[key] = Math.min(max, Math.max(min, value));
@@ -546,24 +561,25 @@ function numberField(label, key, { min = 0, max = 100000, step = 1, disabled = f
     if (again && before !== f[key] > 0) renderTypeFiche(); else renderTypeChecks();
   });
   input.addEventListener('change', () => { read(); input.value = String(f[key]); renderTypeChecks(); });
-  return el('div', { class: 'desk-field' }, el('label', {}, el('span', {}, label), input, after), hint ? help(hint) : '');
+  return dtRow(label, [input, after], { hint, id, cls: disabled ? 'off' : '' });
 }
 
-function textField(label, key, { maxlength = 64, placeholder = '', disabled = false, hint = '', width = '', area = false,
-  rows = 3, again = false } = {}) {
+function textField(label, key, { maxlength = 64, placeholder = '', disabled = false, hint = '', size = '', area = false,
+  rows = 3, again = false, mono = false } = {}) {
   const f = itemTypes.editing.form;
+  const id = `dt-f${++fieldSeq}`;
   const input = area
-    ? el('textarea', { rows: String(rows), maxlength: String(maxlength), placeholder, disabled, 'data-key': key }, f[key])
-    : el('input', { type: 'text', maxlength: String(maxlength), placeholder, value: f[key], disabled,
-      style: width ? `width:${width}` : null, spellcheck: 'false', 'data-key': key });
+    ? el('textarea', { id, rows: String(rows), maxlength: String(maxlength), placeholder, disabled, class: 'dt-input dt-area', 'data-key': key }, f[key])
+    : el('input', { id, type: 'text', maxlength: String(maxlength), placeholder, value: f[key], disabled,
+      class: `dt-input ${size ? `dt-${size}` : 'dt-text'}${mono ? ' dt-mono' : ''}`, spellcheck: 'false', autocomplete: 'off', 'data-key': key });
   input.addEventListener('input', () => { f[key] = input.value; if (again) renderTypeFiche(); else renderTypeChecks(); });
-  return el('div', { class: 'desk-field' + (area ? ' desk-field-area' : '') }, el('label', {}, el('span', {}, label), input),
-    hint ? help(hint) : '');
+  return dtRow(label, input, { hint, id, cls: (area ? 'dt-row-area' : '') + (disabled ? ' off' : '') });
 }
 
 function selectField(label, key, options, { disabled = false, hint = '', empty = null, again = true } = {}) {
   const f = itemTypes.editing.form;
-  const select = el('select', { disabled, 'data-key': key },
+  const id = `dt-f${++fieldSeq}`;
+  const select = el('select', { id, disabled, class: 'dt-input dt-select', 'data-key': key },
     empty !== null ? el('option', { value: '' }, empty) : '',
     ...options.map(([value, text]) => el('option', { value }, text)));
   select.value = f[key] || '';
@@ -573,10 +589,10 @@ function selectField(label, key, options, { disabled = false, hint = '', empty =
     select.value = f[key];
   }
   select.addEventListener('change', () => { f[key] = select.value; if (again) renderTypeFiche(); else renderTypeChecks(); });
-  return el('div', { class: 'desk-field' }, el('label', {}, el('span', {}, label), select), hint ? help(hint) : '');
+  return dtRow(label, select, { hint, id, cls: disabled ? 'off' : '' });
 }
 
-const section = (title, ...children) => el('fieldset', { class: 'desk-section' }, el('legend', {}, title), ...children);
+const dtSection = (title, ...children) => el('section', { class: 'dt-section' }, el('h3', {}, title), ...children);
 
 function renderTypeFiche() {
   const split = itemTypes.split;
@@ -599,14 +615,14 @@ function renderTypeFiche() {
 
   // --- identite
   const code = el('input', { type: 'text', maxlength: String(TYPE_CODE_LENGTH), value: f.code, disabled: !creating,
-    style: 'width:7em', spellcheck: 'false', autocomplete: 'off', class: 'desk-mono', 'data-key': 'code' });
+    id: 'dt-code', spellcheck: 'false', autocomplete: 'off', class: 'dt-input dt-code dt-mono', 'data-key': 'code' });
   code.addEventListener('input', () => { f.code = code.value.trim(); renderTypeChecks(); });
-  const identity = section('Type d\'item',
-    el('div', { class: 'desk-field' }, el('label', {}, el('span', {}, `Code (${TYPE_CODE_LENGTH} caractères)`), code),
-      help('Début de l\'identifiant de chaque item, ex : serphy pour du sérum phy. Non modifiable ensuite.')),
-    el('p', { class: 'desk-field-error', 'data-check': 'code' }),
-    textField('Nom', 'name', { maxlength: 64, width: '100%' }),
-    el('p', { class: 'desk-field-error', 'data-check': 'name' }),
+  const identity = dtSection('Type d\'item',
+    dtRow(`Code (${TYPE_CODE_LENGTH} caractères)`, code, { id: 'dt-code',
+      hint: 'Début de l\'identifiant de chaque item, ex : serphy pour du sérum phy. Non modifiable ensuite.' }),
+    dtNote(el('p', { class: 'dt-error', 'data-check': 'code' })),
+    textField('Nom', 'name', { maxlength: 64 }),
+    dtNote(el('p', { class: 'dt-error', 'data-check': 'name' })),
     textField('Description', 'description', { area: true, maxlength: 2000, rows: 2 }));
 
   // --- sans etiquette, compte
@@ -616,25 +632,25 @@ function renderTypeFiche() {
       + 'affiche une case à cocher : on compte à la main, puis on coche. Non coché, il manque jusqu\'à la vérif suivante. '
       + 'Un type qui a déjà des étiquettes ne peut pas le devenir.' })];
   if (f.no_label) {
-    const sub = [check('Item compté (« Combien de … ? »)', 'counted', {
+    const counted = [check('Item compté (« Combien de … ? »)', 'counted', {
       hint: 'Sucres, gobelets, piles : pas d\'étiquette par item, mais une étiquette de comptage « Combien de … ? » dans le '
         + 'lot. À la vérif, elle ouvre un compteur (dernier compte proposé, minimum affiché) ; le lot est complet avec au '
         + 'moins le minimum. Le stock est compté à la main de temps en temps (tâche « Compter les … » de la Gestion de la '
         + 'TECH, étiquette de comptage du stock), estimé entre deux comptes.' })];
     if (f.counted) {
       if (!itemTypes.storages) loadStorages();
-      sub.push(selectField('Rangé au stock dans', 'count_storage',
+      counted.push(selectField('Rangé au stock dans', 'count_storage',
         (itemTypes.storages || []).map((place) => [place.id, place.label]), { empty: 'Stock (sans rangement)', again: false,
           hint: 'Rangement du stock où il est rangé : son étiquette de comptage du stock y est collée, et s\'imprime aussi '
             + 'depuis la fiche du rangement. Le compte reste celui de tout le stock.' }));
       if (type) {
-        sub.push(el('p', { class: 'hint' }, type.stock_counted_at
+        counted.push(dtNote(el('p', { class: 'hint' }, type.stock_counted_at
           ? `Stock compté : ${type.stock_count}, ${fmtDateTime(type.stock_counted_at, { on: true })}.`
           : 'Stock jamais compté.',
-        ' Compter le stock : étiquette de comptage du stock, ou tâche « Compter les … » de la Gestion de la TECH.'));
+        ' Compter le stock : étiquette de comptage du stock, ou tâche « Compter les … » de la Gestion de la TECH.')));
       }
     }
-    noLabel.push(el('div', { class: 'desk-indent' }, ...sub));
+    noLabel.push(dtSub(...counted));
   }
 
   // --- type parent, sous-type de
@@ -648,7 +664,7 @@ function renderTypeFiche() {
   if (f.parent && !f.no_label) {
     const subtypes = creating ? [] : itemTypes.list.filter((row) => row.group === editing.code && !row.archived)
       .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
-    const inner = [textField('Unité (facultative)', 'unit', { maxlength: 16, width: '6em', again: true,
+    const inner = [textField('Unité (facultative)', 'unit', { maxlength: 16, size: 'short', again: true,
       hint: 'Vide : chaque item d\'un sous-type compte pour 1 (bandes L ou S). Une unité (mL) : chaque sous-type en remplit '
         + 'un nombre (flacon de 50 mL).' })];
     if (subtypes.length) {
@@ -656,17 +672,17 @@ function renderTypeFiche() {
         { empty: 'Aucun (celui qui en remplit le plus)', again: false,
           hint: 'Proposé pour compléter un lot (« il manque 50 mL : 2 sachets ») et pour la commande quand le stock passe '
             + 'sous le minimum.' }));
-      inner.push(el('p', { class: 'hint' }, 'Sous-types : ', ...subtypes.flatMap((row, i) => [i ? ', ' : '',
+      inner.push(dtNote(el('p', { class: 'hint' }, 'Sous-types : ', ...subtypes.flatMap((row, i) => [i ? ', ' : '',
         el('a', { href: `#item-types/${row.type}` }, row.name),
-        f.unit.trim() ? ` (${row.fills || 1} ${f.unit.trim()})` : ''])));
+        f.unit.trim() ? ` (${row.fills || 1} ${f.unit.trim()})` : '']))));
     } else if (!creating) {
-      inner.push(el('p', { class: 'hint' }, 'Aucun sous-type : ajoutez-en un ci-dessous, ou choisissez ce type comme « Sous-type de » sur ses conditionnements.'));
+      inner.push(dtNote(el('p', { class: 'hint' }, 'Aucun sous-type : ajoutez-en un ci-dessous, ou choisissez ce type comme « Sous-type de » sur ses conditionnements.')));
     }
     if (!creating) {
-      inner.push(el('button', { type: 'button', class: 'secondary', disabled: editing.archived,
-        onclick: () => showType('new', { group: editing.code, perissable: f.perissable }) }, '+ Nouveau sous-type'));
+      inner.push(dtNote(el('button', { type: 'button', class: 'secondary', disabled: editing.archived,
+        onclick: () => showType('new', { group: editing.code, perissable: f.perissable }) }, '+ Nouveau sous-type')));
     }
-    family.push(el('div', { class: 'desk-indent' }, ...inner));
+    family.push(dtSub(...inner));
   } else if (!f.no_label) {
     const groups = itemTypes.list.filter((row) => (row.is_group || row.unit) && !row.archived && row.type !== editing.code)
       .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
@@ -674,7 +690,7 @@ function renderTypeFiche() {
       family.push(selectField('Sous-type de', 'group', groups.map((row) => [row.type, row.name]), { empty: 'Aucun' }));
       const group = itemTypes.byCode.get(f.group);
       if (group && group.unit) {
-        family.push(el('div', { class: 'desk-indent' }, numberField(`Remplit (${group.unit})`, 'fills', { min: 1, max: 1000000,
+        family.push(dtSub(numberField(`Remplit (${group.unit})`, 'fills', { min: 1, max: 1000000,
           hint: 'Unités qu\'un item de ce type remplit dans les attentes de son type à unités, ex : 25 pour un sachet de 5 '
             + 'dosettes de 5 mL, 50 pour un flacon de 50 mL. Il s\'imprime et se réceptionne comme un type ordinaire.' })));
       }
@@ -686,7 +702,7 @@ function renderTypeFiche() {
   const minInUnit = f.parent && !f.no_label && f.unit.trim();
   const advice = !creating && itemTypes.advice ? itemTypes.advice.get(editing.code) : null;
   const stock = [numberField(minInUnit ? `Quantité minimale en stock (${f.unit.trim()})` : 'Quantité minimale en stock', 'min',
-    { disabled: noStock, after: advice && advice.status !== 'none' ? el('span', { class: 'desk-advice' },
+    { disabled: noStock, after: advice && advice.status !== 'none' ? el('span', { class: 'dt-advice' },
       `recommandé : ${advice.recommended}${advice.unit ? ' ' + advice.unit : ''}`,
       advice.recommended !== f.min ? el('button', { type: 'button', class: 'text-link',
         onclick: () => { f.min = advice.recommended; renderTypeFiche(); } }, 'Utiliser') : '',
@@ -732,12 +748,12 @@ function renderTypeFiche() {
     hint: 'Ex : DAE « Voyant vert allumé », « Électrodes dans leur date ». Les items de ce type ont une étiquette de tâches : '
       + 'la scanner pendant une vérif ouvre la liste à cocher, et l\'item n\'est compté qu\'une fois toutes ses tâches '
       + 'cochées. Vide : item ordinaire.' }),
-  el('p', { class: 'desk-field-error', 'data-check': 'tasks' }),
+  dtNote(el('p', { class: 'dt-error', 'data-check': 'tasks' })),
   numberField('Révision tous les (mois)', 'revision_months', { max: 120, disabled: !tracked, again: true,
     hint: 'Matériel non consommable seulement. Ex : aspirateur de mucosités révisé tous les 3 mois. 0 : pas de révision. À la '
       + 'révision (bouton « Réviser » de l\'item scanné), la prochaine date vaut la date de la révision + ce nombre de mois.' })];
   if (tracked && f.revision_months > 0) {
-    tasks.push(el('div', { class: 'desk-indent' },
+    tasks.push(dtSub(
       check('Utilisable même si la révision est en retard', 'revision_usable', { again: false,
         hint: 'Coché : en retard, l\'item reste dans son lot avec un avertissement. Décoché : il compte comme à remplacer, '
           + 'comme un périmé, jusqu\'à sa révision.' }),
@@ -747,7 +763,7 @@ function renderTypeFiche() {
     hint: 'Ex : BAVU ou attelles désinfectés tous les mois. 0 : pas de désinfection. Suivie à part de la révision, avec sa '
       + 'propre date, ses tâches et le bouton « Désinfecter ».' }));
   if (tracked && f.disinfection_months > 0) {
-    tasks.push(el('div', { class: 'desk-indent' },
+    tasks.push(dtSub(
       check('Utilisable même si la désinfection est en retard', 'disinfection_usable', { again: false }),
       textField('Tâches de la désinfection (une par ligne)', 'disinfection_tasks', { area: true, maxlength: 5000, rows: 3 })));
   }
@@ -767,15 +783,15 @@ function renderTypeFiche() {
   split.showFiche(
     deskFicheHead(title, subtitle, ...buttons),
     editing.archived ? el('div', { class: 'desk-alert warn' }, 'Type archivé : plus proposé à la réception ni dans le contenu des lots. Ses items restent en base.') : '',
-    el('div', { class: 'desk-form' },
+    el('div', { class: 'dt-form' },
       identity,
-      section('Sans étiquette, sous-types', ...noLabel, ...family),
-      section('Stock', ...stock),
-      section('Étiquette et usage', ...label),
-      section('Jauge, objet perdu, web', ...other),
-      section('Tâches et entretien', ...tasks)),
-    el('div', { class: 'desk-form-foot' },
-      el('div', { class: 'desk-unsaved' }, el('p', { 'data-check': 'unsaved' }), el('p', { class: 'desk-field-error', 'data-check': 'problem' })),
+      dtSection('Sans étiquette, sous-types', ...noLabel, ...family),
+      dtSection('Stock', ...stock),
+      dtSection('Étiquette et usage', ...label),
+      dtSection('Jauge, objet perdu, web', ...other),
+      dtSection('Tâches et entretien', ...tasks)),
+    el('div', { class: 'dt-foot' },
+      el('div', { class: 'dt-unsaved' }, el('p', { 'data-check': 'unsaved' }), el('p', { class: 'dt-error', 'data-check': 'problem' })),
       el('button', { type: 'button', class: 'primary', 'data-check': 'save', onclick: saveType }, creating ? 'Créer le type' : 'Enregistrer'),
       el('button', { type: 'button', class: 'secondary', onclick: () => showType('new') }, 'Nouveau type')));
   renderTypeChecks();
@@ -827,21 +843,21 @@ function gaugeFields(f) {
       + 'comme l\'aiguille du manomètre de la bouteille, puis valide. Dans le rouge, la bouteille est à remplacer ; dans le '
       + 'jaune aussi, sauf si la règle du type de lot l\'accepte (ex : VPS, au moins 1 bouteille dans le vert).' })];
   if (!f.gauge || off) return fields;
-  const zones = el('div', { class: 'desk-zones' });
+  const zones = el('div', { class: 'dt-zones' });
   let from = 0;
   f.gauge_zones.forEach((zone, index) => {
-    const color = el('select', { 'data-key': `zone-color-${index}` }, ...GAUGE_ZONE_COLORS.map(([value, text]) => el('option', { value }, text)));
+    const color = el('select', { class: 'dt-input', 'data-key': `zone-color-${index}` }, ...GAUGE_ZONE_COLORS.map(([value, text]) => el('option', { value }, text)));
     color.value = zone.color;
     color.addEventListener('change', () => { zone.color = color.value; renderTypeFiche(); });
-    const to = el('input', { type: 'number', min: '1', max: '1000', step: '5', value: String(zone.to), style: 'width:6em',
+    const to = el('input', { type: 'number', min: '1', max: '1000', step: '5', value: String(zone.to), class: 'dt-input dt-tiny',
       'data-key': `zone-to-${index}` });
     // « de X à » de la zone suivante, erreurs : la fiche se redessine (le champ garde la main)
     to.addEventListener('input', () => { zone.to = clampInt(to.value, 1, 1000); renderTypeFiche(); });
     const start = from;
-    zones.append(el('div', { class: 'desk-zone' }, el('span', { class: 'desk-zone-swatch', style: `background:${GAUGE_COLORS[zone.color] || '#2e9d46'}` }),
-      color, ` de ${start} à `, to, ' bar',
+    zones.append(el('div', { class: 'dt-zone' }, el('span', { class: 'dt-swatch', style: `background:${GAUGE_COLORS[zone.color] || '#2e9d46'}` }),
+      color, el('span', { class: 'dt-nowrap' }, `de ${start} à`, to, 'bar'),
       f.gauge_zones.length > 1 ? el('button', { type: 'button', class: 'text-link', onclick: () => { f.gauge_zones.splice(index, 1); renderTypeFiche(); } }, 'Retirer') : '',
-      zone.to <= start ? el('span', { class: 'desk-field-error' }, ` Cette zone doit finir après ${start} bar.`) : ''));
+      zone.to <= start ? el('span', { class: 'dt-error' }, ` Cette zone doit finir après ${start} bar.`) : ''));
     from = zone.to;
   });
   const max = gaugeMaxOf(f.gauge_zones);
@@ -850,21 +866,20 @@ function gaugeFields(f) {
       onclick: () => { f.gauge_zones.push({ to: Math.min(1000, max + 50), color: 'white' }); renderTypeFiche(); } }, 'Ajouter une zone'));
   }
   zones.append(el('span', { class: 'hint' }, ` Maximum du cadran : ${max} bar`));
-  const m3 = el('input', { type: 'number', min: '0', step: '0.1', value: String(f.gauge_m3 || ''), style: 'width:6em', placeholder: 'm³',
+  const m3 = el('input', { type: 'number', min: '0', step: '0.1', value: String(f.gauge_m3 || ''), class: 'dt-input dt-tiny', placeholder: 'm³',
     'data-key': 'gauge_m3' });
   m3.addEventListener('input', () => { f.gauge_m3 = Number(String(m3.value).replace(',', '.')) || 0; });
-  const fill = el('input', { type: 'number', min: '1', max: '1000', step: '10', value: String(f.gauge_fill), style: 'width:6em',
+  const fill = el('input', { type: 'number', min: '1', max: '1000', step: '10', value: String(f.gauge_fill), class: 'dt-input dt-tiny',
     'data-key': 'gauge_fill' });
   fill.addEventListener('input', () => { f.gauge_fill = clampInt(fill.value, 1, 1000); renderTypeChecks(); });
   const full = gaugeFullText(f);
-  fields.push(el('div', { class: 'desk-indent desk-gauge' },
-    el('div', { class: 'desk-gauge-fields' },
-      el('div', { class: 'desk-field' }, el('span', { class: 'desk-label' }, 'Zones du cadran, depuis 0'),
-        help('Dans l\'ordre du cadran de la bouteille, chaque zone finit à une pression (bar) ; la dernière finit au maximum '
+  fields.push(dtSub(el('div', { class: 'dt-gauge' },
+    el('div', { class: 'dt-gauge-fields' },
+      dtRow('Zones du cadran, depuis 0', zones, { cls: 'dt-row-top',
+        hint: 'Dans l\'ordre du cadran de la bouteille, chaque zone finit à une pression (bar) ; la dernière finit au maximum '
           + 'du cadran. Le blanc compte comme le vert, l\'orange comme le jaune. Rouge : à remplacer ; jaune : à remplacer '
-          + 'sauf si la règle du type de lot l\'accepte.')),
-      zones,
-      textField('Graduations affichées (bar)', 'gauge_ticks', { maxlength: 120, placeholder: 'Ex : 0 50 100 200 315', width: '14em',
+          + 'sauf si la règle du type de lot l\'accepte.' }),
+      textField('Graduations affichées (bar)', 'gauge_ticks', { maxlength: 120, placeholder: 'Ex : 0 50 100 200 315',
         hint: 'Les nombres écrits sur le cadran de la bouteille, séparés par des espaces. Vide : une graduation tous les 50 bar environ.' }),
       numberField('Angle du 0 (degrés)', 'gauge_start', { max: 359, step: 5,
         hint: 'Angles comme sur une horloge : 0 en haut, 90 à droite, 180 en bas, 270 à gauche. L\'aiguille va du 0 au maximum '
@@ -873,14 +888,14 @@ function gaugeFields(f) {
       numberField('Volume de la bouteille (L)', 'gauge_volume', { max: 100, step: 0.5, float: true,
         hint: 'Volume en eau inscrit sur la bouteille (ex : 5 L). O2 restant ≈ pression × volume, d\'où l\'autonomie à chaque '
           + 'débit sur la fiche de l\'item. 0 : inconnu.' }),
-      el('div', { class: 'desk-field' }, el('label', {}, el('span', {}, 'ou contenance'), m3, ' m³ à ', fill, ' bar'),
+      dtRow('ou contenance', [el('span', { class: 'dt-inline' }, el('span', { class: 'dt-nowrap' }, m3, 'm³ à', fill, 'bar'),
         el('button', { type: 'button', class: 'secondary', onclick: () => {
           if (f.gauge_m3 > 0 && f.gauge_fill > 0) { f.gauge_volume = Math.round(f.gauge_m3 * 1000 / f.gauge_fill * 10) / 10; renderTypeFiche(); }
-        } }, 'Calculer le volume'),
-        help('Si la bouteille indique sa contenance en m³ d\'O2 (ex : 1 m³ à 200 bar), le volume en eau vaut contenance × 1000 '
-          + '/ pression de remplissage (1 m³ à 200 bar : 5 L).')),
-      el('p', { class: 'hint', 'data-check': 'gauge-full' }, full)),
-    el('div', { class: 'desk-gauge-preview', 'data-gauge-preview': '1', 'aria-label': 'Aperçu du cadran' })));
+        } }, 'Calculer le volume'))], {
+        hint: 'Si la bouteille indique sa contenance en m³ d\'O2 (ex : 1 m³ à 200 bar), le volume en eau vaut contenance × 1000 '
+          + '/ pression de remplissage (1 m³ à 200 bar : 5 L).' }),
+      dtNote(el('p', { class: 'hint', 'data-check': 'gauge-full' }, full))),
+    el('div', { class: 'dt-gauge-preview', 'data-gauge-preview': '1', 'aria-label': 'Aperçu du cadran' }))));
   return fields;
 }
 
@@ -907,12 +922,12 @@ function lostObjectFields(f) {
   if (!f.lost_object || f.no_label) return fields;
   const lost = itemTypes.lost;
   if (!lost.loaded) loadLostMessage();
-  const area = el('textarea', { rows: '4', disabled: !lost.loaded, placeholder: lost.loaded ? '' : 'Chargement…',
-    'data-key': 'lost_message' }, lost.value);
+  const area = el('textarea', { id: 'dt-lost', rows: '4', disabled: !lost.loaded, placeholder: lost.loaded ? '' : 'Chargement…',
+    class: 'dt-input dt-area', 'data-key': 'lost_message' }, lost.value);
   area.addEventListener('input', () => { lost.value = area.value; renderTypeChecks(); });
-  fields.push(el('div', { class: 'desk-indent' },
-    el('div', { class: 'desk-field desk-field-area' }, el('label', {}, el('span', {}, 'Message objet perdu (commun à tous les objets)'), area)),
-    el('p', { class: 'desk-field-warn', 'data-check': 'lost-state' })));
+  fields.push(dtSub(
+    dtRow('Message (commun à tous les objets)', area, { id: 'dt-lost', cls: 'dt-row-top' }),
+    dtNote(el('p', { class: 'dt-warn', 'data-check': 'lost-state' }))));
   return fields;
 }
 
