@@ -75,6 +75,15 @@ déjà une passkey (se connecter avec), sinon il faut d'abord en créer une (⚙
 desk_patterns = [
     path('item-types/', views.item_types),  # GET (POST : poste)
     path('items/', views.items),            # GET
+    # ecran Items du bureau (web/bureau/items.js) : avant items/<iid>/ des routes publiques
+    path('items/disable/', views.items_disable),    # POST, admins (rappel produit)
+    path('items/to-stock/', views.items_to_stock),  # POST
+    path('items/<str:iid>/delete/', views.item_delete),
+    path('items/<str:iid>/restore/', views.item_restore),
+    path('items/<str:iid>/split/', views.item_split),  # GET (sous-types possibles), POST
+    path('receptions/', views.receptions),  # GET : reception d'un item (« Toute sa réception » du rappel produit)
+    path('maintenance/', views.maintenance_overview),  # GET : onglet Entretien
+    path('revisions/', views.revisions_due),  # GET
     path('lot-types/', views.lot_types),    # GET (POST : poste)
     path('operations/', views.operations),  # GET
     path('remote-scanner/check/', views.remote_scanner_check),  # public (telephone), avant <session_id>/
@@ -95,8 +104,9 @@ Elle est montée par les trois API, devant les autres listes (`desk_patterns + l
 public_patterns` pour le poste, `desk_patterns + public_patterns` pour l'API publique). Une route qui y entre
 quitte `local_patterns`.
 
-Pour l'instant, seulement de la lecture. Les écritures de ces vues (`POST item-types/`, `POST lot-types/`)
-restent au poste : sur le web, `require_front` les refuse.
+Les écritures de `item-types/` et `lot-types/` (`POST`) restent au poste jusqu'à leurs écrans : sur le web,
+`require_front` les refuse. `items/batch/` (création d'items : la réception) reste au poste jusqu'à l'écran Réception.
+`revisions/` se lit au poste sans garde, comme avant : `desk_user` seulement pour le web.
 
 Les noms restent raccourcis sur l'API publique (prénom et initiale, voir `idendity.anonymized`), y compris pour
 le bureau. Exception décidée par Hippolyte (2026-12-13) : la gestion des utilisateurs (création, fiche) passera au
@@ -150,6 +160,7 @@ téléphone).
 | `phone.js` | Téléphone-douchette : session, QR code, WebSocket `/ws/scanner/desk` |
 | `print.js` | `deskPrint` : demandes d'impression au poste et leur état (voir ci-dessous) |
 | `labels.js` | Écran Étiquettes (F10) : items à remplacer, étiquettes d'un lot, carte de connexion |
+| `items.js` | Écran Items (F7) : liste et fiche des items, actions du poste (seul ou en groupe), onglet Entretien |
 | `boot.js` | Démarrage |
 
 Un domaine (`web/bureau/items.js`…) se branche par `deskScreen('items', { render, update, scan, escape })` :
