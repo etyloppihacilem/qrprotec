@@ -143,6 +143,59 @@ body.scans-closed #desk-scans { display: none; }
 .desk-phone-box > div { flex: 1; min-width: 260px; }
 .desk-steps { padding-left: 20px; line-height: 1.6; margin-top: 0; }
 
+/* --- etiquettes rendues par le poste (print.js, labels.js) --- */
+.desk-labels { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; padding: 20px 24px; align-items: start; }
+.desk-labels-form { min-width: 0; max-width: 760px; }
+.desk-labels-form > .hint { margin-top: 0; }
+.desk-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 10px 0 16px; }
+.desk-tabs button { white-space: nowrap; background: transparent; border-radius: 8px 8px 0 0; padding: 8px 14px; color: var(--muted); border: 1px solid transparent;
+  border-bottom: 0; margin-bottom: -1px; }
+.desk-tabs button.active { background: var(--panel); color: var(--text); font-weight: 600; border-color: var(--line); }
+.desk-inline-form { display: flex; gap: 8px; margin: 10px 0; }
+.desk-inline-form input { flex: 1; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+.desk-chosen { list-style: none; margin: 0 0 12px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+  max-height: 40vh; overflow-y: auto; }
+.desk-chosen li { display: flex; justify-content: space-between; align-items: baseline; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+.desk-chosen li:last-child { border-bottom: 0; }
+.desk-chosen .text-link { padding: 0; }
+.desk-body .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.desk-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 14px 0 4px; }
+.desk-actions.small { margin: 4px 0; gap: 16px; }
+.desk-actions .text-link { padding: 0; }
+.desk-picker { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 14px; }
+.desk-pick { list-style: none; margin: 0; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+  max-height: 220px; overflow-y: auto; }
+.desk-pick button { width: 100%; display: flex; justify-content: space-between; gap: 10px; text-align: left; background: transparent;
+  padding: 6px 10px; border-radius: 6px; }
+.desk-pick button:hover { background: var(--bg); }
+.desk-pick button.active { background: var(--blue-bg); font-weight: 600; }
+.desk-pick button.bad { color: var(--red); }
+.desk-card { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 14px 18px; }
+.desk-card h3 { margin: 0 0 10px; }
+.desk-card h4 { margin: 16px 0 4px; }
+.desk-check { display: flex; gap: 8px; align-items: baseline; padding: 4px 0; cursor: pointer; }
+.desk-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0 14px; }
+.desk-sub { padding-left: 24px; }
+.desk-inline { display: flex; gap: 6px; align-items: baseline; margin-top: 10px; }
+.desk-number { width: 70px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+.desk-print-panel { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 14px 16px; position: sticky; top: 0; }
+.desk-print-panel h3 { margin: 0 0 8px; font-size: 1rem; }
+.desk-print-head p { margin: 4px 0; }
+.desk-print-head button.primary { width: 100%; margin: 6px 0; }
+.desk-print-list { list-style: none; margin: 8px 0 0; padding: 0; max-height: 60vh; overflow-y: auto; }
+.desk-print { display: flex; gap: 8px; justify-content: space-between; align-items: flex-start; padding: 8px 10px; margin: 0 0 6px;
+  border: 1px solid var(--line); border-radius: 8px; }
+.desk-print.warn { border-color: var(--orange-line); background: var(--orange-bg); }
+.desk-print.bad { border-color: var(--red-line); background: var(--red-bg); }
+.desk-print-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.desk-print-what { font-weight: 600; font-size: .92rem; }
+.desk-print-state { font-size: .85rem; }
+.desk-print-state.ok { color: var(--green); }
+.desk-print-state.warn { color: #8a4b00; }
+.desk-print-state.bad { color: var(--red); }
+.desk-print-state.muted { color: var(--muted); }
+.desk-print .text-link { padding: 0; flex: none; }
+
 /* --- « Aller à... » --- */
 dialog.desk-goto { width: min(92vw, 560px); padding: 0; margin-top: 12vh; overflow: hidden; }
 #desk-goto-input { width: 100%; border: 0; border-bottom: 1px solid var(--line); padding: 14px 16px; font: inherit; font-size: 1.05rem; outline: none; }
@@ -151,6 +204,7 @@ dialog.desk-goto { width: min(92vw, 560px); padding: 0; margin-top: 12vh; overfl
 #desk-goto-list li.active { background: var(--navy-bg); }
 
 @media (max-width: 1100px) {
+  .desk-labels { grid-template-columns: minmax(0, 1fr); }
   #desk { grid-template-columns: 190px minmax(0, 1fr) 260px; }
   body.scans-closed #desk { grid-template-columns: 190px minmax(0, 1fr) 0; }
   .desk-code-form input { width: 200px; }
