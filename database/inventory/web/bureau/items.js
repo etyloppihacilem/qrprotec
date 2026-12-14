@@ -5,7 +5,8 @@
  * statut et « Derniers scans » ; selection multiple (Ctrl/Maj-clic) ; fiche a droite : etat, dates, reception,
  * historique (items/<iid>/history/, comme la fiche web), et les actions du poste : decouper, remettre en stock,
  * supprimer / restaurer, desactiver / reactiver (rappel produit, admins, toute la reception), revision et
- * desinfection. Plusieurs items choisis : les memes actions en groupe.
+ * desinfection, reimpression (etiquettes rendues et imprimees par le poste, web/bureau/print.js). Plusieurs items
+ * choisis : les memes actions en groupe.
  * Onglet Entretien : materiel non consommable suivi (maintenance/), la prochaine echeance d'abord, et l'entretien des
  * lots eux-memes ; revision, desinfection ou date saisie dans la fiche (un ecran avec retour, pas une popup).
  *
@@ -474,8 +475,7 @@ function renderItemFiche(item) {
   const ficheUrl = new URL(`item?id=${encodeURIComponent(item.iid)}`, document.baseURI).href;
   itemsView.split.showFiche(
     deskFicheHead(item.type_name, item.iid,
-      el('button', { type: 'button', class: 'secondary', disabled: '',
-        title: 'Bientôt : l\'étiquette partira au poste, qui l\'imprime. En attendant : au poste, Items › Réimprimer.' }, 'Réimprimer l\'étiquette'),
+      printable([item]).length ? el('button', { type: 'button', class: 'secondary', onclick: () => reprintItems([item]) }, 'Réimprimer l\'étiquette') : '',
       el('a', { class: 'button-link secondary', href: ficheUrl, target: 'qrprotec-fiche' }, 'Fiche web ↗')),
     el('div', { class: `desk-alert ${kind}` }, text),
     el('dl', { class: 'facts' },
@@ -499,7 +499,8 @@ function renderItemFiche(item) {
       ])),
     maintenanceActions({ item }),
     itemActions(item),
-    itemHistoryBlock(item));
+    itemHistoryBlock(item),
+    deskPrint.panel());
 }
 
 function maintenanceActions(target) {
@@ -534,7 +535,7 @@ function itemActions(item) {
           `Son étiquette est à jeter : les ${target.count} nouveaux items ont chacun la leur, à imprimer et coller.`, 'Découper')) return;
         try {
           const data = await deskApi(`items/${encodeURIComponent(item.iid)}/split/`, { type: target.type });
-          toast(`${nb(data.items.length, 'item créé', 'items créés')} : imprimez leurs étiquettes au poste (Items, filtre Derniers scans ou iid).`);
+          toast(`${nb(data.items.length, 'item créé', 'items créés')} : « Imprimer » envoie leurs étiquettes au poste.`);
           await afterItemsAction(data.items.map((row) => row.iid));
         } catch (e) { toast(e.message, true); }
       } }, 'Découper'))));
@@ -684,9 +685,8 @@ function showGroupFiche(rows) {
   for (const item of rows) types.set(item.type_name, (types.get(item.type_name) || 0) + 1);
   itemsView.split.showFiche(
     deskFicheHead(`${nb(rows.length, 'item')} choisis`, 'Ctrl + clic pour ajouter ou retirer, Maj + clic pour une plage, Ctrl + A : tout',
-      el('button', { type: 'button', class: 'secondary', disabled: '',
-        title: 'Bientôt : les étiquettes partiront au poste, qui les imprime. En attendant : au poste, Items › Réimprimer.' },
-      `Réimprimer les ${rows.length} étiquettes`),
+      printable(rows).length ? el('button', { type: 'button', class: 'primary', onclick: () => reprintItems(rows) },
+        `Imprimer ${nb(printable(rows).length, 'étiquette')}`) : '',
       el('button', { type: 'button', class: 'secondary', onclick: () => { itemsView.table.select([]); itemsView.split.clearFiche(); } }, 'Désélectionner')),
     el('ul', { class: 'desk-type-counts' }, ...[...types].sort((a, b) => b[1] - a[1]).map(([name, count]) => el('li', {}, `${count} × ${name}`))),
     loose.length ? el('section', { class: 'desk-section' }, el('h3', {}, 'Hors lot'),
@@ -694,7 +694,22 @@ function showGroupFiche(rows) {
     deleted.length ? el('section', { class: 'desk-section' }, el('h3', {}, 'Supprimés'),
       el('button', { type: 'button', class: 'secondary', onclick: () => restoreItems(deleted) }, `Restaurer ${nb(deleted.length, 'item')}`)) : '',
     live.length ? deleteSection(live) : '',
-    live.filter((item) => item.status !== 'replaced').length ? disableSection(live.filter((item) => item.status !== 'replaced')) : '');
+    live.filter((item) => item.status !== 'replaced').length ? disableSection(live.filter((item) => item.status !== 'replaced')) : '',
+    deskPrint.panel());
+}
+
+// Etiquettes a reimprimer (abimees, decollees, nouveaux items d'un decoupage) : envoyees au poste, qui les rend et
+// les imprime dans la file de la personne (web/bureau/print.js) ; pas d'item supprime ni sans etiquette
+const printable = (items) => items.filter((item) => item.status !== 'deleted' && item.physical !== false);
+
+async function reprintItems(items) {
+  const iids = printable(items).map((item) => item.iid);
+  const max = (deskPrint.data && deskPrint.data.max_count) || 200;
+  if (!iids.length) return;
+  if (iids.length > max) { toast(`Au plus ${max} étiquettes par envoi : choisissez-en moins.`, true); return; }
+  try {
+    await deskPrint.send({ kind: 'reprint', items: iids });
+  } catch (e) { toast(e.message, true); }
 }
 
 // ------------------------------------------------------------------------------------------------
