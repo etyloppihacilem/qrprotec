@@ -34,13 +34,13 @@ if TYPE_CHECKING:
 @handle_errors
 def item_types(request: Request) -> Response:
     """Types d'items, archives compris (champ archived) : les fronts ne proposent que les types actifs.
-    Lecture aussi ouverte au web bureau (desk_user) ; le poste lit sans personne de connecte, comme avant."""
-    if request.method != 'GET':
-        require_front(request, GESTION)
-    elif not is_front(request):
-        desk_user(request, GESTION)
+    Ouverte au web bureau (desk_user), creation comprise (ecran Types d'items) ; le poste lit sans personne de
+    connecte, comme avant."""
     if request.method == 'GET':
+        if not is_front(request):
+            desk_user(request, GESTION)
         return Response([ser.item_type_dict(item_type) for item_type in ItemType.objects.order_by('name')])
+    user = desk_user(request, GESTION)
     data = request.data
     code = str(data.get('type', '')).strip()
     if not CODE_RE.match(code):
@@ -56,10 +56,11 @@ def item_types(request: Request) -> Response:
                    bool(data.get('tear_off', False)), parse_int(data.get('revision_months', 0), 'revision_months')
                    + parse_int(data.get('disinfection_months', 0), 'disinfection_months'))
     with transaction.atomic():
-        return _create_item_type(request, data, code, name)
+        return _create_item_type(data, code, name, f'{SOURCE_VERIFIED}:{user.matricule}')
 
 
-def _create_item_type(request: Request, data: dict[str, Any], code: str, name: str) -> Response:
+def _create_item_type(data: dict[str, Any], code: str, name: str, by: str) -> Response:
+    """Creation d'un type d'item ; `by` : identite du journal (personne connectee au poste ou au bureau)."""
     item_type = ItemType.objects.create(
         type=code,
         name=name,
@@ -89,15 +90,19 @@ def _create_item_type(request: Request, data: dict[str, Any], code: str, name: s
     if any(key.startswith('gauge') for key in data):
         apply_gauge(item_type, data)
         item_type.save()
-    journal.record(OperationKind.CATALOG, front_identity(request), f"type d'item créé : {item_type}", type=code)
+    journal.record(OperationKind.CATALOG, by, f"type d'item créé : {item_type}", type=code)
     return Response(ser.item_type_dict(item_type), status=status.HTTP_201_CREATED)
 
 
 @api_view(['GET', 'PATCH'])
 @handle_errors
 def item_type_detail(request: Request, type_code: str) -> Response:
+    """Un type d'item (GET) et sa modification (PATCH, archivage compris), au poste et au web bureau (desk_user)."""
+    user: Secouristes | None = None
     if request.method != 'GET':
-        require_front(request, GESTION)
+        user = desk_user(request, GESTION)
+    elif not is_front(request):
+        desk_user(request, GESTION)
     item_type = get_object_or_404(ItemType, type=type_code)
     if request.method == 'PATCH':
         data = request.data
@@ -191,7 +196,7 @@ def item_type_detail(request: Request, type_code: str) -> Response:
                 # deja prevue (le TECH peut ensuite la saisir a la main, item par item)
                 Items.objects.filter(pack__item_type=item_type, **{f'{fields["due"]}__isnull': True}).update(
                     **{fields['due']: add_months(timezone.localdate(), getattr(item_type, fields['months']))})
-        journal.record(OperationKind.CATALOG, front_identity(request),
+        journal.record(OperationKind.CATALOG, f'{SOURCE_VERIFIED}:{user.matricule}' if user else '',
                        f"type d'item modifié : {item_type} ({changed_fields(data, ITEM_TYPE_FIELDS)})",
                        type=item_type.type, fields=sorted(data.keys()))
     return Response(ser.item_type_dict(item_type))

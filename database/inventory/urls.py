@@ -121,9 +121,11 @@ public_patterns = [
 # Routes du poste ouvertes au web « bureau » (ordinateur, gestion et admin connectes par passkey) : servies par les
 # trois API. Chaque vue passe par views.desk_user (poste : comme require_front ; web : passkey, 12 h, pas de web
 # partage). Une route n'y entre qu'avec son test d'acces (tests/test_desk_access.py) : voir docs/technique/web-bureau.md.
-# Les ecritures de item-types/ et lot-types/ restent au poste (require_front) jusqu'a leurs ecrans.
+# Les ecritures de lot-types/ restent au poste (require_front) jusqu'a leur ecran.
 desk_patterns = [
-    path('item-types/', views.item_types),  # GET (POST : poste)
+    path('item-types/', views.item_types),  # GET, POST (ecran Types d'items du bureau)
+    path('item-types/<str:type_code>/', views.item_type_detail),  # GET, PATCH
+    path('lost-object-message/', views.lost_object_message),  # GET, PATCH (message objet perdu des types d'items)
     path('items/', views.items),            # GET
     # ecran Items du bureau (web/bureau/items.js) : avant items/<iid>/ des routes publiques
     path('items/disable/', views.items_disable),    # POST, admins (rappel produit)
@@ -157,7 +159,6 @@ local_patterns = [
     path('server-problem/', views.server_problem_report),  # kiosk distant : sauvegarde ou envoi en echec
     path('front-configs/', views.front_configs),
     path('front-configs/<str:name>/', views.front_config_detail),
-    path('item-types/<str:type_code>/', views.item_type_detail),
     path('items/batch/', views.items_batch),
     path('receptions/store/', views.reception_store),
     path('receptions/storage/', views.reception_storage),
@@ -198,7 +199,6 @@ local_patterns = [
     path('users/<str:matricule>/', views.user_detail),
     path('users/<str:matricule>/renew-key/', views.user_renew_key),
     path('server-settings/', views.server_settings),
-    path('lost-object-message/', views.lost_object_message),
     path('barcodes-printed/', views.barcodes_printed),
     path('print-counts/', views.print_counts_view),  # compteur d'impressions (consommables)
     path('consumables/', views.consumables_view),
