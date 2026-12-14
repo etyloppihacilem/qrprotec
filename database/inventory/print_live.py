@@ -100,6 +100,12 @@ class PrintWatchers:
         with self.lock:
             return len(self.sockets - self.postes)
 
+    def poste_live(self) -> bool:
+        """Poste principal connecte en direct : ce qu'on lance lui arrive aussitot (bureau : « Le poste est en
+        direct »)."""
+        with self.lock:
+            return bool(self.postes)
+
     def poste_changed(self) -> None:
         """Poste principal connecte ou deconnecte : les autres ordinateurs l'affichent dans leur fenetre."""
         with self.lock:

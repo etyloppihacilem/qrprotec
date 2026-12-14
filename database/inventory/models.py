@@ -2383,6 +2383,9 @@ class LabelPrintKind(models.TextChoices):
     LABELS = 'labels', "Étiquettes d'un autre ordinateur"
     PACK = 'pack', "Étiquettes d'un paquet ouvert (web)"
     SEAL = 'seal', "Étiquettes d'un nouveau scellé (web)"
+    REPRINT = 'reprint', "Réimpression d'étiquettes d'items (bureau)"
+    LOT = 'lot', "Étiquettes d'un lot (bureau)"
+    CARD = 'card', "Carte de connexion (bureau)"
 
 
 class LabelPrint(models.Model):
@@ -2402,6 +2405,13 @@ class LabelPrint(models.Model):
       (gestion et admins) : compte rendu d'une vérif complete d'un lot a scelle obligatoire, ou « Sceller le lot » du
       menu de sa fiche. Le lot (`lot`) est scelle a l'impression (numero `seal_number`, au nom de qui l'a demande,
       `seal_force` : scelle meme incomplet) : les etiquettes portent toujours les codes du scelle pose.
+    - `reprint` : etiquettes d'items existants a remplacer, demandees depuis le web bureau (`items` : leurs iids, des
+      la demande). Le poste les rend comme son bouton « Réimprimer » (Items).
+    - `lot` : etiquettes d'un lot demandees depuis le bureau (`lot`, `options` : publique, cle, emplacements,
+      comptage, exemplaires, `rotate` : nouvelle cle). La cle n'est renouvelee qu'a l'impression : une demande jamais
+      imprimee ne laisse pas un lot dont l'etiquette cle ne marche plus.
+    - `card` : carte de connexion d'un utilisateur (`user`), demandee depuis le bureau (admins). La cle du badge
+      n'est connue qu'a son renouvellement : elle est renouvelee a l'impression, l'ancienne carte marche jusque-la.
 
     Le poste ouvre la fenetre « Impressions en attente » meme sans personne de connecte, une file par personne qui
     demande (`queue`). Une demande pas imprimee expire au bout de 24h (EXPIRY_HOURS). `printed_on` : nom du front qui a imprime, vide pour le poste local.
@@ -2432,6 +2442,10 @@ class LabelPrint(models.Model):
     lot = models.ForeignKey(Lots, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     seal_number = models.CharField(max_length=32, blank=True, default='')
     seal_force = models.BooleanField(default=False)  # « Sceller quand même » : lot incomplet scelle tel quel
+    # etiquettes d'un lot (kind lot) : ce qui est demande (label_prints.LOT_OPTIONS)
+    options = models.JSONField(default=dict, blank=True)
+    # carte de connexion (kind card) : son badge est renouvele a l'impression
+    user = models.ForeignKey('Secouristes', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
 
     @property
     def queue(self) -> str:
