@@ -24,11 +24,12 @@ function setDeskOffline(value) {
   if (chip) chip.hidden = !value;
 }
 
-// Appel brut : POST si un corps est donne, GET sinon ; erreur { status, data } comme sur le telephone
-async function rawApi(path, body, headers = {}) {
+// Appel brut : POST (ou `method`, ex : PATCH) si un corps est donne, GET sinon ; erreur { status, data } comme sur le
+// telephone
+async function rawApi(path, body, headers = {}, method = 'POST') {
   const options = { headers: { Accept: 'application/json', ...headers } };
   if (body !== undefined) {
-    options.method = 'POST';
+    options.method = method;
     options.headers['Content-Type'] = 'application/json';
     options.body = JSON.stringify(body);
   }
@@ -55,20 +56,20 @@ async function rawApi(path, body, headers = {}) {
 
 // Meme enchainement que api() d'offline.js : jeton court a jour, cle de l'appareil jointe a une connexion, PIN ou
 // passkey redemandes quand le serveur l'exige, session finie -> deconnexion
-function api(path, body, retried = false) {
-  return pressWait(apiCall(path, body, retried));
+function api(path, body, retried = false, method = 'POST') {
+  return pressWait(apiCall(path, body, retried, method));
 }
 
-async function apiCall(path, body, retried = false) {
+async function apiCall(path, body, retried = false, method = 'POST') {
   if (needsDeviceAccess(path, body)) {
     await ensureDeviceAccess();
     body = withCurrentCredentials(body);
   }
   body = await withDeviceKey(path, body);
   try {
-    return await rawApi(path, body);
+    return await rawApi(path, body, {}, method);
   } catch (e) {
-    return apiFailed(e, path, () => apiCall(path, body, true), retried);
+    return apiFailed(e, path, () => apiCall(path, body, true, method), retried);
   }
 }
 
@@ -86,10 +87,11 @@ async function apiFailed(e, path, retry, retried) {
 }
 
 // Routes du bureau (desk_patterns du serveur, garde desk_user) : POST avec les identifiants de la personne dans le
-// corps, GET (body absent) avec le jeton court de la session dans l'en-tete X-QRProtec-Session
-async function deskApi(path, body, retried = false) {
+// corps, GET (body absent) avec le jeton court de la session dans l'en-tete X-QRProtec-Session. method : PATCH pour
+// une modification (deskPatch)
+async function deskApi(path, body, retried = false, method = 'POST') {
   if (!state.user) throw Object.assign(new Error('Connectez-vous avec votre passkey.'), { status: 401, data: {} });
-  if (body !== undefined) return api(path, { ...body, user: credentials() }, retried);
+  if (body !== undefined) return api(path, { ...body, user: credentials() }, retried, method);
   return pressWait((async () => {
     await ensureDeviceAccess();
     try {
@@ -99,6 +101,8 @@ async function deskApi(path, body, retried = false) {
     }
   })());
 }
+
+const deskPatch = (path, body) => deskApi(path, body, false, 'PATCH');
 
 // ------------------------------------------------------------------------------------------------
 // Passkey (meme code que web/app/passkey.js, qui ne se charge pas sans les boutons d'index.html)

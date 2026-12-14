@@ -253,3 +253,53 @@ dialog.desk-goto { width: min(92vw, 560px); padding: 0; margin-top: 12vh; overfl
   body.scans-closed #desk { grid-template-columns: 190px minmax(0, 1fr) 0; }
   .desk-code-form input { width: 200px; }
 }
+
+/* --- ecran Types d'items (item-types.js) --- */
+.desk-list-box { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.desk-list-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 12px 0; }
+.desk-list-bar button { padding: 7px 12px; }
+.desk-check { display: inline-flex; align-items: center; gap: 6px; font-size: .9rem; cursor: pointer; }
+.desk-check input { margin: 0; width: 16px; height: 16px; }
+.desk-muted { color: var(--muted); }
+.desk-tag { margin-left: 6px; }
+.desk-table tr.archived td { color: var(--muted); }
+.desk-form { display: flex; flex-direction: column; gap: 12px; }
+.desk-section { border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px 12px; margin: 0; background: var(--panel); }
+.desk-section legend { font-weight: 600; padding: 0 6px; color: var(--navy); }
+.desk-field { display: flex; align-items: center; gap: 8px; margin: 6px 0; flex-wrap: wrap; }
+.desk-field > label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 1; min-width: 0; }
+.desk-field > label > span:first-child, .desk-label { min-width: 13em; font-size: .92rem; }
+.desk-field input[type="text"], .desk-field input[type="number"], .desk-field select, .desk-field textarea {
+  padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; background: var(--panel); }
+.desk-field input[type="text"]:not([style]) { flex: 1; min-width: 12em; }
+.desk-field input:disabled, .desk-field select:disabled, .desk-field textarea:disabled { background: var(--bg); color: var(--muted); }
+.desk-field-check > label { flex: 0 1 auto; flex-wrap: nowrap; }
+.desk-field-check > label input { flex: none; }
+.desk-field-area > label { flex-direction: column; align-items: stretch; }
+.desk-field-area textarea { width: 100%; resize: vertical; }
+.desk-field-check:has(input:disabled) { opacity: .55; }
+.desk-indent { margin-left: 24px; padding-left: 12px; border-left: 1px solid var(--line); }
+.desk-field-error { color: var(--red); font-size: .85rem; margin: 0; }
+.desk-field-error:empty, .desk-field-warn:empty { display: none; }
+.desk-field-warn { color: #8a4b00; font-size: .85rem; margin: 2px 0; }
+.desk-help { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%;
+  border: 1px solid var(--line); color: var(--muted); font-size: .72rem; font-weight: 700; cursor: help; flex: none; }
+.desk-help:hover, .desk-help:focus { border-color: var(--blue-line); color: var(--blue); outline: none; }
+.desk-advice { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: .88rem; }
+.desk-advice .text-link { padding: 0; font-size: .88rem; }
+.desk-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.desk-zones { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 8px; align-items: flex-start; }
+.desk-zone { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.desk-zone select, .desk-zone input { width: auto; padding: 5px 7px; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+.desk-zone .text-link, .desk-zones > .text-link { padding: 0; font-size: .85rem; }
+.desk-zone-swatch { width: 14px; height: 14px; border-radius: 3px; border: 1px solid #999; }
+.desk-gauge { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+.desk-gauge-fields { flex: 1; min-width: 320px; }
+.desk-gauge-preview { width: 200px; }
+.desk-form-foot { display: flex; gap: 10px; align-items: center; justify-content: flex-end; flex-wrap: wrap; position: sticky;
+  bottom: -16px; margin: 12px -20px -16px; padding: 10px 20px; background: var(--bg); border-top: 1px solid var(--line); }
+.desk-form-foot button { padding: 8px 14px; }
+.desk-unsaved { flex: 1; min-width: 0; color: #8a4b00; font-size: .88rem; }
+.desk-unsaved p { margin: 0; }
+.desk-unsaved p:empty { display: none; }
+.desk-changes { margin: 6px 0 12px; padding-left: 20px; line-height: 1.5; text-align: left; }
