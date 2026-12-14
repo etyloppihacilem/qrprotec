@@ -67,6 +67,8 @@ Deux règles :
 | `offline.js` | `api`, hors connexion (`outbox`), cache de vérif (`vcache`) |
 | `feedback.js` | Bip, vibration, flash, `toast` |
 | `camera.js` | Caméra, lecture dans le viseur, vignette |
+| `gauge-dial.js` | Cadran des jauges d'O2 (`gaugeSvg`, `gaugeZone`, `gaugeFromPointer`), sans DOM (aussi chargé par `bureau.html`) |
+| `gauge.js` | Relevé de la jauge d'une bouteille pendant la vérif (cadran à toucher, OK) |
 | `scans.js` | `handleCode` et le traitement de chaque scan (items, paquets, étiquettes, scellés) |
 | `verif-plan.js` | `planVerif` : répartition des items entre les lots, fonction pure jouée aussi sous node par les scénarios communs (`tests/verif-scenarios/`) |
 | `cascade.js` | Vérif en cascade, items sans étiquette, `planSession`, `lotStatus` |
