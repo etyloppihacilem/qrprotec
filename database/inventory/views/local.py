@@ -412,8 +412,9 @@ def reception_response(created: list[Items], sealed_packs: list[SealedPacks]) ->
 @api_view(['POST'])
 @handle_errors
 def item_delete(request: Request, iid: str) -> Response:
-    """Marque un item comme supprime (ce n'est pas la voie normale : les verifs detectent les disparitions)."""
-    require_front(request, GESTION)
+    """Marque un item comme supprime (ce n'est pas la voie normale : les verifs detectent les disparitions). Poste et
+    web bureau (desk_user)."""
+    desk_user(request, GESTION)
     item = get_object_or_404(Items.objects.select_related('pack__item_type'), iid=iid)
     reason = str(request.data.get('reason', '')).strip()
     if not reason:
@@ -427,8 +428,8 @@ def item_delete(request: Request, iid: str) -> Response:
 def item_split(request: Request, iid: str) -> Response:
     """Decoupe d'un item en plus petits sous-types du meme type a unites (sachet de 5 serums phy → 5 dosettes).
     GET : sous-types possibles {"targets": [{"type", "name", "count"}]}. POST {"user", "type"} : decoupe, renvoie
-    {"source": item, "items": [nouveaux items, a etiqueter]}."""
-    require_front(request, GESTION)
+    {"source": item, "items": [nouveaux items, a etiqueter]}. Poste et web bureau (desk_user)."""
+    desk_user(request, GESTION)
     item = get_object_or_404(Items.objects.select_related('pack__item_type__group', 'location'), iid=iid)
     if request.method == 'GET':
         return Response({'targets': [{'type': target.type, 'name': target.name, 'count': count}
@@ -447,8 +448,9 @@ def items_disable(request: Request) -> Response:
     """Desactive ou reactive des items (rappel produit, non-conformite), au poste, par un admin (fenetre Inventaire) :
     {"user", "disabled": bool, "reason": texte (obligatoire pour desactiver), et les items vises : "items" (iids),
     "reception" (un iid : tous les items recus avec lui, meme paquet d'etiquettes et meme instant) et/ou "pack"
-    (paquet ferme : tous ses items)}. Desactive, un item est invalide comme un perime."""
-    require_front(request, ADMIN)
+    (paquet ferme : tous ses items)}. Desactive, un item est invalide comme un perime. Aussi
+    depuis le web bureau (desk_user, admins)."""
+    desk_user(request, ADMIN)
     data = request.data
     where = Q(iid__in=iid_list(data)) if data.get('items') else Q(pk__in=[])
     if data.get('reception'):
@@ -592,8 +594,8 @@ def front_config_download(request: HttpRequest, token: str) -> HttpResponse:
 def receptions(request: Request) -> Response:
     """Receptions passees (items crees ensemble : meme paquet d'etiquettes, meme instant), les plus recentes
     d'abord : ?type=CODE, ?item=IID (la reception de cet item), ?limit=N. Sert a desactiver d'un coup tout ce qui a
-    ete recu ensemble (paquet ouvert a la reception, rappel produit)."""
-    require_front(request, GESTION)
+    ete recu ensemble (paquet ouvert a la reception, rappel produit). Lecture ouverte au web bureau (desk_user)."""
+    desk_user(request, GESTION)
     params = request.query_params
     queryset = Items.objects.all()
     if params.get('type'):
@@ -663,7 +665,7 @@ def reception_store(request: Request) -> Response:
 @api_view(['POST'])
 @handle_errors
 def item_restore(request: Request, iid: str) -> Response:
-    require_front(request, GESTION)
+    desk_user(request, GESTION)
     item = get_object_or_404(Items.objects.select_related('pack__item_type'), iid=iid)
     services.restore(item, operation_identity(request))
     return Response(ser.item_dict(item))
@@ -672,7 +674,7 @@ def item_restore(request: Request, iid: str) -> Response:
 @api_view(['POST'])
 @handle_errors
 def items_to_stock(request: Request) -> Response:
-    require_front(request, GESTION)
+    desk_user(request, GESTION)
     identity = operation_identity(request)
     return Response(services.move_items(iid_list(request.data), None, identity, SeenWhile.REMOVE,
                                         debug=debug_options(request)))

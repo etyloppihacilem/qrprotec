@@ -121,10 +121,19 @@ public_patterns = [
 # Routes du poste ouvertes au web « bureau » (ordinateur, gestion et admin connectes par passkey) : servies par les
 # trois API. Chaque vue passe par views.desk_user (poste : comme require_front ; web : passkey, 12 h, pas de web
 # partage). Une route n'y entre qu'avec son test d'acces (tests/test_desk_access.py) : voir docs/technique/web-bureau.md.
-# Pour l'instant, la lecture seulement : les ecritures de ces vues restent au poste (require_front).
+# Les ecritures de item-types/ et lot-types/ restent au poste (require_front) jusqu'a leurs ecrans.
 desk_patterns = [
     path('item-types/', views.item_types),  # GET (POST : poste)
     path('items/', views.items),            # GET
+    # ecran Items du bureau (web/bureau/items.js) : avant items/<iid>/ des routes publiques
+    path('items/disable/', views.items_disable),    # POST, admins (rappel produit)
+    path('items/to-stock/', views.items_to_stock),  # POST
+    path('items/<str:iid>/delete/', views.item_delete),
+    path('items/<str:iid>/restore/', views.item_restore),
+    path('items/<str:iid>/split/', views.item_split),  # GET (sous-types possibles), POST
+    path('receptions/', views.receptions),  # GET : reception d'un item (« Toute sa réception » du rappel produit)
+    path('maintenance/', views.maintenance_overview),  # GET : onglet Entretien
+    path('revisions/', views.revisions_due),  # GET
     path('lot-types/', views.lot_types),    # GET (POST : poste)
     path('operations/', views.operations),  # GET
     # telephone-douchette : sessions creees par le poste ou par le bureau (qui recoit ses scans par /ws/scanner/desk).
@@ -149,10 +158,7 @@ local_patterns = [
     path('front-configs/', views.front_configs),
     path('front-configs/<str:name>/', views.front_config_detail),
     path('item-types/<str:type_code>/', views.item_type_detail),
-    path('revisions/', views.revisions_due),
     path('items/batch/', views.items_batch),
-    path('items/disable/', views.items_disable),
-    path('receptions/', views.receptions),
     path('receptions/store/', views.reception_store),
     path('receptions/storage/', views.reception_storage),
     path('purchases/suppliers/', views.purchase_suppliers),  # commandes fournisseurs (poste)
@@ -163,17 +169,12 @@ local_patterns = [
     path('purchases/orders/<int:order_id>/receive/', views.purchase_order_receive),
     path('purchases/suggestions/', views.purchase_suggestions),
     path('purchases/stats/', views.purchase_stats),
-    path('items/to-stock/', views.items_to_stock),
-    path('items/<str:iid>/delete/', views.item_delete),
-    path('items/<str:iid>/restore/', views.item_restore),
-    path('items/<str:iid>/split/', views.item_split),
     path('stock/', views.stock),
     path('stock/forecast/', views.stock_forecast),
     path('stock/verif/', views.stock_verif),
     path('tasks/', views.tasks_list),
     path('dashboard/', views.dashboard_view),  # tableau de bord de la TECH (poste)
     path('events/', views.events_list),
-    path('maintenance/', views.maintenance_overview),  # onglet Materiel de l'Inventaire du poste
     path('packs/', views.sealed_packs),
     path('packs/<str:pack_id>/open/', views.sealed_pack_open),
     path('packs/<str:pack_id>/close/', views.sealed_pack_close),

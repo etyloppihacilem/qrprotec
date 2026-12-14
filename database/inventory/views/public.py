@@ -767,7 +767,10 @@ def item_maintenance_date(request: Request, iid: str) -> Response:
 @api_view(['GET'])
 @handle_errors
 def revisions_due(request: Request) -> Response:
-    """Materiel a reviser (en retard ou dans les `days` jours, 30 par defaut), pour les postes."""
+    """Materiel a reviser (en retard ou dans les `days` jours, 30 par defaut), pour les postes et le web bureau
+    (desk_user ; le poste la lit comme avant, sans garde)."""
+    if not is_front(request):
+        desk_user(request, GESTION)
     days = parse_int(request.query_params.get('days', 30), 'days', 0, 366)
     return Response([ser.item_dict(item) for item in services.revisions_due(days=days)])
 
@@ -2123,8 +2126,9 @@ def lot_disinfection(request: Request, lot_id: str) -> Response:
 @handle_errors
 def maintenance_overview(request: Request) -> Response:
     """Onglet Materiel de l'Inventaire du poste (gestion, admin) : materiel non consommable suivi (revision,
-    desinfection) et lots suivis eux-memes (revision, desinfection), la prochaine echeance d'abord."""
-    require_front(request, GESTION)
+    desinfection) et lots suivis eux-memes (revision, desinfection), la prochaine echeance d'abord.
+    Aussi l'onglet Entretien du web bureau (desk_user)."""
+    desk_user(request, GESTION)
     today = timezone.localdate()
     items, lots = services.maintenance_overview(today)
     return Response({'items': [ser.item_dict(item, today) for item in items],

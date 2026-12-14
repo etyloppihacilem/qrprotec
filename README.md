@@ -468,7 +468,7 @@ Le rôle se choisit dans la fenêtre **Utilisateurs** (menu Administration) (adm
 anciens responsables en administrateurs ; `createadmin` crée ou répare un administrateur.
 
 Locales uniquement : `item-types/`, `item-types/<type>/`, `items/` (recherche), `items/batch/`
-(réception), `items/to-stock/`, `items/<iid>/delete/`, `items/<iid>/restore/`, `stock/`,
+(réception), `stock/`,
 `stock/forecast/` (GET `months`, `lead_days`, `history_months`), `stock/verif/`, `packs/`, `packs/<id>/open/`, `packs/<id>/close/`, `lot-types/`, `lot-types/<type>/`,
 `lot-types/<type>/requirements/`, `lots/`, `lots/<id>/update/`, `lots/<id>/content/` (PUT contenu propre du lot : content [{type, extra, location}], locations), `lots/<id>/rotate-key/`,
 `lots/<id>/seal/` (POST seal_number, force), `lots/<id>/verifs/`, `operations/` (GET journal des opérations : kind, by, lot, sub, since, until, q, before, limit, facets), `operations/<id>/cancel/` (admin : GET ce qui sera annulé avec, POST reason : annule, voir `inventory/undo.py`), `users/`, `users/<matricule>/`,
@@ -477,7 +477,9 @@ Locales uniquement : `item-types/`, `item-types/<type>/`, `items/` (recherche), 
 `notifications/test/` (POST).
 
 Ouvertes aussi au web « bureau » (ordinateur, gestion et admin connectés par passkey, garde `desk_user`, voir
-`docs/technique/web-bureau.md`), en lecture seulement : `items/`, `item-types/`, `lot-types/`, `operations/` (GET) ;
+`docs/technique/web-bureau.md`), en lecture : `items/`, `item-types/`, `lot-types/`, `operations/` (GET) ; écran Items :
+`items/disable/` (admins), `items/to-stock/`, `items/<iid>/delete/`, `items/<iid>/restore/`, `items/<iid>/split/`,
+`receptions/` (GET), `maintenance/` (GET), `revisions/` (GET) ;
 téléphone-douchette du bureau : `remote-scanner/` (POST), `remote-scanner/<id>/?d=DESK_KEY` (GET, DELETE) ;
 étiquettes rendues par le poste : `label-prints/desk/` (GET mes envois, lots et utilisateurs ; POST `kind` reprint
 (items), lot (lot, options) ou card (matricule, admins)), `label-prints/desk/lots/<id>/` (GET), `label-prints/desk/<id>/cancel/` (POST) ;
