@@ -80,6 +80,9 @@ desk_patterns = [
     path('remote-scanner/check/', views.remote_scanner_check),  # public (telephone), avant <session_id>/
     path('remote-scanner/', views.remote_scanner_sessions),     # POST : session du telephone-douchette
     path('remote-scanner/<str:session_id>/', views.remote_scanner_session),  # GET, DELETE (bureau : ?d=desk_key)
+    path('label-prints/desk/', views.desk_label_prints),  # GET (mes envois), POST (nouvelle demande au poste)
+    path('label-prints/desk/lots/<str:lot_id>/', views.desk_label_print_lot),  # GET
+    path('label-prints/desk/<int:print_id>/cancel/', views.desk_label_print_cancel),  # POST
 ]
 ```
 
@@ -145,11 +148,51 @@ téléphone).
 | `scan-input.js` | `deskScanInput` : entrée de tous les codes, passés à l'écran ouvert ou aux derniers scans |
 | `scans.js` | Pile des « Derniers scans » (panneau et écran F1), fiche web existante dans un autre onglet |
 | `phone.js` | Téléphone-douchette : session, QR code, WebSocket `/ws/scanner/desk` |
+| `print.js` | `deskPrint` : demandes d'impression au poste et leur état (voir ci-dessous) |
+| `labels.js` | Écran Étiquettes (F10) : items à remplacer, étiquettes d'un lot, carte de connexion |
 | `boot.js` | Démarrage |
 
 Un domaine (`web/bureau/items.js`…) se branche par `deskScreen('items', { render, update, scan, escape })` :
 il remplace l'écran « bientôt » du même nom (voir l'en-tête de `nav.js`). `deskGotoSources` ajoute ses
 résultats à Ctrl+K. Un script de domaine s'ajoute à `bureau.html` avant `boot.js`.
+
+## Impression : le poste rend ce que le web demande
+
+Le web ne sait pas rendre les étiquettes (modèles `.qr` du poste, rendu C++). Le bureau dit au serveur **quoi**
+imprimer ; le poste principal le rend avec le **même code que ses boutons** et l'imprime depuis sa fenêtre
+« Impressions en attente », dans la file de la personne qui a demandé (une file par personne, comme les autres
+demandes du web). Rien n'est imprimé tant que personne ne lance la file (bouton « Lancer l'impression » du bureau,
+ou au poste).
+
+Trois sortes de demandes (`LabelPrint.kind`, `inventory/label_prints.py`, vues `views/bureau_prints.py`) :
+
+| `kind` | Corps de `POST label-prints/desk/` | Rendu au poste | Au lancement de l'impression |
+| --- | --- | --- | --- |
+| `reprint` | `{"items": [iid…]}` (200 au plus) | comme « Réimprimer » de la fenêtre Items (style de chaque type) | rien ne change dans la base |
+| `lot` | `{"lot", "options": {public, key, rotate, locations, copies, count}}` | comme l'onglet Étiquettes de la fiche d'un lot (`print_desk_lot_labels`) | `rotate` : nouvelle clé du lot, journal « Étiquette clé renouvelée » |
+| `card` | `{"matricule"}` (admins) | carte de connexion (modèle Badge) | badge renouvelé (la clé n'est connue qu'à ce moment), journal, sessions web de la personne fermées |
+
+La clé d'un lot et le badge ne sont renouvelés **qu'à l'impression** (comme le scellé envoyé du web) : une demande
+jamais imprimée ne laisse pas une étiquette clé ou une carte qui ne marche plus. Une nouvelle demande pour le même
+lot ou la même personne remplace celle en attente. La clé (lot ou badge) ne part que vers le poste
+(`label-prints/<id>/print/`, API locale) ; une carte réimprimée depuis « Imprimées dans les dernières 24h » du poste
+n'a plus sa clé : le poste dit de la redemander.
+
+Côté bureau, `web/bureau/print.js` sert à tous les domaines :
+
+```js
+await deskPrint.send({ kind: 'lot', lot: 'sacpse00000001', options: { key: true, rotate: true } });
+root.append(deskPrint.panel()); // « Envoyés au poste » : état de chaque demande, Lancer l'impression, Annuler
+```
+
+`deskPrint.panel()` relit `GET label-prints/desk/` toutes les 10 s tant qu'une demande attend. « Lancer
+l'impression » appelle `label-prints/queues/launch/` (la même route que la file d'impression du téléphone).
+
+Les tâches TECH « Renouveler l'étiquette clé de … » et « Renouveler la carte de connexion de … » disent de le faire
+au bureau et portent `desk` : l'adresse de l'écran qui les traite (`etiquettes/lot/<id>/cle`, `etiquettes/carte`).
+
+Pas encore au bureau (restent au poste) : aperçu avant impression, cartes d'invités (prompt 12), étiquettes de
+paquets, réception et commandes (prompts 7 et 10), étiquettes de rangement des items comptés du stock (fenêtre Stock).
 
 ## Règles `total_web`
 

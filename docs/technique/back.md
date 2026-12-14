@@ -283,7 +283,7 @@ téléphone vers le poste et les retours d'erreur du poste vers le téléphone.
 `print_live.py` réutilise la même implémentation WebSocket. Le poste principal (API locale, ou clé
 marquée poste) ouvre `/ws/label-prints` dès qu'il voit une nouvelle demande dans
 `/api/label-prints/pending/` (qu'il interroge sinon toutes les 20 s). Chaque changement de la file
-(`label_prints.create`, `create_labels`, `cancel`, `launch_queue`, `cancel_queue`, `print_now`) appelle
+(`label_prints.create`, `create_labels`, `create_reprint`, `create_lot_labels`, `create_card`, `cancel`, `launch_queue`, `cancel_queue`, `print_now`) appelle
 `hub.changed()`, qui signale `{"type": "changed"}` une fois la transaction validée : le poste relit la file
 aussitôt, par l'API habituelle. Le poste ferme le WebSocket après 15 min sans nouvelle impression.
 
