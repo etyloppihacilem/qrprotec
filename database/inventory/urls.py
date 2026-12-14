@@ -132,6 +132,10 @@ desk_patterns = [
     path('remote-scanner/check/', views.remote_scanner_check),
     path('remote-scanner/', views.remote_scanner_sessions),
     path('remote-scanner/<str:session_id>/', views.remote_scanner_session),
+    # etiquettes rendues par le poste : reimpression d'items, etiquettes d'un lot, carte de connexion (admins)
+    path('label-prints/desk/', views.desk_label_prints),  # GET (mes envois), POST (nouvelle demande)
+    path('label-prints/desk/lots/<str:lot_id>/', views.desk_label_print_lot),  # GET
+    path('label-prints/desk/<int:print_id>/cancel/', views.desk_label_print_cancel),  # POST
 ]
 
 # Servies uniquement par l'API locale (poste de gestion). Elles doivent preceder les routes publiques
