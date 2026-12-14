@@ -479,6 +479,8 @@ Locales uniquement : `item-types/`, `item-types/<type>/`, `items/` (recherche), 
 Ouvertes aussi au web « bureau » (ordinateur, gestion et admin connectés par passkey, garde `desk_user`, voir
 `docs/technique/web-bureau.md`), en lecture seulement : `items/`, `item-types/`, `lot-types/`, `operations/` (GET) ;
 téléphone-douchette du bureau : `remote-scanner/` (POST), `remote-scanner/<id>/?d=DESK_KEY` (GET, DELETE) ;
+étiquettes rendues par le poste : `label-prints/desk/` (GET mes envois, lots et utilisateurs ; POST `kind` reprint
+(items), lot (lot, options) ou card (matricule, admins)), `label-prints/desk/lots/<id>/` (GET), `label-prints/desk/<id>/cancel/` (POST) ;
 `me/desk/` dit au web si la personne y a droit et pourquoi pas.
 
 Sur l'API publique, l'utilisateur est transmis sous la forme `"user": {"matricule": ..., "key": ...}`
