@@ -144,7 +144,9 @@ endroit, `QRPROTEC_DOMAIN`, qui donne le site Caddy, `ALLOWED_HOSTS` et la base 
 codes (`QRPROTEC_PUBLIC_BASE_URL`, surchargeable). `QRPROTEC_TLS` vaut `internal` (réseau local,
 adresse IP ; les téléphones doivent faire confiance à l'autorité de Caddy, dont le certificat se
 trouve avec `sudo find /var/lib/caddy -name root.crt`)
-ou une adresse e-mail (Let's Encrypt). Les autres variables du tableau
+ou une adresse e-mail (Let's Encrypt). Si un autre reverse proxy fait déjà le HTTPS devant QRProtec,
+`QRPROTEC_HTTPS=proxy` (`sudo qrprotec-manage https proxy --from IP`) met Caddy en HTTP seul sur
+`QRPROTEC_HTTP_PORT`, réservé à ce proxy (voir `docs/installation/exploitation.md`). Les autres variables du tableau
 [Variables d'environnement](#variables-denvironnement) s'y ajoutent. Après modification à la main :
 
 ```sh

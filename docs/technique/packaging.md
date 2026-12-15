@@ -93,6 +93,17 @@ En-têtes : le back envoie `Strict-Transport-Security` (un an, sur les requêtes
 Le site n'est pas indexé par les moteurs de recherche : `/robots.txt` refuse tout (`Disallow: /`), et chaque
 réponse porte `X-Robots-Tag: noindex, nofollow` (back et Caddy), doublé d'une balise `<meta name="robots">`.
 
+HTTPS par un autre proxy (`QRPROTEC_HTTPS=proxy`, `qrprotec-manage https caddy|proxy|status`, traité en bash
+avant Django comme `maintenance`) : le fragment Caddy définit tout le site dans le bloc réutilisable
+`(qrprotec_site)` et se termine par `import qrprotec_https_{$QRPROTEC_HTTPS:caddy}`. `qrprotec_https_caddy` : les
+deux sites habituels (redirection sur 80, HTTPS sur 443, `/qrprotec-ca.crt`). `qrprotec_https_proxy` : un seul
+site `http://:{$QRPROTEC_HTTP_PORT:8080}` (tout nom d'hôte), 403 hors de `QRPROTEC_PROXY_FROM`, et
+`reverse_proxy` avec `trusted_proxies` (mêmes adresses, Caddy garde leurs `X-Forwarded-*` et ajoute la sienne)
+plus `X-Forwarded-Proto: https`. Le back (`middleware.forwarded_client`) lit `X-Forwarded-For` de droite à
+gauche et prend la première adresse hors des proxys de confiance (`QRPROTEC['TRUSTED_PROXIES']`, vide en mode
+caddy : Caddy n'y laisse que l'adresse du client). En mode proxy, `QRPROTEC['TLS']` est vide (pas d'autorité
+interne à mettre dans les fichiers des fronts) et le `%post` classe aussi `QRPROTEC_HTTP_PORT` en `http_port_t`.
+
 Mode maintenance (`qrprotec-manage maintenance on|off|status`) : le fragment Caddy teste à chaque requête
 (matcher `file`) la présence de `/etc/qrprotec/maintenance/index.html`, copié depuis
 `/usr/share/qrprotec/maintenance.html` (page autonome, styles en ligne, script `maintenance.js` servi en

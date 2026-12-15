@@ -1,39 +1,27 @@
-# QRProtec : reverse proxy HTTPS vers l'API publique du back (127.0.0.1:8000) et, pour les fronts
-# d'autres machines (requetes avec l'en-tete X-QRProtec-Key), vers l'API distante (127.0.0.1:8002).
+# QRProtec : reverse proxy vers l'API publique du back (127.0.0.1:8000) et, pour les fronts d'autres
+# machines (requetes avec l'en-tete X-QRProtec-Key), vers l'API distante (127.0.0.1:8002).
 #
-# Le nom d'hote (QRPROTEC_DOMAIN) et le mode TLS (QRPROTEC_TLS) se reglent dans
+# Le nom d'hote (QRPROTEC_DOMAIN), le HTTPS (QRPROTEC_HTTPS) et le certificat (QRPROTEC_TLS) se reglent dans
 # /etc/qrprotec/qrprotec.conf (ou avec `sudo qrprotec-setup`), charge dans l'environnement de Caddy
 # par /usr/lib/systemd/system/caddy.service.d/qrprotec.conf.
 #
 # L'API locale (127.0.0.1:8001, gestion sans cle) n'est volontairement PAS exposee : elle ne sert
 # qu'au front de la meme machine. L'API distante offre les memes routes mais refuse toute requete
 # sans cle de front valide (sudo qrprotec-manage frontkey add NOM) : sans cle creee, elle ne sert a rien.
+#
+# Deux facons de servir le site, choisies par QRPROTEC_HTTPS (sudo qrprotec-manage https caddy|proxy) :
+#   caddy (defaut) : Caddy fait le HTTPS lui-meme sur les ports 80 et 443 (bloc qrprotec_https_caddy) ;
+#   proxy          : un autre reverse proxy (nginx, Traefik, HAProxy, un autre Caddy, la box...) fait le HTTPS
+#                    devant QRProtec et transmet en HTTP a Caddy, qui n'ecoute alors que sur le port
+#                    QRPROTEC_HTTP_PORT, sans certificat (bloc qrprotec_https_proxy).
+# Le mode est applique tout en bas du fichier.
 
-# Port 80 : redirection vers HTTPS (le defi ACME HTTP-01 reste gere par Caddy)
-http://{$QRPROTEC_DOMAIN:localhost} {
-	redir https://{host}{uri} permanent
-}
-
-https://{$QRPROTEC_DOMAIN:localhost} {
-	# "internal" : certificat de l'autorite locale de Caddy (reseau local, adresse IP) ;
-	# une adresse e-mail : certificat Let's Encrypt / ZeroSSL (nom de domaine public).
-	tls {$QRPROTEC_TLS:internal}
-
+# Tout le site, commun aux deux modes. Argument : « caddy » ou « proxy » (en-tetes X-Forwarded-* transmis au back).
+(qrprotec_site) {
 	encode zstd gzip
 
 	# Le back gere aussi les WebSockets du telephone-douchette (/ws/scanner/...) :
 	# reverse_proxy transmet l'upgrade et ajoute X-Forwarded-Proto / X-Forwarded-For.
-	# Certificat racine de l'autorite locale (tls internal) : les telephones l'installent pour faire
-	# confiance au site, sans quoi Chrome et Safari refusent d'installer l'appli (voir la doc
-	# d'installation). Seul root.crt est servi, jamais la cle ; absent avec Let's Encrypt (404).
-	handle /qrprotec-ca.crt {
-		root * /var/lib/caddy/.local/share/caddy/pki/authorities/local
-		rewrite * /root.crt
-		header Content-Type application/x-x509-ca-cert
-		header Cache-Control no-cache
-		file_server
-	}
-
 	# Le back (manage.py serve) cree un thread par connexion : Caddy, qui tient sans peine des milliers de
 	# connexions, le protege des clients lents ou trop nombreux. Requetes de 5 Mo au plus (le back n'en
 	# accepte de toute facon pas plus de 2,5 Mo), 100 connexions au plus vers chaque API (les suivantes
@@ -106,6 +94,7 @@ https://{$QRPROTEC_DOMAIN:localhost} {
 	@front header X-QRProtec-Key *
 	handle @front {
 		reverse_proxy 127.0.0.1:{$QRPROTEC_REMOTE_API_PORT:8002} {
+			import qrprotec_forwarded_{args[0]}
 			transport http {
 				dial_timeout 5s
 				response_header_timeout 60s
@@ -115,6 +104,7 @@ https://{$QRPROTEC_DOMAIN:localhost} {
 	}
 	handle {
 		reverse_proxy 127.0.0.1:{$QRPROTEC_PUBLIC_API_PORT:8000} {
+			import qrprotec_forwarded_{args[0]}
 			transport http {
 				dial_timeout 5s
 				response_header_timeout 60s
@@ -127,3 +117,61 @@ https://{$QRPROTEC_DOMAIN:localhost} {
 	# Site prive : aucun moteur de recherche ne l'indexe (le back sert aussi /robots.txt), certificat compris
 	header X-Robots-Tag "noindex, nofollow"
 }
+
+# HTTPS par Caddy : le back recoit X-Forwarded-For = adresse du client (Caddy remplace celui du client)
+(qrprotec_forwarded_caddy) {
+}
+
+# HTTPS par un autre proxy : Caddy garde les X-Forwarded-* que ce proxy a poses (et seulement les siens) et ajoute
+# son adresse a X-Forwarded-For ; le back retient la derniere adresse qui n'est pas celle d'un proxy de confiance
+# (QRPROTEC_PROXY_FROM), donc le vrai client, meme si celui-ci a ecrit un faux X-Forwarded-For. Le site public est
+# en HTTPS (chez l'autre proxy) : le back le sait par X-Forwarded-Proto (HSTS, URLs).
+(qrprotec_forwarded_proxy) {
+	trusted_proxies {$QRPROTEC_PROXY_FROM:127.0.0.1/8 ::1}
+	header_up X-Forwarded-Proto https
+}
+
+(qrprotec_https_caddy) {
+	# Port 80 : redirection vers HTTPS (le defi ACME HTTP-01 reste gere par Caddy)
+	http://{$QRPROTEC_DOMAIN:localhost} {
+		redir https://{host}{uri} permanent
+	}
+
+	https://{$QRPROTEC_DOMAIN:localhost} {
+		# "internal" : certificat de l'autorite locale de Caddy (reseau local, adresse IP) ;
+		# une adresse e-mail : certificat Let's Encrypt / ZeroSSL (nom de domaine public).
+		tls {$QRPROTEC_TLS:internal}
+
+		# Certificat racine de l'autorite locale (tls internal) : les telephones l'installent pour faire
+		# confiance au site, sans quoi Chrome et Safari refusent d'installer l'appli (voir la doc
+		# d'installation). Seul root.crt est servi, jamais la cle ; absent avec Let's Encrypt (404).
+		handle /qrprotec-ca.crt {
+			root * /var/lib/caddy/.local/share/caddy/pki/authorities/local
+			rewrite * /root.crt
+			header Content-Type application/x-x509-ca-cert
+			header Cache-Control no-cache
+			file_server
+		}
+
+		import qrprotec_site caddy
+	}
+}
+
+(qrprotec_https_proxy) {
+	# HTTP seul, sur tout nom d'hote (l'autre proxy peut garder ou non l'en-tete Host ; le back n'accepte de
+	# toute facon que les noms de QRPROTEC_ALLOWED_HOSTS). Pas le port 80 si le Caddyfile principal y sert deja
+	# un site sans nom (page d'accueil de Caddy) : celui-ci passerait avant QRProtec.
+	http://:{$QRPROTEC_HTTP_PORT:8080} {
+		# Seul l'autre proxy (QRPROTEC_PROXY_FROM, adresses ou plages separees par des espaces) joint QRProtec :
+		# un client qui viendrait en direct passerait en clair et pourrait se faire passer pour un autre.
+		@not_from_proxy not remote_ip {$QRPROTEC_PROXY_FROM:127.0.0.1/8 ::1}
+		handle @not_from_proxy {
+			respond "QRProtec : passez par l'adresse HTTPS du site." 403
+		}
+
+		import qrprotec_site proxy
+	}
+}
+
+# Le site, dans le mode choisi (apres les blocs ci-dessus : un bloc reutilisable se definit avant d'etre importe)
+import qrprotec_https_{$QRPROTEC_HTTPS:caddy}

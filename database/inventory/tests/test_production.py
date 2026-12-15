@@ -657,6 +657,18 @@ class ProductionDefaultsTests(TestCase):
         self.assertIn("True ['localhost', '127.0.0.1', '[::1]']", output)
 
 
+    def test_https_mode_checked(self) -> None:
+        """QRPROTEC_HTTPS et QRPROTEC_PROXY_FROM faux : le back refuse de demarrer plutot que de mal lire les adresses."""
+        code, output = self.settings_error(QRPROTEC_DEBUG='1', QRPROTEC_HTTPS='nginx')
+        self.assertNotEqual(code, 0)
+        self.assertIn('QRPROTEC_HTTPS', output)
+        code, output = self.settings_error(QRPROTEC_DEBUG='1', QRPROTEC_HTTPS='proxy', QRPROTEC_PROXY_FROM='10.0.0.0/8 box')
+        self.assertNotEqual(code, 0)
+        self.assertIn('QRPROTEC_PROXY_FROM', output)
+        code, output = self.settings_error(QRPROTEC_DEBUG='1', QRPROTEC_HTTPS='proxy',
+                                           QRPROTEC_PROXY_FROM='10.0.0.0/8, 192.168.1.2 [fd00::1]')
+        self.assertEqual(code, 0, output)
+
 class PurgeHistoryTests(ApiTestCase):
     """Retention de l'historique : au-dela de 3 ans tout part, sauf ce dont l'etat actuel depend."""
 
