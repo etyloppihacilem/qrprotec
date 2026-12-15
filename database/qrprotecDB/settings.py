@@ -22,6 +22,7 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 
 from __future__ import annotations
 
+import ipaddress
 import os
 from pathlib import Path
 
@@ -92,6 +93,17 @@ def _env_list(name: str, default: str) -> list[str]:
     return [value.strip() for value in os.environ.get(name, default).split(',') if value.strip()]
 
 
+def _proxy_networks(value: str) -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
+    try:
+        return [ipaddress.ip_network(item.strip('[]'), strict=False) for item in value.replace(',', ' ').split()]
+    except ValueError as exc:
+        raise ImproperlyConfigured(f"QRPROTEC_PROXY_FROM : adresse ou plage invalide ({exc})") from exc
+
+
+_HTTPS = os.environ.get('QRPROTEC_HTTPS', '').strip() or 'caddy'
+if _HTTPS not in ('caddy', 'proxy'):
+    raise ImproperlyConfigured(f"QRPROTEC_HTTPS : « caddy » ou « proxy » attendu, pas « {_HTTPS} »")
+
 # Configuration propre a QRProtec
 QRPROTEC = {
     # Base des URLs encodees dans les QR codes (lots, badges, paquets). Changer ici (ou via la variable
@@ -107,7 +119,13 @@ QRPROTEC = {
     # Certificats de Caddy (/etc/qrprotec/qrprotec.conf) : avec « internal », le fichier de configuration d'un
     # front cree au poste contient l'autorite interne de Caddy (voir inventory.front_config.server_ca_pem).
     # QRPROTEC_FRONT_CA_FILE : un autre certificat PEM a y mettre a la place.
-    'TLS': os.environ.get('QRPROTEC_TLS', ''),
+    # QRPROTEC_HTTPS=proxy : un autre reverse proxy fait le HTTPS devant Caddy (qui n'a alors aucun certificat a
+    # donner) ; QRPROTEC_PROXY_FROM, ses adresses (separees par des espaces ou des virgules), dont Caddy garde les
+    # en-tetes X-Forwarded-* : l'adresse du client est la derniere de X-Forwarded-For qui n'en fait pas partie.
+    'HTTPS': _HTTPS,
+    'TLS': '' if _HTTPS == 'proxy' else os.environ.get('QRPROTEC_TLS', ''),
+    'TRUSTED_PROXIES': _proxy_networks(os.environ.get('QRPROTEC_PROXY_FROM', '') or '127.0.0.1/8 ::1')
+    if _HTTPS == 'proxy' else [],
     'FRONT_CA_FILE': os.environ.get('QRPROTEC_FRONT_CA_FILE', ''),
     # Production : 127.0.0.1, derriere le reverse proxy HTTPS (Caddy). En DEBUG : tout le reseau (telephones)
     'PUBLIC_API_ADDRESS': os.environ.get('QRPROTEC_PUBLIC_API_ADDRESS', '0.0.0.0' if DEBUG else '127.0.0.1'),

@@ -3,6 +3,7 @@
 #
 #   sudo qrprotec-setup                      # questions interactives
 #   sudo qrprotec-setup --domain inventaire.example.org --tls admin@example.org --yes
+#   sudo qrprotec-setup --domain inventaire.example.org --https proxy --proxy-from 192.168.1.2   # HTTPS par un autre proxy
 #   sudo qrprotec-setup --restore /var/backups/qrprotec/qrprotec-backup_2026-10-01_031204.tar.xz
 #   sudo qrprotec-setup --front-key accueil  # back : cle API d'un front d'une autre machine
 #   sudo qrprotec-setup --front-key accueil --front-config accueil.qrprotec   # cle dans un fichier chiffre
@@ -12,7 +13,7 @@
 #   sudo qrprotec-setup --backup-sync sauvegarde@nas:/srv/qrprotec   # copie des sauvegardes sur une autre machine
 #   sudo qrprotec-setup --storage            # back : volumes dedies a la base et aux sauvegardes (LVM)
 #
-# Toute la configuration partagee du back (nom d'hote, TLS) est ecrite dans /etc/qrprotec/qrprotec.conf,
+# Toute la configuration partagee du back (nom d'hote, HTTPS, TLS) est ecrite dans /etc/qrprotec/qrprotec.conf,
 # lu a la fois par le back et par Caddy ; la connexion du kiosk a un back distant dans
 # /etc/qrprotec/front-api.conf. Relancer l'assistant est sans risque (idempotent).
 set -euo pipefail
@@ -28,6 +29,9 @@ readonly SYNC_KEY=/etc/qrprotec/backup_ssh_key
 readonly CADDY_CA=/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt
 
 domain=""
+https_mode=""
+http_port=""
+proxy_from=""
 tls=""
 antenna=""
 keyboard=""
@@ -65,7 +69,14 @@ installees sont configurees : back (qrprotec-server) et/ou kiosk (qrprotec-kiosk
 
 Back :
   --domain NOM          nom d'hote public de la borne (DNS ou adresse IP)
-  --tls MODE            "internal" (autorite locale de Caddy) ou adresse e-mail (Let's Encrypt)
+  --https MODE          qui fait le HTTPS : "caddy" (cette machine, ports 80 et 443, defaut) ou "proxy" (un
+                        autre reverse proxy devant QRProtec, qui a le certificat et transmet en HTTP a Caddy ;
+                        changer ensuite : sudo qrprotec-manage https caddy|proxy)
+  --tls MODE            "internal" (autorite locale de Caddy) ou adresse e-mail (Let's Encrypt) ; sans effet
+                        avec --https proxy
+  --http-port N         avec --https proxy : port HTTP de Caddy pour l'autre proxy (defaut 8080)
+  --proxy-from ADRESSES avec --https proxy : adresses ou plages de l'autre proxy, separees par des espaces ou des
+                        virgules, seules admises sur ce port (defaut "127.0.0.1/8 ::1" : meme machine)
   --antenne CODE        code de l'antenne (2 lettres majuscules ou chiffres, ex. PC), devant les iid et les
                         id de lots et de paquets des etiquettes : celles d'une autre antenne sont refusees.
                         Fige au premier demarrage du serveur (ensuite : qrprotec-manage code_prefix CODE --force)
@@ -82,7 +93,8 @@ Back :
                         l'espace libre du disque (qrprotec-storage), puis historique de sauvegardes long
                         (30 recentes + 26 hebdomadaires + 60 mensuelles, rotation automatique)
   --storage-device DISQUE  avec --storage : sur un disque dedie, entierement EFFACE (ex. /dev/sdb)
-  --open-firewall       ouvre http/https dans firewalld ou UFW
+  --open-firewall       ouvre http/https dans firewalld ou UFW (--https proxy : le port --http-port, si l'autre
+                        proxy est sur une autre machine)
   --no-firewall         ne touche pas au pare-feu
   --no-admin            ne propose pas de creer un administrateur
 
@@ -125,6 +137,9 @@ while (($#)); do
     case $1 in
         --domain) domain=${2:?}; shift ;;
         --tls) tls=${2:?}; shift ;;
+        --https) https_mode=${2:?caddy ou proxy attendu}; shift ;;
+        --http-port) http_port=${2:?port attendu}; shift ;;
+        --proxy-from) proxy_from=${2:?adresses de l autre proxy attendues}; shift ;;
         --antenne) antenna=${2:?code de l antenne attendu}; shift ;;
         --keyboard) keyboard=${2:?}; shift ;;
         --screen-blank) blank=${2:?}; shift ;;
@@ -186,7 +201,7 @@ if [[ -n $restore_archive ]]; then
     [[ $assume_yes == yes ]] && restore_args+=(--yes)
     qrprotec-backup "${restore_args[@]}"
     echo "Options restaurees :"
-    grep -hE '^QRPROTEC_(DOMAIN|TLS|API_URL|BACKUP_[A-Z]+)=' "$CONF_FILE" "$FRONT_API_CONF" "$BACKUP_CONF" 2>/dev/null |
+    grep -hE '^QRPROTEC_(DOMAIN|HTTPS|HTTP_PORT|PROXY_FROM|TLS|API_URL|BACKUP_[A-Z]+)=' "$CONF_FILE" "$FRONT_API_CONF" "$BACKUP_CONF" 2>/dev/null |
         sed 's/^/  /'
     [[ $has_server == yes ]] && echo "Si la borne a change d'adresse : sudo qrprotec-setup --domain NOUVEAU_NOM"
     exit 0
@@ -258,6 +273,20 @@ public_name() {
     return 0
 }
 
+# Autorite interne de Caddy a donner aux fronts ? (HTTPS par Caddy avec QRPROTEC_TLS=internal)
+caddy_internal_ca() {
+    [[ $(get_conf "$CONF_FILE" QRPROTEC_HTTPS) != proxy && $(get_conf "$CONF_FILE" QRPROTEC_TLS) == internal ]]
+}
+
+# Autre proxy HTTPS sur une autre machine ? (QRPROTEC_PROXY_FROM hors de la boucle locale)
+proxy_is_remote() {
+    local address
+    for address in $1; do
+        [[ $address =~ ^(127\.[0-9./]+|::1|\[::1\])(/128)?$ ]] || return 0
+    done
+    return 1
+}
+
 ensure_secret() {
     if [[ ! -s $SECRET_FILE ]]; then
         (umask 077 && head -c 48 /dev/urandom | base64 -w 0 | tr '+/' '-_' >"$SECRET_FILE")
@@ -268,6 +297,25 @@ ensure_secret() {
 }
 
 open_firewall() {
+    if [[ $(get_conf "$CONF_FILE" QRPROTEC_HTTPS) == proxy ]]; then
+        # HTTPS par un autre proxy : seul le port HTTP de Caddy, et seulement si ce proxy est sur une autre machine
+        local port from
+        port=$(get_conf "$CONF_FILE" QRPROTEC_HTTP_PORT)
+        from=$(get_conf "$CONF_FILE" QRPROTEC_PROXY_FROM)
+        if ! proxy_is_remote "${from:-127.0.0.1/8 ::1}"; then
+            echo "Proxy HTTPS sur cette machine : aucun port a ouvrir pour QRProtec"
+        elif systemctl is-active --quiet firewalld.service && command -v firewall-cmd >/dev/null; then
+            firewall-cmd --quiet --permanent --add-port="${port:-8080}/tcp"
+            firewall-cmd --quiet --reload
+            echo "firewalld : port ${port:-8080}/tcp ouvert (pour l'autre proxy, seul admis par Caddy)"
+        elif command -v ufw >/dev/null; then
+            ufw allow "${port:-8080}/tcp" >/dev/null
+            echo "UFW : port ${port:-8080}/tcp ouvert (pour l'autre proxy, seul admis par Caddy)"
+        else
+            echo "Aucun pare-feu actif detecte (firewalld, UFW) : rien a ouvrir"
+        fi
+        return
+    fi
     if systemctl is-active --quiet firewalld.service && command -v firewall-cmd >/dev/null; then
         firewall-cmd --quiet --permanent --add-service=http --add-service=https
         firewall-cmd --quiet --reload
@@ -285,7 +333,7 @@ open_firewall() {
 if [[ -n $front_key && -n $front_config ]]; then
     [[ -e $front_config ]] && die "$front_config existe deja"
     config_args=(--config -)
-    if [[ $(get_conf "$CONF_FILE" QRPROTEC_TLS) == internal ]]; then
+    if caddy_internal_ca; then
         [[ -r $CADDY_CA ]] || die "certificat de l'autorite interne de Caddy introuvable ($CADDY_CA) : demarrez caddy"
         # qrprotec-manage repasse sous l'utilisateur qrprotec, qui ne lit pas les fichiers de Caddy
         ca_copy=$(mktemp)
@@ -307,7 +355,7 @@ if [[ -n $front_key ]]; then
     key_args=()
     [[ $poste == yes ]] && key_args+=(--poste)
     qrprotec-manage frontkey add "$front_key" "${key_args[@]}"
-    if [[ $(get_conf "$CONF_FILE" QRPROTEC_TLS) == internal ]]; then
+    if caddy_internal_ca; then
         echo "Certificat de l'autorite interne de Caddy, a copier sur la machine du front (--api-ca-file) :"
         echo "    $CADDY_CA"
     fi
@@ -469,6 +517,50 @@ if [[ $has_server == yes ]]; then
     ask domain "Nom d'hote public de la borne (DNS ou IP)" "$(get_conf "$CONF_FILE" QRPROTEC_DOMAIN)"
     valid_domain "$domain" || die "nom d'hote invalide : $domain"
 
+    # HTTPS par Caddy (defaut) ou par un autre reverse proxy deja en place devant QRProtec
+    current_https=$(get_conf "$CONF_FILE" QRPROTEC_HTTPS)
+    ask https_mode "HTTPS fait par : 'caddy' (cette machine) ou 'proxy' (un autre reverse proxy devant QRProtec)" \
+        "${current_https:-caddy}"
+    [[ $https_mode == caddy || $https_mode == proxy ]] || die "--https : caddy ou proxy attendu, pas $https_mode"
+    if [[ $https_mode == caddy && ( -n $http_port || -n $proxy_from ) ]]; then
+        die "--http-port et --proxy-from vont avec --https proxy"
+    fi
+fi
+
+if [[ $has_server == yes && $https_mode == proxy ]]; then
+    current_port=$(get_conf "$CONF_FILE" QRPROTEC_HTTP_PORT)
+    ask http_port "Port HTTP de Caddy, ou l'autre proxy envoie les requetes" "${current_port:-8080}"
+    if [[ ! $http_port =~ ^[0-9]+$ ]] || ((http_port < 1 || http_port > 65535)); then
+        die "port invalide : $http_port"
+    fi
+    current_from=$(get_conf "$CONF_FILE" QRPROTEC_PROXY_FROM)
+    ask proxy_from "Adresses ou plages de l'autre proxy, separees par des espaces (seules admises)" \
+        "${current_from:-127.0.0.1/8 ::1}"
+    proxy_from=$(printf '%s' "$proxy_from" | tr ',' ' ' | xargs)
+    [[ -n $proxy_from ]] || die "adresse de l'autre proxy requise (--proxy-from)"
+    for address in $proxy_from; do
+        [[ $address =~ ^(\[?[0-9A-Fa-f:.]+\]?)(/[0-9]{1,3})?$ ]] || die "adresse ou plage invalide : $address"
+    done
+    ask antenna "Code de l'antenne sur les etiquettes (2 lettres majuscules ou chiffres, ex. PC ; fige au 1er demarrage)" \
+        "$(get_conf "$CONF_FILE" QRPROTEC_CODE_PREFIX)"
+    [[ -z $antenna || $antenna =~ ^[A-Z0-9]{2}$ ]] || die "code d'antenne invalide : $antenna (2 lettres majuscules ou chiffres)"
+
+    set_conf "$CONF_FILE" QRPROTEC_DOMAIN "$domain"
+    set_conf "$CONF_FILE" QRPROTEC_HTTPS proxy
+    set_conf "$CONF_FILE" QRPROTEC_HTTP_PORT "$http_port"
+    set_conf "$CONF_FILE" QRPROTEC_PROXY_FROM "\"$proxy_from\""
+    [[ -n $antenna ]] && set_conf "$CONF_FILE" QRPROTEC_CODE_PREFIX "$antenna"
+    # SELinux : Caddy (domaine httpd_t) doit pouvoir ecouter sur ce port (comme les ports du back, voir le paquet)
+    if command -v selinuxenabled >/dev/null 2>&1 && selinuxenabled && command -v semanage >/dev/null 2>&1; then
+        semanage port -a -t http_port_t -p tcp "$http_port" >/dev/null 2>&1 ||
+            semanage port -m -t http_port_t -p tcp "$http_port" >/dev/null 2>&1 || :
+    fi
+    if [[ $http_port == 80 && -r $CADDYFILE ]] && grep -Eq '^[[:space:]]*(http://|:80)[[:space:]]*\{' "$CADDYFILE"; then
+        echo "ATTENTION : $CADDYFILE sert deja un site sans nom sur le port 80 (page d'accueil de Caddy), qui passerait" >&2
+        echo "            avant QRProtec : retirez ce bloc ou choisissez un autre port (--http-port 8080)." >&2
+    fi
+    echo "Configuration ecrite dans $CONF_FILE (HTTPS par un autre proxy)"
+elif [[ $has_server == yes ]]; then
     current_tls=$(get_conf "$CONF_FILE" QRPROTEC_TLS)
     # Let's Encrypt ne delivre pas de certificat pour une adresse IP ni pour un nom local : Caddy
     # n'aurait alors aucun certificat et refuserait toute connexion HTTPS ("alert internal error").
@@ -489,6 +581,7 @@ if [[ $has_server == yes ]]; then
     [[ -z $antenna || $antenna =~ ^[A-Z0-9]{2}$ ]] || die "code d'antenne invalide : $antenna (2 lettres majuscules ou chiffres)"
 
     set_conf "$CONF_FILE" QRPROTEC_DOMAIN "$domain"
+    set_conf "$CONF_FILE" QRPROTEC_HTTPS caddy
     set_conf "$CONF_FILE" QRPROTEC_TLS "$tls"
     [[ -n $antenna ]] && set_conf "$CONF_FILE" QRPROTEC_CODE_PREFIX "$antenna"
     echo "Configuration ecrite dans $CONF_FILE"
@@ -578,7 +671,18 @@ if [[ $has_server != yes ]]; then
     firewall=no admin=no
 fi
 if [[ -z $firewall ]]; then
-    if confirm "Ouvrir les ports 80/443 dans le pare-feu (firewalld ou UFW) ?" no; then firewall=yes; else firewall=no; fi
+    if [[ $https_mode == proxy ]]; then
+        if proxy_is_remote "$proxy_from" &&
+           confirm "Ouvrir le port $http_port pour l'autre proxy dans le pare-feu (firewalld ou UFW) ?" no; then
+            firewall=yes
+        else
+            firewall=no
+        fi
+    elif confirm "Ouvrir les ports 80/443 dans le pare-feu (firewalld ou UFW) ?" no; then
+        firewall=yes
+    else
+        firewall=no
+    fi
 fi
 [[ $firewall == yes ]] && open_firewall
 
@@ -591,7 +695,10 @@ if [[ $restart == yes ]] && [[ -d /run/systemd/system ]]; then
     if systemctl is-active --quiet qrprotec-kiosk.service; then
         systemctl restart qrprotec-kiosk.service
     fi
-    if [[ $has_server == yes ]]; then
+    if [[ $has_server == yes && $https_mode == proxy ]]; then
+        echo "Services redemarres : https://$domain/ par l'autre proxy, qui doit envoyer tout le site (WebSockets"
+        echo "compris) a http://<cette machine>:$http_port en gardant l'en-tete Host et en posant X-Forwarded-For"
+    elif [[ $has_server == yes ]]; then
         echo "Services redemarres : https://$domain/"
     else
         echo "Kiosk redemarre"

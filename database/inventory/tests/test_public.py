@@ -222,6 +222,33 @@ class PublicApiTests(ApiTestCase):
         # le front local fonctionne toujours sans cle, en meme temps qu'un front distant
         self.assertEqual(self.call('GET', '/api/stock/')[0], 200)
 
+    def test_https_by_other_proxy_client_address(self) -> None:
+        """QRPROTEC_HTTPS=proxy : Caddy garde le X-Forwarded-For de l'autre proxy et y ajoute son adresse ; le client
+        est la derniere adresse hors des proxys de confiance, pas la premiere (qu'il a pu ecrire lui-meme)."""
+        import ipaddress
+
+        from django.test import RequestFactory
+
+        from inventory.middleware import forwarded_client
+        from inventory.views.public import client_address
+
+        # HTTPS par Caddy : une seule adresse, celle que Caddy a vue
+        self.assertEqual(forwarded_client('192.0.2.7'), '192.0.2.7')
+        proxies = [ipaddress.ip_network('127.0.0.0/8'), ipaddress.ip_network('::1'), ipaddress.ip_network('10.0.0.0/8')]
+        with self.settings(QRPROTEC={**settings.QRPROTEC, 'HTTPS': 'proxy', 'TRUSTED_PROXIES': proxies}):
+            self.assertEqual(forwarded_client('6.6.6.6, 192.0.2.7, 10.0.0.5'), '192.0.2.7')
+            self.assertEqual(forwarded_client('192.0.2.7,10.0.0.5, ::1'), '192.0.2.7')
+            self.assertEqual(forwarded_client('10.0.0.5'), '10.0.0.5')  # que des proxys : le plus lointain
+            request = RequestFactory().get('/', REMOTE_ADDR='127.0.0.1', HTTP_X_FORWARDED_FOR='6.6.6.6, 192.0.2.8, 10.0.0.5')
+            self.assertEqual(client_address(request), '192.0.2.8')  # type: ignore[arg-type]
+            remote = {'qrprotec.role': 'remote', 'REMOTE_ADDR': '127.0.0.1'}
+            front, key = FrontKey.create('accueil')
+            response = self.client.get('/api/health/', HTTP_X_QRPROTEC_KEY=key,
+                                       HTTP_X_FORWARDED_FOR='6.6.6.6, 192.0.2.9, 127.0.0.1', **remote)
+            self.assertEqual(response.status_code, 200)
+            front.refresh_from_db()
+            self.assertEqual(front.last_address, '192.0.2.9')
+
     def test_remote_front_maintenance(self) -> None:
         import tempfile
         from pathlib import Path

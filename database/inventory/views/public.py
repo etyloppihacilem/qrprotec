@@ -18,6 +18,7 @@ from .common import *  # noqa: F401,F403
 from .common import _permission_call
 from .. import gauges, history, precompute, tech_todos
 from ..models import COMMENT_MAX, MAINTENANCE, TechTodo, code_prefix
+from ..middleware import forwarded_client
 from ..restock_notes import verif_on
 from ..version import release_version
 
@@ -359,7 +360,7 @@ def client_address(request: Request) -> str:
     address = request.META.get('REMOTE_ADDR', '') or ''
     forwarded = request.META.get('HTTP_X_FORWARDED_FOR', '')
     if forwarded and address in ('127.0.0.1', '::1'):
-        return forwarded.split(',')[0].strip()[:64]
+        return forwarded_client(forwarded)[:64]
     return address[:64]
 
 

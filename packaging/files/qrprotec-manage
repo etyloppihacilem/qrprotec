@@ -4,9 +4,12 @@
 #   sudo qrprotec-manage createadmin M001 Nom Prenom --pin 4821
 #   sudo qrprotec-manage check_alerts
 #   sudo qrprotec-manage maintenance on|off|status [MESSAGE]
+#   sudo qrprotec-manage https caddy|proxy|status [--port N] [--from ADRESSES]
 #
 # `maintenance` ne passe pas par Django (le back peut etre arrete) : Caddy sert une page de maintenance a la
 # place de tout le site tant que /etc/qrprotec/maintenance/index.html existe (voir qrprotec.caddyfile).
+# `https` non plus : il choisit qui fait le HTTPS (Caddy, ou un autre reverse proxy devant QRProtec) dans
+# /etc/qrprotec/qrprotec.conf, puis relance le back et Caddy.
 #
 # Lance par root, charge la configuration et la cle secrete puis repasse sous l'utilisateur
 # `qrprotec` (proprietaire de la base). Sous systemd (qrprotec.service), la configuration vient
@@ -212,6 +215,166 @@ maintenance() {
             ;;
     esac
 }
+
+https_usage() {
+    cat <<'USAGE'
+Usage : qrprotec-manage https status                         qui fait le HTTPS
+        sudo qrprotec-manage https proxy [--port N] [--from ADRESSES] [--no-restart]
+                                                             HTTPS fait par un autre reverse proxy
+        sudo qrprotec-manage https caddy [--no-restart]      HTTPS fait par Caddy (defaut)
+
+proxy : un autre reverse proxy (nginx, Traefik, HAProxy, un autre Caddy, la box...) fait le HTTPS devant
+QRProtec et a le certificat. Caddy n'ecoute plus en HTTPS (ports 80 et 443 liberes) mais en HTTP sur le port
+--port (defaut 8080), et n'y accepte que l'autre proxy : --from, ses adresses ou plages separees par des
+espaces ou des virgules (defaut « 127.0.0.1/8 ::1 » : proxy sur cette machine). Seuls ses en-tetes
+X-Forwarded-For et X-Forwarded-Proto sont crus.
+
+L'autre proxy doit envoyer https://QRPROTEC_DOMAIN/ (tout le site, WebSockets compris) a
+http://<cette machine>:PORT en gardant l'en-tete Host et en posant X-Forwarded-For (adresse du client).
+Le nom d'hote public reste QRPROTEC_DOMAIN (QR codes, passkeys) : sudo qrprotec-setup --domain NOM.
+
+caddy : retour au HTTPS par Caddy (ports 80 et 443, certificat de QRPROTEC_TLS).
+--no-restart : ecrit la configuration sans relancer le back ni Caddy.
+USAGE
+}
+
+# Remplace (ou ajoute) KEY=valeur dans qrprotec.conf, y compris une ligne commentee "#KEY=..." (comme qrprotec-setup)
+https_set_conf() {
+    local key=$1 value=$2 escaped
+    escaped=$(printf '%s' "$value" | sed -e 's/[\/&|]/\\&/g')
+    if grep -q "^${key}=" "$CONF_FILE"; then
+        sed -i "s|^${key}=.*|${key}=${escaped}|" "$CONF_FILE"
+    elif grep -q "^#${key}=" "$CONF_FILE"; then
+        sed -i "0,/^#${key}=.*/s||${key}=${escaped}|" "$CONF_FILE"
+    else
+        printf '%s=%s\n' "$key" "$value" >>"$CONF_FILE"
+    fi
+}
+
+https_get_conf() {
+    [[ -r $CONF_FILE ]] || return 0
+    sed -n "s/^$1=//p" "$CONF_FILE" | tail -n 1 | sed -e 's/^"\(.*\)"$/\1/'
+}
+
+# Avertit si le fragment Caddy installe ne connait pas les deux modes (fichier modifie a la main, nouvelle
+# version laissee en .rpmnew) : QRPROTEC_HTTPS n'y changerait rien.
+https_check_caddy() {
+    if [[ -r $CADDY_FRAGMENT ]] && ! grep -q "qrprotec_https_proxy" "$CADDY_FRAGMENT"; then
+        echo "ATTENTION : $CADDY_FRAGMENT ne connait pas QRPROTEC_HTTPS (fichier modifie localement ?)." >&2
+        echo "            Reprenez $CADDY_FRAGMENT.rpmnew, puis : sudo systemctl reload caddy" >&2
+    fi
+}
+
+https_status() {
+    local mode port from domain
+    mode=$(https_get_conf QRPROTEC_HTTPS)
+    domain=$(https_get_conf QRPROTEC_DOMAIN)
+    if [[ $mode == proxy ]]; then
+        port=$(https_get_conf QRPROTEC_HTTP_PORT)
+        from=$(https_get_conf QRPROTEC_PROXY_FROM)
+        echo "HTTPS : fait par un autre reverse proxy (QRPROTEC_HTTPS=proxy)"
+        echo "Adresse publique : https://${domain:-localhost}/ (chez l'autre proxy)"
+        echo "Caddy : HTTP seul sur le port ${port:-8080}, pour ${from:-127.0.0.1/8 ::1} seulement"
+    else
+        echo "HTTPS : fait par Caddy (QRPROTEC_HTTPS=${mode:-caddy}), certificat $(https_get_conf QRPROTEC_TLS)"
+        echo "Adresse publique : https://${domain:-localhost}/"
+    fi
+    https_check_caddy
+}
+
+https() {
+    local action=${1:-status}
+    case $action in
+        status) https_status; return 0 ;;
+        -h | --help | help) https_usage; return 0 ;;
+        caddy | proxy) shift ;;
+        *) https_usage >&2; exit 2 ;;
+    esac
+    if [[ $(id -u) -ne 0 ]]; then
+        echo "qrprotec-manage https $action : a lancer en root (sudo)." >&2
+        exit 1
+    fi
+    if [[ ! -f $CONF_FILE ]]; then
+        echo "qrprotec-manage : $CONF_FILE introuvable (qrprotec-server installe ?)" >&2
+        exit 1
+    fi
+    local port='' from='' restart=yes
+    while (($#)); do
+        case $1 in
+            --port) port=${2:-}; shift ;;
+            --port=*) port=${1#--port=} ;;
+            --from) from=${2:-}; shift ;;
+            --from=*) from=${1#--from=} ;;
+            --no-restart) restart=no ;;
+            *) https_usage >&2; exit 2 ;;
+        esac
+        shift
+    done
+    if [[ $action == caddy && ( -n $port || -n $from ) ]]; then
+        echo "qrprotec-manage : --port et --from vont avec « https proxy »." >&2
+        exit 2
+    fi
+    if [[ $action == proxy ]]; then
+        port=${port:-$(https_get_conf QRPROTEC_HTTP_PORT)}
+        port=${port:-8080}
+        if [[ ! $port =~ ^[0-9]+$ ]] || ((port < 1 || port > 65535)); then
+            echo "qrprotec-manage : port invalide : $port" >&2
+            exit 2
+        fi
+        if [[ -n $from ]]; then
+            from=$(printf '%s' "$from" | tr ',' ' ' | xargs)
+            local address
+            for address in $from; do
+                if [[ ! $address =~ ^(\[?[0-9A-Fa-f:.]+\]?)(/[0-9]{1,3})?$ ]]; then
+                    echo "qrprotec-manage : adresse ou plage invalide dans --from : $address" >&2
+                    exit 2
+                fi
+            done
+        fi
+        https_set_conf QRPROTEC_HTTPS proxy
+        https_set_conf QRPROTEC_HTTP_PORT "$port"
+        [[ -n $from ]] && https_set_conf QRPROTEC_PROXY_FROM "\"$from\""
+        # SELinux : Caddy (domaine httpd_t) doit pouvoir ecouter sur ce port (comme les ports du back, voir le paquet)
+        if command -v selinuxenabled >/dev/null 2>&1 && selinuxenabled && command -v semanage >/dev/null 2>&1; then
+            semanage port -a -t http_port_t -p tcp "$port" >/dev/null 2>&1 ||
+                semanage port -m -t http_port_t -p tcp "$port" >/dev/null 2>&1 || :
+        fi
+    else
+        https_set_conf QRPROTEC_HTTPS caddy
+    fi
+    echo "Configuration ecrite dans $CONF_FILE"
+    if [[ $restart == yes && -d /run/systemd/system ]]; then
+        systemctl restart qrprotec.service
+        systemctl reload-or-restart caddy.service
+        echo "Back et Caddy relances."
+    fi
+    https_status
+    if [[ $action == proxy ]]; then
+        from=$(https_get_conf QRPROTEC_PROXY_FROM)
+        echo "Sur l'autre proxy : https://$(https_get_conf QRPROTEC_DOMAIN)/ vers http://<cette machine>:$port, Host garde,"
+        echo "X-Forwarded-For pose, WebSockets transmis."
+        local remote=no address
+        for address in $from; do
+            [[ $address =~ ^(127\.[0-9./]+|::1|\[::1\])(/128)?$ ]] || remote=yes
+        done
+        if [[ $remote == yes ]]; then
+            echo "Proxy sur une autre machine : ouvrez le port $port/tcp (sudo firewall-cmd --permanent --add-port=$port/tcp"
+            echo "&& sudo firewall-cmd --reload) ; les ports 80 et 443 ne servent plus a QRProtec."
+        fi
+        if [[ $port == 80 && -r /etc/caddy/Caddyfile ]] && grep -Eq '^[[:space:]]*(http://|:80)[[:space:]]*\{' /etc/caddy/Caddyfile; then
+            echo "ATTENTION : /etc/caddy/Caddyfile sert deja un site sans nom sur le port 80 (page d'accueil de Caddy)," >&2
+            echo "            qui passerait avant QRProtec : retirez ce bloc ou choisissez un autre port (--port 8080)." >&2
+        fi
+    else
+        echo "Caddy reprend les ports 80 et 443 : l'autre proxy ne doit plus les occuper."
+    fi
+}
+
+if [[ ${1:-} == https ]]; then
+    shift
+    https "$@"
+    exit 0
+fi
 
 if [[ ${1:-} == maintenance ]]; then
     shift

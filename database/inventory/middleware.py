@@ -14,6 +14,7 @@ from collections.abc import Callable
 # ######################################################################################################################
 
 import hmac
+import ipaddress
 from pathlib import Path
 
 from django.conf import settings
@@ -80,10 +81,31 @@ def local_access_error(remote_address: str, token_header: str) -> str | None:
     return None
 
 
+def trusted_proxy(address: str) -> bool:
+    """Adresse d'un proxy de confiance place devant Caddy (QRPROTEC_HTTPS=proxy, QRPROTEC_PROXY_FROM) ?"""
+    try:
+        ip = ipaddress.ip_address(address.strip('[]'))
+    except ValueError:
+        return False
+    return any(ip in network for network in settings.QRPROTEC['TRUSTED_PROXIES'])
+
+
+def forwarded_client(forwarded_for: str) -> str:
+    """Client d'apres X-Forwarded-For (pose ou complete par Caddy) : la derniere adresse qui n'est pas celle d'un
+    proxy de confiance. HTTPS par Caddy : il remplace l'en-tete du client par sa seule adresse. HTTPS par un autre
+    proxy : Caddy garde l'en-tete de ce proxy et y ajoute son adresse ; ce qui est plus a gauche vient du client et
+    peut etre faux, d'ou la lecture de droite a gauche."""
+    addresses = [address.strip() for address in forwarded_for.split(',') if address.strip()]
+    for address in reversed(addresses):
+        if not trusted_proxy(address):
+            return address
+    return addresses[0] if addresses else ''
+
+
 def remote_client_address(remote_address: str, forwarded_for: str | None) -> str:
     """Adresse du front distant : l'API distante n'est joignable que via le reverse proxy (Caddy)."""
     if forwarded_for:
-        return forwarded_for.split(',')[0].strip()
+        return forwarded_client(forwarded_for)
     return remote_address or ''
 
 

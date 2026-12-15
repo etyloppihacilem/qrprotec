@@ -406,9 +406,11 @@ chgrp qrprotec %{_sysconfdir}/%{name}/qrprotec.conf 2>/dev/null || :
 # SELinux : Caddy (domaine httpd_t) doit pouvoir joindre le back sur 127.0.0.1:8000 et 8002. Ces deux ports
 # seulement passent en http_port_t, au lieu d'ouvrir toutes les connexions de httpd_t (httpd_can_network_connect,
 # ancienne methode, laissee telle quelle sur une borne deja installee : sudo setsebool -P httpd_can_network_connect 0).
+# HTTPS par un autre proxy (QRPROTEC_HTTPS=proxy) : aussi le port HTTP ou Caddy l'attend (QRPROTEC_HTTP_PORT).
 if command -v selinuxenabled >/dev/null 2>&1 && selinuxenabled; then
     ports=$(if [ -r %{_sysconfdir}/%{name}/qrprotec.conf ]; then . %{_sysconfdir}/%{name}/qrprotec.conf; fi; \
-            echo "${QRPROTEC_PUBLIC_API_PORT:-8000} ${QRPROTEC_REMOTE_API_PORT:-8002}")
+            echo "${QRPROTEC_PUBLIC_API_PORT:-8000} ${QRPROTEC_REMOTE_API_PORT:-8002}"; \
+            if [ "${QRPROTEC_HTTPS:-}" = proxy ]; then echo "${QRPROTEC_HTTP_PORT:-8080}"; fi)
     if command -v semanage >/dev/null 2>&1; then
         for port in $ports; do
             semanage port -a -t http_port_t -p tcp "$port" >/dev/null 2>&1 \
