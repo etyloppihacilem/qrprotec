@@ -121,7 +121,6 @@ public_patterns = [
 # Routes du poste ouvertes au web « bureau » (ordinateur, gestion et admin connectes par passkey) : servies par les
 # trois API. Chaque vue passe par views.desk_user (poste : comme require_front ; web : passkey, 12 h, pas de web
 # partage). Une route n'y entre qu'avec son test d'acces (tests/test_desk_access.py) : voir docs/technique/web-bureau.md.
-# Les ecritures de lot-types/ restent au poste (require_front) jusqu'a leur ecran.
 desk_patterns = [
     path('item-types/', views.item_types),  # GET, POST (ecran Types d'items du bureau)
     path('item-types/<str:type_code>/', views.item_type_detail),  # GET, PATCH
@@ -136,7 +135,12 @@ desk_patterns = [
     path('receptions/', views.receptions),  # GET : reception d'un item (« Toute sa réception » du rappel produit)
     path('maintenance/', views.maintenance_overview),  # GET : onglet Entretien
     path('revisions/', views.revisions_due),  # GET
-    path('lot-types/', views.lot_types),    # GET (POST : poste)
+    # ecran Types de lots du bureau (web/bureau/lot-types.js)
+    path('lot-types/', views.lot_types),    # GET, POST
+    path('lot-types/<str:type_code>/', views.lot_type_detail),  # GET, PATCH
+    path('lot-types/<str:type_code>/requirements/', views.lot_type_requirements),  # PUT (contenu attendu)
+    path('lot-types/<str:type_code>/coverage/', views.lot_type_coverage),  # GET (couverture d'un referentiel)
+    path('lot-types/<str:type_code>/slots/', views.lot_type_slots),  # PUT (lots exiges)
     path('operations/', views.operations),  # GET
     path('operations/<int:operation_id>/cancel/', views.operation_cancel),  # GET (apercu), POST : admins
     # telephone-douchette : sessions creees par le poste ou par le bureau (qui recoit ses scans par /ws/scanner/desk).
@@ -190,10 +194,6 @@ local_patterns = [
     path('packs/<str:pack_id>/open/', views.sealed_pack_open),
     path('packs/<str:pack_id>/close/', views.sealed_pack_close),
     path('packs/<str:pack_id>/printed/', views.sealed_pack_printed),
-    path('lot-types/<str:type_code>/', views.lot_type_detail),
-    path('lot-types/<str:type_code>/requirements/', views.lot_type_requirements),
-    path('lot-types/<str:type_code>/coverage/', views.lot_type_coverage),
-    path('lot-types/<str:type_code>/slots/', views.lot_type_slots),
     path('lots/<str:lot_id>/seal/', views.lot_seal),  # au bureau : seal-labels/ (scelle a l'impression)
     path('setup/', views.setup),
     path('users/', views.users),
