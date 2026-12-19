@@ -55,7 +55,6 @@ public_patterns = [
     path('events/summary/', views.events_summary),
     path('orders/', views.orders_create),
     path('counts/stock/', views.counts_stock),  # items comptes : stock compte a la main (gestion, admin)
-    path('counts/reception/', views.counts_reception),  # items comptes : reception (poste)
     path('orders/<int:order_id>/cancel/', views.orders_cancel),
     path('transfers/move/', views.transfers_move),  # tournee des echanges des previsions (gestion, admin)
     path('min-advice/', views.min_advice_action),  # minimum en stock : appliquer, ignorer (gestion, admin)
@@ -121,7 +120,9 @@ public_patterns = [
 # Routes du poste ouvertes au web « bureau » (ordinateur, gestion et admin connectes par passkey) : servies par les
 # trois API. Chaque vue passe par views.desk_user (poste : comme require_front ; web : passkey, 12 h, pas de web
 # partage). Une route n'y entre qu'avec son test d'acces (tests/test_desk_access.py) : voir docs/technique/web-bureau.md.
-# Les ecritures de lot-types/ restent au poste (require_front) jusqu'a leur ecran.
+# Les ecritures de lot-types/ restent au poste (require_front) jusqu'a leur ecran. Paquets fermes : ouverture et
+# pre-etiquetage du web par packs/<id>/send-labels/ et prelabel/ (publiques, comme la fiche du telephone) ;
+# packs/<id>/open/ et printed/ restent au poste (etiquettes rendues et imprimees sur place).
 desk_patterns = [
     path('item-types/', views.item_types),  # GET, POST (ecran Types d'items du bureau)
     path('item-types/<str:type_code>/', views.item_type_detail),  # GET, PATCH
@@ -134,6 +135,13 @@ desk_patterns = [
     path('items/<str:iid>/restore/', views.item_restore),
     path('items/<str:iid>/split/', views.item_split),  # GET (sous-types possibles), POST
     path('receptions/', views.receptions),  # GET : reception d'un item (« Toute sa réception » du rappel produit)
+    # ecran Reception du bureau (web/bureau/reception.js) ; items/batch/ avant items/<iid>/ des routes publiques
+    path('items/batch/', views.items_batch),  # POST : nouvelle reception (items, paquets fermes)
+    path('receptions/store/', views.reception_store),  # POST : ranger toute une reception
+    path('receptions/storage/', views.reception_storage),  # GET : rangement propose pour un type
+    path('counts/reception/', views.counts_reception),  # POST : items comptes recus (sans etiquette)
+    path('packs/', views.sealed_packs),  # GET : paquets fermes (avant packs/<id>/ des routes publiques)
+    path('packs/<str:pack_id>/close/', views.sealed_pack_close),  # POST : refermer un paquet ouvert par erreur
     path('maintenance/', views.maintenance_overview),  # GET : onglet Entretien
     path('revisions/', views.revisions_due),  # GET
     path('lot-types/', views.lot_types),    # GET (POST : poste)
@@ -160,9 +168,6 @@ local_patterns = [
     path('server-problem/', views.server_problem_report),  # kiosk distant : sauvegarde ou envoi en echec
     path('front-configs/', views.front_configs),
     path('front-configs/<str:name>/', views.front_config_detail),
-    path('items/batch/', views.items_batch),
-    path('receptions/store/', views.reception_store),
-    path('receptions/storage/', views.reception_storage),
     path('purchases/suppliers/', views.purchase_suppliers),  # commandes fournisseurs (poste)
     path('purchases/orders/', views.purchase_orders),
     path('purchases/orders/<int:order_id>/', views.purchase_order_detail),
@@ -177,9 +182,7 @@ local_patterns = [
     path('tasks/', views.tasks_list),
     path('dashboard/', views.dashboard_view),  # tableau de bord de la TECH (poste)
     path('events/', views.events_list),
-    path('packs/', views.sealed_packs),
     path('packs/<str:pack_id>/open/', views.sealed_pack_open),
-    path('packs/<str:pack_id>/close/', views.sealed_pack_close),
     path('packs/<str:pack_id>/printed/', views.sealed_pack_printed),
     path('lot-types/<str:type_code>/', views.lot_type_detail),
     path('lot-types/<str:type_code>/requirements/', views.lot_type_requirements),

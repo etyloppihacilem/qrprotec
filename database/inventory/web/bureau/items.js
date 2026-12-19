@@ -489,7 +489,8 @@ function renderItemFiche(item) {
       fact('Dernier passage', item.last_seen ? fmtDateTime(item.last_seen, { long: true }) + (item.last_seen_by ? ` par ${item.last_seen_by}` : '') : '–'),
       fact('Ajouté', item.added ? fmtDateTime(item.added, { long: true }) + (item.added_by ? ` par ${item.added_by}` : '') : '–'),
       reception ? fact('Réception', `${nb(reception.count, 'item')} reçus ensemble`
-        + (reception.sealed_pack ? (reception.sealed_packs > 1 ? ` (${nb(reception.sealed_packs, 'paquet fermé', 'paquets fermés')})` : ` (paquet fermé ${reception.sealed_pack})`) : '')) : [],
+        + (reception.sealed_pack ? (reception.sealed_packs > 1 ? ` (${nb(reception.sealed_packs, 'paquet fermé', 'paquets fermés')})` : ` (paquet fermé ${reception.sealed_pack})`) : ''),
+      ' ', el('button', { type: 'button', class: 'text-link', style: 'padding: 0', onclick: () => deskGo(`reception/passees/${reception.item}`) }, 'Voir la réception')) : [],
       item.sealed_pack ? fact('Paquet fermé', item.sealed_pack) : [],
       item.gauge ? fact('Jauge', item.gauge_level != null ? `${item.gauge_level} bar` : 'Jamais relevée',
         item.gauge_advice ? el('div', { class: 'hint' }, item.gauge_advice) : '') : [],

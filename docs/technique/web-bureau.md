@@ -84,6 +84,13 @@ desk_patterns = [
     path('items/<str:iid>/restore/', views.item_restore),
     path('items/<str:iid>/split/', views.item_split),  # GET (sous-types possibles), POST
     path('receptions/', views.receptions),  # GET : reception d'un item (« Toute sa réception » du rappel produit)
+    # ecran Reception du bureau (web/bureau/reception.js) ; items/batch/ avant items/<iid>/ des routes publiques
+    path('items/batch/', views.items_batch),  # POST : nouvelle reception (items, paquets fermes)
+    path('receptions/store/', views.reception_store),  # POST : ranger toute une reception
+    path('receptions/storage/', views.reception_storage),  # GET : rangement propose pour un type
+    path('counts/reception/', views.counts_reception),  # POST : items comptes recus (sans etiquette)
+    path('packs/', views.sealed_packs),  # GET : paquets fermes
+    path('packs/<str:pack_id>/close/', views.sealed_pack_close),  # POST : refermer un paquet ouvert par erreur
     path('maintenance/', views.maintenance_overview),  # GET : onglet Entretien
     path('revisions/', views.revisions_due),  # GET
     path('lot-types/', views.lot_types),    # GET (POST : poste)
@@ -109,8 +116,11 @@ quitte `local_patterns`.
 
 Les écritures de `lot-types/` (`POST`) restent au poste jusqu'à leur écran : sur le web, `require_front` les
 refuse. Celles des types d'items (`POST item-types/`, `PATCH item-types/<code>/`, `PATCH lost-object-message/`) sont
-ouvertes avec l'écran Types d'items. `items/batch/` (création d'items : la réception) reste au poste jusqu'à l'écran
-Réception. `revisions/` se lit au poste sans garde, comme avant : `desk_user` seulement pour le web. L'annulation d'une opération du journal (`operations/<id>/cancel/`) est ouverte aux
+ouvertes avec l'écran Types d'items. `items/batch/` (création d'items : la réception) est ouverte avec l'écran
+Réception, comme `counts/reception/` (avant : route publique gardée par `require_front`, refusée au web).
+Ouvrir un paquet fermé et le pré-étiqueter passent par les routes publiques de la fiche du paquet du téléphone
+(`packs/<id>/send-labels/`, `packs/<id>/prelabel/`, gestion et admins connectés), qui envoient les étiquettes au
+poste ; `packs/<id>/open/` et `packs/<id>/printed/` restent au poste (étiquettes rendues et imprimées sur place). `revisions/` se lit au poste sans garde, comme avant : `desk_user` seulement pour le web. L'annulation d'une opération du journal (`operations/<id>/cancel/`) est ouverte aux
 admins seulement (`desk_user(request, ADMIN)`) : une personne gestion connectée au bureau reçoit un refus `role`,
 que le bureau montre sans la renvoyer à l'écran de connexion (elle garde le droit au bureau).
 
@@ -170,6 +180,7 @@ téléphone).
 | `items.js` | Écran Items (F7) : liste et fiche des items, actions du poste (seul ou en groupe), onglet Entretien |
 | `item-types.js` | Écran Types d'items : arbre des types et sous-types, fiche (tous les champs du poste), création, archivage, message objet perdu |
 | `journal.js` | Journal des opérations (filtres, détail) et annulation d'une opération (admins), `#journal/<id>/annuler` |
+| `reception.js` | Écran Réception (F9) : nouvelle réception (items, paquets fermés, items comptés), paquets fermés et leur fiche, réceptions passées |
 | `boot.js` | Démarrage |
 
 Un domaine (`web/bureau/items.js`…) se branche par `deskScreen('items', { render, update, scan, escape })` :
@@ -191,6 +202,8 @@ Trois sortes de demandes (`LabelPrint.kind`, `inventory/label_prints.py`, vues `
 | `reprint` | `{"items": [iid…]}` (200 au plus) | comme « Réimprimer » de la fenêtre Items (style de chaque type) | rien ne change dans la base |
 | `lot` | `{"lot", "options": {public, key, rotate, locations, copies, count}}` | comme l'onglet Étiquettes de la fiche d'un lot (`print_desk_lot_labels`) | `rotate` : nouvelle clé du lot, journal « Étiquette clé renouvelée » |
 | `card` | `{"matricule"}` (admins) | carte de connexion (modèle Badge) | badge renouvelé (la clé n'est connue qu'à ce moment), journal, sessions web de la personne fermées |
+| `received` | `{"items": [iid…]}` (200 au plus) | items d'une réception faite au bureau, numérotés 1/N comme la réception du poste | rien ne change dans la base |
+| `packs` | `{"packs": [id…]}` | étiquettes de paquets fermés, comme « Étiquette(s) du paquet » du poste | rien ne change dans la base |
 
 La clé d'un lot et le badge ne sont renouvelés **qu'à l'impression** (comme le scellé envoyé du web) : une demande
 jamais imprimée ne laisse pas une étiquette clé ou une carte qui ne marche plus. Une nouvelle demande pour le même
@@ -211,8 +224,23 @@ l'impression » appelle `label-prints/queues/launch/` (la même route que la fil
 Les tâches TECH « Renouveler l'étiquette clé de … » et « Renouveler la carte de connexion de … » disent de le faire
 au bureau et portent `desk` : l'adresse de l'écran qui les traite (`etiquettes/lot/<id>/cle`, `etiquettes/carte`).
 
-Pas encore au bureau (restent au poste) : aperçu avant impression, cartes d'invités (prompt 12), étiquettes de
-paquets, réception et commandes (prompts 7 et 10), étiquettes de rangement des items comptés du stock (fenêtre Stock).
+Pas encore au bureau (restent au poste) : aperçu avant impression, cartes d'invités (prompt 12), commandes
+(prompt 10), étiquettes de rangement des items comptés du stock (fenêtre Stock).
+
+## Écran Réception
+
+`web/bureau/reception.js`, comme les onglets Nouvelle réception et Réceptions passées de la fenêtre Inventaire du poste
+(`draw_reception`, `draw_receptions`), son onglet Paquets fermés (`draw_packs`) et la fiche d'un paquet
+(`pack_window.cpp`). Adresses : `#reception`, `#reception/type/<code>` (type choisi, depuis la fiche d'un type compté),
+`#reception/paquets[/<id>]`, `#reception/passees[/<iid>]` (premier item de la réception, lien « Voir la réception »
+de la fiche d'un item).
+
+- Nouvelle réception : la création (`items/batch/`) envoie aussitôt au poste les étiquettes des items (`received`,
+  case cochée par défaut) ou celles des paquets fermés (`packs`), par demandes de 200 au plus. Là où le poste ouvre
+  l'aperçu, le bureau envoie à la file d'impression. Un item compté se reçoit par sa quantité (`counts/reception/`).
+- Scans : étiquette d'un item → son type (et sa péremption si rien n'est tapé), étiquette de comptage d'un type → ce
+  type, étiquette d'un rangement du stock → rangement de la réception, étiquette d'un paquet → sa fiche (avec la clé
+  d'une étiquette de paquet ouvert, la fiche dit si elle vaut encore), item dans Réceptions passées → sa réception.
 
 ## Règles `total_web`
 
