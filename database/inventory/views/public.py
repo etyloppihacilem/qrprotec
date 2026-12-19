@@ -779,14 +779,15 @@ def revisions_due(request: Request) -> Response:
 @handle_errors
 def lot_detail(request: Request, lot_id: str) -> Response:
     lot = get_object_or_404(Lots.objects.select_related('lot_type'), id=lot_id)
-    if not is_front(request) and not lot.active:
+    # ?desk=1 : fiche du bureau (desk_user), lots archives compris, avec les champs de la gestion comme au poste
+    desk = desk_requested(request) and bool(desk_user(request, GESTION))
+    if not is_front(request) and not lot.active and not desk:
         raise ApiError("Lot inconnu", status.HTTP_404_NOT_FOUND)
     # detail et depart gardes en cache (precompute.lot_detail, prechauffe pour les lots parents) : copie avant
     # d'y ajouter ce qui depend de la requete
     data = dict(precompute.lot_detail(lot))
     data['verif_live'] = verif_on(lot)  # vérif en cours (suivi en direct, en memoire) : jamais gardee
-    # ?desk=1 : fiche du bureau (desk_user), avec les champs de la gestion comme au poste
-    if is_privileged(request) or (desk_requested(request) and desk_user(request, GESTION)):
+    if is_privileged(request) or desk:
         data.update(ser.lot_local_fields(lot))
     # QR code de scelle : ?seal=CODE -> 'valid' (scelle intact), 'unsealed' (brise), 'wrong' (ancien scelle)
     seal = request.query_params.get('seal')

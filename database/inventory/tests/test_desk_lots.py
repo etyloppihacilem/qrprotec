@@ -119,6 +119,10 @@ class DeskLotsTests(SubLotCase):
         self.assertEqual((code, body['active']), (200, False), body)
         code, rows = self.web('GET', '/api/lots/?all=1', token)
         self.assertFalse(next(row for row in rows if row['id'] == lot['id'])['active'])
+        # fiche d'un lot archive : au bureau seulement (le telephone ne le connait plus)
+        code, fiche = self.web('GET', f"/api/lots/{lot['id']}/?desk=1", token)
+        self.assertEqual((code, fiche['active']), (200, False), fiche)
+        self.assertEqual(self.web('GET', f"/api/lots/{lot['id']}/", token)[0], 404)
         # journal : la personne du bureau, connectee par passkey
         operations = Operation.objects.filter(lot_id=lot['id'], by='M:M001').exclude(kind='seal')
         self.assertGreaterEqual(operations.count(), 5)
