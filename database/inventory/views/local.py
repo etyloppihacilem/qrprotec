@@ -775,14 +775,14 @@ def lot_types(request: Request) -> Response:
     Un type « lot unique » (ex : un VPS, une armoire du VPS) est cree avec son lot, du meme nom : `parent` (lot global) s'applique alors a ce lot, renvoye dans `created_lot`. Un rangement du stock est
     toujours un lot unique.
 
-    Lecture aussi ouverte au web bureau (desk_user) ; le poste lit sans personne de connecte, comme avant.
+    Ouverte au web bureau (desk_user), creation comprise (ecran Types de lots) ; le poste lit sans personne de
+    connecte, comme avant.
     """
-    if request.method != 'GET':
-        require_front(request, GESTION)
-    elif not is_front(request):
-        desk_user(request, GESTION)
     if request.method == 'GET':
+        if not is_front(request):
+            desk_user(request, GESTION)
         return Response([ser.lot_type_dict(lot_type) for lot_type in LotType.objects.order_by('name')])
+    user = desk_user(request, GESTION)
     data = request.data
     code = str(data.get('type', '')).strip()
     if not CODE_RE.match(code):
@@ -795,7 +795,7 @@ def lot_types(request: Request) -> Response:
     ensure_name_free(LotType.objects.all(), name, 'Le type de lot')
     storage = bool(data.get('storage', False))
     unique = storage or bool(data.get('unique', False))
-    identity = operation_identity(request, data)[:32]
+    identity = f'{SOURCE_VERIFIED}:{user.matricule}'[:32]  # personne connectee au poste ou au bureau
     with transaction.atomic():
         lot_type = LotType(
             type='', name=name, description=str(data.get('description', '')), created_by=identity,
@@ -830,8 +830,13 @@ def lot_types(request: Request) -> Response:
 @api_view(['GET', 'PATCH'])
 @handle_errors
 def lot_type_detail(request: Request, type_code: str) -> Response:
+    """Un type de lot (GET) et sa modification (PATCH, archivage compris), au poste et au web bureau (desk_user) ; le
+    poste lit sans personne de connecte, comme avant."""
+    user: Secouristes | None = None
     if request.method != 'GET':
-        require_front(request, GESTION)
+        user = desk_user(request, GESTION)
+    elif not is_front(request):
+        desk_user(request, GESTION)
     lot_type = get_object_or_404(LotType, type=type_code)
     if request.method == 'PATCH':
         data = request.data
@@ -925,7 +930,7 @@ def lot_type_detail(request: Request, type_code: str) -> Response:
             lot_type.save()
         if 'gauge_rules' in data:
             gauges.refresh()  # regle changee : verdict des bouteilles recalcule
-        journal.record(OperationKind.CATALOG, front_identity(request),
+        journal.record(OperationKind.CATALOG, f'{SOURCE_VERIFIED}:{user.matricule}' if user else '',
                        f'type de lot modifié : {lot_type} ({changed_fields(data, LOT_TYPE_FIELDS)})',
                        type=lot_type.type, fields=sorted(data.keys()))
     return Response(ser.lot_type_dict(lot_type))
@@ -936,8 +941,9 @@ def lot_type_detail(request: Request, type_code: str) -> Response:
 def lot_type_slots(request: Request, type_code: str) -> Response:
     """Remplace les lots exiges du type : [{"name": "B+", "accepted": ["bplusx"], "quantity": 1, "mode": "fixed",
     "optional": false}, ...] dans l'ordre. mode : 'fixed' (range pour de bon) ou 'assembly' (n'importe quel lot libre,
-    choisi a l'assemblage). Les sous-lots deja ranges ne bougent pas : seule leur place change."""
-    require_front(request, GESTION)
+    choisi a l'assemblage). Les sous-lots deja ranges ne bougent pas : seule leur place change. Poste et web bureau
+    (desk_user)."""
+    user = desk_user(request, GESTION)
     lot_type = get_object_or_404(LotType, type=type_code)
     rows = request.data.get('slots', [])
     if not isinstance(rows, list):
@@ -971,7 +977,7 @@ def lot_type_slots(request: Request, type_code: str) -> Response:
     with transaction.atomic():
         lot_type.slots.all().delete()
         LotTypeSlot.objects.bulk_create(clean)
-    journal.record(OperationKind.LOT, front_identity(request), f'lots exigés du type {lot_type.name} modifiés',
+    journal.record(OperationKind.LOT, f'{SOURCE_VERIFIED}:{user.matricule}', f'lots exigés du type {lot_type.name} modifiés',
                    lot_type=lot_type.type, slots=[{'name': slot.name, 'accepted': slot.accepted,
                                                    'quantity': slot.quantity, 'mode': slot.mode} for slot in clean])
     return Response(ser.lot_type_dict(lot_type))
@@ -1082,8 +1088,9 @@ def lot_slot_action(request: Request, lot_id: str, action: str) -> Response:
 def lot_type_requirements(request: Request, type_code: str) -> Response:
     """Remplace la liste des exigences : [{"type": "serphy", "quantity": 4, "location": "pochette bleue",
     "optional": false}, ...], et l'ordre des emplacements (locations, facultatif : ordre actuel, les nouveaux a la
-    suite). optional : facultatif a la verif, seulement pour du materiel non consommable sans taches."""
-    require_front(request, GESTION)
+    suite). optional : facultatif a la verif, seulement pour du materiel non consommable sans taches. Poste et web
+    bureau (desk_user)."""
+    user = desk_user(request, GESTION)
     lot_type = get_object_or_404(LotType, type=type_code)
     rows = request.data.get('requirements', [])
     if not isinstance(rows, list):
@@ -1122,7 +1129,7 @@ def lot_type_requirements(request: Request, type_code: str) -> Response:
         lot_type.save(update_fields=['version', 'valid_version', 'locations'])
         if not changed:
             return Response({**ser.lot_type_dict(lot_type), 'new_version': False})
-        journal.record(OperationKind.CATALOG, front_identity(request), f'contenu attendu modifié : {lot_type}',
+        journal.record(OperationKind.CATALOG, f'{SOURCE_VERIFIED}:{user.matricule}', f'contenu attendu modifié : {lot_type}',
                        type=lot_type.type, requirements=[
                            {'type': str(row.get('type', '')), 'quantity': row.get('quantity', 1),
                             'optional': bool(row.get('optional', False))} for row in rows
@@ -1135,8 +1142,8 @@ def lot_type_requirements(request: Request, type_code: str) -> Response:
 def lot_type_coverage(request: Request, type_code: str) -> Response:
     """Couverture d'un referentiel : pour chaque lot qui doit le couvrir (ses lots, ou un lot d'un de ses rangements
     hors d'un lot du referentiel), la liste obligatoire face au contenu attendu de ses sacs (voir
-    services.lot_coverage)."""
-    require_front(request, GESTION)
+    services.lot_coverage). Poste et web bureau (desk_user)."""
+    desk_user(request, GESTION)
     lot_type = get_object_or_404(LotType, type=type_code)
     if not lot_type.referentiel:
         raise ApiError(f"{lot_type.name} n'est pas un référentiel")
