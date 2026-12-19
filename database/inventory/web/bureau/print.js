@@ -5,7 +5,8 @@
  * ses boutons et l'imprime depuis sa fenetre « Impressions en attente », dans la file de la personne qui a demande.
  * Reutilisable par tous les domaines :
  *   deskPrint.send(body) : nouvelle demande ({ kind: 'reprint', items } | { kind: 'lot', lot, options }
- *                          | { kind: 'card', matricule }) ; repond la demande, la liste « Envoyés au poste » suit
+ *                          | { kind: 'card', matricule } | { kind: 'received', items } | { kind: 'packs', packs }) ;
+ *                          repond la demande, la liste « Envoyés au poste » suit
  *   deskPrint.panel()    : liste de mes envois au poste et leur etat (en attente, lancee, imprimee, annulee,
  *                          expiree), avec « Lancer l'impression » de ma file et « Annuler » ; relue toutes les 10 s
  *                          tant qu'une demande attend
