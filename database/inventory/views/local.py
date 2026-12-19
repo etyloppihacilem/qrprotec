@@ -347,8 +347,9 @@ def storage_target(lot_id: str | None) -> Lots | None:
 @api_view(['POST'])
 @handle_errors
 def items_batch(request: Request) -> Response:
-    """Reception : cree `count` items, ou `packs` paquets scelles de `count` items chacun (sealed_pack)."""
-    require_front(request, GESTION)
+    """Reception : cree `count` items, ou `packs` paquets scelles de `count` items chacun (sealed_pack). Poste et web
+    bureau (desk_user, ecran Reception)."""
+    desk_user(request, GESTION)
     data = request.data
     item_type = get_object_or_404(ItemType, type=str(data.get('type', '')))
     identity = operation_identity(request, data)
@@ -637,8 +638,9 @@ def receptions(request: Request) -> Response:
 @api_view(['GET'])
 @handle_errors
 def reception_storage(request: Request) -> Response:
-    """Rangement du stock propose a la reception d'un type (?type=CODE) : le dernier ou ce type a ete range."""
-    require_front(request, GESTION)
+    """Rangement du stock propose a la reception d'un type (?type=CODE) : le dernier ou ce type a ete range. Poste et
+    web bureau (desk_user)."""
+    desk_user(request, GESTION)
     item_type = get_object_or_404(ItemType, type=str(request.query_params.get('type', '')))
     return Response({'type': item_type.type, 'location': services.last_storage(item_type)})
 
@@ -648,8 +650,8 @@ def reception_storage(request: Request) -> Response:
 def reception_store(request: Request) -> Response:
     """Range d'un coup toute une reception dans un rangement du stock (ou en vrac dans le stock si "location" est
     vide) : {"user", "reception": un iid de la reception, "location"}. Seuls les items encore en stock bougent : ceux
-    deja mis dans un lot, utilises ou supprimes restent ou ils sont."""
-    require_front(request, GESTION)
+    deja mis dans un lot, utilises ou supprimes restent ou ils sont. Poste et web bureau (desk_user)."""
+    desk_user(request, GESTION)
     data = request.data
     first = get_object_or_404(Items, iid=str(data.get('reception', '')))
     location = storage_target(data.get('location'))
@@ -713,7 +715,8 @@ def stock_verif(request: Request) -> Response:
 @api_view(['GET'])
 @handle_errors
 def sealed_packs(request: Request) -> Response:
-    require_front(request, GESTION)
+    """Paquets fermes recus (500 plus recents), ?opened=0 : seulement ceux pas encore ouverts. Poste et web bureau."""
+    desk_user(request, GESTION)
     queryset = SealedPacks.objects.select_related('item_type').order_by('-created')
     if request.query_params.get('opened') == '0':
         queryset = queryset.filter(opened__isnull=True)
@@ -753,15 +756,15 @@ def sealed_pack_printed(request: Request, pack_id: str) -> Response:
 @handle_errors
 def sealed_pack_close(request: Request, pack_id: str) -> Response:
     """Annule une ouverture faite par erreur : le paquet redevient ferme (les etiquettes deja imprimees
-    restent valables, les items sont les memes)."""
-    require_front(request, GESTION)
+    restent valables, les items sont les memes). Poste et web bureau (desk_user)."""
+    user = desk_user(request, GESTION)
     sealed_pack = get_object_or_404(SealedPacks.objects.select_related('item_type'), id=pack_id)
     was_opened = sealed_pack.opened is not None
     sealed_pack.opened = None
     sealed_pack.opened_by = ''
     sealed_pack.save(update_fields=['opened', 'opened_by'])
     if was_opened:
-        journal.record(OperationKind.PACK_CLOSE, front_identity(request),
+        journal.record(OperationKind.PACK_CLOSE, f'{SOURCE_VERIFIED}:{user.matricule}',
                        f'{sealed_pack.count} × {sealed_pack.item_type.name} (paquet {sealed_pack.id}, ouverture annulée)',
                        pack=sealed_pack.id, type=sealed_pack.item_type_id)
     return Response(ser.sealed_pack_dict(sealed_pack))

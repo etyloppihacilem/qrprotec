@@ -9,7 +9,7 @@
 # ######################################################################################################################
 
 """Web « bureau » : etiquettes demandees depuis l'ordinateur et rendues par le poste principal (label_prints.py,
-kinds reprint, lot et card). Le web ne sait pas rendre les modeles .qr : il dit quoi imprimer, le poste le rend avec
+kinds reprint, lot, card, received et packs). Le web ne sait pas rendre les modeles .qr : il dit quoi imprimer, le poste le rend avec
 le meme code que ses boutons et l'imprime depuis sa fenetre « Impressions en attente », dans la file de la personne
 qui a demande (comme les autres demandes du web).
 
@@ -49,7 +49,9 @@ def desk_label_prints(request: Request) -> Response:
     imprimer la carte. POST : nouvelle demande au poste
     - {"kind": "reprint", "items": [iid...]} : etiquettes d'items a remplacer ;
     - {"kind": "lot", "lot", "options": {public, key, rotate, locations, copies, count}} : etiquettes d'un lot ;
-    - {"kind": "card", "matricule"} : carte de connexion (admins), badge renouvele a l'impression."""
+    - {"kind": "card", "matricule"} : carte de connexion (admins), badge renouvele a l'impression ;
+    - {"kind": "received", "items": [iid...]} : etiquettes des items d'une reception (numerotees 1/N) ;
+    - {"kind": "packs", "packs": [id...]} : etiquettes de paquets fermes."""
     if request.method == 'GET':
         user = desk_user(request, GESTION)
         return Response(label_prints.desk_list(f'{SOURCE_VERIFIED}:{user.matricule}', user.role == Role.ADMIN))
@@ -63,8 +65,12 @@ def desk_label_prints(request: Request) -> Response:
         row = _call(label_prints.create_lot_labels, by, str(data.get('lot') or ''), data.get('options') or {})
     elif kind == LabelPrintKind.CARD:
         row = _call(label_prints.create_card, by, str(data.get('matricule') or ''))
+    elif kind == LabelPrintKind.RECEIVED:
+        row = _call(label_prints.create_received, by, data.get('items'))
+    elif kind == LabelPrintKind.PACKS:
+        row = _call(label_prints.create_pack_labels, by, data.get('packs'))
     else:
-        raise ApiError('kind : reprint, lot ou card attendu')
+        raise ApiError('kind : reprint, lot, card, received ou packs attendu')
     return Response(label_prints.print_dict(row), status=status.HTTP_201_CREATED)
 
 

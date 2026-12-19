@@ -21,7 +21,8 @@ models.LabelPrint).
 - Web bureau (/bureau, gestion et admins connectes par passkey, views/bureau_prints.py) : ce que le web ne sait pas
   rendre (modeles .qr du poste), rendu par le poste avec le meme code que ses boutons. Reimpression d'items existants
   (`reprint`), etiquettes d'un lot (`lot` : publique, cle, emplacements, comptage ; nouvelle cle a l'impression),
-  carte de connexion d'un utilisateur (`card`, admins ; badge renouvele a l'impression).
+  carte de connexion d'un utilisateur (`card`, admins ; badge renouvele a l'impression). Reception du bureau :
+  etiquettes des items recus (`received`, items crees a la reception) et des paquets fermes (`packs`).
 - Front d'un autre ordinateur (API distante) : « Imprimer » envoie les etiquettes deja rendues (images 1 bit), que le
   poste imprime telles quelles. Le poste est le poste principal : front de l'API locale du
   serveur, ou kiosk d'une autre machine dont la cle est marquee poste (FrontKey.poste, back sans kiosk).
@@ -58,8 +59,8 @@ from . import serializers as ser
 from .idendity import SOURCE_VERIFIED, format_identity_verified, identity_name, short_name
 from . import packs
 from .models import (
-    STOCK_LOT_TYPE, ItemsPacks, Items, ItemType, LabelPrint, LabelPrintKind, Lots, OperationKind, Secouristes,
-    lot_keys_expire,
+    STOCK_LOT_TYPE, ItemsPacks, Items, ItemType, LabelPrint, LabelPrintKind, Lots, OperationKind, SealedPacks,
+    Secouristes, lot_keys_expire,
 )
 
 if TYPE_CHECKING:
@@ -108,6 +109,14 @@ def what(row: LabelPrint) -> str:
     if row.kind == LabelPrintKind.CARD:
         name = identity_name(format_identity_verified(row.user_id)) if row.user_id else 'utilisateur supprimé'
         return f'Carte de connexion de {name} (nouveau badge : l\'ancien ne marchera plus)'
+    if row.kind == LabelPrintKind.RECEIVED:
+        name = row.item_type.name if row.item_type is not None else 'plusieurs types'
+        return f'{journal.plural(row.count, "étiquette")} de la réception : {name}'
+    if row.kind == LabelPrintKind.PACKS:
+        name = f' de {row.item_type.name}' if row.item_type is not None else ''
+        ids = list(row.options.get('packs') or [])
+        return (f'{"Étiquette du paquet fermé" if len(ids) == 1 else f"Étiquettes de {len(ids)} paquets fermés"}{name} : '
+                + ', '.join(ids[:6]) + ('…' if len(ids) > 6 else ''))
     text = f'{row.count} × {row.item_type.name}'
     if row.peremption:
         text += f", péremption {row.peremption.strftime('%d/%m/%Y')}"
@@ -145,7 +154,8 @@ def queues(rows: list[LabelPrint], matricules: bool = False) -> list[dict[str, A
 
 def print_dict(row: LabelPrint, full: bool = False) -> dict[str, Any]:
     """full : avec les items crees (etiquettes d'items) ou les images (etiquettes d'un front), pour imprimer."""
-    items_kind = row.kind in (LabelPrintKind.ITEMS, LabelPrintKind.PACK, LabelPrintKind.REPRINT)
+    items_kind = row.kind in (LabelPrintKind.ITEMS, LabelPrintKind.PACK, LabelPrintKind.REPRINT,
+                              LabelPrintKind.RECEIVED, LabelPrintKind.PACKS)
     data: dict[str, Any] = {
         'id': row.id,
         'kind': row.kind,
@@ -172,7 +182,7 @@ def print_dict(row: LabelPrint, full: bool = False) -> dict[str, Any]:
         'open_label': row.open_label,
         'lot': row.lot_id or '',
         'seal_number': row.seal_number,
-        'options': row.options if row.kind == LabelPrintKind.LOT else {},
+        'options': row.options if row.kind in (LabelPrintKind.LOT, LabelPrintKind.PACKS) else {},
         'lot_name': row.lot.name if row.lot is not None else '',
     }
     if full and row.kind in (LabelPrintKind.SEAL, LabelPrintKind.LOT) and row.lot is not None:
@@ -184,6 +194,12 @@ def print_dict(row: LabelPrint, full: bool = False) -> dict[str, Any]:
         # pre-etiquetage prend la nouvelle)
         data['pack_data'] = ser.sealed_pack_dict(row.sealed_pack, with_items=False)
         data['pack_data']['open_url'] = ser.pack_open_url(row.sealed_pack)
+    elif full and row.kind == LabelPrintKind.PACKS:
+        # etiquettes de paquets fermes : rendues comme « Étiquette du paquet » du poste (modele de paquet)
+        found = {pack.id: pack for pack in
+                 SealedPacks.objects.select_related('item_type').filter(id__in=row.options.get('packs') or [])}
+        data['packs_data'] = [ser.sealed_pack_dict(found[pack_id], with_items=False)
+                              for pack_id in row.options.get('packs') or [] if pack_id in found]
     elif full and items_kind:
         found = {item.iid: item for item in
                  Items.objects.select_related('pack__item_type', 'location__lot_type').filter(iid__in=row.items)}
@@ -405,6 +421,48 @@ def create_reprint(by: str, iids: list[str]) -> LabelPrint:
     types = {found[iid].pack.item_type_id for iid in wanted}
     row = LabelPrint.objects.create(by=by[:64], kind=LabelPrintKind.REPRINT, count=len(wanted), items=wanted,
                                     item_type_id=types.pop() if len(types) == 1 else None)
+    live.changed()
+    return row
+
+
+def create_received(by: str, iids: list[str]) -> LabelPrint:
+    """Bureau, reception : etiquettes des items qu'on vient de recevoir (crees par items/batch/), numerotees 1/N comme
+    a la reception du poste. Rien ne change dans la base a l'impression."""
+    if not isinstance(iids, list) or not iids:
+        raise PrintError('Aucun item à étiqueter')
+    wanted = list(dict.fromkeys(str(iid or '').strip() for iid in iids if str(iid or '').strip()))
+    if len(wanted) > MAX_COUNT:
+        raise PrintError(f'Au plus {MAX_COUNT} étiquettes par demande : envoyez la réception en plusieurs fois')
+    found = {item.iid: item for item in Items.objects.select_related('pack__item_type').filter(iid__in=wanted)}
+    missing = [iid for iid in wanted if iid not in found]
+    if missing:
+        raise PrintError(f'Item introuvable : {", ".join(missing[:5])}', 404)
+    if any(found[iid].deleted is not None for iid in wanted):
+        raise PrintError('Un de ces items a été supprimé depuis la réception')
+    if any(not found[iid].pack.item_type.physical for iid in wanted):
+        raise PrintError('Item sans étiquette : rien à imprimer')
+    types = {found[iid].pack.item_type_id for iid in wanted}
+    row = LabelPrint.objects.create(by=by[:64], kind=LabelPrintKind.RECEIVED, count=len(wanted), items=wanted,
+                                    item_type_id=types.pop() if len(types) == 1 else None)
+    live.changed()
+    return row
+
+
+def create_pack_labels(by: str, pack_ids: list[str]) -> LabelPrint:
+    """Bureau : etiquettes de paquets fermes (reception d'un ou plusieurs paquets, fiche d'un paquet), comme
+    « Étiquette(s) du paquet » du poste. Rien ne change dans la base a l'impression."""
+    if not isinstance(pack_ids, list) or not pack_ids:
+        raise PrintError('Aucun paquet')
+    wanted = list(dict.fromkeys(str(pack_id or '').strip() for pack_id in pack_ids if str(pack_id or '').strip()))
+    if len(wanted) > MAX_COUNT:
+        raise PrintError(f'Au plus {MAX_COUNT} étiquettes par demande')
+    found = {pack.id: pack for pack in SealedPacks.objects.filter(id__in=wanted)}
+    missing = [pack_id for pack_id in wanted if pack_id not in found]
+    if missing:
+        raise PrintError(f'Paquet introuvable : {", ".join(missing[:5])}', 404)
+    types = {found[pack_id].item_type_id for pack_id in wanted}
+    row = LabelPrint.objects.create(by=by[:64], kind=LabelPrintKind.PACKS, count=len(wanted),
+                                    options={'packs': wanted}, item_type_id=types.pop() if len(types) == 1 else None)
     live.changed()
     return row
 
