@@ -486,6 +486,11 @@ téléphone-douchette du bureau : `remote-scanner/` (POST), `remote-scanner/<id>
 (items), lot (lot, options) ou card (matricule, admins)), `label-prints/desk/lots/<id>/` (GET), `label-prints/desk/<id>/cancel/` (POST) ;
 `me/desk/` dit au web si la personne y a droit et pourquoi pas.
 Journal : `operations/<id>/cancel/` (admins seulement, GET aperçu, POST reason), écran Journal du bureau.
+Écran Lots du bureau : `lots/` (GET avec les clés, POST), `lots/<id>/update/` (PATCH), `lots/<id>/content/`,
+`lots/<id>/distribution/` (PUT), `lots/<id>/rotate-key/` (POST), `lots/<id>/verifs/` (GET) ; avec le garde sur l'API
+publique : `lots/batch/`, `lots/order/`, `lots/<id>/slots/<action>/` ; `lots/<id>/?desk=1` (fiche avec les champs de
+la gestion, lots archivés compris), `lots/<id>/unseal/` avec `"desk": true` (sans la clé du lot). `lots/<id>/seal/`
+reste au poste : le bureau scelle par `lots/<id>/seal-labels/`, comme le téléphone (scellé à l'impression).
 
 Sur l'API publique, l'utilisateur est transmis sous la forme `"user": {"matricule": ..., "key": ...}`
 (vérifié) ou `"name": ...` (déclaré). Sur l'API locale, `"user": "MATRICULE"` suffit.
