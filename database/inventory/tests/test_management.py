@@ -33,8 +33,9 @@ class ManagementTests(ApiTestCase):
         code, closed = self.call('POST', f'/api/packs/{pack_id}/close/', {'user': 'M001'})
         self.assertEqual(code, 200)
         self.assertIsNone(closed['opened'])
-        code, _ = self.call('POST', f'/api/packs/{pack_id}/close/', {'user': 'M001'}, local=False)
-        self.assertEqual(code, 404)
+        # API publique : refermer un paquet demande le bureau (passkey, desk_user), refuse sans session
+        code, body = self.call('POST', f'/api/packs/{pack_id}/close/', {'user': 'M001'}, local=False)
+        self.assertEqual((code, body['desk']), (403, 'login'))
         code, stock = self.call('GET', '/api/stock/')
         row = next(row for row in stock if row['type'] == 'compre')
         self.assertEqual(row['stock_fresh'], 5)

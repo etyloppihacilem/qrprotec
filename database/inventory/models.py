@@ -2386,6 +2386,8 @@ class LabelPrintKind(models.TextChoices):
     REPRINT = 'reprint', "Réimpression d'étiquettes d'items (bureau)"
     LOT = 'lot', "Étiquettes d'un lot (bureau)"
     CARD = 'card', "Carte de connexion (bureau)"
+    RECEIVED = 'received', "Étiquettes d'items reçus (bureau)"
+    PACKS = 'packs', "Étiquettes de paquets fermés (bureau)"
 
 
 class LabelPrint(models.Model):
@@ -2412,6 +2414,10 @@ class LabelPrint(models.Model):
       imprimee ne laisse pas un lot dont l'etiquette cle ne marche plus.
     - `card` : carte de connexion d'un utilisateur (`user`), demandee depuis le bureau (admins). La cle du badge
       n'est connue qu'a son renouvellement : elle est renouvelee a l'impression, l'ancienne carte marche jusque-la.
+    - `received` : etiquettes des items d'une reception faite au bureau (`items` : leurs iids, crees a la reception),
+      numerotees 1/N comme celles de la reception du poste.
+    - `packs` : etiquettes de paquets fermes (`options` : {"packs": [ids]}), demandees depuis la reception du bureau
+      (paquets crees) ou la fiche d'un paquet.
 
     Le poste ouvre la fenetre « Impressions en attente » meme sans personne de connecte, une file par personne qui
     demande (`queue`). Une demande pas imprimee expire au bout de 24h (EXPIRY_HOURS). `printed_on` : nom du front qui a imprime, vide pour le poste local.

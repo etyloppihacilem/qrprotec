@@ -2388,8 +2388,9 @@ def counts_stock(request: Request) -> Response:
 @api_view(['POST'])
 @handle_errors
 def counts_reception(request: Request) -> Response:
-    """Reception d'items comptes dans le stock (sans etiquette), poste : {"type", "quantity"}."""
-    require_front(request, GESTION)
+    """Reception d'items comptes dans le stock (sans etiquette), poste et web bureau (desk_user) :
+    {"type", "quantity"}."""
+    desk_user(request, GESTION)
     identity = operation_identity(request)
     item_type = _counted_type(request.data.get('type'))
     quantity = parse_int(request.data.get('quantity'), 'quantity', 1, counted.MAX_COUNT)
