@@ -631,7 +631,8 @@ function renderTypeFiche() {
         sub.push(el('p', { class: 'hint' }, type.stock_counted_at
           ? `Stock compté : ${type.stock_count}, ${fmtDateTime(type.stock_counted_at, { on: true })}.`
           : 'Stock jamais compté.',
-        ' Compter le stock : étiquette de comptage du stock, ou tâche « Compter les … » de la Gestion de la TECH.'));
+        ' Compter le stock : étiquette de comptage du stock, ou tâche « Compter les … » de la Gestion de la TECH. ',
+        el('button', { type: 'button', class: 'text-link', style: 'padding: 0', onclick: () => deskGo(`reception/type/${type.type}`) }, 'Reçus au stock…')));
       }
     }
     noLabel.push(el('div', { class: 'desk-indent' }, ...sub));
