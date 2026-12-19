@@ -21,6 +21,9 @@ const DESK_DOMAINS = [
     soon: ['Tâches par priorité et rappels', 'À venir (péremptions, révisions, commandes)', 'Tableau de bord', 'Signalements'] },
   { id: 'lots', title: 'Lots', icon: '🎒', key: 'F8', poste: 'Lots et Types de lots',
     soon: ['État des lots et fiche', 'Nouveau lot, contenu propre, emplacements', 'Clé du lot, scellé, étiquettes du lot', 'Types de lots, contenu attendu, couverture'] },
+  // rempli par lot-types.js
+  { id: 'lot-types', title: 'Types de lots', icon: '🗂', key: '', poste: 'Types de lots',
+    soon: ['Types de lots, contenu attendu, couverture'] },
   { id: 'items', title: 'Items', icon: '🩹', key: 'F7', poste: 'Items',
     soon: ['Tous les items, filtres et sélection multiple', 'Modifier en groupe, désactiver (rappel produit), scinder', 'Entretien : révisions et désinfections'] },
   // rempli par item-types.js
