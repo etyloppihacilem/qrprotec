@@ -299,6 +299,24 @@ def front_identity(request: Request) -> str:
     return f'{SOURCE_VERIFIED}:{user.matricule}' if user else ''
 
 
+def desk_identity(request: Request) -> str:
+    """Identite stockee de la personne d'une route du bureau (journal) : celle du poste (front_identity), ou celle que
+    desk_user a reconnue sur le web. A appeler apres desk_user."""
+    user = front_user(request) if is_front(request) else getattr(request, 'qrprotec_desk_user', None)
+    return f'{SOURCE_VERIFIED}:{user.matricule}' if user else ''
+
+
+def desk_requested(request: Request) -> bool:
+    """Le bureau le demande ({"desk": true} dans le corps, ?desk=1 pour une lecture) sur une route publique que le
+    telephone appelle aussi : le garde desk_user s'applique alors, et le telephone (qui ne l'envoie jamais) ne change
+    pas."""
+    if is_front(request):
+        return False
+    if request.method == 'GET':
+        return request.query_params.get('desk') == '1'
+    return isinstance(request.data, dict) and bool(request.data.get('desk'))
+
+
 def changed_fields(data: dict[str, Any], labels: dict[str, str]) -> str:
     """Libelles des champs modifies par une requete PATCH (journal), dans l'ordre de `labels`."""
     return ', '.join(label for field, label in labels.items() if field in data)

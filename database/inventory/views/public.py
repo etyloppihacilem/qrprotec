@@ -785,7 +785,8 @@ def lot_detail(request: Request, lot_id: str) -> Response:
     # d'y ajouter ce qui depend de la requete
     data = dict(precompute.lot_detail(lot))
     data['verif_live'] = verif_on(lot)  # vérif en cours (suivi en direct, en memoire) : jamais gardee
-    if is_privileged(request):
+    # ?desk=1 : fiche du bureau (desk_user), avec les champs de la gestion comme au poste
+    if is_privileged(request) or (desk_requested(request) and desk_user(request, GESTION)):
         data.update(ser.lot_local_fields(lot))
     # QR code de scelle : ?seal=CODE -> 'valid' (scelle intact), 'unsealed' (brise), 'wrong' (ancien scelle)
     seal = request.query_params.get('seal')
@@ -887,13 +888,18 @@ def lot_state_report(request: Request, lot_id: str) -> HttpResponse:
 @api_view(['POST'])
 @handle_errors
 def lot_unseal(request: Request, lot_id: str) -> Response:
-    """Scelle brise (ouverture du lot). Sur l'API publique, exige la cle du lot (etiquette privee)."""
+    """Scelle brise (ouverture du lot). Sur l'API publique, exige la cle du lot (etiquette privee), sauf au bureau
+    ({"desk": true}, desk_user : « Briser le scellé » de la Gestion des lots, comme au poste)."""
     lot = get_object_or_404(Lots.objects.select_related('lot_type'), id=lot_id)
-    require_lot_key(request, lot)
+    desk = desk_requested(request)
+    if desk:
+        desk_user(request, GESTION)
+    else:
+        require_lot_key(request, lot)
     identity = operation_identity(request)
     with transaction.atomic():
         services.break_seal(lot, identity, str(request.data.get('reason', '')).strip()[:64] or 'ouverture')
-    return Response(ser.lot_dict(lot, local=is_privileged(request), with_items=True))
+    return Response(ser.lot_dict(lot, local=is_privileged(request) or desk, with_items=True))
 
 
 @api_view(['POST'])
@@ -1749,8 +1755,9 @@ def lots_order(request: Request) -> Response:
     c'est de la gestion des lots, Hippolyte 2026-11-11 ; gestion et admin) :
     {"parent": id du lot (vide : les lots globaux), "lots": [ids dans l'ordre voulu]} ; les freres absents de la liste
     passent apres, dans leur ordre actuel. {"parent", "reset": true} : ordre d'origine (type puis nom). Il departage
-    les lots de meme couleur, apres le tri rouge > orange > vert. Repond l'etat des lots, dans le nouvel ordre."""
-    user = require_front(request, GESTION)
+    les lots de meme couleur, apres le tri rouge > orange > vert. Repond l'etat des lots, dans le nouvel ordre.
+    Aussi depuis le web bureau (desk_user, ecran Lots)."""
+    user = desk_user(request, GESTION)
     data = request.data
     parent_id = str(data.get('parent') or '')
     parent = get_object_or_404(Lots, id=parent_id, active=True) if parent_id else None

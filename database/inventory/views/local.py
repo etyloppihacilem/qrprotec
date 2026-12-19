@@ -1000,8 +1000,9 @@ def lot_slot_action(request: Request, lot_id: str, action: str) -> Response:
     - release {lot} : libere un lot assemble (il redevient independant) ;
     - replace {slot, original, lot} : un lot non fixe prend la place fixe d'un sous-lot qui a un probleme ; l'original
       sort du lot (independant), le remplacant garde la trace du lot d'ou il vient ;
-    - restore {lot} : l'original reprend sa place, le remplacant retourne dans le lot d'ou il venait."""
-    require_front(request, GESTION)
+    - restore {lot} : l'original reprend sa place, le remplacant retourne dans le lot d'ou il venait.
+    Poste et web bureau (desk_user)."""
+    desk_user(request, GESTION)
     lot = slot_lot(lot_id)
     data = request.data
     who = operation_identity(request, data)[:32]
@@ -1149,8 +1150,9 @@ def lot_type_coverage(request: Request, type_code: str) -> Response:
 def lot_content(request: Request, lot_id: str) -> Response:
     """Remplace le contenu propre d'un lot, par-dessus celui de son type : [{"type": "serphy", "extra": 2,
     "location": "poche avant"}, ...] (extra : en plus de la quantite du type ; location absent ou null : l'emplacement
-    du type), et l'ordre des emplacements du lot (locations, facultatif ; celui du type s'il revient au meme)."""
-    require_front(request, GESTION)
+    du type), et l'ordre des emplacements du lot (locations, facultatif ; celui du type s'il revient au meme).
+    Poste et web bureau (desk_user)."""
+    desk_user(request, GESTION)
     lot = get_object_or_404(Lots.objects.select_related('lot_type'), id=lot_id)
     lot_type = lot.lot_type
     rows = request.data.get('content', [])
@@ -1207,7 +1209,7 @@ def lot_content(request: Request, lot_id: str) -> Response:
         lot.save(update_fields=['locations', 'version'])
         if not changed:
             return Response(ser.lot_dict(lot, local=True, with_items=True))
-        journal.record(OperationKind.LOT, front_identity(request), f'contenu propre du lot modifié : {lot.name}',
+        journal.record(OperationKind.LOT, desk_identity(request), f'contenu propre du lot modifié : {lot.name}',
                        lot=lot, content=[
                            {'type': code, 'extra': extra, 'location': location}
                            for code, (_, extra, location) in wanted.items()
@@ -1221,8 +1223,9 @@ def lot_distribution(request: Request, lot_id: str) -> Response:
     """Repartit la liste d'un referentiel entre les sacs d'un lot global (ses sous-lots dont le type est un rangement
     de ce referentiel) : {"referentiel": "lotBpl", "rows": [{"lot": <sac>, "type": "cardio", "quantity": 1,
     "location": "poche avant"}, ...]}. Le type de chaque sac reste la repartition par defaut : seul ce qui en differe
-    est garde dans le contenu propre du sac (LotContent extra / removed / location). Une ligne absente ne change pas."""
-    require_front(request, GESTION)
+    est garde dans le contenu propre du sac (LotContent extra / removed / location). Une ligne absente ne change pas.
+    Poste et web bureau (desk_user)."""
+    desk_user(request, GESTION)
     lot = get_object_or_404(Lots.objects.select_related('lot_type'), id=lot_id)
     referentiel = get_object_or_404(LotType, type=str(request.data.get('referentiel', '')))
     sacs = {sac.id: sac for sac in services.distribution_sacs(lot).get(referentiel, [])}
@@ -1273,7 +1276,7 @@ def lot_distribution(request: Request, lot_id: str) -> Response:
                 sac.save(update_fields=['version'])
                 changed_sacs.append(sac.name)
         if changed_sacs:
-            journal.record(OperationKind.LOT, front_identity(request),
+            journal.record(OperationKind.LOT, desk_identity(request),
                            f'répartition de {referentiel.name} modifiée : ' + ', '.join(changed_sacs), lot=lot,
                            distribution=[{'lot': sac_id, 'type': code, 'quantity': quantity, 'location': location}
                                          for (sac_id, code), (quantity, location) in changes.items()])
@@ -1284,12 +1287,14 @@ def lot_distribution(request: Request, lot_id: str) -> Response:
 @api_view(['GET', 'POST'])
 @handle_errors
 def lots(request: Request) -> Response:
-    if request.method != 'GET':
-        require_front(request, GESTION)
+    """Lots du poste (GET, ?all=1 : archives compris) et creation d'un lot (POST). Ouverte au web bureau (desk_user) :
+    le poste lit sans personne de connecte comme avant (sans les cles), le bureau avec les cles (gestion, admin)."""
+    if request.method != 'GET' or not is_front(request):
+        desk_user(request, GESTION)
     if request.method == 'GET':
         everything = request.query_params.get('all') == '1'
         # cles des lots (etiquettes privees) : roles gestion et admin seulement
-        local = is_privileged(request)
+        local = is_privileged(request) or not is_front(request)
         return Response(precompute.lots_list(everything, local))
     data = request.data
     lot_type = get_object_or_404(LotType, type=str(data.get('lot_type', '')))
@@ -1407,8 +1412,8 @@ def lots_batch(request: Request) -> Response:
     `preview` : renvoie les sous-lots proposes (`sub_types`) et les noms prevus (`lots`) sans rien creer, a partir
     de `count`, `name` (base des noms, le nom du type par defaut) et `sub_lots` ([{lot_type, count}],
     les sous-lots proposes par defaut si absent). Sans `preview` : cree les `lots` donnes (noms eventuellement
-    corriges a la main), tous ou aucun."""
-    require_front(request, GESTION)
+    corriges a la main), tous ou aucun. Poste et web bureau (desk_user)."""
+    desk_user(request, GESTION)
     data = request.data
     lot_type = batch_lot_type(data.get('lot_type'))
     if data.get('preview'):
@@ -1547,7 +1552,9 @@ def default_parent(lot: Lots) -> Lots | None:
 @api_view(['PATCH'])
 @handle_errors
 def lot_update(request: Request, lot_id: str) -> Response:
-    require_front(request, GESTION)
+    """Modification d'un lot (Gestion des lots, onglet « Modifier le lot »), archivage compris. Poste et web bureau
+    (desk_user)."""
+    desk_user(request, GESTION)
     lot = get_object_or_404(Lots.objects.select_related('lot_type', 'parent'), id=lot_id)
     data = request.data
     if 'name' in data:
@@ -1633,7 +1640,7 @@ def lot_update(request: Request, lot_id: str) -> Response:
         changes.append('sac de rechange' if lot.spare else 'pas un sac de rechange')
     if 'active' in data:
         changes.append('actif' if lot.active else 'archivé')
-    journal.record(OperationKind.LOT, front_identity(request), 'lot modifié : ' + (', '.join(changes) or 'aucun changement'),
+    journal.record(OperationKind.LOT, desk_identity(request), 'lot modifié : ' + (', '.join(changes) or 'aucun changement'),
                    lot=lot, fields=sorted(data.keys()))
     return Response(ser.lot_dict(lot, local=True, with_items=True))
 
@@ -1651,21 +1658,24 @@ def lot_seal(request: Request, lot_id: str) -> Response:
 @api_view(['POST'])
 @handle_errors
 def lot_rotate_key(request: Request, lot_id: str) -> Response:
-    require_front(request, GESTION)
+    """Nouvelle cle du lot tout de suite (l'ancienne etiquette cle ne marche plus), poste et web bureau (desk_user).
+    Le bureau propose d'abord la nouvelle cle a l'impression (label-prints/desk/, option rotate)."""
+    user = desk_user(request, GESTION)
     lot = get_object_or_404(Lots.objects.select_related('lot_type'), id=lot_id)
     lot.rotate_key()
     lot.save(update_fields=['verif_key', 'verif_key_expires', 'key_expiry_stage'])
-    journal.record(OperationKind.LOT_KEY, front_identity(request), 'étiquette clé renouvelée (ancienne invalidée)',
+    journal.record(OperationKind.LOT_KEY, desk_identity(request), 'étiquette clé renouvelée (ancienne invalidée)',
                    lot=lot)
     notifications.notify_admins('lot_key_renewed', 'étiquette de lot renouvelée',
-                                f'étiquette clé du lot {lot.name} renouvelée par {short_name(front_user(request).matricule)}')
+                                f'étiquette clé du lot {lot.name} renouvelée par {short_name(user.matricule)}')
     return Response(ser.lot_dict(lot, local=True, with_items=True))
 
 
 @api_view(['GET'])
 @handle_errors
 def lot_verifs(request: Request, lot_id: str) -> Response:
-    require_front(request, GESTION)
+    """Dernieres vérifs du lot (100), poste et web bureau (desk_user)."""
+    desk_user(request, GESTION)
     lot = get_object_or_404(Lots, id=lot_id)
     return Response([ser.verif_dict(verif) for verif in Verifs.objects.filter(lot=lot).order_by('-datetime')[:100]])
 

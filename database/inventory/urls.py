@@ -148,6 +148,15 @@ desk_patterns = [
     path('label-prints/desk/', views.desk_label_prints),  # GET (mes envois), POST (nouvelle demande)
     path('label-prints/desk/lots/<str:lot_id>/', views.desk_label_print_lot),  # GET
     path('label-prints/desk/<int:print_id>/cancel/', views.desk_label_print_cancel),  # POST
+    # ecran Lots du bureau (web/bureau/lots.js). Aussi, sur l'API publique avec le garde desk_user : lots/batch/,
+    # lots/order/, lots/<id>/slots/<action>/ ; lots/<id>/?desk=1 (champs de la gestion) et lots/<id>/unseal/ avec
+    # {"desk": true} (sans la cle du lot)
+    path('lots/', views.lots),  # GET (cles des lots au bureau), POST
+    path('lots/<str:lot_id>/update/', views.lot_update),  # PATCH, archivage compris
+    path('lots/<str:lot_id>/content/', views.lot_content),  # PUT : contenu propre, ordre des emplacements
+    path('lots/<str:lot_id>/distribution/', views.lot_distribution),  # PUT : repartition du referentiel
+    path('lots/<str:lot_id>/rotate-key/', views.lot_rotate_key),  # POST : nouvelle cle tout de suite
+    path('lots/<str:lot_id>/verifs/', views.lot_verifs),  # GET
 ]
 
 # Servies uniquement par l'API locale (poste de gestion). Elles doivent preceder les routes publiques
@@ -185,13 +194,7 @@ local_patterns = [
     path('lot-types/<str:type_code>/requirements/', views.lot_type_requirements),
     path('lot-types/<str:type_code>/coverage/', views.lot_type_coverage),
     path('lot-types/<str:type_code>/slots/', views.lot_type_slots),
-    path('lots/', views.lots),
-    path('lots/<str:lot_id>/update/', views.lot_update),
-    path('lots/<str:lot_id>/content/', views.lot_content),
-    path('lots/<str:lot_id>/distribution/', views.lot_distribution),
-    path('lots/<str:lot_id>/rotate-key/', views.lot_rotate_key),
-    path('lots/<str:lot_id>/seal/', views.lot_seal),
-    path('lots/<str:lot_id>/verifs/', views.lot_verifs),
+    path('lots/<str:lot_id>/seal/', views.lot_seal),  # au bureau : seal-labels/ (scelle a l'impression)
     path('setup/', views.setup),
     path('users/', views.users),
     path('users/guests/', views.guest_cards),  # cartes d'invites (admins)
