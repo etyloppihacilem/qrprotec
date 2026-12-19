@@ -3,6 +3,7 @@
  *
  * Adresses : #journal (liste), #journal/<id> (liste + fiche de l'operation), #journal/<id>/annuler (ecran
  * d'annulation, admins : ce qui sera annule avec elle, motif obligatoire ; retour = retour du navigateur).
+ * deskJournalForLot(id) : le journal filtre sur un lot (« Journal du lot » de l'ecran Lots).
  * Filtres du serveur (GET operations/) : qui, quoi, lot (avec ou sans ses sous-lots), du / au, texte, items des
  * derniers scans (pastille « Pile » du poste) ; 200 lignes, puis « Afficher les plus anciennes ». Le filtre du
  * tableau ne cherche que dans les lignes deja chargees.
@@ -182,6 +183,17 @@ function renderJournal(root, rest) {
   }
 }
 
+// « Journal du lot » (ecran Lots, comme le bouton de la fiche d'un lot du poste) : le journal filtre sur ce lot et ses
+// sous-lots, les autres filtres remis a zero
+function deskJournalForLot(lotId, name = '') {
+  journal.filters = { by: '', kind: '', lot: lotId, sub: true, since: '', until: '', q: '', scans: false };
+  journal.lotName = { id: lotId, name: name || lotId };
+  journal.selected = null;
+  journal.loaded = false;
+  journal.rows = [];
+  deskGo('journal');
+}
+
 function openJournalRow(id) {
   journal.selected = id;
   showJournalFiche(id);
@@ -257,6 +269,8 @@ function renderJournalFilters() {
     `● Derniers scans (${nb(scanCount, 'item')})`);
 
   const lots = (journal.lots || []).map((lot) => [lot.id, `${'\u00a0\u00a0\u00a0'.repeat(lot.depth)}${lot.name}`]);
+  // lot choisi hors de la liste (lot archive, « Journal du lot » de l'ecran Lots) : nomme quand meme
+  if (f.lot && journal.lotName && journal.lotName.id === f.lot && !lots.some(([id]) => id === f.lot)) lots.unshift([f.lot, journal.lotName.name]);
   if (f.lot && !lots.some(([id]) => id === f.lot)) lots.unshift([f.lot, f.lot]); // lot archive, venu d'un lien
 
   box.replaceChildren(

@@ -95,8 +95,25 @@ desk_patterns = [
     path('label-prints/desk/', views.desk_label_prints),  # GET (mes envois), POST (nouvelle demande au poste)
     path('label-prints/desk/lots/<str:lot_id>/', views.desk_label_print_lot),  # GET
     path('label-prints/desk/<int:print_id>/cancel/', views.desk_label_print_cancel),  # POST
+    # ecran Lots du bureau (web/bureau/lots.js)
+    path('lots/', views.lots),  # GET (cles des lots au bureau), POST
+    path('lots/<str:lot_id>/update/', views.lot_update),  # PATCH, archivage compris
+    path('lots/<str:lot_id>/content/', views.lot_content),  # PUT : contenu propre, ordre des emplacements
+    path('lots/<str:lot_id>/distribution/', views.lot_distribution),  # PUT : repartition du referentiel
+    path('lots/<str:lot_id>/rotate-key/', views.lot_rotate_key),  # POST : nouvelle cle tout de suite
+    path('lots/<str:lot_id>/verifs/', views.lot_verifs),  # GET
 ]
 ```
+
+Écran Lots : `lots/` se lit au poste sans personne de connecté, comme avant (sans les clés) ; sur le web, le garde
+s'applique et la liste porte les clés, comme au poste connecté en gestion. Des routes de la Gestion des lots étaient
+déjà publiques mais réservées au poste par `require_front` : `lots/batch/`, `lots/order/` et
+`lots/<id>/slots/<action>/` prennent simplement `desk_user`. Deux routes publiques que le téléphone appelle aussi
+ne changent que si le bureau le demande (`desk_requested`, `views/common.py`) : `lots/<id>/?desk=1` (fiche avec les
+champs de la gestion, lots archivés compris) et `lots/<id>/unseal/` avec `{"desk": true}` (« Briser le scellé » sans
+la clé du lot) ; sans le drapeau, le téléphone garde ses règles. `lots/<id>/seal/` reste au poste : le bureau scelle
+par `lots/<id>/seal-labels/` comme le téléphone (les deux étiquettes partent au poste, le lot est scellé à
+l'impression), jamais un lot scellé sans étiquettes.
 
 Le téléphone-douchette garde le poste inchangé (création sans personne de connecté) : la vue n'appelle
 `desk_user` que pour le web. Le bureau reçoit en plus une clé `desk_key`, qui ouvre son WebSocket
@@ -132,8 +149,8 @@ pour tout le bureau d'un coup.
    machine). Les routes du poste principal (`label-prints/pending/`, `setup/`, `server-problem/`,
    `front-configs/`) restent fermées au web.
 4. Une écriture lit l'identité avec `front_identity` ? Elle ne vaut que pour le poste : utiliser l'utilisateur
-   rendu par `desk_user` (`f'{SOURCE_VERIFIED}:{user.matricule}'`), et le web envoie `{"user": ...}` dans le
-   corps pour que le journal note « Web : passkey ».
+   rendu par `desk_user` (`f'{SOURCE_VERIFIED}:{user.matricule}'`, ou `desk_identity(request)` qui rend celle du
+   poste ou du bureau), et le web envoie `{"user": ...}` dans le corps pour que le journal note « Web : passkey ».
 5. Ajouter le test dans `inventory/tests/test_desk_access.py` (ou un test du domaine qui reprend ses aides) :
    - refus sans session (`login`) et en carte + PIN (`passkey`) ;
    - refus en rôle secouriste et chef (`role`) ;
@@ -169,7 +186,8 @@ téléphone).
 | `labels.js` | Écran Étiquettes (F10) : items à remplacer, étiquettes d'un lot, carte de connexion |
 | `items.js` | Écran Items (F7) : liste et fiche des items, actions du poste (seul ou en groupe), onglet Entretien |
 | `item-types.js` | Écran Types d'items : arbre des types et sous-types, fiche (tous les champs du poste), création, archivage, message objet perdu |
-| `journal.js` | Journal des opérations (filtres, détail) et annulation d'une opération (admins), `#journal/<id>/annuler` |
+| `journal.js` | Journal des opérations (filtres, détail) et annulation d'une opération (admins), `#journal/<id>/annuler` ; `deskJournalForLot` (journal filtré sur un lot) |
+| `lots.js` | Écran Lots (F8) : lots (à traiter en haut), fiche en onglets (état et contenu, modifier, contenu propre, lots exigés, répartition, scellé, étiquettes et clé, vérifs), nouveau lot (un ou plusieurs, sous-lots), ordre des lots, lots archivés |
 | `boot.js` | Démarrage |
 
 Un domaine (`web/bureau/items.js`…) se branche par `deskScreen('items', { render, update, scan, escape })` :
