@@ -392,6 +392,17 @@ void App::print_label_request(const Json &request) {
       print_labels(TemplateCategory::Item, labels, "Remplacement");
     return;
   }
+  // bureau, reception : etiquettes de paquets fermes, comme « Étiquette(s) du paquet » de la Reception
+  if (request["kind"].str() == "packs") {
+    std::vector< Parameters > packs;
+    for (const Json &pack : request["packs_data"].items())
+      packs.push_back(sealed_pack_parameters(pack));
+    if (!packs.empty())
+      print_labels(TemplateCategory::ItemPack, packs, packs.size() > 1 ? "Paquets" : "Paquet");
+    return;
+  }
+  // etiquettes d'items demandees du web (items crees a l'impression) et, kind « received », celles des items d'une
+  // reception faite au bureau (deja crees) : numerotees 1/N comme a la reception du poste
   const Json               &items = request["items"];
   std::vector< Parameters > labels;
   const int                 count = static_cast< int >(items.size());
