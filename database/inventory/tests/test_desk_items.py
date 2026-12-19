@@ -151,13 +151,6 @@ class DeskItemsTests(ApiTestCase):
                 self.assertEqual((code, body.get('desk')), (403, 'role'), (role, path, body))
         self.assertFalse(Items.objects.exclude(status=ItemStatus.ACTIVE).exists())
 
-    def test_reception_stays_at_the_poste(self) -> None:
-        # items/batch/ cree des items (reception) : ecran Reception, pas encore ouvert au web
-        token = self.passkey_token()
-        code, body = self.web('POST', '/api/items/batch/', token, {'type': 'garrot', 'count': 2})
-        self.assertIn(code, (404, 405), body)  # pris pour la fiche publique d'un item « batch », en lecture seule
-        self.assertEqual(Items.objects.count(), 4)
-
     # --- poste inchange ---------------------------------------------------------------------------------------
 
     def test_poste_unchanged(self) -> None:
@@ -177,6 +170,6 @@ class DeskItemsTests(ApiTestCase):
         code, body = self.call('POST', '/api/items/disable/', {'items': [self.iid], 'reason': 'x'}, session=gestion)
         self.assertEqual((code, body['error']), (403, 'Réservé aux administrateurs'))
         self.assertEqual(self.call('GET', '/api/maintenance/', session=gestion)[0], 200)
-        # la reception reste au poste
+        # la reception marche toujours au poste (ouverte au bureau avec son ecran, test_desk_reception.py)
         code, body = self.call('POST', '/api/items/batch/', {'type': 'garrot', 'count': 2})
         self.assertEqual(code, 201, body)

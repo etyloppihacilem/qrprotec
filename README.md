@@ -480,10 +480,13 @@ Ouvertes aussi au web « bureau » (ordinateur, gestion et admin connectés par 
 `docs/technique/web-bureau.md`), en lecture : `items/`, `lot-types/`, `operations/` (GET) ; écran Items :
 `items/disable/` (admins), `items/to-stock/`, `items/<iid>/delete/`, `items/<iid>/restore/`, `items/<iid>/split/`,
 `receptions/` (GET), `maintenance/` (GET), `revisions/` (GET) ; écran Types d'items : `item-types/` (GET, POST),
-`item-types/<type>/` (GET, PATCH), `lost-object-message/` (GET, PATCH) ;
+`item-types/<type>/` (GET, PATCH), `lost-object-message/` (GET, PATCH) ; écran Réception : `items/batch/` (POST
+réception), `receptions/storage/` (GET rangement proposé), `receptions/store/` (POST ranger une réception),
+`counts/reception/` (POST items comptés reçus), `packs/` (GET), `packs/<id>/close/` (POST) ;
 téléphone-douchette du bureau : `remote-scanner/` (POST), `remote-scanner/<id>/?d=DESK_KEY` (GET, DELETE) ;
 étiquettes rendues par le poste : `label-prints/desk/` (GET mes envois, lots et utilisateurs ; POST `kind` reprint
-(items), lot (lot, options) ou card (matricule, admins)), `label-prints/desk/lots/<id>/` (GET), `label-prints/desk/<id>/cancel/` (POST) ;
+(items), lot (lot, options), card (matricule, admins), received (items d'une réception) ou packs (paquets fermés)),
+`label-prints/desk/lots/<id>/` (GET), `label-prints/desk/<id>/cancel/` (POST) ;
 `me/desk/` dit au web si la personne y a droit et pourquoi pas.
 Journal : `operations/<id>/cancel/` (admins seulement, GET aperçu, POST reason), écran Journal du bureau.
 Écran Lots du bureau : `lots/` (GET avec les clés, POST), `lots/<id>/update/` (PATCH), `lots/<id>/content/`,
