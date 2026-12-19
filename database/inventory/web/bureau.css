@@ -331,3 +331,110 @@ dialog.desk-goto { width: min(92vw, 560px); padding: 0; margin-top: 12vh; overfl
 .desk-unsaved p { margin: 0; }
 .desk-unsaved p:empty { display: none; }
 .desk-changes { margin: 6px 0 12px; padding-left: 20px; line-height: 1.5; text-align: left; }
+
+/* --- ecran Types de lots (lot-types.js) : classes lt- propres a l'ecran --- */
+.lt-list-box { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.lt-list-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 12px 0; }
+.lt-list-bar button { padding: 7px 12px; }
+.lt-muted { color: var(--muted); }
+.lt-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+/* fiche : sections, puis lignes de deux colonnes alignees (libelle | champ) */
+.lt-form { --lt-label: 12.5em; display: flex; flex-direction: column; gap: 14px; container-type: inline-size; }
+.lt-section { border: 1px solid var(--line); border-radius: 8px; padding: 10px 16px 12px; background: var(--panel); }
+.lt-section > h3 { margin: 0 0 6px; padding-bottom: 6px; border-bottom: 1px solid var(--line); font-size: .95rem;
+  font-weight: 600; color: var(--navy); }
+.lt-section > .hint { margin: 4px 0 8px; }
+.lt-row { display: grid; grid-template-columns: var(--lt-label) minmax(0, 1fr); column-gap: 16px; align-items: center;
+  padding: 5px 0; min-height: 34px; }
+.lt-row-top, .lt-row-area { align-items: start; }
+.lt-row-top > .lt-label, .lt-row-area > .lt-label { padding-top: 7px; }
+.lt-label { display: flex; align-items: center; justify-content: flex-end; gap: 6px; text-align: right; font-size: .92rem; }
+.lt-control { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.lt-row-note { min-height: 0; padding: 0 0 4px; }
+.lt-row-note .lt-control > p { margin: 0; }
+.lt-row-note:has(> .lt-control > p:empty) { display: none; }
+.lt-row.off, .lt-check.off { opacity: .55; }
+.lt-check { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: .92rem; }
+.lt-check input { margin: 0; width: 16px; height: 16px; flex: none; }
+.lt-row-check .lt-control { flex-wrap: nowrap; }
+/* ce qui depend du champ du dessus (lot d'un type unique), sous la colonne des champs avec un filet */
+.lt-sub { --lt-label: 11em; margin: 0 0 6px 1.5em; border-left: 1px solid var(--line); }
+.lt-stack { display: flex; flex-direction: column; gap: 6px; }
+.lt-inline { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+.lt-input { padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; font: inherit; background: var(--panel);
+  color: inherit; box-sizing: border-box; height: 34px; }
+textarea.lt-input { height: auto; resize: vertical; line-height: 1.4; }
+.lt-input:focus { outline: none; border-color: var(--blue-line, var(--blue)); box-shadow: 0 0 0 2px rgba(40, 110, 200, .15); }
+.lt-input:disabled { background: var(--bg); color: var(--muted); }
+.lt-code { width: 9em; }
+.lt-tiny { width: 5.5em; }
+.lt-short { width: 12em; }
+.lt-text, .lt-area { width: 100%; max-width: 34em; }
+.lt-select { min-width: 15em; max-width: 34em; }
+.lt-error, .lt-warn { margin: 0; font-size: .85rem; }
+.lt-error { color: var(--red); }
+.lt-warn { color: #8a4b00; }
+.lt-error:empty, .lt-warn:empty { display: none; }
+.lt-control > .hint, .lt-row-note .hint { margin: 0; }
+.lt-help { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; border-radius: 50%;
+  border: 1px solid var(--line); color: var(--muted); font-size: .7rem; font-weight: 700; cursor: help; flex: none; }
+.lt-help-slot { width: 17px; flex: none; }
+.lt-help:hover, .lt-help:focus { border-color: var(--blue-line, var(--blue)); color: var(--blue); outline: none; }
+button.text-link.lt-link { padding: 0 0 0 6px; font-size: .85rem; }
+.lt-section-foot { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 10px; }
+.lt-section-foot button { padding: 7px 12px; }
+.lt-empty { margin: 6px 0; font-size: .9rem; }
+.lt-after { margin: 0; }
+
+/* lignes de liste : lots exiges, contenu attendu */
+.lt-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 5px 0; }
+.lt-req { border-bottom: 1px solid var(--line); }
+.lt-pick { flex: 2 1 14em; min-width: 12em; }
+.lt-location { flex: 1 1 10em; min-width: 9em; }
+.lt-slot { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 6px 0; }
+.lt-slot-name { flex: 1 1 14em; min-width: 12em; }
+.lt-accepted .lt-pick { flex: 0 1 18em; }
+.lt-chip { border: 1px solid var(--line); border-radius: 14px; padding: 3px 10px; background: var(--bg); font: inherit;
+  font-size: .88rem; cursor: pointer; color: inherit; }
+.lt-chip:hover { border-color: var(--red-line); color: var(--red); }
+.lt-order { margin-top: 12px; }
+.lt-order h4 { margin: 0 0 4px; font-size: .92rem; }
+.lt-order ol { margin: 4px 0 0; padding-left: 0; list-style: none; counter-reset: lt-place; }
+.lt-order li { display: flex; align-items: center; gap: 6px; padding: 2px 0; counter-increment: lt-place; }
+.lt-order li span::before { content: counter(lt-place) ". "; color: var(--muted); }
+.lt-arrow { width: 28px; height: 26px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--panel);
+  cursor: pointer; }
+.lt-arrow:disabled { opacity: .35; cursor: default; }
+
+/* couverture d'un referentiel : ce qui manque en haut, contour fin de la couleur */
+.lt-cover { border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; margin: 8px 0; }
+.lt-cover.bad { border-color: var(--red-line); }
+.lt-cover.ok { border-color: var(--green-line); }
+.lt-cover summary { cursor: pointer; font-weight: 600; }
+.lt-cover.bad summary { color: var(--red); }
+.lt-cover.ok summary { color: var(--green); }
+.lt-cover-table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: .9rem; }
+.lt-cover-table th, .lt-cover-table td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.lt-cover-table .num { text-align: right; width: 4.5em; }
+.lt-cover-table tr.bad .lt-cover-name, .lt-cover-table tr.bad .lt-cover-placed { color: var(--red); }
+.lt-cover-table tr.ok .lt-cover-name, .lt-cover-table tr.ok .lt-cover-placed { color: var(--green); }
+.lt-cover-table tr.extra .lt-cover-name, .lt-cover-table tr.extra .lt-cover-placed { color: var(--blue); }
+
+.lt-foot { display: flex; gap: 10px; align-items: center; justify-content: flex-end; flex-wrap: wrap; position: sticky;
+  bottom: -16px; margin: 14px -20px -16px; padding: 10px 20px; background: var(--bg); border-top: 1px solid var(--line); }
+.lt-foot button { padding: 8px 14px; }
+.lt-unsaved { flex: 1; min-width: 0; color: #8a4b00; font-size: .88rem; }
+.lt-unsaved p { margin: 0; }
+.lt-unsaved p:empty { display: none; }
+.lt-changes { margin: 6px 0 12px; padding-left: 20px; line-height: 1.5; text-align: left; }
+
+/* fiche etroite (derniers scans ouverts) : libelle au-dessus du champ */
+@container (max-width: 470px) {
+  .lt-row { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
+  .lt-label { justify-content: flex-start; text-align: left; }
+  .lt-row-top > .lt-label, .lt-row-area > .lt-label { padding-top: 0; }
+  .lt-row-check > .lt-label, .lt-row-note > .lt-label { display: none; }
+  .lt-sub { margin-left: 4px; padding-left: 10px; }
+}
