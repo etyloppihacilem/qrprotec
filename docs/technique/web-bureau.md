@@ -207,6 +207,7 @@ téléphone).
 | `journal.js` | Journal des opérations (filtres, détail) et annulation d'une opération (admins), `#journal/<id>/annuler` ; `deskJournalForLot` (journal filtré sur un lot) |
 | `lots.js` | Écran Lots (F8) : lots (à traiter en haut), fiche en onglets (état et contenu, modifier, contenu propre, lots exigés, répartition, scellé, étiquettes et clé, vérifs), nouveau lot (un ou plusieurs, sous-lots), ordre des lots, lots archivés |
 | `reception.js` | Écran Réception (F9) : nouvelle réception (items, paquets fermés, items comptés), paquets fermés et leur fiche, réceptions passées |
+| `purchases.js` | Écran Commandes : commandes fournisseurs (liste, fiche, saisie, correction), cases « Commandé » à compléter, réception d'une commande, suggestions par fournisseur, statistiques |
 | `boot.js` | Démarrage |
 
 Un domaine (`web/bureau/items.js`…) se branche par `deskScreen('items', { render, update, scan, escape })` :
@@ -250,8 +251,7 @@ l'impression » appelle `label-prints/queues/launch/` (la même route que la fil
 Les tâches TECH « Renouveler l'étiquette clé de … » et « Renouveler la carte de connexion de … » disent de le faire
 au bureau et portent `desk` : l'adresse de l'écran qui les traite (`etiquettes/lot/<id>/cle`, `etiquettes/carte`).
 
-Pas encore au bureau (restent au poste) : aperçu avant impression, cartes d'invités (prompt 12), commandes
-(prompt 10), étiquettes de rangement des items comptés du stock (fenêtre Stock).
+Pas encore au bureau (restent au poste) : aperçu avant impression, cartes d'invités (prompt 12), étiquettes de rangement des items comptés du stock (fenêtre Stock).
 
 ## Écran Réception
 
@@ -267,6 +267,23 @@ de la fiche d'un item).
 - Scans : étiquette d'un item → son type (et sa péremption si rien n'est tapé), étiquette de comptage d'un type → ce
   type, étiquette d'un rangement du stock → rangement de la réception, étiquette d'un paquet → sa fiche (avec la clé
   d'une étiquette de paquet ouvert, la fiche dit si elle vaut encore), item dans Réceptions passées → sa réception.
+
+## Écran Commandes
+
+`web/bureau/purchases.js`, comme la fenêtre « Commandes fournisseurs » du poste (`purchases_window.cpp`) et sa
+réception d'une commande (`OrderReceptionPanel`). Routes `purchases/*` ouvertes par `desk_user(request, GESTION)`.
+Adresses : `#commandes[/<id>]`, `#commandes/nouvelle`, `#commandes/modifier/<id>`, `#commandes/completer[/<case>]`,
+`#commandes/recevoir/<id>`, `#commandes/suggestions`, `#commandes/stats[/<type>]`.
+
+- Cases « Commandé » cochées sans fournisseur (souvent sur le téléphone) : onglet « À compléter », lu dans
+  `orders_placed` de `tasks/summary/` (`incomplete`). La tâche du TECH « Compléter la commande de … » porte
+  `desk: "commandes/completer/<id>"` : la nouvelle commande s'ouvre avec la ligne de cette case (`checked`). Le
+  téléphone ne la fait toujours pas (`poste_only`, textes du téléphone inchangés).
+- Réception d'une commande (`purchases/orders/<id>/receive/`) : là où le poste ouvre l'aperçu, le bureau envoie les
+  étiquettes au poste, une demande par réception (`packs` pour des paquets fermés, `received` sinon, numérotées 1/N).
+  L'écran Réception montre en haut les commandes à réceptionner.
+- La commande en cours de saisie reste en mémoire d'un écran à l'autre (au poste : fenêtre « Modifications non
+  enregistrées ») ; fermer l'onglet du navigateur avec une saisie modifiée demande confirmation.
 
 ## Règles `total_web`
 
