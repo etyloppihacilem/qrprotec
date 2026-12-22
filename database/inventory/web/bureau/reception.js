@@ -27,6 +27,7 @@ const rc = {
   creating: false, last: null, // derniere reception : reponse d'items/batch/ (+ type, place, sent) ou { counted }
   packs: { rows: [], loaded: false, opened: false, scanned: false, error: '' },
   pack: { id: '', key: '', data: null, error: '', busy: false },
+  ordersBox: null,  // commandes fournisseurs a receptionner (purchases.js)
   printPanel: null, // « Envoyés au poste » (print.js), le meme noeud d'un rendu a l'autre (relu une fois)
   past: { rows: [], loaded: false, type: '', scanned: false, error: '', selected: '', store: null, reason: '', busy: false },
 };
@@ -325,6 +326,7 @@ function rcForm() {
   const parts = [el('p', { class: 'hint' }, 'Réception d\'une commande : choisissez le type, la date de péremption et la quantité. '
     + 'Chaque item reçoit un identifiant unique et sa propre étiquette, imprimée par le poste.')];
   if (!type) {
+    parts.unshift(rcOrdersBox());
     parts.push(el('h3', {}, 'Type d\'item'), rcTypePicker());
     return parts;
   }
@@ -379,6 +381,14 @@ function rcForm() {
     el('div', { class: 'desk-rc-actions' }, el('button', { type: 'button', class: 'primary desk-rc-submit', id: 'rc-submit', onclick: createRcBatch })));
   setTimeout(paintRcSubmit);
   return parts;
+}
+
+// Commandes fournisseurs a receptionner (purchases.js), en haut comme a la fenetre Reception du poste : le meme noeud
+// d'un rendu a l'autre (sinon chaque frappe dans le filtre des types relirait les commandes)
+function rcOrdersBox() {
+  if (typeof deskOrdersToReceive !== 'function') return '';
+  if (!rc.ordersBox || !rc.ordersBox.isConnected) rc.ordersBox = deskOrdersToReceive();
+  return rc.ordersBox;
 }
 
 // Liste « Envoyés au poste » : le meme noeud, deplace d'un rendu a l'autre tant qu'il est affiche (sinon chaque frappe
