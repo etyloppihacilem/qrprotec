@@ -39,8 +39,11 @@ const DESK_DOMAINS = [
     soon: ['Réimprimer les étiquettes d\'items, de lots, de clés', 'Types d\'étiquettes (rouleaux)'] },
   { id: 'impression', title: 'Impression', icon: '🖨', key: '', poste: 'Impressions et consommables',
     soon: ['Files d\'impression du poste', 'Compteur d\'impressions et consommables', 'Étiquettes perdues'] },
+  // rempli par users.js (admins)
+  { id: 'users', title: 'Utilisateurs', icon: '👥', key: '', poste: 'Administration › Utilisateurs',
+    soon: ['Utilisateurs et cartes d\'invités'] },
   { id: 'admin', title: 'Administration', icon: '⚙', key: 'F12', poste: 'Administration',
-    soon: ['Utilisateurs et cartes d\'invités', 'Règles du serveur, notifications', 'Documentation'] },
+    soon: ['Règles du serveur, notifications', 'Documentation'] },
 ];
 
 const deskScreens = new Map(); // id -> definition (ordre de la barre laterale)
