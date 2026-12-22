@@ -356,13 +356,15 @@ livraison » (qui l'a cochée, quand, ce qui est déjà reçu). Elle se clôt to
 du type a été réceptionnée. Pas livrée au bout de 30 jours, elle redevient une tâche (relancer le fournisseur).
 Décochez-la si elle ne viendra pas : la suggestion revient si elle tient toujours.
 
-**Compléter une commande cochée (au poste).** Une case cochée ne dit ni le fournisseur, ni la quantité vraiment
-commandée, ni le prix. Elle devient donc une tâche **Compléter au poste la commande de …**, qui ne se fait qu'au
-poste : sur le web, la case se coche toujours, mais il faut demander au TECH d'aller au poste. Au poste, le bouton
-**Compléter la commande** de la tâche ouvre **Commandes fournisseurs > Nouvelle commande** avec la ligne déjà remplie
-(type et quantité cochée) : entrez le fournisseur, le numéro, la quantité réelle et les prix, puis enregistrez. Le
-bouton **+ Commandes cochées à compléter** du formulaire ajoute d'un coup les autres cases cochées (même fournisseur).
-La case cochée devient une ligne de la commande fournisseur (elle garde sa date) et se réceptionne avec elle.
+**Compléter une commande cochée (bureau ou poste).** Une case cochée ne dit ni le fournisseur, ni la quantité
+vraiment commandée, ni le prix. Elle devient donc une tâche **Compléter la commande de …**, qui se fait sur un
+ordinateur : au bureau (page `/bureau`, connecté par passkey) ou au poste. Sur le téléphone, la case se coche toujours,
+mais il faut demander au TECH de la compléter. Au bureau, **Commandes > À compléter** liste les cases cochées :
+**Compléter** ouvre une nouvelle commande avec la ligne déjà remplie. Au poste, le bouton **Compléter la commande** de
+la tâche ouvre **Commandes fournisseurs > Nouvelle commande** de la même façon. Entrez le fournisseur, le numéro, la
+quantité réelle et les prix, puis enregistrez. Le bouton **+ Commandes cochées à compléter** du formulaire ajoute d'un
+coup les autres cases cochées (même fournisseur). La case cochée devient une ligne de la commande fournisseur (elle
+garde sa date) et se réceptionne avec elle.
 
 ## Tableau de bord de la TECH
 

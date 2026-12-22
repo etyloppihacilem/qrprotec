@@ -482,7 +482,9 @@ Ouvertes aussi au web « bureau » (ordinateur, gestion et admin connectés par 
 `receptions/` (GET), `maintenance/` (GET), `revisions/` (GET) ; écran Types d'items : `item-types/` (GET, POST),
 `item-types/<type>/` (GET, PATCH), `lost-object-message/` (GET, PATCH) ; écran Réception : `items/batch/` (POST
 réception), `receptions/storage/` (GET rangement proposé), `receptions/store/` (POST ranger une réception),
-`counts/reception/` (POST items comptés reçus), `packs/` (GET), `packs/<id>/close/` (POST) ;
+`counts/reception/` (POST items comptés reçus), `packs/` (GET), `packs/<id>/close/` (POST) ; écran Commandes :
+`purchases/suppliers/` (GET), `purchases/orders/` (GET, POST), `purchases/orders/<id>/` (GET, POST),
+`purchases/orders/<id>/cancel/`, `close/`, `receive/` (POST), `purchases/suggestions/`, `purchases/stats/` (GET) ;
 téléphone-douchette du bureau : `remote-scanner/` (POST), `remote-scanner/<id>/?d=DESK_KEY` (GET, DELETE) ;
 étiquettes rendues par le poste : `label-prints/desk/` (GET mes envois, lots et utilisateurs ; POST `kind` reprint
 (items), lot (lot, options), card (matricule, admins), received (items d'une réception) ou packs (paquets fermés)),
