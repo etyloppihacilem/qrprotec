@@ -650,3 +650,7 @@ button.text-link.lt-link { padding: 0 0 0 6px; font-size: .85rem; }
 .desk-pu-back { align-self: flex-start; }
 .desk-rc-new.desk-pu-receive { padding: 0; grid-template-columns: minmax(0, 1fr) 340px; }
 .desk-pu-receive .desk-rc-form { max-width: 900px; }
+/* Ecran Utilisateurs (web/bureau/users.js) : etat d'un compte ou d'une carte d'invite dans la liste */
+.desk-tag.ok { color: var(--green); border-color: var(--green-line); background: var(--green-bg); }
+.desk-tag.warn { color: #8a4b00; border-color: var(--orange-line); background: var(--orange-bg); }
+.desk-tag.off { color: var(--muted); }

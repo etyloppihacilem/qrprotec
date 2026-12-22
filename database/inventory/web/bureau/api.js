@@ -76,8 +76,9 @@ async function apiCall(path, body, retried = false, method = 'POST') {
 // Refus commun aux deux sortes d'appels : verification redemandee (l'appel repart), session finie, bureau refuse
 async function apiFailed(e, path, retry, retried) {
   const user = state.user;
+  // action sensible (desk_sensitive du serveur) : sa raison dans la fenetre, a la place de celle des 12 h
   if (!retried && e.status === 403 && e.data && e.data.verify_required && user && user.device
-    && await askDeviceVerification()) return retry();
+    && await askDeviceVerification(e.data.sensitive ? e.message : undefined)) return retry();
   if (e.status === 401 && e.data && e.data.session_ended && user && user.device && !path.startsWith('auth/')) {
     endDeviceSession(user, e.message);
   } else if (e.status === 403 && e.data && e.data.desk && !e.data.verify_required
