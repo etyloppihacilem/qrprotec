@@ -196,6 +196,17 @@ def is_verified(session: WebSession, now: datetime | None = None) -> bool:
     return session.verified_until is not None and session.verified_until > (now or timezone.now())
 
 
+def verified_within(session: WebSession, delay: timedelta, now: datetime | None = None) -> bool:
+    """PIN ou passkey verifies il y a moins de `delay` (action sensible du bureau, views.common.desk_sensitive).
+    L'heure de la verification se deduit de `verified_until` (elle + VERIFIED_HOURS) ; ramenee a la fin de la session,
+    elle n'est plus connue : on redemande."""
+    now = now or timezone.now()
+    until = session.verified_until
+    if until is None or until <= now or (session.expires is not None and until >= session.expires):
+        return False
+    return until - timedelta(hours=VERIFIED_HOURS) >= now - delay
+
+
 def verify(session: WebSession) -> None:
     """PIN ou passkey verifies a l'instant : outil de debug pour 12 h de plus (sans depasser la fin de la session)."""
     session.verified_until = _verified_until(timezone.now(), session.expires)

@@ -123,10 +123,16 @@ def reactivate(card: Secouristes, hours: int, new_card: bool = False) -> Secouri
     card.active = True
     if new_card:
         card.renew_key()
-    elif card.key_expires is None or card.key_expires < timezone.localdate() + timedelta(days=1):
+    elif reactivate_renews_key(card):
         card.renew_key()  # carte imprimee il y a plus d'un an : nouvelle cle obligatoire
     card.save()
     return card
+
+
+def reactivate_renews_key(card: Secouristes) -> bool:
+    """Une reactivation sans nouvelle carte renouvelle quand meme la cle d'une carte imprimee il y a plus d'un an
+    (reactivate) : il faut alors l'imprimer."""
+    return card.key_expires is None or card.key_expires < timezone.localdate() + timedelta(days=1)
 
 
 def activation_deadline(card: Secouristes) -> date | None:

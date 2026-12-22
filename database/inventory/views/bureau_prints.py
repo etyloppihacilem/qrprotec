@@ -27,7 +27,7 @@ from rest_framework.response import Response
 from .. import label_prints
 from ..idendity import SOURCE_VERIFIED
 from ..models import LabelPrintKind, Role
-from .common import ADMIN, GESTION, ApiError, desk_user, handle_errors
+from .common import ADMIN, GESTION, ApiError, desk_sensitive, desk_user, handle_errors
 
 if TYPE_CHECKING:
     from rest_framework.request import Request
@@ -58,6 +58,8 @@ def desk_label_prints(request: Request) -> Response:
     data = request.data
     kind = data.get('kind')
     user = desk_user(request, ADMIN if kind == LabelPrintKind.CARD else GESTION)
+    if kind == LabelPrintKind.CARD:
+        desk_sensitive(request, user)  # nouveau badge a l'impression : l'ancienne carte ne marchera plus
     by = f'{SOURCE_VERIFIED}:{user.matricule}'
     if kind == LabelPrintKind.REPRINT:
         row = _call(label_prints.create_reprint, by, data.get('items'))

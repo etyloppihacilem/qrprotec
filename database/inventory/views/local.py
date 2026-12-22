@@ -1811,13 +1811,25 @@ def setup(request: Request) -> Response:
     })
 
 
+def desk_user_dict(request: Request, user: Secouristes) -> dict[str, Any]:
+    """Fiche d'un compte (fenetre Utilisateurs du poste, ecran Utilisateurs du bureau). Noms complets aussi sur l'API
+    publique : la gestion des utilisateurs au bureau est l'exception decidee par Hippolyte (2026-12-13). La cle d'un
+    badge cree ou renouvele ne sort que vers le poste : le bureau fait imprimer la carte par le poste (label-prints/
+    desk/, kind card, badge renouvele a l'impression)."""
+    data = ser.user_dict(user, local=True)
+    if not is_front(request):
+        data.pop('key', None)
+        data.pop('badge_url', None)
+    return data
+
+
 @api_view(['GET', 'POST'])
 @handle_errors
 def users(request: Request) -> Response:
-    # premier administrateur (aucun admin avec un badge valide) : le poste le cree sans etre connecte
-    first_admin = request.method == 'POST' and not admin_exists()
-    if not first_admin:
-        require_front(request, ADMIN)
+    """Comptes (admins) : poste, et bureau (desk_user ; creation = action sensible, desk_sensitive). Le premier
+    administrateur (aucun admin avec un badge valide) se cree au poste seulement, sans etre connecte."""
+    first_admin = request.method == 'POST' and is_front(request) and not admin_exists()
+    admin = None if first_admin else desk_user(request, ADMIN)
     if request.method == 'GET':
         users_list = (Secouristes.objects.filter(guest=False).select_related('pin_contact').annotate(push_device_count=Count('push_subscriptions', distinct=True),
                                 passkey_count=Count('passkeys', distinct=True),
@@ -1828,7 +1840,9 @@ def users(request: Request) -> Response:
         for user in users_list:
             user.server_pin_required_roles = settings_row.pin_required_roles
             user.server_pin_login_roles = settings_row.pin_login_roles
-        return Response([ser.user_dict(user, local=True) for user in users_list])
+        return Response([desk_user_dict(request, user) for user in users_list])
+    if admin is not None:
+        desk_sensitive(request, admin)
     data = request.data
     matricule = str(data.get('matricule', '')).strip()
     if not MATRICULE_RE.match(matricule):
@@ -1855,10 +1869,10 @@ def users(request: Request) -> Response:
     with transaction.atomic():
         apply_default_contact(user, data)
         user.save()
-        by = f'{SOURCE_VERIFIED}:{user.matricule}' if first_admin else front_identity(request)
+        by = f'{SOURCE_VERIFIED}:{(admin or user).matricule}'
         journal.record(OperationKind.USER, by, f'compte créé : {user} ({user.matricule}), rôle {user.get_role_display()}',
                        matricule=user.matricule, role=user.role)
-    data = ser.user_dict(user, local=True)
+    data = desk_user_dict(request, user)
     if first_admin:
         data['session'] = session_token(user, method='setup')  # le poste connecte directement le nouvel administrateur
     return Response(data, status=status.HTTP_201_CREATED)
@@ -1867,12 +1881,15 @@ def users(request: Request) -> Response:
 @api_view(['GET', 'PATCH'])
 @handle_errors
 def user_detail(request: Request, matricule: str) -> Response:
-    require_front(request, ADMIN)
+    """Fiche d'un compte (admins, poste et bureau) ; PATCH : action sensible au bureau (desk_sensitive)."""
+    admin = desk_user(request, ADMIN)
     user = get_object_or_404(Secouristes, matricule=matricule)
-    if request.method == 'PATCH' and user.guest:
-        return guest_card_patch(request, user)
     if request.method == 'PATCH':
-        data = request.data
+        desk_sensitive(request, admin)
+    if request.method == 'PATCH' and user.guest:
+        return guest_card_patch(request, user, admin)
+    if request.method == 'PATCH':
+        data = {key: value for key, value in request.data.items() if key != 'user'}  # bureau : identifiants en plus
         for field in ('nom', 'prenom'):
             if field in data:
                 setattr(user, field, str(data[field]).strip()[:32])
@@ -1909,16 +1926,16 @@ def user_detail(request: Request, matricule: str) -> Response:
                 user.passkeys.all().delete()
             if data.get('logout_web'):  # appareils connectes au front web : deconnectes (web_sessions.py)
                 user.web_sessions.all().delete()
-            journal.record(OperationKind.USER, front_identity(request),
+            journal.record(OperationKind.USER, f'{SOURCE_VERIFIED}:{admin.matricule}',
                            f'compte modifié : {user} ({user.matricule}) : {user_changes(data, user)}',
                            matricule=user.matricule, fields=sorted(data.keys()))
-    return Response(ser.user_dict(user, local=True))
+    return Response(desk_user_dict(request, user))
 
 
-def guest_card_patch(request: Request, card: Secouristes) -> Response:
+def guest_card_patch(request: Request, card: Secouristes, admin: Secouristes) -> Response:
     """Carte d'invite : seulement active (desactivee, activee ou non : plus de connexion, sessions coupees), duree de
     vie (heures apres l'activation), nom/prenom corriges et commentaire (`comment`, note des admins). Toujours role secouriste, jamais de PIN."""
-    data = request.data
+    data = {key: value for key, value in request.data.items() if key != 'user'}  # bureau : identifiants en plus
     changes = []
     if 'active' in data:
         card.active = bool(data['active'])
@@ -1943,7 +1960,7 @@ def guest_card_patch(request: Request, card: Secouristes) -> Response:
     if unknown:
         raise ApiError("Carte d'invité : seuls l'état, la durée, le nom et le commentaire se modifient")
     card.save()
-    journal.record(OperationKind.USER, front_identity(request),
+    journal.record(OperationKind.USER, f'{SOURCE_VERIFIED}:{admin.matricule}',
                    f"carte d'invité {card.matricule} ({card}) modifiée : {', '.join(changes) or 'aucun changement'}",
                    matricule=card.matricule, fields=sorted(data.keys()))
     return Response(guests.card_row(card))
@@ -1954,13 +1971,33 @@ def guest_card_patch(request: Request, card: Secouristes) -> Response:
 def guest_card_actions(request: Request, matricule: str) -> Response:
     """Carte d'invite (poste, admins) : {"action": "reuse"} reprend le numero d'une carte jamais activee (nouvelle
     carte a imprimer), {"action": "reactivate", "guest_hours", "new_card"?} rouvre une periode pour un invite qui
-    revient (carte a son nom a imprimer si new_card). La cle en clair (badge_url) n'est que dans cette reponse."""
-    require_front(request, ADMIN)
+    revient (carte a son nom a imprimer si new_card). La cle en clair (badge_url) n'est que dans cette reponse.
+
+    Bureau (desk_user, action sensible) : une nouvelle carte (reprise, ou reactivation avec new_card) part au poste,
+    qui la rend et l'imprime (label_prints.create_guest_card_print : l'action est faite a l'impression) ; reponse
+    {"print": demande}. Une reactivation sans nouvelle carte se fait tout de suite, comme au poste."""
+    admin = desk_user(request, ADMIN)
+    desk_sensitive(request, admin)
     card = get_object_or_404(Secouristes, matricule=matricule, guest=True)
     action = str(request.data.get('action') or '')
     if action not in ('reuse', 'reactivate'):
         raise ApiError('action : reuse ou reactivate')
-    guest_card_action(card, action, request.data, front_user(request), front_identity(request))
+    by = f'{SOURCE_VERIFIED}:{admin.matricule}'
+    if not is_front(request) and (action == 'reuse' or request.data.get('new_card')
+                                   or (card.guest_activated is not None and guests.reactivate_renews_key(card))):
+        try:
+            hours = (guests.parse_guest_hours(request.data['guest_hours'])
+                     if request.data.get('guest_hours') not in (None, '') else None)
+        except ValueError as exc:
+            raise ApiError(str(exc))
+        try:
+            row_print = label_prints.create_guest_card_print(by, card, action, hours)
+        except label_prints.PrintError as exc:
+            raise ApiError(exc.message, exc.code)
+        return Response({**guests.card_row(card), 'print': label_prints.print_dict(row_print)},
+                        status=status.HTTP_201_CREATED)
+    guest_card_action(card, action, {**request.data, 'new_card': False} if not is_front(request) else request.data,
+                      admin, by)
     row = guests.card_row(card)
     if getattr(card, 'new_key', None):
         row['badge_url'] = ser.public_url('badge', m=card.matricule, key=card.new_key)
@@ -1972,10 +2009,14 @@ def guest_card_actions(request: Request, matricule: str) -> Response:
 def guest_cards(request: Request) -> Response:
     """Cartes d'invites (poste, admins). GET : toutes les cartes. POST {"count", "guest_hours"?, "comment"?} :
     nouvelles cartes a imprimer (toutes avec le meme commentaire, ex : « rangée dans le VPS au cas où »), avec leur
-    cle en clair (badge_url) dans cette reponse seulement."""
-    require_front(request, ADMIN)
+    cle en clair (badge_url) dans cette reponse seulement.
+
+    Bureau (desk_user ; POST : action sensible) : les cartes ne sont creees qu'a leur impression au poste, qui les
+    rend (label_prints.create_guest_cards, la cle n'est jamais connue du web) ; reponse {"print": demande}."""
+    admin = desk_user(request, ADMIN)
     if request.method == 'GET':
         return Response({'cards': guests.cards(), 'hours': ServerSettings.get().guest_hours})
+    desk_sensitive(request, admin)
     count = parse_int(request.data.get('count', 1), 'count', 1, guests.GUEST_MAX_CARDS)
     try:
         hours = (guests.parse_guest_hours(request.data['guest_hours'])
@@ -1983,12 +2024,17 @@ def guest_cards(request: Request) -> Response:
     except ValueError as exc:
         raise ApiError(str(exc))
     comment = guests.clean_comment(request.data.get('comment'))
-    admin = front_user(request)
+    if not is_front(request):
+        try:
+            row_print = label_prints.create_guest_cards(f'{SOURCE_VERIFIED}:{admin.matricule}', count, hours, comment)
+        except label_prints.PrintError as exc:
+            raise ApiError(exc.message, exc.code)
+        return Response({'cards': [], 'print': label_prints.print_dict(row_print)}, status=status.HTTP_201_CREATED)
     rows = []
     with transaction.atomic():
         for _ in range(count):
             card = guests.create_guest_card(admin, hours, comment=comment)
-            journal.record(OperationKind.USER, front_identity(request),
+            journal.record(OperationKind.USER, f'{SOURCE_VERIFIED}:{admin.matricule}',
                            f"carte d'invité {card.matricule} créée par {admin}, valable {card.guest_hours}h "
                            "après sa première connexion" + (f" (« {comment} »)" if comment else ''),
                            matricule=card.matricule)
@@ -2056,12 +2102,17 @@ def parse_pin_contact(user: Secouristes, value: str) -> Secouristes | None:
 @api_view(['POST'])
 @handle_errors
 def user_renew_key(request: Request, matricule: str) -> Response:
-    require_front(request, ADMIN)
+    """Nouveau badge (admins) : l'ancienne carte ne marche plus, tout de suite. Au poste, la reponse porte la cle du
+    nouveau badge pour l'imprimer. Au bureau (desk_user, action sensible), elle n'en a pas : c'est « Bloquer la
+    carte » (carte perdue ou volee) ; la nouvelle carte s'imprime au poste (label-prints/desk/, kind card)."""
+    admin = desk_user(request, ADMIN)
+    desk_sensitive(request, admin)
     user = get_object_or_404(Secouristes, matricule=matricule)
     user.renew_key()
     user.save(update_fields=['key_hash', 'key_expires', 'key_expiry_stage'])
-    journal.record(OperationKind.USER, front_identity(request), f'badge renouvelé : {user} ({user.matricule})',
+    journal.record(OperationKind.USER, f'{SOURCE_VERIFIED}:{admin.matricule}',
+                   f'badge renouvelé : {user} ({user.matricule})' + ('' if is_front(request) else ' depuis le bureau'),
                    matricule=user.matricule)
     notifications.notify_admins('badge_renewed', 'badge renouvelé',
-                                f'badge de {short_name(user.matricule)} renouvelé par {short_name(front_user(request).matricule)}')
-    return Response(ser.user_dict(user, local=True))
+                                f'badge de {short_name(user.matricule)} renouvelé par {short_name(admin.matricule)}')
+    return Response(desk_user_dict(request, user))

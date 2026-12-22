@@ -51,7 +51,7 @@ class PublicApiTests(ApiTestCase):
             version.release_version.cache_clear()
 
     def test_management_routes_are_local_only(self) -> None:
-        code, _ = self.call('GET', '/api/users/', local=False)
+        code, _ = self.call('GET', '/api/front-configs/', local=False)
         self.assertEqual(code, 404)
         # route du poste ouverte au web bureau (desk_patterns) : servie, mais refusee sans session passkey
         code, body = self.call('GET', '/api/item-types/', local=False)
