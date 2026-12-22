@@ -613,8 +613,8 @@ def _forecast_tasks(today: date, orders: dict[str, list[StockOrder]]) -> list[di
                 continue
             got = f" (reçu {order.received}/{order.quantity})" if order.received else ''
             detail = (f"Commande {info['supplier']}{got} : la livraison prévue est dépassée. Relancez le fournisseur, "
-                      'ou close la commande au poste (Réception > Commandes fournisseurs) si le reste ne viendra '
-                      'pas.') if info['supplier'] else \
+                      'ou close la commande au bureau (Commandes) ou au poste (Réception > Commandes fournisseurs) si '
+                      'le reste ne viendra pas.') if info['supplier'] else \
                 (f"Commandée le {_day(order.placed)} par {info['placed_by'] or '?'}{got}, toujours pas livrée. "
                  'Relancez le fournisseur, ou décochez-la si elle ne viendra pas.')
             row_task = task('orders', 'warn', f'Relancer la commande de {order.quantity} × {order.item_type.name}',
@@ -639,16 +639,18 @@ def _forecast_tasks(today: date, orders: dict[str, list[StockOrder]]) -> list[di
     return tasks
 
 
-COMPLETE_ORDER_HOW = ('Au poste seulement : Gestion de la TECH > À faire, « Compléter la commande » (ou Commandes '
+COMPLETE_ORDER_HOW = ('Sur un ordinateur, au bureau (page /bureau, connecté par passkey) : Commandes > À compléter. '
+                      'Ou au poste : Gestion de la TECH > À faire, « Compléter la commande » (ou Commandes '
                       'fournisseurs > Nouvelle commande). Entrez le fournisseur, la quantité commandée et les prix. '
-                      'Sur le web, demandez au TECH de le faire au poste.')
+                      'Sur le téléphone, demandez au TECH de le faire.')
 
 
 def _complete_order_tasks(orders: dict[str, list[StockOrder]]) -> list[dict[str, Any]]:
     """Cases « Commandé » cochees sans commande fournisseur (sur le web le plus souvent) : le TECH complete la commande
-    au poste avec le fournisseur, la quantite reellement commandee et les prix (Hippolyte, 2026-12-06 : « je ne veux
-    pas que ce soit faisable sur le web »). Les delais de livraison, les statistiques d'achats et la reception par
-    commande en ont besoin. Une tache par case cochee ; `poste_only` : le web n'a pas de quoi la faire."""
+    au poste ou au bureau (web sur ordinateur, passkey) avec le fournisseur, la quantite reellement commandee et les
+    prix (Hippolyte, 2026-12-06 : « je ne veux pas que ce soit faisable sur le web » du telephone). Les delais de
+    livraison, les statistiques d'achats et la reception par commande en ont besoin. Une tache par case cochee ;
+    `poste_only` : le web du telephone n'a pas de quoi la faire ; `desk` : adresse de l'ecran du bureau qui la fait."""
     tasks = []
     for type_orders in orders.values():
         for order in type_orders:
@@ -658,13 +660,13 @@ def _complete_order_tasks(orders: dict[str, list[StockOrder]]) -> list[dict[str,
             detail = (f"Cochée « Commandé » le {_day(order.placed)}" + (f" par {who}" if who else '')
                       + '. Il manque le fournisseur, la quantité commandée et le prix : ils servent à prévoir la '
                         'livraison, aux statistiques d\'achats et à la réception de la commande.')
-            row_task = task('orders', 'info', f'Compléter au poste la commande de {order.quantity} × '
+            row_task = task('orders', 'info', f'Compléter la commande de {order.quantity} × '
                             f'{order.item_type.name}', detail, order.placed, 'complete_order',
                             sort=order.placed.toordinal() - 5 * 10 ** 5, how=COMPLETE_ORDER_HOW,
                             subtitle=f"Cochée le {_day(order.placed)}" + (f" par {who}" if who else '')
-                            + ' · fournisseur et prix à saisir au poste')
+                            + ' · fournisseur et prix à saisir au bureau ou au poste')
             row_task.update(type=order.item_type_id, name=order.item_type.name, order=order.id,
-                            quantity=order.quantity, poste_only=True)
+                            quantity=order.quantity, poste_only=True, desk=f'commandes/completer/{order.id}')
             tasks.append(row_task)
     return tasks
 

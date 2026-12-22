@@ -141,6 +141,15 @@ desk_patterns = [
     path('counts/reception/', views.counts_reception),  # POST : items comptes recus (sans etiquette)
     path('packs/', views.sealed_packs),  # GET : paquets fermes (avant packs/<id>/ des routes publiques)
     path('packs/<str:pack_id>/close/', views.sealed_pack_close),  # POST : refermer un paquet ouvert par erreur
+    # ecran Commandes du bureau (web/bureau/purchases.js) : commandes fournisseurs, reception d'une commande
+    path('purchases/suppliers/', views.purchase_suppliers),  # GET
+    path('purchases/orders/', views.purchase_orders),  # GET, POST (nouvelle commande, cases « Commandé » completees)
+    path('purchases/orders/<int:order_id>/', views.purchase_order_detail),  # GET, POST (correction)
+    path('purchases/orders/<int:order_id>/cancel/', views.purchase_order_cancel),  # POST
+    path('purchases/orders/<int:order_id>/close/', views.purchase_order_close),  # POST (reopen : rouvrir)
+    path('purchases/orders/<int:order_id>/receive/', views.purchase_order_receive),  # POST
+    path('purchases/suggestions/', views.purchase_suggestions),  # GET
+    path('purchases/stats/', views.purchase_stats),  # GET
     path('maintenance/', views.maintenance_overview),  # GET : onglet Entretien
     path('revisions/', views.revisions_due),  # GET
     # ecran Types de lots du bureau (web/bureau/lot-types.js)
@@ -181,14 +190,6 @@ local_patterns = [
     path('server-problem/', views.server_problem_report),  # kiosk distant : sauvegarde ou envoi en echec
     path('front-configs/', views.front_configs),
     path('front-configs/<str:name>/', views.front_config_detail),
-    path('purchases/suppliers/', views.purchase_suppliers),  # commandes fournisseurs (poste)
-    path('purchases/orders/', views.purchase_orders),
-    path('purchases/orders/<int:order_id>/', views.purchase_order_detail),
-    path('purchases/orders/<int:order_id>/cancel/', views.purchase_order_cancel),
-    path('purchases/orders/<int:order_id>/close/', views.purchase_order_close),
-    path('purchases/orders/<int:order_id>/receive/', views.purchase_order_receive),
-    path('purchases/suggestions/', views.purchase_suggestions),
-    path('purchases/stats/', views.purchase_stats),
     path('stock/', views.stock),
     path('stock/forecast/', views.stock_forecast),
     path('stock/verif/', views.stock_verif),

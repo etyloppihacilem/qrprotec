@@ -120,13 +120,15 @@ class PurchaseTests(ApiTestCase):
         checked = body['orders_placed'][0]['id']
         task = next(row for row in body['tasks'] if row['link'] == 'complete_order')
         self.assertEqual((task['order'], task['type'], task['quantity'], task['poste_only']), (checked, 'compre', 30, True))
-        self.assertTrue(task['title'].startswith('Compléter au poste la commande de 30 ×'))
+        self.assertTrue(task['title'].startswith('Compléter la commande de 30 ×'))
         self.assertIn('au poste', task['how'])
-        # le web ne saisit pas de commande fournisseur
-        code, _ = self.call('POST', '/api/purchases/orders/', {'user': badge, 'supplier': 'X',
-                                                               'lines': [{'type': 'compre', 'quantity': 1,
-                                                                          'checked': checked}]}, local=False)
-        self.assertEqual(code, 404)  # route du poste : absente pour le web
+        self.assertIn('au bureau', task['how'])
+        self.assertEqual(task['desk'], f'commandes/completer/{checked}')
+        # le web du telephone (carte) ne saisit pas de commande fournisseur : bureau en passkey seulement
+        code, body = self.call('POST', '/api/purchases/orders/', {'user': badge, 'supplier': 'X',
+                                                                  'lines': [{'type': 'compre', 'quantity': 1,
+                                                                             'checked': checked}]}, local=False)
+        self.assertEqual((code, body.get('desk')), (403, 'login'), body)
         # au poste : quantite reellement commandee, prix, fournisseur
         code, order = self.order(lines=[{'type': 'compre', 'quantity': 40, 'unit_price': '0,1', 'checked': checked},
                                         {'type': 'garrot', 'quantity': 2, 'unit_price': 9}])

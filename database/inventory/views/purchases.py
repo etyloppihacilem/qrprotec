@@ -8,8 +8,8 @@
 #
 # ######################################################################################################################
 
-"""Commandes fournisseurs (poste seulement, roles gestion et admin) : saisie, reception, statistiques, suggestions.
-Le calcul est dans purchases.py."""
+"""Commandes fournisseurs, roles gestion et admin : saisie, reception, statistiques, suggestions. Poste, et web bureau
+(desk_user : passkey, ecran Commandes de web/bureau/purchases.js). Le calcul est dans purchases.py."""
 
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ def _purchase_call(call: Callable[[], Any]) -> Any:
 @handle_errors
 def purchase_suppliers(request: Request) -> Response:
     """Fournisseurs deja enregistres : suggeres a la saisie du nom (comme les modeles d'etiquettes)."""
-    require_front(request, GESTION)
+    desk_user(request, GESTION)
     return Response(purchases.suppliers_list())
 
 
@@ -50,7 +50,7 @@ def purchase_orders(request: Request) -> Response:
     """GET : commandes, ce qui merite l'attention d'abord (?open=1 : celles qui attendent une livraison, page de
     reception). POST : nouvelle commande {"user", "supplier" (nom, cree s'il est nouveau), "number", "ordered"
     (AAAA-MM-JJ), "shipping", "note", "lines": [{"type", "quantity", "unit_price"}]}."""
-    require_front(request, GESTION)
+    desk_user(request, GESTION)
     if request.method == 'GET':
         only_open = request.query_params.get('open') in ('1', 'true')
         return Response(purchases.orders_list(only_open=only_open))
@@ -63,7 +63,7 @@ def purchase_orders(request: Request) -> Response:
 @handle_errors
 def purchase_order_detail(request: Request, order_id: int) -> Response:
     """GET : une commande. POST : correction (memes champs que la creation ; les lignes gardent leur "id")."""
-    require_front(request, GESTION)
+    desk_user(request, GESTION)
     order = _order(order_id)
     if request.method == 'POST':
         identity = operation_identity(request)
@@ -75,7 +75,7 @@ def purchase_order_detail(request: Request, order_id: int) -> Response:
 @handle_errors
 def purchase_order_cancel(request: Request, order_id: int) -> Response:
     """Annuler une commande saisie par erreur ou jamais passee (rien recu)."""
-    require_front(request, GESTION)
+    desk_user(request, GESTION)
     order = _order(order_id)
     identity = operation_identity(request)
     _purchase_call(lambda: purchases.cancel_order(order, identity))
@@ -86,7 +86,7 @@ def purchase_order_cancel(request: Request, order_id: int) -> Response:
 @handle_errors
 def purchase_order_close(request: Request, order_id: int) -> Response:
     """Clore une commande reçue en partie (le reste ne viendra pas) ; {"reopen": true} la rouvre."""
-    require_front(request, GESTION)
+    desk_user(request, GESTION)
     order = _order(order_id)
     identity = operation_identity(request)
     reopen = bool(request.data.get('reopen'))
@@ -103,7 +103,7 @@ def purchase_order_receive(request: Request, order_id: int) -> Response:
     items rattaches a leur ligne et renvoie {"items", "sealed_packs", "receptions": [items et paquets de chaque
     reception, dans l'ordre], "counted": quantite d'items comptes recue, "order"} : le poste imprime toutes les
     etiquettes ensemble."""
-    require_front(request, GESTION)
+    desk_user(request, GESTION)
     order = _order(order_id)
     if order.cancelled is not None:
         raise ApiError('Commande annulée : rien à réceptionner')
@@ -154,7 +154,7 @@ def purchase_order_receive(request: Request, order_id: int) -> Response:
 @handle_errors
 def purchase_suggestions(request: Request) -> Response:
     """Commandes recommandees groupees par fournisseur (le moins cher connu), pour economiser la livraison."""
-    require_front(request, GESTION)
+    desk_user(request, GESTION)
     return Response(purchases.suggestions())
 
 
@@ -162,5 +162,5 @@ def purchase_suggestions(request: Request) -> Response:
 @handle_errors
 def purchase_stats(request: Request) -> Response:
     """Statistiques des achats : depenses, fournisseurs, prix par type, valeur du stock, estimations."""
-    require_front(request, GESTION)
+    desk_user(request, GESTION)
     return Response(purchases.stats())
