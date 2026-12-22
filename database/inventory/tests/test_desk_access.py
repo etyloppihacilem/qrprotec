@@ -143,7 +143,7 @@ class DeskAccessTests(ApiTestCase):
         token = self.passkey_token()
         self.assertEqual(len(self.web('GET', '/api/lot-types/', token)[1]), len(self.call('GET', '/api/lot-types/')[1]))
         # routes du poste pas encore ouvertes : toujours absentes de l'API publique
-        for path in ('/api/front-configs/', '/api/stock/'):
+        for path in ('/api/front-configs/',):
             self.assertEqual(self.client.get(path, HTTP_X_QRPROTEC_SESSION=token).status_code, 404, path)
 
     # --- poste inchange ---------------------------------------------------------------------------------------

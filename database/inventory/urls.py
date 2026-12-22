@@ -186,6 +186,13 @@ desk_patterns = [
     path('users/guests/<str:matricule>/', views.guest_card_actions),  # POST : reprise, reactivation
     path('users/<str:matricule>/', views.user_detail),  # GET, PATCH
     path('users/<str:matricule>/renew-key/', views.user_renew_key),  # POST (bureau : bloque l'ancienne carte)
+    # ecrans Stock et TECH du bureau : versions completes du poste (le web du telephone garde ses resumes */summary/)
+    path('stock/', views.stock),
+    path('stock/forecast/', views.stock_forecast),  # poste : sans garde (lu sans personne de connecte)
+    path('stock/verif/', views.stock_verif),  # POST : vérif de la reserve
+    path('tasks/', views.tasks_list),
+    path('events/', views.events_list),
+    path('dashboard/', views.dashboard_view),  # tableau de bord de la TECH
 ]
 
 # Servies uniquement par l'API locale (poste de gestion). Elles doivent preceder les routes publiques
@@ -198,12 +205,6 @@ local_patterns = [
     path('server-problem/', views.server_problem_report),  # kiosk distant : sauvegarde ou envoi en echec
     path('front-configs/', views.front_configs),
     path('front-configs/<str:name>/', views.front_config_detail),
-    path('stock/', views.stock),
-    path('stock/forecast/', views.stock_forecast),
-    path('stock/verif/', views.stock_verif),
-    path('tasks/', views.tasks_list),
-    path('dashboard/', views.dashboard_view),  # tableau de bord de la TECH (poste)
-    path('events/', views.events_list),
     path('packs/<str:pack_id>/open/', views.sealed_pack_open),
     path('packs/<str:pack_id>/printed/', views.sealed_pack_printed),
     path('lots/<str:lot_id>/seal/', views.lot_seal),  # au bureau : seal-labels/ (scelle a l'impression)

@@ -217,8 +217,11 @@ class PublicApiTests(ApiTestCase):
         health = self.client.get('/api/health/', HTTP_X_QRPROTEC_KEY=key, **remote).json()
         self.assertEqual((health['api'], health['front']), ('local', 'accueil'))
         self.assertIsNotNone(front.last_used)
-        # la cle ne vaut que sur l'API distante, pas sur l'API publique
-        self.assertEqual(self.client.get('/api/stock/', HTTP_X_QRPROTEC_KEY=key).status_code, 404)
+        # la cle ne vaut que sur l'API distante, pas sur l'API publique (stock/ y est servi au bureau seulement : la
+        # cle n'y vaut pas une passkey)
+        response = self.client.get('/api/stock/', HTTP_X_QRPROTEC_KEY=key)
+        self.assertEqual((response.status_code, response.json()['desk']), (403, 'login'))
+        self.assertEqual(self.client.get('/api/setup/', HTTP_X_QRPROTEC_KEY=key).status_code, 404)
         front.revoked = True
         front.save()
         self.assertEqual(self.client.get('/api/stock/', HTTP_X_QRPROTEC_KEY=key, **remote).status_code, 401)

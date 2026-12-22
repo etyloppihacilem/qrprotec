@@ -2076,16 +2076,17 @@ def debug_guest_cards(request: Request) -> Response:
 @api_view(['GET'])
 @handle_errors
 def dashboard_view(request: Request) -> Response:
-    """Tableau de bord de la TECH du poste (menu TECH), roles gestion et admin."""
-    require_front(request, GESTION)
+    """Tableau de bord de la TECH du poste (menu TECH), roles gestion et admin. Aussi le bureau (desk_user)."""
+    desk_user(request, GESTION)
     return Response(precompute.dashboard())
 
 
 @api_view(['GET'])
 @handle_errors
 def tasks_list(request: Request) -> Response:
-    """Liste de taches de la gestion pour le poste (fenetre Gestion de la TECH), roles gestion et admin."""
-    require_front(request, GESTION)
+    """Liste de taches de la gestion pour le poste (fenetre Gestion de la TECH), roles gestion et admin. Aussi
+    l'ecran TECH du bureau (desk_user)."""
+    desk_user(request, GESTION)
     return Response(tasks.todo(consumables_tasks=True))
 
 
@@ -2161,8 +2162,9 @@ def events_summary(request: Request) -> Response:
 @api_view(['GET'])
 @handle_errors
 def events_list(request: Request) -> Response:
-    """Evenements a venir pour le poste (fenetre Gestion de la TECH, onglet À venir), roles gestion et admin."""
-    require_front(request, GESTION)
+    """Evenements a venir pour le poste (fenetre Gestion de la TECH, onglet À venir), roles gestion et admin. Aussi
+    l'ecran TECH du bureau (desk_user)."""
+    desk_user(request, GESTION)
     return Response(tasks.events(days=_events_days(request.query_params.get('days'))))
 
 

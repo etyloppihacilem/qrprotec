@@ -690,7 +690,8 @@ def items_to_stock(request: Request) -> Response:
 @api_view(['GET'])
 @handle_errors
 def stock(request: Request) -> Response:
-    require_front(request, GESTION)
+    """Etat du stock (poste : Stock > État du stock ; bureau : ecran Stock, desk_user)."""
+    desk_user(request, GESTION)
     soon = parse_int(request.query_params.get('soon_days', 30), 'soon_days', 0, 3650)
     # les peremptions font baisser le stock sans evenement : on verifie les seuils a chaque consultation
     notifications.check_stock_levels()
@@ -700,13 +701,19 @@ def stock(request: Request) -> Response:
 @api_view(['GET'])
 @handle_errors
 def stock_forecast(request: Request) -> Response:
+    """Previsions completes (poste : Stock > Projection, Commandes, Transferts, Minimums ; lues sans garde, comme
+    avant). Bureau : ecran Stock (desk_user)."""
+    if not is_front(request):
+        desk_user(request, GESTION)
     return Response(precompute.stock_forecast(**forecast_params(request.query_params)))
 
 
 @api_view(['POST'])
 @handle_errors
 def stock_verif(request: Request) -> Response:
-    require_front(request, GESTION)
+    """Vérif du stock (la reserve hors rangement) a partir des items scannes : {"items": [iid...], "user"}. Poste :
+    pile de scans > « Vérif du stock » ; bureau : Stock > Vérif de la réserve (desk_user)."""
+    desk_user(request, GESTION)
     identity = operation_identity(request)
     return Response(services.perform_verif(None, iid_list(request.data), identity,
                                            gauge_levels=gauge_map(request.data)))
