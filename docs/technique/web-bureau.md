@@ -118,6 +118,13 @@ desk_patterns = [
     path('users/guests/<str:matricule>/', views.guest_card_actions),  # POST : reprise, reactivation
     path('users/<str:matricule>/', views.user_detail),  # GET, PATCH
     path('users/<str:matricule>/renew-key/', views.user_renew_key),  # POST (bureau : bloque l'ancienne carte)
+    # ecrans Stock et TECH : versions completes du poste (le telephone garde ses resumes */summary/)
+    path('stock/', views.stock),
+    path('stock/forecast/', views.stock_forecast),  # poste : sans garde (lu sans personne de connecte)
+    path('stock/verif/', views.stock_verif),  # POST : vérif de la reserve
+    path('tasks/', views.tasks_list),
+    path('events/', views.events_list),
+    path('dashboard/', views.dashboard_view),
 ]
 ```
 
@@ -221,7 +228,9 @@ Servie par `web_views.bureau_page` (`bureau.html`), fichiers dans `web_views.BUR
 
 Scripts de base du web chargés tels quels : `state.js`, `codes.js` (lecture des codes, extraite d'`offline.js`
 sans changement), `device.js`, `utils.js`, `dialogs.js`, `feedback.js`, `gauge-dial.js` (dessin du cadran des
-jauges d'O2, extrait de `gauge.js` sans changement). `offline.js` et `passkey.js`
+jauges d'O2, extrait de `gauge.js` sans changement), `stock-charts.js` (graphes du stock, extraits de `gestion.js`
+sans changement) et `dashboard-charts.js` (dessin du tableau de bord, extrait de `dashboard.js` sans changement ;
+le bureau a son propre `renderDashboard`, dans `tech.js`). `offline.js` et `passkey.js`
 branchent des boutons d'`index.html` dès leur chargement : `web/bureau/api.js` reprend le strict nécessaire
 (`api`, connexion par passkey). La connexion est celle du navigateur (même `localStorage` que la version
 téléphone).
@@ -246,6 +255,8 @@ téléphone).
 | `reception.js` | Écran Réception (F9) : nouvelle réception (items, paquets fermés, items comptés), paquets fermés et leur fiche, réceptions passées |
 | `purchases.js` | Écran Commandes : commandes fournisseurs (liste, fiche, saisie, correction), cases « Commandé » à compléter, réception d'une commande, suggestions par fournisseur, statistiques |
 | `users.js` | Utilisateurs (admins) : comptes et fiche (PIN, passkeys, connexions, notifications, carte), cartes d'invités, `#users/secouristes/<matricule>`, `#users/invites/<numéro>` |
+| `tech.js` | Écran TECH (F5) : À faire (`tasks/`, tâche en grand, rappels, case « Commandé », commandes passées), À venir (`events/`), Tableau de bord (`dashboard/`) |
+| `stock.js` | Écran Stock (F6) : état du stock, projection (graphes du téléphone), commandes, échanges, minimums, vérif de la réserve (`stock/verif/`) |
 | `boot.js` | Démarrage |
 
 Un domaine (`web/bureau/items.js`…) se branche par `deskScreen('items', { render, update, scan, escape })` :
