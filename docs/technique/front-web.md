@@ -82,6 +82,7 @@ Deux règles :
 | `live.js` | Suivi en direct (`live`, `watch*`), vérifs récentes, comptes rendus |
 | `notifications.js` | Abonnement aux notifications web |
 | `settings.js` | Réglages ⚙, page plein écran de l'accueil (`#reglages`, `renderSettings`) : installer l'appli, PIN, passkey, vérif, notifications, web partagé |
+| `stock-charts.js` | Graphes du stock (`expiryChart`, `forecastStockChart`, `orderStockChart`, `orderUseChart`, `svgNode`), sans état (aussi chargé par `bureau.html`) |
 | `gestion.js` | Gestion de la TECH (tâches, état des stocks, prévisions, étiquettes) |
 | `fiches.js` | Fiches de lot et d'item, ouverture d'un scellé |
 | `reports.js` | Signalements |
@@ -91,6 +92,8 @@ Deux règles :
 | `debug-codes.js` | Outil de debug des codes (admins) |
 | `ux-report.js` | Onglet Ergonomie de la vue Serveur : écrans à revoir, réglages du suivi de l'ergonomie |
 | `server.js` | Vue Serveur de la Gestion de la TECH (admins) : temps de réponse de l'API, cache, machine (`api/debug/server/`) |
+| `dashboard-charts.js` | Dessin du tableau de bord (`dash`, échelle, `dashScores`, `dashTiles`, `dashChart`, `dashChartControls`) ; chaque page a son `renderDashboard` (aussi chargé par `bureau.html`) |
+| `dashboard.js` | Tableau de bord du téléphone : chargement, sections, tableaux, liens |
 | `boot.js` | `boot()` : lecture de l'URL et démarrage, toujours chargé en dernier |
 
 - **État** : utilisateur (badge), lot en cours et sa clé, lots ajoutés (`extra`, vérif groupée),
