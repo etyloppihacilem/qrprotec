@@ -113,6 +113,11 @@ desk_patterns = [
     path('lots/<str:lot_id>/distribution/', views.lot_distribution),  # PUT : repartition du referentiel
     path('lots/<str:lot_id>/rotate-key/', views.lot_rotate_key),  # POST : nouvelle cle tout de suite
     path('lots/<str:lot_id>/verifs/', views.lot_verifs),  # GET
+    path('users/', views.users),  # GET, POST (ecran Utilisateurs, admins)
+    path('users/guests/', views.guest_cards),  # GET, POST (bureau : cartes creees a l'impression au poste)
+    path('users/guests/<str:matricule>/', views.guest_card_actions),  # POST : reprise, reactivation
+    path('users/<str:matricule>/', views.user_detail),  # GET, PATCH
+    path('users/<str:matricule>/renew-key/', views.user_renew_key),  # POST (bureau : bloque l'ancienne carte)
 ]
 ```
 
@@ -149,9 +154,41 @@ admins seulement (`desk_user(request, ADMIN)`) : une personne gestion connectée
 que le bureau montre sans la renvoyer à l'écran de connexion (elle garde le droit au bureau).
 
 Les noms restent raccourcis sur l'API publique (prénom et initiale, voir `idendity.anonymized`), y compris pour
-le bureau. Exception décidée par Hippolyte (2026-12-13) : la gestion des utilisateurs (création, fiche) passera au
-web avec les noms complets. Elle se fait route par route, dans la PR qui ouvre l'écran, après `desk_user` : jamais
-pour tout le bureau d'un coup.
+le bureau. Exception décidée par Hippolyte (2026-12-13) : la gestion des utilisateurs (création, fiche) passe au
+web avec les noms complets, route par route après `desk_user` : `users/*` (écran Utilisateurs, admins). Le journal,
+l'historique des connexions compris, reste en noms courts.
+
+## Actions sensibles : passkey redemandée après 15 min
+
+`desk_sensitive(request, user)` (`views/common.py`), appelé après `desk_user` par une écriture sensible : rien au
+poste ; sur le web, refus `verify` (`verify_required`, plus `sensitive: true`) si la passkey ou le PIN de la session
+n'ont pas été vérifiés depuis `DESK_SENSITIVE_MINUTES` (15). `api()` du bureau redemande alors la passkey (la fenêtre
+dit pourquoi) puis refait l'appel, comme pour les 12 h. L'heure de la vérification se déduit de
+`WebSession.verified_until` (`web_sessions.verified_within`) ; ramenée à la fin de la session, elle n'est plus connue
+et la passkey est redemandée.
+
+Aujourd'hui : toutes les écritures de `users/*` (créer un compte, droits, PIN, passkeys, déconnexion du web, cartes
+d'invités) et la carte de connexion (`label-prints/desk/`, `kind` card). Proposé par le prompt 12, **à confirmer par
+Hippolyte** : `DESK_SENSITIVE_MINUTES = None` coupe ce rappel sans rien changer d'autre.
+
+## Utilisateurs (`web/bureau/users.js`, admins)
+
+Comme Administration › Utilisateurs du poste : onglets Secouristes, Cartes d'invités, Ordinateurs connectés (ce
+dernier reste au poste principal, le fichier d'un ordinateur porte sa clé d'accès). Une carte ne se rend qu'au poste
+et le web ne connaît jamais sa clé :
+
+- un compte créé au bureau répond sans `key` ni `badge_url` ; sa carte part au poste (`kind` card, badge renouvelé à
+  l'impression), case cochée par défaut ;
+- `renew-key/` depuis le web est « Bloquer la carte » (perdue, volée) : l'ancienne ne marche plus tout de suite, la
+  nouvelle s'envoie au poste ;
+- cartes d'invités : `POST users/guests/` et `users/guests/<n°>/` (reprise, réactivation avec une carte à son nom, ou
+  carte de plus d'un an) répondent `{"print": demande}` ; la demande (`LabelPrint` `kind` card, `options.guest` :
+  `new`, `reuse` ou `reactivate`, pas de migration) est faite au lancement de l'impression, au nom de l'admin qui l'a
+  demandée, avec les mêmes lignes du journal qu'au poste. Le poste reçoit `guest_cards` (cartes et leur clé) et les
+  rend comme « Créer et voir les cartes ». Une réactivation sans nouvelle carte se fait tout de suite.
+
+Le premier administrateur (aucun admin valable) se crée au poste seulement : sur le web, `POST users/` passe toujours
+par `desk_user`.
 
 ## Ouvrir une route du poste au web
 
@@ -208,6 +245,7 @@ téléphone).
 | `lots.js` | Écran Lots (F8) : lots (à traiter en haut), fiche en onglets (état et contenu, modifier, contenu propre, lots exigés, répartition, scellé, étiquettes et clé, vérifs), nouveau lot (un ou plusieurs, sous-lots), ordre des lots, lots archivés |
 | `reception.js` | Écran Réception (F9) : nouvelle réception (items, paquets fermés, items comptés), paquets fermés et leur fiche, réceptions passées |
 | `purchases.js` | Écran Commandes : commandes fournisseurs (liste, fiche, saisie, correction), cases « Commandé » à compléter, réception d'une commande, suggestions par fournisseur, statistiques |
+| `users.js` | Utilisateurs (admins) : comptes et fiche (PIN, passkeys, connexions, notifications, carte), cartes d'invités, `#users/secouristes/<matricule>`, `#users/invites/<numéro>` |
 | `boot.js` | Démarrage |
 
 Un domaine (`web/bureau/items.js`…) se branche par `deskScreen('items', { render, update, scan, escape })` :
@@ -251,7 +289,9 @@ l'impression » appelle `label-prints/queues/launch/` (la même route que la fil
 Les tâches TECH « Renouveler l'étiquette clé de … » et « Renouveler la carte de connexion de … » disent de le faire
 au bureau et portent `desk` : l'adresse de l'écran qui les traite (`etiquettes/lot/<id>/cle`, `etiquettes/carte`).
 
-Pas encore au bureau (restent au poste) : aperçu avant impression, cartes d'invités (prompt 12), étiquettes de rangement des items comptés du stock (fenêtre Stock).
+Cartes d'invités (écran Utilisateurs) : `kind` card avec `options.guest`, voir « Utilisateurs » plus haut.
+
+Pas encore au bureau (restent au poste) : aperçu avant impression, étiquettes de rangement des items comptés du stock (fenêtre Stock).
 
 ## Écran Réception
 

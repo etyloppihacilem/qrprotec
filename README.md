@@ -496,6 +496,9 @@ Journal : `operations/<id>/cancel/` (admins seulement, GET aperçu, POST reason)
 publique : `lots/batch/`, `lots/order/`, `lots/<id>/slots/<action>/` ; `lots/<id>/?desk=1` (fiche avec les champs de
 la gestion, lots archivés compris), `lots/<id>/unseal/` avec `"desk": true` (sans la clé du lot). `lots/<id>/seal/`
 reste au poste : le bureau scelle par `lots/<id>/seal-labels/`, comme le téléphone (scellé à l'impression).
+Écran Utilisateurs du bureau (admins ; écritures redemandant la passkey après 15 min) : `users/` (GET, POST),
+`users/<matricule>/` (GET, PATCH), `users/<matricule>/renew-key/` (POST : bloque l'ancienne carte, sans clé en retour),
+`users/guests/` (GET, POST : cartes créées à leur impression au poste), `users/guests/<numéro>/` (POST reuse, reactivate).
 
 Sur l'API publique, l'utilisateur est transmis sous la forme `"user": {"matricule": ..., "key": ...}`
 (vérifié) ou `"name": ...` (déclaré). Sur l'API locale, `"user": "MATRICULE"` suffit.
