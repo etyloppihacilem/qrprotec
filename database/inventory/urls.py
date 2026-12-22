@@ -178,6 +178,14 @@ desk_patterns = [
     path('lots/<str:lot_id>/distribution/', views.lot_distribution),  # PUT : repartition du referentiel
     path('lots/<str:lot_id>/rotate-key/', views.lot_rotate_key),  # POST : nouvelle cle tout de suite
     path('lots/<str:lot_id>/verifs/', views.lot_verifs),  # GET
+    # ecran Utilisateurs du bureau (web/bureau/users.js), admins ; ecritures = actions sensibles (desk_sensitive).
+    # Noms complets aussi sur l'API publique (exception d'Hippolyte, 2026-12-13). Une carte (badge ou invite) s'imprime
+    # au poste : la cle n'est jamais renvoyee au web. Le premier administrateur se cree au poste seulement.
+    path('users/', views.users),  # GET, POST
+    path('users/guests/', views.guest_cards),  # GET, POST (bureau : cartes creees a l'impression au poste)
+    path('users/guests/<str:matricule>/', views.guest_card_actions),  # POST : reprise, reactivation
+    path('users/<str:matricule>/', views.user_detail),  # GET, PATCH
+    path('users/<str:matricule>/renew-key/', views.user_renew_key),  # POST (bureau : bloque l'ancienne carte)
 ]
 
 # Servies uniquement par l'API locale (poste de gestion). Elles doivent preceder les routes publiques
@@ -200,11 +208,6 @@ local_patterns = [
     path('packs/<str:pack_id>/printed/', views.sealed_pack_printed),
     path('lots/<str:lot_id>/seal/', views.lot_seal),  # au bureau : seal-labels/ (scelle a l'impression)
     path('setup/', views.setup),
-    path('users/', views.users),
-    path('users/guests/', views.guest_cards),  # cartes d'invites (admins)
-    path('users/guests/<str:matricule>/', views.guest_card_actions),  # reprise, reactivation
-    path('users/<str:matricule>/', views.user_detail),
-    path('users/<str:matricule>/renew-key/', views.user_renew_key),
     path('server-settings/', views.server_settings),
     path('barcodes-printed/', views.barcodes_printed),
     path('print-counts/', views.print_counts_view),  # compteur d'impressions (consommables)

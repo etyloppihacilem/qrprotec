@@ -21,8 +21,10 @@ models.LabelPrint).
 - Web bureau (/bureau, gestion et admins connectes par passkey, views/bureau_prints.py) : ce que le web ne sait pas
   rendre (modeles .qr du poste), rendu par le poste avec le meme code que ses boutons. Reimpression d'items existants
   (`reprint`), etiquettes d'un lot (`lot` : publique, cle, emplacements, comptage ; nouvelle cle a l'impression),
-  carte de connexion d'un utilisateur (`card`, admins ; badge renouvele a l'impression). Reception du bureau :
-  etiquettes des items recus (`received`, items crees a la reception) et des paquets fermes (`packs`).
+  carte de connexion d'un utilisateur (`card`, admins ; badge renouvele a l'impression). Cartes d'invites (`card`
+  aussi, `options.guest`) : nouvelles cartes, reprise d'un numero ou reactivation avec une carte a son nom, faites a
+  l'impression (la cle n'est jamais connue du web). Reception du bureau : etiquettes des items recus (`received`,
+  items crees a la reception) et des paquets fermes (`packs`).
 - Front d'un autre ordinateur (API distante) : « Imprimer » envoie les etiquettes deja rendues (images 1 bit), que le
   poste imprime telles quelles. Le poste est le poste principal : front de l'API locale du
   serveur, ou kiosk d'une autre machine dont la cle est marquee poste (FrontKey.poste, back sans kiosk).
@@ -60,7 +62,7 @@ from .idendity import SOURCE_VERIFIED, format_identity_verified, identity_name, 
 from . import packs
 from .models import (
     STOCK_LOT_TYPE, ItemsPacks, Items, ItemType, LabelPrint, LabelPrintKind, Lots, OperationKind, SealedPacks,
-    Secouristes, lot_keys_expire,
+    Secouristes, ServerSettings, lot_keys_expire,
 )
 
 if TYPE_CHECKING:
@@ -106,6 +108,8 @@ def what(row: LabelPrint) -> str:
     if row.kind == LabelPrintKind.LOT:
         name = row.lot.name if row.lot is not None else 'lot supprimé'
         return f'Lot {name} : {lot_options_text(row.options)}'
+    if row.kind == LabelPrintKind.CARD and row.options.get('guest'):
+        return guest_what(row)
     if row.kind == LabelPrintKind.CARD:
         name = identity_name(format_identity_verified(row.user_id)) if row.user_id else 'utilisateur supprimé'
         return f'Carte de connexion de {name} (nouveau badge : l\'ancien ne marchera plus)'
@@ -182,7 +186,7 @@ def print_dict(row: LabelPrint, full: bool = False) -> dict[str, Any]:
         'open_label': row.open_label,
         'lot': row.lot_id or '',
         'seal_number': row.seal_number,
-        'options': row.options if row.kind in (LabelPrintKind.LOT, LabelPrintKind.PACKS) else {},
+        'options': row.options if row.kind in (LabelPrintKind.LOT, LabelPrintKind.PACKS, LabelPrintKind.CARD) else {},
         'lot_name': row.lot.name if row.lot is not None else '',
     }
     if full and row.kind in (LabelPrintKind.SEAL, LabelPrintKind.LOT) and row.lot is not None:
@@ -537,6 +541,116 @@ def create_card(by: str, matricule: str) -> LabelPrint:
     return row
 
 
+# Cartes d'invites demandees depuis le bureau (kind card, options.guest) : le web ne sait pas les rendre et ne doit pas
+# connaitre leur cle. La demande dit quoi faire ; le poste le fait a l'impression (comme la carte de connexion) :
+# - {"guest": "new", "count", "hours", "comment"} : nouvelles cartes, creees a l'impression ;
+# - {"guest": "reuse"} (user) : numero d'une carte jamais activee repris, nouvelle cle a l'impression ;
+# - {"guest": "reactivate", "hours"} (user) : invite qui revient, nouvelle periode et carte a son nom a l'impression.
+GUEST_ACTIONS = ('new', 'reuse', 'reactivate')
+
+
+def guest_what(row: LabelPrint) -> str:
+    options = row.options
+    action = options.get('guest')
+    if action == 'new':
+        text = f"{journal.plural(row.count, 'carte')} d'invité{'s' if row.count > 1 else ''}, valable{'s' if row.count > 1 else ''} "
+        text += f"{options.get('hours')}h après la 1re connexion"
+        return text + (f" (« {options['comment']} »)" if options.get('comment') else '')
+    number = row.user_id or 'carte supprimée'
+    if action == 'reuse':
+        return f"Carte d'invité {number} : numéro repris (nouvelle carte, l'ancienne ne marchera plus)"
+    name = identity_name(format_identity_verified(row.user_id)) if row.user_id else ''
+    return (f"Carte d'invité {number}{f' ({name})' if name else ''} : réactivée {options.get('hours')}h à "
+            "l'impression, carte à son nom")
+
+
+def _replace_pending_guest(by: str, card: Secouristes | None) -> None:
+    if card is not None:
+        pending_rows().filter(kind=LabelPrintKind.CARD, user=card).update(cancelled=timezone.now(), cancelled_by=by[:64])
+
+
+def create_guest_cards(by: str, count: int, hours: int | None, comment: str) -> LabelPrint:
+    """Bureau, admins : `count` cartes d'invites a imprimer au poste, creees a l'impression."""
+    from . import guests
+    if not 1 <= count <= guests.GUEST_MAX_CARDS:
+        raise PrintError(f'De 1 à {guests.GUEST_MAX_CARDS} cartes à la fois')
+    options = {'guest': 'new', 'count': count, 'hours': hours or ServerSettings.get().guest_hours,
+               'comment': guests.clean_comment(comment)}
+    row = LabelPrint.objects.create(by=by[:64], kind=LabelPrintKind.CARD, count=count, options=options)
+    live.changed()
+    return row
+
+
+def create_guest_card_print(by: str, card: Secouristes, action: str, hours: int | None) -> LabelPrint:
+    """Bureau, admins : nouvelle carte pour une carte d'invite existante, reprise (`reuse`, jamais activee) ou
+    reactivation (`reactivate`, deja activee), faite a l'impression. Une demande en attente pour elle est remplacee."""
+    if not card.guest:
+        raise PrintError("Ce n'est pas une carte d'invité", 404)
+    if action == 'reuse' and card.guest_activated is not None:
+        raise PrintError("Carte déjà activée : réactivez-la pour son invité plutôt que de reprendre son numéro")
+    if action == 'reactivate' and card.guest_activated is None:
+        raise PrintError("Carte jamais activée : elle s'active à sa première connexion")
+    if action not in ('reuse', 'reactivate'):
+        raise PrintError('action : reuse ou reactivate')
+    options: dict[str, Any] = {'guest': action}
+    if action == 'reactivate':
+        options['hours'] = hours or card.guest_hours
+    with transaction.atomic():
+        _replace_pending_guest(by, card)
+        row = LabelPrint.objects.create(by=by[:64], kind=LabelPrintKind.CARD, count=1, user=card, options=options)
+    live.changed()
+    return row
+
+
+def _guest_cards_at_print(row: LabelPrint) -> list[dict[str, Any]]:
+    """Cartes d'invites du bureau : creees, reprises ou reactivees maintenant, au nom de l'admin qui les a demandees
+    (memes lignes du journal qu'au poste). Leurs lignes (guests.card_row) avec la cle en clair (badge_url)."""
+    from . import guests
+    source, _, matricule = row.by.partition(':')
+    admin = Secouristes.objects.filter(matricule=matricule).first() if source == SOURCE_VERIFIED else None
+    if admin is None:
+        raise PrintError('Demandeur inconnu : refaites la demande depuis le bureau', 410)
+    options = row.options
+    action = options.get('guest')
+    cards: list[Secouristes] = []
+    try:
+        if action == 'new':
+            comment = str(options.get('comment') or '')
+            for _ in range(max(1, min(int(options.get('count') or 1), guests.GUEST_MAX_CARDS))):
+                card = guests.create_guest_card(admin, int(options.get('hours') or 0) or None, comment=comment)
+                journal.record(OperationKind.USER, row.by,
+                               f"carte d'invité {card.matricule} créée par {admin}, valable {card.guest_hours}h "
+                               "après sa première connexion" + (f" (« {comment} »)" if comment else '')
+                               + ', imprimée au poste depuis le bureau', matricule=card.matricule, label_print=row.id)
+                cards.append(card)
+        else:
+            card = Secouristes.objects.filter(matricule=row.user_id, guest=True).first() if row.user_id else None
+            if card is None:
+                raise PrintError("Carte d'invité supprimée depuis la demande", 410)
+            if action == 'reuse':
+                guests.reuse(card)
+                journal.record(OperationKind.USER, row.by, f"carte d'invité {card.matricule} reprise par {admin} "
+                               "(jamais activée : nouvelle carte, l'ancienne ne marche plus), imprimée au poste depuis "
+                               "le bureau", matricule=card.matricule, label_print=row.id)
+            elif action == 'reactivate':
+                guests.reactivate(card, int(options.get('hours') or card.guest_hours), new_card=True)
+                # une reactivation ouvre une nouvelle periode : l'annuler annule ce que l'invite a fait depuis
+                journal.record(OperationKind.USER, row.by, f"carte d'invité {card.matricule} ({card}) réactivée par "
+                               f"{admin} pour {card.guest_hours}h, nouvelle carte imprimée au poste depuis le bureau",
+                               matricule=card.matricule, guest_activation=True, label_print=row.id)
+            else:
+                raise PrintError("Demande de carte d'invité illisible : refaites-la", 400)
+            cards.append(card)
+    except ValueError as exc:
+        raise PrintError(str(exc), 409)
+    rows = []
+    for card in cards:
+        data = guests.card_row(card)
+        data['badge_url'] = ser.public_url('badge', m=card.matricule, key=card.new_key)
+        rows.append(data)
+    return rows
+
+
 def desk_list(by: str, admin: bool) -> dict[str, Any]:
     """Bureau : mes envois au poste (en attente d'abord, puis ceux des 7 derniers jours) et ce que je peux demander.
     Une file par personne : la mienne est `by`."""
@@ -690,10 +804,15 @@ def print_now(print_id: int, front_name: str = '') -> dict[str, Any]:
             _seal_at_print(row)
         if row.kind == LabelPrintKind.LOT:
             _lot_at_print(row)
-        user = _card_at_print(row) if row.kind == LabelPrintKind.CARD else None
+        guest = row.kind == LabelPrintKind.CARD and bool(row.options.get('guest'))
+        user = _card_at_print(row) if row.kind == LabelPrintKind.CARD and not guest else None
+        cards = _guest_cards_at_print(row) if guest else None
         row.save(update_fields=['printed', 'printed_on', 'items'])
         live.changed()
     data = print_dict(row, full=True)
+    if cards is not None:
+        # cartes d'invites : leurs cles n'existent que dans cette reponse, comme celles de POST users/guests/
+        data['guest_cards'] = cards
     if user is not None:
         # la cle du nouveau badge n'existe que dans cette reponse (seule son empreinte est en base)
         data['user_data'] = ser.user_dict(user, local=True)

@@ -212,6 +212,25 @@ def _desk_web_user(request: Request, roles: Any) -> Secouristes:
     return user
 
 
+# Action sensible du bureau (creer un compte, changer des droits, un PIN, une carte...) : la passkey (ou le PIN) est
+# redemandee si sa derniere verification date de plus de DESK_SENSITIVE_MINUTES. Propose par le prompt 12 de total_web,
+# a confirmer par Hippolyte : None coupe ce rappel (les 12 h de desk_user restent).
+DESK_SENSITIVE_MINUTES: int | None = 15
+
+
+def desk_sensitive(request: Request, user: Secouristes) -> None:
+    """Apres desk_user, pour une action sensible : rien au poste ; sur le web, refus DESK_VERIFY (`verify_required`,
+    comme desk_user apres 12 h : le web redemande la passkey puis refait l'appel) si la passkey ou le PIN n'ont pas
+    ete verifies depuis DESK_SENSITIVE_MINUTES."""
+    if is_front(request) or DESK_SENSITIVE_MINUTES is None:
+        return
+    session = web_session(user, desk_token(request))
+    if session is not None and web_sessions.verified_within(session, timedelta(minutes=DESK_SENSITIVE_MINUTES)):
+        return
+    raise DeskRefusal(f"Action sensible : confirmez votre passkey (redemandée après {DESK_SENSITIVE_MINUTES} min)",
+                      DESK_VERIFY, pin_required=True, verify_required=True, sensitive=True)
+
+
 def desk_user(request: Request, roles: Any) -> Secouristes:
     """Garde des routes du poste ouvertes au web « bureau » (urls.desk_patterns).
 

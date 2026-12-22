@@ -15,7 +15,8 @@
 // - etiquettes d'un front sur un autre ordinateur (cle de front, sans imprimante) : « Imprimer » y rend chaque
 //   etiquette en image 1 bit et l'envoie (send_to_poste) ; le poste l'imprime telle quelle ;
 // - etiquettes demandees depuis le web bureau (/bureau, ordinateur, gestion et admins) que le web ne sait pas rendre :
-//   reimpression d'items existants, etiquettes d'un lot (publique, cle, emplacements, comptage), carte de connexion.
+//   reimpression d'items existants, etiquettes d'un lot (publique, cle, emplacements, comptage), carte de connexion,
+//   cartes d'invites.
 //   Le poste les rend avec le meme code que ses boutons (print_desk_lot_labels, print_label_request).
 // Sur le poste (le seul front branche sur l'API locale), la fenetre « Impressions en attente » s'ouvre d'elle-meme a
 // chaque nouvelle demande, meme sans personne de connecte. Une demande pas imprimee expire en 24h (serveur).
@@ -372,6 +373,22 @@ void App::print_label_request(const Json &request) {
   }
   // bureau (admins) : carte de connexion, badge renouvele par le serveur au lancement de l'impression. Sa cle n'est
   // que dans la reponse du lancement : une reimpression depuis « Imprimées dans les dernières 24h » ne l'a plus
+  // bureau (admins) : cartes d'invites (nouvelles, numero repris, invite reactive avec une carte a son nom), creees ou
+  // renouvelees par le serveur au lancement de l'impression, rendues comme « Créer et voir les cartes » de la fenetre
+  // Utilisateurs. Leurs cles ne sont que dans la reponse du lancement, comme pour la carte de connexion
+  if (request["kind"].str() == "card" && !request["options"]["guest"].str().empty()) {
+    std::vector< Parameters > labels;
+    for (const Json &card : request["guest_cards"].items())
+      if (!card["badge_url"].str().empty())
+        labels.push_back(guest_card_parameters(card));
+    if (labels.empty()) {
+      notify("Cartes d'invités : leur clé n'est connue qu'à l'impression. Redemandez-les depuis le bureau ou créez-en "
+             "au poste (Utilisateurs, Cartes d'invités).", true);
+      return;
+    }
+    print_labels(TemplateCategory::GuestCard, labels, labels.size() > 1 ? "Cartes d'invités" : "Carte d'invité");
+    return;
+  }
   if (request["kind"].str() == "card") {
     const Json &card = request["user_data"];
     if (card.is_null() || card["badge_url"].str().empty()) {
