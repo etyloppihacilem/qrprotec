@@ -447,7 +447,7 @@ const TYPE_COLUMNS = [
   { key: 'name', label: 'Type d\'item', value: (row) => `${row.type.name} ${row.search}`,
     render: (row) => el('span', { class: 'dt-type-name', style: row.depth ? 'padding-left:1.4em' : null },
       row.depth ? el('span', { class: 'dt-muted' }, '└ ') : '', row.type.name, ' ',
-      el('span', { class: 'dt-muted' }, [row.type.type, row.type.archived ? ' · archivé' : '',
+      el('span', { class: 'dt-muted desk-cell-sub' }, [row.type.type, row.type.archived ? ' · archivé' : '',
         unitSummary(row.type, row.depth > 0) ? ` · ${unitSummary(row.type, row.depth > 0)}` : ''].join(''))) },
   { key: 'min', label: 'Min.', align: 'right', sort: 'number', value: (row) => row.type.min_quantity,
     render: (row) => {
@@ -476,9 +476,9 @@ function renderItemTypes() {
   const pileCount = pileTypes().size;
   const pile = el('input', { type: 'checkbox', checked: itemTypes.pileOnly, disabled: !pileCount && !itemTypes.pileOnly });
   pile.addEventListener('change', () => { itemTypes.pileOnly = pile.checked; itemTypes.table.setRows(typeRows()); selectEditedRow(); });
-  const bar = el('div', { class: 'dt-list-bar' },
-    el('button', { type: 'button', class: 'primary', onclick: () => showType('new') }, 'Nouveau type d\'item'),
-    el('button', { type: 'button', class: 'secondary', onclick: refreshItemTypes }, 'Rafraîchir'),
+  const bar = el('div', { class: 'desk-list-bar' },
+    el('button', { type: 'button', class: 'primary', onclick: () => showType('new') }, '+ Nouveau type d\'item'),
+    el('button', { type: 'button', class: 'secondary', onclick: refreshItemTypes }, icon('refresh'), 'Actualiser'),
     el('label', { class: 'dt-check' }, archived, 'Types archivés'),
     el('label', { class: 'dt-check', title: 'Seulement les types des items scannés (Derniers scans)' }, pile,
       `Pile de scans${pileCount ? ` (${nb(pileCount, 'type')})` : ''}`));
@@ -794,7 +794,7 @@ function renderTypeFiche() {
     el('div', { class: 'dt-foot' },
       el('div', { class: 'dt-unsaved' }, el('p', { 'data-check': 'unsaved' }), el('p', { class: 'dt-error', 'data-check': 'problem' })),
       el('button', { type: 'button', class: 'primary', 'data-check': 'save', onclick: saveType }, creating ? 'Créer le type' : 'Enregistrer'),
-      el('button', { type: 'button', class: 'secondary', onclick: () => showType('new') }, 'Nouveau type')));
+      el('button', { type: 'button', class: 'secondary', onclick: () => showType('new') }, '+ Nouveau type')));
   renderTypeChecks();
   if (pane && again) {
     pane.scrollTop = scroll;

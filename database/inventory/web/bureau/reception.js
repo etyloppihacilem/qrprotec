@@ -200,7 +200,7 @@ function renderRcScreen(root, rest) {
   rc.split = null;
   rc.table = null;
   rc.printPanel = null;
-  const tabs = el('div', { class: 'desk-rc-tabs', role: 'tablist', 'aria-label': 'Réception' },
+  const tabs = el('div', { class: 'desk-tabs desk-screen-tabs', role: 'tablist', 'aria-label': 'Réception' },
     ...[['new', 'Nouvelle réception'], ['packs', 'Paquets fermés'], ['past', 'Réceptions passées']].map(([id, label]) => el('button', {
       type: 'button', role: 'tab', class: id === route.tab ? 'active' : '', 'aria-selected': String(id === route.tab),
       onclick: () => deskGo(rcPath(id)) }, label)));
@@ -217,7 +217,7 @@ function renderRcScreen(root, rest) {
     return;
   }
   const list = route.tab === 'packs' ? buildRcPacksList() : buildRcPastList();
-  rc.split = deskSplit({ list: el('div', { class: 'desk-rc-list' }, el('div', { class: 'desk-rc-bar', id: 'rc-bar' }),
+  rc.split = deskSplit({ list: el('div', { class: 'desk-rc-list' }, el('div', { class: 'desk-list-bar', id: 'rc-bar' }),
     el('div', { class: 'desk-rc-status', id: 'rc-status' }), list), id: `reception-${route.tab}`,
   empty: route.tab === 'packs' ? 'Choisissez un paquet pour voir sa fiche (Ctrl + clic ou Maj + clic pour en choisir plusieurs), ou scannez son étiquette.'
     : 'Choisissez une réception pour la ranger ou la désactiver, ou scannez un de ses items.' });
@@ -872,7 +872,7 @@ function paintRcBar() {
     box.addEventListener('change', () => onchange(box.checked));
     return el('label', { class: 'desk-rc-check', title }, box, ' Derniers scans');
   };
-  const refresh = el('button', { type: 'button', class: 'secondary', onclick: () => (rc.tab === 'packs' ? loadRcPacks() : loadRcPast()) }, 'Rafraîchir');
+  const refresh = el('button', { type: 'button', class: 'secondary', onclick: () => (rc.tab === 'packs' ? loadRcPacks() : loadRcPast()) }, icon('refresh'), 'Actualiser');
   if (rc.tab === 'packs') {
     const opened = el('input', { type: 'checkbox', checked: rc.packs.opened ? 'checked' : false });
     opened.addEventListener('change', () => { rc.packs.opened = opened.checked; loadRcPacks(); });

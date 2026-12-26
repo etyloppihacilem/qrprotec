@@ -523,7 +523,7 @@ function ltDetail(row) {
 const LT_COLUMNS = [
   { key: 'name', label: 'Type de lot', value: (row) => `${row.type.name} ${row.search}`,
     render: (row) => el('span', { class: 'lt-name', style: row.depth ? 'padding-left:1.4em' : null },
-      row.depth ? el('span', { class: 'lt-muted' }, '└ ') : '', row.type.name, ' ', el('span', { class: 'lt-muted' }, ltDetail(row))) },
+      row.depth ? el('span', { class: 'lt-muted' }, '└ ') : '', row.type.name, ' ', el('span', { class: 'lt-muted desk-cell-sub' }, ltDetail(row))) },
   { key: 'group', label: 'Genre', filter: true, sort: false, value: (row) => LT_GROUPS[row.group] },
   { key: 'lots', label: 'Lots', align: 'right', sort: 'number',
     value: (row) => (row.type.storage || row.type.unique ? '' : row.lots),
@@ -544,9 +544,9 @@ function ltRenderList() {
   const pileCount = ltPileCounts().size;
   const pile = el('input', { type: 'checkbox', checked: lotTypes.pileOnly, disabled: !pileCount && !lotTypes.pileOnly });
   pile.addEventListener('change', () => { lotTypes.pileOnly = pile.checked; lotTypes.table.setRows(ltListRows()); ltSelectEdited(); });
-  const bar = el('div', { class: 'lt-list-bar' },
-    el('button', { type: 'button', class: 'primary', onclick: () => ltShow('new') }, 'Nouveau type'),
-    el('button', { type: 'button', class: 'secondary', onclick: ltRefresh }, 'Rafraîchir'),
+  const bar = el('div', { class: 'desk-list-bar' },
+    el('button', { type: 'button', class: 'primary', onclick: () => ltShow('new') }, '+ Nouveau type'),
+    el('button', { type: 'button', class: 'secondary', onclick: ltRefresh }, icon('refresh'), 'Actualiser'),
     el('label', { class: 'lt-check' }, archived, 'Types archivés'),
     el('label', { class: 'lt-check', title: 'Seulement les types de lots qui prévoient un type d\'item scanné (Derniers scans)' }, pile,
       `Pile de scans${pileCount ? ` (${nb(pileCount, 'type')} d'items)` : ''}`));
@@ -703,7 +703,7 @@ function ltRenderFiche() {
     el('div', { class: 'lt-foot' },
       el('div', { class: 'lt-unsaved' }, el('p', { 'data-check': 'unsaved' }), el('p', { class: 'lt-error', 'data-check': 'problem' })),
       el('button', { type: 'button', class: 'primary', 'data-check': 'save-all', onclick: () => ltSave() }, saveLabel),
-      el('button', { type: 'button', class: 'secondary', onclick: () => ltShow('new') }, 'Nouveau type')));
+      el('button', { type: 'button', class: 'secondary', onclick: () => ltShow('new') }, '+ Nouveau type')));
   ltRenderChecks();
   if (pane && again) {
     pane.scrollTop = scroll;

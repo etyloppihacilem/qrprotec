@@ -291,7 +291,7 @@ function renderUsersScreen() {
       'Réservé aux administrateurs : la gestion des comptes et des cartes d\'invités se fait en admin.')));
     return;
   }
-  const tabs = el('div', { class: 'desk-tabs', role: 'tablist', 'aria-label': 'Utilisateurs' },
+  const tabs = el('div', { class: 'desk-tabs desk-screen-tabs', role: 'tablist', 'aria-label': 'Utilisateurs' },
     ...USER_TABS.map(([id, label]) => el('button', { type: 'button', role: 'tab', class: id === usersView.tab ? 'active' : '',
       'aria-selected': String(id === usersView.tab), onclick: () => switchUsersTab(id) }, label)));
   usersView.table = null;
@@ -314,8 +314,8 @@ async function switchUsersTab(id) {
 
 function buildUsersPane() {
   const bar = el('div', { class: 'desk-list-bar' },
-    el('button', { type: 'button', class: 'primary', onclick: () => showUser('new') }, 'Nouvel utilisateur'),
-    el('button', { type: 'button', class: 'secondary', onclick: refreshUsers }, 'Rafraîchir'));
+    el('button', { type: 'button', class: 'primary', onclick: () => showUser('new') }, '+ Nouvel utilisateur'),
+    el('button', { type: 'button', class: 'secondary', onclick: refreshUsers }, icon('refresh'), 'Actualiser'));
   const table = deskTable({
     columns: USER_COLUMNS, rows: userRows(), rowId: (row) => row.user.matricule, multi: false, sortKey: 'attention',
     placeholder: 'Chercher une personne (nom, matricule, rôle) ou scannez sa carte…',
@@ -643,7 +643,7 @@ function paintLogins(box) {
     : el('p', { class: 'hint' }, logins.loading ? 'Chargement…' : 'Aucune connexion enregistrée.');
   box.replaceChildren(list, el('div', { class: 'desk-actions' },
     logins.more ? el('button', { type: 'button', class: 'secondary', disabled: logins.loading, onclick: () => loadLogins(true) }, 'Connexions plus anciennes') : '',
-    el('button', { type: 'button', class: 'secondary', disabled: logins.loading, onclick: () => loadLogins(false, true) }, 'Actualiser'),
+    el('button', { type: 'button', class: 'secondary', disabled: logins.loading, onclick: () => loadLogins(false, true) }, icon('refresh'), 'Actualiser'),
     userHelp('Chaque connexion réussie, notée aussi au journal des opérations (type « Connexion », jamais annulable). Web : passkey, '
       + 'carte, nom + PIN, QR code de dépannage… Poste principal : carte ou PIN. Poste distant : en plus le nom de sa clé API.')));
 }
@@ -713,7 +713,7 @@ function selectGuestRow() {
 function buildGuestsPane() {
   const bar = el('div', { class: 'desk-list-bar' },
     el('button', { type: 'button', class: 'primary', onclick: () => deskGo(usersPath('invites', 'new')) }, 'Nouvelles cartes'),
-    el('button', { type: 'button', class: 'secondary', onclick: async () => { await loadGuests(); renderUsersScreen(); } }, 'Rafraîchir'));
+    el('button', { type: 'button', class: 'secondary', onclick: async () => { await loadGuests(); renderUsersScreen(); } }, icon('refresh'), 'Actualiser'));
   const table = deskTable({
     columns: GUEST_COLUMNS, rows: usersView.guests, rowId: (card) => card.matricule, multi: false, sortKey: 'state',
     placeholder: 'Chercher une carte (numéro, invité, antenne, commentaire) ou scannez-la…',
