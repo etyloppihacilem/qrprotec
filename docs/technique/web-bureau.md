@@ -356,6 +356,12 @@ Rappel des règles du chantier (bloc commun des prompts) :
 - Ne jamais réécrire une migration déjà poussée : en ajouter une.
 - Écrans : pas de popup sauf confirmation courte (sinon un écran avec retour), ce qui demande de l'attention
   en haut des listes, contours fins plutôt que liserés, flèche de retour = retour du navigateur.
+- Même dessin sur tous les écrans (`web/bureau.css`) : onglets du haut d'écran `desk-tabs desk-screen-tabs`,
+  onglets d'une fiche `desk-tabs small`, barre d'outils d'une liste `desk-list-bar` (« + Nouveau… » en premier,
+  puis « Actualiser » avec l'icône `refresh`, puis les cases), en-tête de fiche `deskFicheHead`, formulaires en
+  lignes alignées libellé | champ (libellé au-dessus quand la fiche est étroite). Les classes propres à un écran
+  (`dl-`, `lt-`, `dt-`…) ne servent qu'à ce que les autres n'ont pas. Après une modification de `bureau.css`,
+  vérifier que les accolades s'équilibrent : une accolade oubliée fait sauter tous les styles qui suivent.
 - Garder toutes les fonctions du poste : comparer bouton par bouton avec la fenêtre ImGui avant d'ouvrir la
   PR, et lister dans la PR ce qui manque encore.
 - La PR dit quoi tester à la main sur l'ordinateur, puis sur le téléphone (rien ne doit avoir changé).

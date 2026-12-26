@@ -144,7 +144,7 @@ function renderLotsScreen(root, rest) {
   lotsView.root = root;
   lotsView.lot = null;
   lotsView.edit = lotsView.content = lotsView.dist = lotsView.seal = lotsView.verifs = null;
-  const tabs = el('div', { class: 'desk-tabs dl-tabs', role: 'tablist', 'aria-label': 'Lots' },
+  const tabs = el('div', { class: 'desk-tabs desk-screen-tabs', role: 'tablist', 'aria-label': 'Lots' },
     ...[['lots', 'Lots'], ['ordre', 'Ordre des lots'], ['archives', 'Lots archivés']].map(([id, label]) =>
       el('button', { type: 'button', role: 'tab', class: id === lotsView.tab ? 'active' : '', 'aria-selected': String(id === lotsView.tab),
         onclick: () => deskGo(lotsPath(id)) }, label)));
@@ -156,7 +156,7 @@ function renderLotsScreen(root, rest) {
     loadLots();
     return;
   }
-  const bar = el('div', { class: 'dl-bar', id: 'lots-bar' });
+  const bar = el('div', { class: 'desk-list-bar', id: 'lots-bar' });
   const status = el('div', { class: 'dl-status', id: 'lots-status' });
   lotsView.table = buildLotsTable();
   lotsView.split = deskSplit({ list: el('div', { class: 'dl-list' }, bar, status, lotsView.table.node), id: 'lots',
@@ -254,7 +254,7 @@ function renderLotsBar() {
       check('Seulement les lots à traiter', lotsView.todoOnly, (v) => { lotsView.todoOnly = v; refreshLotsTable(); }),
       check('Rangements du stock', lotsView.showStorage, (v) => { lotsView.showStorage = v; refreshLotsTable(); }));
   }
-  parts.push(el('button', { type: 'button', class: 'secondary', onclick: () => loadLots() }, 'Rafraîchir'));
+  parts.push(el('button', { type: 'button', class: 'secondary', onclick: () => loadLots() }, icon('refresh'), 'Actualiser'));
   bar.replaceChildren(...parts);
 }
 
@@ -659,7 +659,7 @@ function lotContentParts(lot) {
         : lotKey(row.location) !== lotKey(row.baseLocation)
           ? el('button', { type: 'button', class: 'text-link', onclick: () => { row.location = row.baseLocation; repaint(); } }, 'Emplacement du type') : '';
       return el('tr', {}, el('td', {}, type), el('td', {}, location),
-        el('td', {}, row.base > 0 ? el('span', { class: 'hint' }, `${row.base} du type + `) : '', extra), el('td', { class: 'right' }, action));
+        el('td', {}, el('span', { class: 'dl-qty' }, row.base > 0 ? el('span', { class: 'hint' }, `${row.base} du type + `) : '', extra)), el('td', { class: 'right' }, action));
     })));
   parts.push(table);
   // types des items des derniers scans pas encore dans le contenu : en plus, autant que scannes (comme la pile du poste)

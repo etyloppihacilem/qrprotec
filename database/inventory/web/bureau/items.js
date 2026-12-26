@@ -146,10 +146,10 @@ function renderItemsScreen(root, rest) {
   itemsView.target = route.target;
   itemsView.action = route.action;
   itemsView.fiche = null;
-  const tabs = el('div', { class: 'desk-tabs', role: 'tablist', 'aria-label': 'Items' },
+  const tabs = el('div', { class: 'desk-tabs desk-screen-tabs', role: 'tablist', 'aria-label': 'Items' },
     ...[['items', 'Items'], ['entretien', 'Entretien']].map(([id, label]) => el('button', { type: 'button', role: 'tab',
       class: id === route.tab ? 'active' : '', 'aria-selected': String(id === route.tab), onclick: () => deskGo(itemsPath(id, null)) }, label)));
-  const bar = el('div', { class: 'desk-items-bar', id: 'items-bar' });
+  const bar = el('div', { class: 'desk-list-bar desk-items-bar', id: 'items-bar' });
   const status = el('div', { class: 'desk-items-status', id: 'items-status' });
   const list = route.tab === 'entretien' ? buildMaintenanceList() : buildItemsList();
   const split = deskSplit({ list: el('div', { class: 'desk-items-list' }, bar, status, list), id: `items-${route.tab}`,
@@ -255,7 +255,7 @@ function renderItemsFilters() {
   scanned.addEventListener('change', () => { filters.scanned = scanned.checked; loadItems(); });
   bar.replaceChildren(search, type, place, status,
     el('label', { class: 'desk-check', title: 'Seulement les items des derniers scans (pile de scans)' }, scanned, ' Derniers scans'),
-    el('button', { type: 'button', class: 'secondary', onclick: () => loadItems() }, 'Rafraîchir'));
+    el('button', { type: 'button', class: 'secondary', onclick: () => loadItems() }, icon('refresh'), 'Actualiser'));
 }
 
 function renderItemsStatus() {
@@ -373,7 +373,7 @@ function renderMaintenanceBar() {
   bar.replaceChildren(
     el('p', { class: 'hint desk-items-intro' }, 'Matériel non consommable (lecteurs de glycémie, attelles, bouteilles d\'O2…) : prochaines révisions et désinfections, la plus proche en haut. La périodicité se règle sur le type d\'item.'),
     el('label', { class: 'desk-check' }, soon, ` En retard ou dans les ${SOON_DAYS} jours`),
-    el('button', { type: 'button', class: 'secondary', onclick: () => loadMaintenance() }, 'Rafraîchir'));
+    el('button', { type: 'button', class: 'secondary', onclick: () => loadMaintenance() }, icon('refresh'), 'Actualiser'));
 }
 
 // ------------------------------------------------------------------------------------------------

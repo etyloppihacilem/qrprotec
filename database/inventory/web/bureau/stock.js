@@ -148,7 +148,7 @@ function renderStockScreen(root, rest) {
   stockView.rest = rest;
   stockView.table = null;
   stockView.split = null;
-  const tabs = el('div', { class: 'desk-tabs', role: 'tablist', 'aria-label': 'Stock' },
+  const tabs = el('div', { class: 'desk-tabs desk-screen-tabs', role: 'tablist', 'aria-label': 'Stock' },
     ...STOCK_TABS.map(([id, label]) => el('button', { type: 'button', role: 'tab', class: id === route.tab ? 'active' : '',
       'aria-selected': String(id === route.tab), onclick: () => deskGo(id ? `stock/${id}` : 'stock') }, stockTabLabel(id, label))));
   const bar = el('div', { class: 'desk-st-bar-row', id: 'stock-bar' });
