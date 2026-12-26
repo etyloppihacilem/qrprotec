@@ -169,7 +169,7 @@ function renderTechScreen(root, rest) {
   techView.tab = route.tab;
   techView.rest = rest;
   techView.explained = false;
-  const tabs = el('div', { class: 'desk-tabs', role: 'tablist', 'aria-label': 'Gestion de la TECH' },
+  const tabs = el('div', { class: 'desk-tabs desk-screen-tabs', role: 'tablist', 'aria-label': 'Gestion de la TECH' },
     ...TECH_TABS.map(([id, label]) => el('button', { type: 'button', role: 'tab', class: id === route.tab ? 'active' : '',
       'aria-selected': String(id === route.tab), onclick: () => deskGo(id ? `tech/${id}` : 'tech') }, techTabLabel(id, label))),
     el('div', { class: 'desk-tc-tabs-end', id: 'tech-status' }));

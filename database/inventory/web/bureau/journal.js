@@ -292,7 +292,7 @@ function renderJournalFilters() {
         renderJournalFilters();
         changed();
       } }, 'Effacer les filtres'),
-      el('button', { type: 'button', class: 'secondary small', onclick: changed }, 'Rafraîchir')));
+      el('button', { type: 'button', class: 'secondary small', onclick: changed }, icon('refresh'), 'Actualiser')));
 }
 
 // ------------------------------------------------------------------------------------------------

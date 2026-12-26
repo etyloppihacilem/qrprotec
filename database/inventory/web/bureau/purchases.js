@@ -172,7 +172,7 @@ function renderPuScreen(root, rest) {
   const route = parsePuRest(rest);
   pu.tab = route.tab;
   pu.rest = rest;
-  root.append(el('div', { class: 'desk-pu' }, el('div', { class: 'desk-pu-tabs', role: 'tablist', 'aria-label': 'Commandes' }),
+  root.append(el('div', { class: 'desk-pu' }, el('div', { class: 'desk-pu-tabs desk-tabs desk-screen-tabs', role: 'tablist', 'aria-label': 'Commandes' }),
     el('div', { class: 'desk-pu-body' })));
   if (!pu.loaded) loadPuOrders();
   loadPuCatalog();
@@ -311,7 +311,7 @@ function renderPuOrders(body) {
     onOpen: (row) => { if (row.open) deskGo(`commandes/recevoir/${row.id}`); },
   });
   pu.table = table;
-  pu.split = deskSplit({ id: 'commandes', list: el('div', { class: 'desk-pu-list' }, el('div', { class: 'desk-pu-bar', id: 'pu-bar' }), table.node),
+  pu.split = deskSplit({ id: 'commandes', list: el('div', { class: 'desk-pu-list' }, el('div', { class: 'desk-list-bar', id: 'pu-bar' }), table.node),
     empty: 'Choisissez une commande pour voir ses lignes, la réceptionner, la modifier ou la clore. Entrée sur une commande en cours : la réceptionner.' });
   body.replaceChildren(pu.split.node);
   paintPuBar();
@@ -325,8 +325,8 @@ function paintPuBar() {
   const scanned = puScannedTypes();
   const withScans = pu.orders.filter((order) => order.lines.some((line) => scanned.has(line.type))).length;
   bar.replaceChildren(
-    el('button', { type: 'button', class: 'primary', onclick: () => deskGo('commandes/nouvelle') }, 'Nouvelle commande'),
-    el('button', { type: 'button', class: 'secondary', onclick: reloadPu }, 'Rafraîchir'),
+    el('button', { type: 'button', class: 'primary', onclick: () => deskGo('commandes/nouvelle') }, '+ Nouvelle commande'),
+    el('button', { type: 'button', class: 'secondary', onclick: reloadPu }, icon('refresh'), 'Actualiser'),
     withScans || pu.scanned ? el('button', { type: 'button', class: `secondary desk-pu-chip${pu.scanned ? ' on' : ''}`,
       title: 'Seulement les commandes des types des items scannés (derniers scans)',
       onclick: () => { pu.scanned = !pu.scanned; pu.table.setRows(puOrderRows()); paintPuBar(); } }, `● Scans (${withScans})`) : '',
@@ -1015,7 +1015,7 @@ function puSuggestionsView() {
   parts.push(el('p', { class: 'hint' }, `Commandes recommandées par les prévisions à passer dans les ${data.window_days || 30} jours, chacune chez le `
     + `fournisseur le moins cher connu, groupées par fournisseur. Les commandes du même fournisseur à passer d'ici ${data.horizon_days || 90} jours `
     + 'sont ajoutées pour ne payer qu\'une livraison : décochez ce qui peut attendre.'),
-  el('div', { class: 'desk-rc-actions' }, el('button', { type: 'button', class: 'secondary', onclick: () => { pu.suggestions = null; paintPu(); loadPuSuggestions(); } }, 'Rafraîchir'),
+  el('div', { class: 'desk-rc-actions' }, el('button', { type: 'button', class: 'secondary', onclick: () => { pu.suggestions = null; paintPu(); loadPuSuggestions(); } }, icon('refresh'), 'Actualiser'),
     data.saved > 0 ? el('span', { class: 'desk-rc-ok' }, `En groupant : ≈ ${puEuros(data.saved)} de livraison économisés.`) : ''));
   if (data.error) parts.push(el('p', { class: 'desk-alert bad' }, data.error));
   if (!data.groups.length && !data.error) {
@@ -1082,7 +1082,7 @@ const PU_SHIPPING_COLOR = '#ed8c1a'; // livraison, empilee au-dessus
 
 function puStatsView() {
   const stats = pu.stats;
-  const refresh = el('button', { type: 'button', class: 'secondary', onclick: () => { pu.stats = null; paintPu(); loadPuStats(); } }, 'Rafraîchir');
+  const refresh = el('button', { type: 'button', class: 'secondary', onclick: () => { pu.stats = null; paintPu(); loadPuStats(); } }, icon('refresh'), 'Actualiser');
   if (!stats) return [el('div', { class: 'desk-pu-wide' }, refresh, el('p', { class: 'hint' }, 'Calcul…'))];
   if (stats.error) return [el('div', { class: 'desk-pu-wide' }, refresh, el('p', { class: 'desk-alert bad' }, stats.error))];
   const year = stats.year;
