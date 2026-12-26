@@ -476,6 +476,8 @@ function stockOrdersParts() {
       el('p', { class: 'hint' }, `Types qui passeront sous leur minimum dans les ${forecast.months} mois. Délai de livraison : `
         + `${forecast.lead_days} j (Réglages). Double-clic : projection du type. La case « Commandé » est dans TECH › À faire.`),
       rows.length ? el('button', { type: 'button', class: 'secondary', onclick: copy }, icon('copy'), 'Copier la liste') : '',
+      el('button', { type: 'button', class: 'secondary', title: 'Formulaire de l\'écran Commandes : « + Types scannés » y ajoute les types des derniers scans.',
+        onclick: () => deskGo('commandes/nouvelle') }, 'Nouvelle commande fournisseur'),
       el('button', { type: 'button', class: 'text-link', onclick: () => deskGo('commandes') }, 'Commandes fournisseurs ›')),
     table.node)];
 }
