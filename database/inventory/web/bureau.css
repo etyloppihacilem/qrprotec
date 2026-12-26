@@ -370,6 +370,7 @@ textarea.dt-input { height: auto; resize: vertical; line-height: 1.4; }
   .dt-row-check > .dt-label, .dt-row-note > .dt-label { display: none; }
   .dt-sub { margin-left: 4px; padding-left: 10px; }
   .dt-gauge-preview { margin-left: 0; }
+}
 
 /* ---- Ecran Lots (web/bureau/lots.js) : classes dl-* propres a l'ecran ---------------------------------------- */
 .desk-lots { display: flex; flex-direction: column; height: 100%; min-height: 0; }
