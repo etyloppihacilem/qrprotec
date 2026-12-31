@@ -135,6 +135,7 @@ const labelStore = (() => {
     if (route.tab === 'test') { paintTest(); return; }
     const body = route.tab === 'usages' ? usagesTab() : modelsTab();
     root.replaceChildren(el('div', { class: 'desk-page desk-le' }, tabs(), el('div', { id: 'le-status' }), body));
+    if (route.tab === 'modeles') paintGrid();
   }
 
   // --- Modeles ----------------------------------------------------------------------------------------------------
@@ -174,7 +175,7 @@ const labelStore = (() => {
 
   function paintGrid() {
     const grid = root && root.querySelector('#le-grid');
-    if (!grid) { paint(); return; }
+    if (!grid) return;
     const rows = sortedTemplates();
     grid.replaceChildren(...(rows.length ? rows.map(card) : [el('p', { class: 'hint' }, 'Aucun modèle ne correspond.')]));
     for (const row of rows) loadThumb(row);

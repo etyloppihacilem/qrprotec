@@ -16,7 +16,8 @@ const ready = (async () => {
   try {
     importScripts('../wasm/label-render.js');
     // eslint-disable-next-line no-undef
-    module = await QRProtecLabelRender({ locateFile: (file) => new URL(`../wasm/${file}`, self.location.href).href });
+    // journal du moteur (info_log) : sur la console, pas en erreur
+    module = await QRProtecLabelRender({ printErr: (text) => console.info(text), locateFile: (file) => new URL(`../wasm/${file}`, self.location.href).href });
     module.FS.mkdirTree('/templates/images');
     module.setTemplatesDir('/templates');
   } catch (e) {

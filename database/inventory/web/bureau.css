@@ -801,7 +801,8 @@ button.text-link.lt-link { padding: 0 0 0 6px; font-size: .85rem; }
 .desk-st-iids .text-link { padding: 0; }
 
 /* Editeur d'etiquettes (web/bureau/label-editor.js) */
-.desk-le .le-pad, .le-usages { padding: 12px 24px; }
+.desk-page.desk-le { max-width: none; padding: 16px 20px; }
+.desk-le .le-pad, .le-usages { padding: 12px 4px; }
 .le-usages { max-width: 860px; }
 .le-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; padding: 14px 12px 24px; }
 .le-card { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 10px; background: var(--panel); min-width: 0; }
