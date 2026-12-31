@@ -799,3 +799,56 @@ button.text-link.lt-link { padding: 0 0 0 6px; font-size: .85rem; }
 .desk-st-page > .desk-table { border: 1px solid var(--line); background: var(--panel); }
 .desk-st-iids { columns: 2 320px; margin: 4px 0; padding-left: 20px; }
 .desk-st-iids .text-link { padding: 0; }
+
+/* Ecrans Administration et Impression (web/bureau/admin.js, docs.js, impression.js) */
+.desk-ad { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.desk-ad-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.desk-ad-page { flex: 1; min-height: 0; overflow: auto; padding: 8px 22px 32px; }
+.desk-ad-page > .desk-section, .desk-ad-page > .desk-ad-intro { max-width: 980px; }
+.desk-ad-intro { display: flex; gap: 14px; align-items: flex-start; justify-content: space-between; margin: 6px 0 4px; }
+.desk-ad-intro .hint { margin: 4px 0; }
+.desk-ad-intro button { white-space: nowrap; padding: 6px 12px; }
+.desk-ad-section h3 { margin-bottom: 4px; }
+.desk-ad-roles { display: flex; gap: 4px 18px; flex-wrap: wrap; align-items: baseline; }
+.desk-ad-roles .desk-check { padding-top: 7px; }
+.desk-ad-fixed { color: var(--muted); cursor: default; }
+.desk-ad-value { display: inline-block; padding-top: 7px; }
+.desk-ad-note { margin: 4px 0 6px calc(11em + 16px); }
+@container (max-width: 470px) { .desk-ad-note { margin-left: 0; } }
+.desk-im-page > .desk-list-bar { padding: 6px 0 10px; }
+.desk-im-page > .desk-list-bar label { display: inline-flex; gap: 6px; align-items: center; }
+.desk-im-year { width: auto; height: 32px; }
+.desk-im-table { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); margin: 0 0 10px; max-width: 1100px; }
+.desk-im-table .desk-table th { position: static; }
+.desk-im-table .desk-table tbody tr:last-child td { border-bottom: 0; }
+.desk-table tr.off td { color: var(--muted); }
+.desk-table tr.desk-im-total td { font-weight: 600; background: var(--bg); }
+.desk-im-explain { max-width: 980px; font-size: .88rem; }
+.desk-im-page > .desk-section { max-width: 1100px; }
+.desk-im-queue-list { margin: 4px 0 8px; padding-left: 20px; line-height: 1.5; }
+/* Documentation : arborescence | page */
+.desk-doc { flex: 1; min-height: 0; }
+.desk-doc-pad { padding: 14px 18px; }
+.desk-doc-tree { padding: 10px 8px 24px; overflow: auto; }
+.desk-doc-tree ul { list-style: none; margin: 0; padding: 0; }
+.desk-doc-tree .desk-doc-folder { margin: 0 0 10px; }
+.desk-doc-folder-name { display: block; padding: 4px 10px; font-weight: 600; color: var(--muted); font-size: .85rem; }
+.desk-doc-tree a { display: block; padding: 4px 10px; border-radius: 6px; color: var(--text) !important; text-decoration: none; }
+.desk-doc-tree a:hover { background: var(--bg); }
+.desk-doc-tree a.active { background: var(--blue-bg); font-weight: 600; }
+.desk-doc-page { padding: 6px 26px 40px; max-width: 900px; line-height: 1.55; }
+.desk-doc-path { margin: 8px 0 0; font-size: .8rem; }
+.desk-doc-page h2, .desk-doc-page h3, .desk-doc-page h4, .desk-doc-page h5, .desk-doc-page h6 { scroll-margin-top: 10px; margin: 1.3em 0 .4em; }
+.desk-doc-page h2.desk-doc-h1 { font-size: 1.6rem; margin-top: .4em; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+.desk-doc-page h3.desk-doc-h2 { font-size: 1.25rem; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+.desk-doc-page code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .88em; background: var(--bg);
+  border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.desk-doc-code { background: #eef0f4; border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; overflow-x: auto; line-height: 1.4; }
+.desk-doc-code code { background: none; border: 0; padding: 0; font-size: .85rem; }
+.desk-doc-page blockquote { margin: 10px 0; padding: 4px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.desk-doc-table { overflow-x: auto; margin: 10px 0; }
+.desk-doc-table table { border-collapse: collapse; font-size: .9rem; }
+.desk-doc-table th, .desk-doc-table td { border: 1px solid var(--line); padding: 5px 10px; vertical-align: top; text-align: left; }
+.desk-doc-table th { background: var(--bg); }
+.desk-doc-page hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
+.desk-doc-outside { text-decoration: underline dotted; cursor: help; }
