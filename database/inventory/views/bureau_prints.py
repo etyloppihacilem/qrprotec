@@ -51,7 +51,8 @@ def desk_label_prints(request: Request) -> Response:
     - {"kind": "lot", "lot", "options": {public, key, rotate, locations, copies, count}} : etiquettes d'un lot ;
     - {"kind": "card", "matricule"} : carte de connexion (admins), badge renouvele a l'impression ;
     - {"kind": "received", "items": [iid...]} : etiquettes des items d'une reception (numerotees 1/N) ;
-    - {"kind": "packs", "packs": [id...]} : etiquettes de paquets fermes."""
+    - {"kind": "packs", "packs": [id...]} : etiquettes de paquets fermes ;
+    - {"kind": "count", "types": [type...]} : etiquettes de comptage du stock d'items comptes."""
     if request.method == 'GET':
         user = desk_user(request, GESTION)
         return Response(label_prints.desk_list(f'{SOURCE_VERIFIED}:{user.matricule}', user.role == Role.ADMIN))
@@ -71,8 +72,10 @@ def desk_label_prints(request: Request) -> Response:
         row = _call(label_prints.create_received, by, data.get('items'))
     elif kind == LabelPrintKind.PACKS:
         row = _call(label_prints.create_pack_labels, by, data.get('packs'))
+    elif kind == LabelPrintKind.COUNT:
+        row = _call(label_prints.create_count_labels, by, data.get('types'))
     else:
-        raise ApiError('kind : reprint, lot, card, received ou packs attendu')
+        raise ApiError('kind : reprint, lot, card, received, packs ou count attendu')
     return Response(label_prints.print_dict(row), status=status.HTTP_201_CREATED)
 
 

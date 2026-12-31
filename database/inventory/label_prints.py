@@ -121,6 +121,10 @@ def what(row: LabelPrint) -> str:
         ids = list(row.options.get('packs') or [])
         return (f'{"Étiquette du paquet fermé" if len(ids) == 1 else f"Étiquettes de {len(ids)} paquets fermés"}{name} : '
                 + ', '.join(ids[:6]) + ('…' if len(ids) > 6 else ''))
+    if row.kind == LabelPrintKind.COUNT:
+        names = list(row.options.get('names') or row.options.get('types') or [])
+        return (f'{"Étiquette" if len(names) == 1 else f"{len(names)} étiquettes"} de comptage du stock : '
+                + ', '.join(names[:6]) + ('…' if len(names) > 6 else ''))
     text = f'{row.count} × {row.item_type.name}'
     if row.peremption:
         text += f", péremption {row.peremption.strftime('%d/%m/%Y')}"
@@ -186,7 +190,8 @@ def print_dict(row: LabelPrint, full: bool = False) -> dict[str, Any]:
         'open_label': row.open_label,
         'lot': row.lot_id or '',
         'seal_number': row.seal_number,
-        'options': row.options if row.kind in (LabelPrintKind.LOT, LabelPrintKind.PACKS, LabelPrintKind.CARD) else {},
+        'options': row.options if row.kind in (LabelPrintKind.LOT, LabelPrintKind.PACKS, LabelPrintKind.CARD,
+                                               LabelPrintKind.COUNT) else {},
         'lot_name': row.lot.name if row.lot is not None else '',
     }
     if full and row.kind in (LabelPrintKind.SEAL, LabelPrintKind.LOT) and row.lot is not None:
@@ -204,6 +209,11 @@ def print_dict(row: LabelPrint, full: bool = False) -> dict[str, Any]:
                  SealedPacks.objects.select_related('item_type').filter(id__in=row.options.get('packs') or [])}
         data['packs_data'] = [ser.sealed_pack_dict(found[pack_id], with_items=False)
                               for pack_id in row.options.get('packs') or [] if pack_id in found]
+    elif full and row.kind == LabelPrintKind.COUNT:
+        # etiquettes de comptage du stock : rendues comme au poste (stock_count_parameters : count_url, rangement)
+        types = {item_type.type: item_type for item_type in
+                 ItemType.objects.select_related('count_storage').filter(type__in=row.options.get('types') or [])}
+        data['types_data'] = [ser.item_type_dict(types[code]) for code in row.options.get('types') or [] if code in types]
     elif full and items_kind:
         found = {item.iid: item for item in
                  Items.objects.select_related('pack__item_type', 'location__lot_type').filter(iid__in=row.items)}
@@ -467,6 +477,29 @@ def create_pack_labels(by: str, pack_ids: list[str]) -> LabelPrint:
     types = {found[pack_id].item_type_id for pack_id in wanted}
     row = LabelPrint.objects.create(by=by[:64], kind=LabelPrintKind.PACKS, count=len(wanted),
                                     options={'packs': wanted}, item_type_id=types.pop() if len(types) == 1 else None)
+    live.changed()
+    return row
+
+
+def create_count_labels(by: str, type_codes: list[str]) -> LabelPrint:
+    """Bureau : etiquettes de comptage du stock d'items comptes (« Combien de … en stock ? », a coller la ou le type
+    est range), comme « Étiquette de comptage du stock » des Types d'items du poste. Une par type, dans l'ordre
+    donne. Rien ne change dans la base a l'impression."""
+    if not isinstance(type_codes, list) or not type_codes:
+        raise PrintError('Aucun type compté')
+    wanted = list(dict.fromkeys(str(code or '').strip() for code in type_codes if str(code or '').strip()))
+    if len(wanted) > MAX_COUNT:
+        raise PrintError(f'Au plus {MAX_COUNT} étiquettes par demande')
+    found = {item_type.type: item_type for item_type in ItemType.objects.filter(type__in=wanted)}
+    missing = [code for code in wanted if code not in found]
+    if missing:
+        raise PrintError(f'Type inconnu : {", ".join(missing[:5])}', 404)
+    not_counted = [found[code].name for code in wanted if not found[code].counted or found[code].archived]
+    if not_counted:
+        raise PrintError(f'Pas un item compté : {", ".join(not_counted[:5])}')
+    row = LabelPrint.objects.create(by=by[:64], kind=LabelPrintKind.COUNT, count=len(wanted),
+                                    options={'types': wanted, 'names': [found[code].name for code in wanted]},
+                                    item_type_id=wanted[0] if len(wanted) == 1 else None)
     live.changed()
     return row
 

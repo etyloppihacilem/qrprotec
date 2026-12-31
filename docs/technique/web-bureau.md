@@ -80,6 +80,7 @@ desk_patterns = [
     # ecran Items du bureau (web/bureau/items.js) : avant items/<iid>/ des routes publiques
     path('items/disable/', views.items_disable),    # POST, admins (rappel produit)
     path('items/to-stock/', views.items_to_stock),  # POST
+    path('items/store/', views.items_store),  # POST : ranger des items choisis dans un rangement du stock
     path('items/<str:iid>/delete/', views.item_delete),
     path('items/<str:iid>/restore/', views.item_restore),
     path('items/<str:iid>/split/', views.item_split),  # GET (sous-types possibles), POST
@@ -280,6 +281,7 @@ Trois sortes de demandes (`LabelPrint.kind`, `inventory/label_prints.py`, vues `
 | `card` | `{"matricule"}` (admins) | carte de connexion (modèle Badge) | badge renouvelé (la clé n'est connue qu'à ce moment), journal, sessions web de la personne fermées |
 | `received` | `{"items": [iid…]}` (200 au plus) | items d'une réception faite au bureau, numérotés 1/N comme la réception du poste | rien ne change dans la base |
 | `packs` | `{"packs": [id…]}` | étiquettes de paquets fermés, comme « Étiquette(s) du paquet » du poste | rien ne change dans la base |
+| `count` | `{"types": [type…]}` (items comptés) | étiquettes de comptage du stock « Combien de … en stock ? », comme « Étiquette de comptage du stock » des Types d'items | rien ne change dans la base |
 
 La clé d'un lot et le badge ne sont renouvelés **qu'à l'impression** (comme le scellé envoyé du web) : une demande
 jamais imprimée ne laisse pas une étiquette clé ou une carte qui ne marche plus. Une nouvelle demande pour le même
