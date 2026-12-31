@@ -1,5 +1,7 @@
 // Copie locale des modeles d'etiquettes du serveur (core/template_sync.hpp) : plan de mise a jour, noms de conflit,
 // manifeste et empreintes d'un dossier, base64.
+// assert garde ses effets (ecritures de fichiers) meme en Release : les verifications ne sont jamais compilees a vide
+#undef NDEBUG
 #include "core/template_sync.hpp"
 
 #include "core/system.hpp"
