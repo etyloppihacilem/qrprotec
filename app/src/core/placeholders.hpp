@@ -59,6 +59,10 @@ std::string live_example(const std::string &name, const std::string &example);
 // que le vrai code donne un apercu plus gros que l'etiquette imprimee.
 void apply_live_examples(Parameters &parameters, TemplateCategory category);
 
+// Donne une valeur d'apercu aux placeholders `names` du modele qui n'en ont pas (exemple a jour, sinon le nom du
+// placeholder) ; {{titre}} prend toujours `title` (titre des Reglages). Vrai si une valeur a ete ajoutee.
+bool fill_example_parameters(TemplateDocument &document, const std::vector< std::string > &names, const std::string &title);
+
 // Planche (TemplateCategory::ItemSheet) : nombre d'items par etiquette, d'apres le plus grand numero des
 // placeholders d'item du modele ({{code5}} → 5, au moins 1). `item` : parametres d'un item (noms reconnus).
 int sheet_slots(const TemplateDocument &document, const Parameters &item);

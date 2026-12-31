@@ -495,4 +495,25 @@ std::string tasks_value(const std::string &lines) {
   });
 }
 
+// Valeurs d'apercu des placeholders `names` qui n'en ont pas (editeur du poste, vignettes, rendu WASM du bureau)
+bool fill_example_parameters(TemplateDocument &document, const std::vector< std::string > &names, const std::string &title) {
+  Parameters examples = example_parameters(document.category);
+  for (const CategoryInfo &info : template_categories())
+    for (const PlaceholderInfo &placeholder : info.placeholders)
+      examples.emplace(placeholder.name, live_example(placeholder.name, placeholder.example));
+  bool added = false;
+  for (const std::string &name : names) {
+    if (name == "titre") {
+      document.parameters[name] = title; // toujours le titre des Reglages
+      continue;
+    }
+    if (document.parameters.find(name) != document.parameters.end())
+      continue;
+    const auto example        = examples.find(name);
+    document.parameters[name] = example != examples.end() ? example->second : name;
+    added                     = true;
+  }
+  return added;
+}
+
 } // namespace qrprotec

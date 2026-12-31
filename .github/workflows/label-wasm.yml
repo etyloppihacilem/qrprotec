@@ -1,0 +1,45 @@
+# Moteur de rendu des etiquettes du poste (app/src/core, app/src/render) en WebAssembly, pour l'editeur
+# d'etiquettes du bureau web, et test « natif = WASM » : chaque modele fourni (app/templates/*.qr) rendu des deux
+# facons doit donner la meme image au pixel pres. Le module (label-render.js/.wasm/.data) est garde en artefact
+# `label-wasm` ; rpm.yml l'appelle et le met dans le RPM (database/inventory/web/bureau/wasm/).
+# Voir docs/technique/web-bureau-editeur.md.
+name: label-wasm
+
+on:
+  pull_request:
+    paths: ['app/src/core/**', 'app/src/render/**', 'app/src/printer/logging.*', 'app/third_party/**',
+            'app/templates/**', 'app/wasm/**', 'Makefile', '.github/workflows/label-wasm.yml']
+  push:
+    branches: [main, total_web]
+    paths: ['app/src/core/**', 'app/src/render/**', 'app/src/printer/logging.*', 'app/third_party/**',
+            'app/templates/**', 'app/wasm/**', 'Makefile', '.github/workflows/label-wasm.yml']
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  EMSDK_VERSION: 7.0.5
+
+jobs:
+  label-wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Outils
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q cmake libfreetype-dev libpng-dev
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION"
+      - name: Construction et test natif = WASM
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          make label-wasm-test
+      - uses: actions/upload-artifact@v7
+        with:
+          name: label-wasm
+          path: database/inventory/web/bureau/wasm/label-render.*
+          if-no-files-found: error

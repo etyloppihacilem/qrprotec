@@ -32,6 +32,10 @@ list_files() {
         [[ $path == .github/* || ! -f $path ]] && continue
         printf '%s\0' "$path"
     done
+    # moteur de rendu des etiquettes en WebAssembly (make label-wasm, ignore par git) : pris s'il a ete construit
+    for path in database/inventory/web/bureau/wasm/label-render.{js,wasm,data}; do
+        [[ -f $path ]] && printf '%s\0' "$path"
+    done
     for path in app/imgui app/implot app/scanner_lib; do
         # binaires macOS / Windows du SDK Inateck inutiles sous Fedora
         git -C "$path" ls-files -z | sed -z "s|^|$path/|" | grep -zEv '^app/scanner_lib/ble/(mac|windows)/' || :

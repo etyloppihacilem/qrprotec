@@ -85,26 +85,6 @@ std::string qr_file_name(std::string name) {
 
 // Donne une valeur d'apercu aux placeholders qui n'en ont pas (exemple de l'usage du modele, sinon d'un
 // autre usage), pour que l'apercu ne montre jamais "{{...}}". Renvoie true si une valeur a ete ajoutee.
-bool fill_example_parameters(TemplateDocument &document, const std::vector< std::string > &names, const std::string &title) {
-  Parameters examples = example_parameters(document.category);
-  for (const CategoryInfo &info : template_categories())
-    for (const PlaceholderInfo &placeholder : info.placeholders)
-      examples.emplace(placeholder.name, live_example(placeholder.name, placeholder.example));
-  bool added = false;
-  for (const std::string &name : names) {
-    if (name == "titre") {
-      document.parameters[name] = title; // toujours le titre des Reglages
-      continue;
-    }
-    if (document.parameters.find(name) != document.parameters.end())
-      continue;
-    const auto example        = examples.find(name);
-    document.parameters[name] = example != examples.end() ? example->second : name;
-    added                     = true;
-  }
-  return added;
-}
-
 // Envoie l'image d'une etiquette dans une texture (creee si besoin)
 void upload_texture(const RasterImage &image, unsigned int &texture, bool smooth) {
   if (texture == 0)

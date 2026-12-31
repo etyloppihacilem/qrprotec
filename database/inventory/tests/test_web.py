@@ -57,6 +57,18 @@ class WebFrontTests(ApiTestCase):
             self.assertEqual(self.client.get(f'/web/app/{name}').status_code, 200, name)
         self.assertEqual(self.client.get('/web/bureau/inconnu.js').status_code, 404)
 
+    def test_label_render_wasm(self) -> None:
+        """Moteur de rendu des etiquettes en WebAssembly (`make label-wasm`, editeur du bureau) : servi avec son type
+        s'il a ete construit, introuvable sinon ; jamais garde hors connexion par le telephone."""
+        from inventory import web_views
+        built = all((web_views.WEB_DIR / name).is_file() for name in web_views.LABEL_WASM_FILES)
+        for name, content_type in web_views.LABEL_WASM_FILES.items():
+            response = self.client.get(f'/web/{name}')
+            self.assertEqual(response.status_code, 200 if built else 404, name)
+            if built:
+                self.assertEqual(response['Content-Type'], content_type)
+            self.assertNotIn(f'web/{name}', web_views.offline_files())
+
     def test_assets_revalidated_with_etag(self) -> None:
         """Ressources en cache revalidees (304 sans corps) au lieu d'etre retelechargees a chaque ouverture."""
         response = self.client.get('/web/app/boot.js')

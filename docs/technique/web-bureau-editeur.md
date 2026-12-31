@@ -36,18 +36,20 @@ Pourquoi pas les autres voies :
 | Rendu réécrit en JavaScript | pas d'Emscripten | deux rendus à garder identiques (FreeType, crénage, police pixel, version des QR) : refusé, c'est la cause du bug de la PR #345 |
 | Aperçu rendu par le poste à la demande | aucun rendu au web | un aller-retour réseau par glissement de souris ; rien sans le poste allumé |
 
-Ce que le module WASM expose (`app/wasm/label_render.cpp`, embind), sans rien changer au code du poste :
+Ce que le module expose (`app/wasm/label_api.cpp`, vu de JavaScript par `app/wasm/bindings.cpp`, embind). Ce
+sont les fonctions du poste derrière une interface en texte ; deux extractions sans changement de comportement :
+`parse_template` (lecture d'un `.qr` depuis son texte, `load_template` l'appelle) et `fill_example_parameters`
+(sortie de `editor.cpp` vers `core/placeholders`).
 
-- `parse(texte .qr)` → modèle normalisé (JSON), avec les erreurs de lecture ;
-- `serialize(modèle)` → texte `.qr` **exactement comme l'écrit le poste** (`serialize_template`) : le bureau ne
-  fabrique jamais lui-même le fichier enregistré ;
-- `render(modèle, valeurs)` → largeur, hauteur, pixels (aperçu et vignettes, export PNG fait par le navigateur
-  depuis un `<canvas>`, libpng inutile) ;
-- `validate(modèle)` → les mêmes avertissements que « Modèle valide » du poste ;
-- `categories()`, `placeholders(usage)`, `exampleParameters(usage, urlPublique)` (`apply_live_examples`, codes de
-  la forme des vrais avec le code d'antenne) ;
-- `labelTypes(modèles)`, `designSize(type)`, `designMargins(type)` ; `qrModulePixels`, `barcodeModulePixels`
-  (indications « 3 pixels par module » des propriétés).
+- `normalize(texte .qr)` → `{ok, error, text}` : le texte **exactement comme l'écrit le poste**
+  (`serialize_template`) ; le bureau ne fabrique jamais lui-même le fichier enregistré ;
+- `render(texte .qr, valeurs JSON, titre)` → `{ok, error, width, height, pixels}` (niveaux de gris) : comme l'aperçu
+  de l'éditeur du poste (codes d'exemple à jour, exemples des placeholders sans valeur, puis les valeurs données,
+  par ex. celles d'un item scanné) ; export PNG fait par le navigateur depuis un `<canvas>` ;
+- `validate(texte .qr)` → les mêmes avertissements que « Modèle valide » du poste ;
+- `categories()` (usages et leurs placeholders), `placeholders(texte .qr)`, `configure(url publique, code
+  d'antenne)`, `setTemplatesDir` ;
+- à l'étape 5 : types d'étiquettes (`designSize`, `designMargins`), `qrModulePixels`, `barcodeModulePixels`.
 
 Fichiers : polices DejaVu (`app/third_party/fonts`, 1,8 Mo) et images du dossier de modèles posées dans le système
 de fichiers en mémoire d'Emscripten (`/fonts`, `/templates/images`) : `fonts.cpp` et `image_loader.cpp` lisent des
@@ -55,17 +57,24 @@ chemins, ils marchent tels quels. Les polices ne sont **pas** réduites (une pol
 caractères rares). Le module (≈ 1 Mo de WASM avec FreeType, plus les polices) n'est chargé qu'à l'ouverture de
 l'écran Étiquettes > Éditeur, jamais par le téléphone.
 
-Construction : Emscripten (`emcmake cmake -S app/wasm`, ports `USE_FREETYPE` et `USE_LIBPNG` pour compiler
-`raster.cpp` sans le modifier). Cible `make label-wasm` ; fichiers produits dans `web/bureau/wasm/` (ignorés par
-git), construits par la CI du RPM avant `rpmbuild` (action emsdk) et pour le serveur de dev par `make label-wasm`.
-Sans ces fichiers, l'écran Éditeur dit qu'il n'est pas installé ; le reste du bureau ne change pas.
+Construction : Emscripten (`app/wasm/CMakeLists.txt`, ports `USE_FREETYPE` et `USE_LIBPNG` pour compiler
+`raster.cpp` sans le modifier). `make label-wasm` (`emcmake` dans le `PATH`) produit `label-render.js`, `.wasm`
+(≈ 1 Mo) et `.data` (polices, 1,8 Mo) dans `database/inventory/web/bureau/wasm/`, ignoré par git. La CI les construit
+(`.github/workflows/label-wasm.yml`, Emscripten 7.0.5) ; `rpm.yml` l'appelle et les pose avant `rpmbuild`
+(`packaging/make-sources.sh` les prend dans l'archive des sources s'ils sont là). Le serveur les sert
+(`web_views.LABEL_WASM_FILES`) seulement s'ils existent ; sans eux, l'écran Éditeur dira qu'il n'est pas installé ; le
+reste du bureau ne change pas.
 
-Sécurité : la page `/bureau` doit autoriser `'wasm-unsafe-eval'` dans `script-src` (`web_views._csp`, pour
-`bureau.html` seulement ; l'appli du téléphone et les autres pages gardent leur CSP).
+Sécurité : le rendu tourne dans un **Web Worker** (fichier servi sans CSP, comme le décodeur zxing du téléphone,
+`decoder.js`) : la CSP de `/bureau` ne change pas, et le dessin ne bloque jamais la page.
 
-Garantie au pixel près : un test (Node, lancé par la CI du RPM et par `make app-test` si Emscripten est là) rend
-chaque `.qr` fourni avec ses valeurs d'aperçu, en natif et en WASM, et compare les pixels. Il **relit** les `.qr`
-par défaut et ne les modifie jamais (règle des tests pilotés par les modèles).
+Garantie au pixel près : `make label-wasm-test` construit aussi le moteur natif (`app/wasm`, même liste de fichiers,
+`qrprotec-label-render`) et lance `app/wasm/test/render_test.mjs` : chaque `.qr` fourni est rendu en natif et en WASM
+avec les mêmes valeurs d'aperçu, sans puis avec URL publique et code d'antenne, et les pixels sont comparés. Il
+**relit** les `.qr` par défaut et ne les modifie jamais. Résultat au 2026-12-31 : **42 rendus identiques** (21 modèles
+× 2). Les polices du test sont celles de `app/third_party/fonts`, comme le module ; un poste qui trouve d'abord
+une autre version de DejaVu dans le système (`fonts.cpp`) peut différer de quelques pixels, comme aujourd'hui
+d'un poste à l'autre.
 
 ### 2. Où vivent les modèles : au serveur (choix d'Hippolyte, 2026-12-31)
 
@@ -148,8 +157,8 @@ L'état de l'édition (modèle, annulation) est en JS ; à chaque changement, le
 
 ## Étapes (une PR vers `total_web`, un commit par étape)
 
-1. **Moteur en WASM** : `app/wasm/`, `make label-wasm`, CI, test natif = WASM sur tous les `.qr` fournis. Le poste
-   ne change pas.
+1. **Moteur en WASM** (fait) : `app/wasm/`, `make label-wasm`, CI, test natif = WASM sur tous les `.qr` fournis. Le
+   poste ne change pas.
 2. **Modèles au serveur** : modèles, versions, images, usages, routes `label-templates/*` (poste et `desk_user`, avec
    les tests de refus du bloc total_web), import du premier poste et des modèles livrés, journal.
 3. **Poste branché sur le serveur** : copie locale, usages du serveur, éditeur et Réglages qui enregistrent au
