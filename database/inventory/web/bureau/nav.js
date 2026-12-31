@@ -36,7 +36,10 @@ const DESK_DOMAINS = [
   { id: 'commandes', title: 'Commandes', icon: '🛒', key: '', poste: 'Commandes fournisseurs',
     soon: ['Fournisseurs', 'Commandes : nouvelle, modifier, clore', 'Suggestions par fournisseur', 'Statistiques et prix'] },
   { id: 'etiquettes', title: 'Étiquettes', icon: '🏷', key: 'F10', poste: 'Éditeur d\'étiquettes',
-    soon: ['Réimprimer les étiquettes d\'items, de lots, de clés', 'Types d\'étiquettes (rouleaux)'] },
+    soon: ['Réimprimer les étiquettes d\'items, de lots, de clés'] },
+  // rempli par label-editor.js
+  { id: 'editeur', title: 'Éditeur d\'étiquettes', icon: '✏', key: '', poste: 'Éditeur d\'étiquettes',
+    soon: ['Toutes les étiquettes', 'Modifier un modèle', 'Modèle de chaque usage'] },
   { id: 'impression', title: 'Impression', icon: '🖨', key: '', poste: 'Impressions et consommables',
     soon: ['Files d\'impression du poste', 'Compteur d\'impressions et consommables', 'Étiquettes perdues'] },
   // rempli par users.js (admins)

@@ -35,6 +35,7 @@ EMSCRIPTEN_BINDINGS(qrprotec_label_render) {
   emscripten::function("validate", &qrprotec::label_api::validate);
   emscripten::function("categories", &qrprotec::label_api::categories);
   emscripten::function("placeholders", &qrprotec::label_api::placeholders);
+  emscripten::function("info", &qrprotec::label_api::info);
   emscripten::function("render", &render);
   emscripten::function("setTemplatesDir", &set_templates_dir);
 }

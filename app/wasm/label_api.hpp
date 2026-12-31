@@ -22,6 +22,13 @@ std::string validate(const std::string &text);
 // "example"}]}], plus les placeholders communs en {"common": [...]} ; voir categories_json
 std::string categories();
 
+// Ce que l'editeur du bureau dessine autour de l'apercu : {"ok", "error", "name", "category", "width_mm",
+// "height_mm" (canevas du modele, sens du modele applique), "pixels_per_mm", "label_type" (nom, resume) ou null,
+// "margins" ({top, bottom, left, right} vues sur le modele) ou null, "boxes" ([{id, kind, x, y, w, h}] en mm, zone
+// occupee sur l'etiquette comme Editor::element_box), "issues" (validate), "placeholders", "qr_modules" ({id: pixels
+// par module} des QR et codes-barres, 0 : ne tient pas), "parameters" ({nom: valeur d'exemple de l'apercu})}
+std::string info(const std::string &text, const std::string &title);
+
 // Placeholders utilises par le modele : {"ok", "error", "placeholders": [nom...]}
 std::string placeholders(const std::string &text);
 

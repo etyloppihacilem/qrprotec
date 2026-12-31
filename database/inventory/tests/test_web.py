@@ -68,6 +68,11 @@ class WebFrontTests(ApiTestCase):
             if built:
                 self.assertEqual(response['Content-Type'], content_type)
             self.assertNotIn(f'web/{name}', web_views.offline_files())
+        # worker qui le charge : toujours servi (il dit lui-meme si le moteur manque)
+        response = self.client.get('/web/bureau/workers/label-render.js')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Content-Type'], 'text/javascript; charset=utf-8')
+        self.assertNotIn('web/bureau/workers/label-render.js', web_views.offline_files())
 
     def test_assets_revalidated_with_etag(self) -> None:
         """Ressources en cache revalidees (304 sans corps) au lieu d'etre retelechargees a chaque ouverture."""
