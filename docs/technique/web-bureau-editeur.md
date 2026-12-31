@@ -2,7 +2,7 @@
 
 Prompt 15 de `total_web` (« plus tard, seulement si voulu »). Cette note vient **avant le code** : elle dit comment
 faire l'éditeur d'étiquettes du poste (`app/src/ui/editor.cpp`, 2 500 lignes) dans la page `/bureau`, ce qu'il faut
-décider, et en quelles étapes. Rien n'est codé tant qu'Hippolyte n'a pas validé.
+décider, et en quelles étapes. Les décisions d'Hippolyte sont en fin de note.
 
 ## Ce qui rend la chose difficile
 
@@ -17,9 +17,9 @@ décider, et en quelles étapes. Rien n'est codé tant qu'Hippolyte n'a pas vali
    (`templates_dir`, par défaut `app/templates/` ou `/usr/share/qrprotec/templates/` du RPM, réglable dans
    Administration > Réglages), et le modèle utilisé pour chaque usage est un réglage local du poste
    (`label_templates` d'`app.conf`). Le serveur n'en connaît aucun. Les impressions du bureau (PR #448) marchent
-   parce que c'est le **poste principal** qui rend, avec ses propres modèles.
+   parce que c'est le **poste principal** qui rend, avec ses propres modèles. Choisi : le serveur les garde (§ 2).
 
-## Choix proposés
+## Choix
 
 ### 1. Rendu : le C++ du poste compilé en WebAssembly
 
@@ -67,47 +67,61 @@ Garantie au pixel près : un test (Node, lancé par la CI du RPM et par `make ap
 chaque `.qr` fourni avec ses valeurs d'aperçu, en natif et en WASM, et compare les pixels. Il **relit** les `.qr`
 par défaut et ne les modifie jamais (règle des tests pilotés par les modèles).
 
-### 2. Où vivent les modèles : le poste principal reste maître
+### 2. Où vivent les modèles : au serveur (choix d'Hippolyte, 2026-12-31)
 
-Proposé : les fichiers restent au poste principal ; le serveur en garde une **copie** et passe les modifications,
-comme il passe déjà les impressions.
+Les modèles, leurs images et le **modèle de chaque usage** sont gardés par le **serveur** : demain il peut ne plus y
+avoir de poste principal. Les postes (kiosk, autres ordinateurs) en gardent une **copie locale** pour imprimer, même
+sans réseau.
 
-- **Copie des modèles** : le poste principal envoie au serveur, au démarrage, à chaque enregistrement dans son
-  éditeur et à chaque relecture du dossier, l'état de son dossier de modèles : chaque `.qr` (texte, empreinte
-  SHA-256), les images de `images/` (empreinte, contenu à la demande), le modèle choisi pour chaque usage, le type
-  d'étiquette chargé, l'URL publique. Nouvelle route poste `label-templates/sync/` ; nouveau modèle
-  `LabelTemplateFile` (nom, texte, empreinte, date, poste), **nouvelle migration**.
-- **Lecture au bureau** : `GET label-templates/` (garde `desk_user`) donne la copie ; le bureau l'affiche avec la
-  date (« Modèles du poste principal, lus il y a 3 min »).
-- **Enregistrer au bureau** : `POST label-templates/changes/` avec le texte produit par `serialize`, le nom du
-  fichier et l'empreinte de départ. Le serveur garde la modification en attente (`LabelTemplateChange`), le poste la
-  reçoit par le WebSocket déjà ouvert pour les impressions (`print_live`, sinon au passage suivant, 20 s), l'écrit
-  dans son dossier, refait la copie et répond. Si le fichier a changé au poste depuis (empreinte différente), le
-  poste refuse et le bureau propose de recharger : on n'écrase jamais une modification du poste.
-- **Ancienne version gardée** : avant d'écrire, le poste copie l'ancien fichier dans `templates/.historique/`
-  (10 dernières versions par modèle) ; « Revenir à cette version » au bureau comme au poste.
-- **Images** : une image ajoutée au bureau part avec la modification (PNG ou JPEG, 2 Mo au plus) et va dans
-  `images/`.
-- **Imprimer un test** : nouveau `LabelPrint.kind` `template` (8 caractères, la limite du champ) qui porte le texte
-  du modèle (même pas enregistré) et les valeurs saisies ; le poste le rend comme son bouton « Imprimer un test ».
-  « Imprimer » de l'onglet Toutes les étiquettes (étiquettes libres) prend la même voie.
+Serveur (nouvelle migration, `inventory/label_templates.py`, vues `views/label_templates.py`) :
 
-Ce que cela ne règle pas : les **autres ordinateurs** (fronts distants) gardent leurs propres modèles, comme
-aujourd'hui. C'est le cas actuel, pas une régression : ce sont eux qui rendent leurs étiquettes.
+- `LabelTemplate` : nom de fichier (`item.qr`), texte du `.qr`, empreinte SHA-256, version (entier), date et
+  auteur de la dernière modification, archivé. `LabelTemplateVersion` : les 20 versions précédentes de chacun
+  (« Revenir à cette version »). `LabelTemplateImage` : nom (`images/logo.png`), contenu (PNG ou JPEG, 2 Mo au
+  plus), empreinte. `ServerSettings.label_templates` (JSON) : usage → nom de fichier, comme `label_templates`
+  d'`app.conf` aujourd'hui.
+- `GET label-templates/` : liste (nom, empreinte, version, usage, date) + usages + images (empreintes), assez pour
+  qu'un poste sache ce qui a changé ; `GET label-templates/<nom>/` le texte ; `GET label-templates/images/<nom>`
+  l'image. Lecture : tout poste (`is_front`) et le bureau (`desk_user`).
+- `PUT label-templates/<nom>/` (texte + version de départ), `POST label-templates/<nom>/rename/`, `DELETE`
+  (archivé, refusé s'il sert à un usage), `PUT label-templates/usages/`, `POST label-templates/images/` : gestion et
+  admin, au poste (`require_front`) comme au bureau (`desk_user`). Refus 409 si la version de départ n'est plus la
+  dernière : on n'écrase jamais la modification d'un autre, l'éditeur propose de recharger. Chaque écriture va au
+  journal (« Modèle d'étiquette modifié : item.qr »).
+- Le texte enregistré est relu par le serveur (JSON valide, `category` connue, taille ≤ 256 Ko) ; le rendu et la
+  validation fine restent au C++ (poste et WASM).
+- Le WebSocket des impressions (`print_live`) signale un changement aux postes connectés ; sinon ils relisent la
+  liste toutes les 5 min et à chaque ouverture de l'éditeur.
 
-Autre voie, écartée pour l'instant : le **serveur maître des modèles** (tous les postes les téléchargent). Elle
-règle les autres ordinateurs, mais change le poste en profondeur (dossier de modèles suivi par git, `.qr` livrés par
-le RPM, réglage `templates_dir`, éditeur du poste hors connexion) : à faire à part, si les autres ordinateurs
-impriment vraiment avec des modèles à eux.
+Première fois (serveur sans modèles) : le premier poste connecté **en gestion ou admin** qui voit la liste vide
+envoie son dossier de modèles et ses usages (`POST label-templates/import/`, refusé dès qu'il y a un modèle). Le
+poste principal d'aujourd'hui garde ainsi les modèles d'Hippolyte. Sans import, le serveur part des modèles livrés
+(`/usr/share/qrprotec/templates/` du RPM, `app/templates/` en dev), lus une fois par `manage.py
+import_label_templates` (lancé par le setup). Les `.qr` du dépôt ne sont jamais modifiés.
 
-Sans poste principal joignable : le bureau ouvre et modifie la copie, mais « Enregistrer » reste en attente (« sera
-écrit au poste dès qu'il se reconnecte ») et l'impression de test aussi, comme les autres impressions du bureau.
+Poste (`app/src/app/label_templates.cpp`, nouveau) :
 
-### 3. Réglages qui restent au poste
+- Copie locale dans `<dossier de données>/templates-serveur/` (même forme qu'un dossier de modèles : `*.qr`,
+  `images/`), mise à jour en comparant les empreintes. Le poste imprime depuis cette copie
+  (`set_templates_dir`) : le code de rendu et d'impression ne change pas.
+- Usages : ceux du serveur remplacent `label_templates` d'`app.conf` (gardé en secours si le serveur n'en a pas).
+  Réglages > Étiquettes : le choix par usage s'enregistre au serveur.
+- Éditeur du poste : « Enregistrer » envoie au serveur, puis écrit la copie locale. Sans réseau : refus clair
+  (« Pas de connexion au serveur : le modèle n'est pas enregistré »), le modèle reste ouvert.
+- Réglage « Dossier des modèles » : ne sert plus qu'au mode « dossier local » (dev, `QRPROTEC_TEMPLATES_DIR`) ; il
+  n'est plus montré quand le serveur garde les modèles.
 
-Le **modèle utilisé pour chaque usage** et le **type d'étiquette chargé** sont des réglages de la machine
-(prompt 13 : ils restent au poste). Le bureau les montre (pastille « Modèle » des vignettes, « utilisé pour Item,
-Item - liste de tâches ») sans les changer.
+**Type d'étiquette chargé** (le rouleau dans l'imprimante) : reste un réglage du poste, c'est une machine.
+
+Impression de test au bureau : nouveau `LabelPrint.kind` `template` (8 caractères, la limite du champ) qui porte le
+texte du modèle (même pas enregistré) et les valeurs saisies ; le poste qui imprime le rend comme son bouton
+« Imprimer un test ». « Imprimer » d'une étiquette libre de la grille prend la même voie.
+
+### 3. Choix du modèle de chaque usage au bureau
+
+Au serveur aussi (choix d'Hippolyte) : onglet **Usages** de l'éditeur du bureau, une ligne par usage (Item, Item -
+liste de tâches, Lot public…), liste des modèles de cet usage, « (aucun) » possible comme au poste. Le poste lit
+le même choix.
 
 ## L'écran au bureau
 
@@ -121,6 +135,7 @@ Item - liste de tâches ») sans les changer.
 | Calques : liste, ordre, choix | colonne de gauche, glisser pour l'ordre |
 | Étiquette : zoom, glisser, poignées, menu clic droit, cadre des marges | `<canvas>` du rendu WASM + calque HTML des poignées par-dessus, molette = zoom, flèches = déplacer (Maj = 1 mm) |
 | Propriétés : Élément / Étiquette / Placeholders, sens du modèle | colonne de droite, onglets `desk-tabs small`, formulaires libellé \| champ |
+| Réglages > Étiquettes : modèle de chaque usage | onglet **Usages** (gardé au serveur, § 3) |
 | Valeurs d'un item scanné dans l'aperçu | scan à la douchette-téléphone du bureau (`deskScanInput`) : l'aperçu prend les valeurs de l'item |
 | **Types d'étiquettes** : créer, modifier, « Enregistrer dans les N modèles » | même onglet ; la modification touche N fichiers, envoyés en une seule modification |
 | Raccourcis Ctrl+N/O/S/Maj+S/Z/Y, Ctrl+C/X/V/D, Ctrl+R (quart de tour), Suppr, Échap, Ctrl+0/+/− (zoom), Pg préc./suiv. (ordre des calques), flèches | mêmes raccourcis, captés seulement quand l'éditeur a le focus |
@@ -135,21 +150,21 @@ L'état de l'édition (modèle, annulation) est en JS ; à chaque changement, le
 
 1. **Moteur en WASM** : `app/wasm/`, `make label-wasm`, CI, test natif = WASM sur tous les `.qr` fournis. Le poste
    ne change pas.
-2. **Copie des modèles et modifications** (serveur + poste) : `LabelTemplateFile`, `LabelTemplateChange`, migration,
-   routes `label-templates/*` (poste et `desk_user`, avec les tests de refus du bloc total_web), écriture au poste avec
-   historique, kind `template`. Tests Django + test C++ de l'application d'une modification (dossier temporaire).
-3. **Grille Toutes les étiquettes** au bureau, en lecture : vignettes, aperçu, impression de test.
-4. **Édition** : canvas, calques, propriétés, placeholders, annulation, raccourcis, Enregistrer / Enregistrer sous /
-   Baser sur, item scanné.
-5. **Types d'étiquettes**, images, historique des versions, puis comparaison bouton par bouton avec `editor.cpp`.
+2. **Modèles au serveur** : modèles, versions, images, usages, routes `label-templates/*` (poste et `desk_user`, avec
+   les tests de refus du bloc total_web), import du premier poste et des modèles livrés, journal.
+3. **Poste branché sur le serveur** : copie locale, usages du serveur, éditeur et Réglages qui enregistrent au
+   serveur, kind `template`. Test C++ de la copie locale (dossier temporaire).
+4. **Grille Toutes les étiquettes** au bureau : vignettes, aperçu, impression de test, onglet Usages.
+5. **Édition** au bureau : canvas, calques, propriétés, placeholders, annulation, raccourcis, Enregistrer /
+   Enregistrer sous / Baser sur, item scanné, puis **Types d'étiquettes**, images, versions ; comparaison bouton par
+   bouton avec `editor.cpp`.
 
 L'étape 1 dit si la voie tient (taille du module, rendu identique) avant d'écrire le reste : si le test au pixel
 près échoue sur un point qu'on ne sait pas régler (crénage FreeType, arrondis), on s'arrête et on en reparle.
 
-## Questions pour Hippolyte
+## Décisions d'Hippolyte (2026-12-31)
 
-1. Veut-on l'éditeur au bureau ? (Le prompt est « seulement si voulu ».)
-2. Poste principal maître des modèles (proposé), ou serveur maître pour tous les ordinateurs ?
-3. Faut-il pouvoir **choisir au bureau** le modèle de chaque usage, ou le laisser au poste (proposé) ?
-4. Les fichiers WASM construits par la CI (proposé) ou commités dans le dépôt (plus simple, mais un binaire suivi par
-   git) ?
+1. L'éditeur au bureau : oui.
+2. Les modèles sont gardés par le serveur (plus de dépendance à un poste principal).
+3. Le modèle de chaque usage se choisit aussi au bureau, gardé par le serveur.
+4. Les fichiers WASM sont construits par la CI, pas commités.
