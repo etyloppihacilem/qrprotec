@@ -517,8 +517,9 @@ class PrintCountTests(ApiTestCase):
         self.assertFalse(PrintCountBatch.objects.exists())
 
     def test_access(self) -> None:
-        # envoi : tout poste, pas l'API publique ; lecture : gestion et admin connectes au poste
-        self.assertEqual(self.call('POST', '/api/print-counts/', {}, local=False)[0], 404)
+        # envoi : tout poste, pas l'API publique (refus, la route y est pour la lecture du bureau) ; lecture : gestion et
+        # admin connectes au poste ou au bureau (tests/test_desk_settings.py)
+        self.assertEqual(self.call('POST', '/api/print-counts/', {}, local=False)[0], 403)
         self.assertEqual(self.call('GET', '/api/print-counts/', session=False)[0], 403)
         self.assertEqual(self.call('GET', '/api/print-counts/', session=views.session_token(self.user))[0], 403)
         self.assertEqual(self.call('GET', '/api/print-counts/')[0], 200)

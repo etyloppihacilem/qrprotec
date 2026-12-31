@@ -25,6 +25,10 @@ if TYPE_CHECKING:
     from rest_framework.response import Response
 
 
+# Ordinateur indique sur une perte d'etiquettes notee depuis le bureau (le poste donne le nom de sa cle de front)
+DESK_FRONT_NAME = 'bureau (web)'
+
+
 # Reglages des notifications (le delai d'alerte d'expiration ; l'API SMS n'est plus maintenue, voir notifications.py)
 # ----------------------------------------------------------------------------------------------------------------------
 
@@ -35,13 +39,14 @@ def _notification_response() -> Response:
 @api_view(['GET', 'PATCH'])
 @handle_errors
 def notification_settings(request: Request) -> Response:
-    require_front(request, ADMIN)
+    """Reglages des notifications (admins), au poste et au bureau (desk_user)."""
+    desk_user(request, ADMIN)
     if request.method == 'PATCH':
         settings_row = NotificationSettings.get()
         if 'key_expiry_warning_days' in request.data:
             settings_row.key_expiry_warning_days = parse_warning_days(request.data['key_expiry_warning_days'])
         settings_row.save()
-        journal.record(OperationKind.SETTINGS, front_identity(request), 'réglages des notifications modifiés',
+        journal.record(OperationKind.SETTINGS, desk_identity(request), 'réglages des notifications modifiés',
                        fields=sorted(request.data.keys()))
     return _notification_response()
 
@@ -49,10 +54,12 @@ def notification_settings(request: Request) -> Response:
 @api_view(['GET', 'PATCH'])
 @handle_errors
 def server_settings(request: Request) -> Response:
-    """Reglages du serveur communs a tous les fronts (admin)."""
-    require_front(request, ADMIN)
+    """Reglages du serveur communs a tous les fronts (admin), au poste et au bureau (desk_user ; une modification du
+    bureau est une action sensible, passkey redemandee apres 15 min : identite declaree, PIN, duree des connexions)."""
+    user = desk_user(request, ADMIN)
     settings_row = ServerSettings.get()
     if request.method == 'PATCH':
+        desk_sensitive(request, user)
         changes = []
         if 'declared_identity' in request.data:
             settings_row.declared_identity = bool(request.data['declared_identity'])
@@ -145,7 +152,7 @@ def server_settings(request: Request) -> Response:
             settings_row.antenna_name = ' '.join(str(request.data['antenna_name'] or '').split())[:64]
             changes.append(f"nom de l'antenne : {settings_row.antenna_name or '(vide)'}")
         settings_row.save()
-        journal.record(OperationKind.SETTINGS, front_identity(request), ', '.join(changes) or 'aucun changement',
+        journal.record(OperationKind.SETTINGS, desk_identity(request), ', '.join(changes) or 'aucun changement',
                        declared_identity=settings_row.declared_identity,
                        pin_required_roles=settings_row.pin_required_roles,
                        pin_login_roles=settings_row.pin_login_roles,
@@ -198,7 +205,8 @@ def print_counts_view(request: Request) -> Response:
     POST, tout front meme sans personne de connecte : {"batch": "<id unique de l'envoi>", "counts": [{"day":
     "AAAA-MM-JJ", "width_mm", "height_mm", "support": "direct" | "transfer", "count"}]}. Un envoi deja recu (reponse
     perdue, renvoye) n'est pas recompte : {"counted": 0, "duplicate": true}.
-    GET ?year=AAAA, roles gestion et admin : tableau des 12 mois par categorie et total de l'annee."""
+    GET ?year=AAAA, roles gestion et admin, au poste et au bureau (desk_user) : tableau des 12 mois par categorie et
+    total de l'annee."""
     if request.method == 'POST':
         if not is_front(request):
             raise ApiError("Réservé aux postes", status.HTTP_403_FORBIDDEN)
@@ -209,7 +217,7 @@ def print_counts_view(request: Request) -> Response:
             raise ApiError(str(exc))
         return Response({'counted': counted, 'duplicate': duplicate},
                         status=status.HTTP_200_OK if duplicate else status.HTTP_201_CREATED)
-    require_front(request, GESTION)
+    desk_user(request, GESTION)
     year = request.query_params.get('year')
     return Response(print_counts.summary(parse_int(year, 'year', 2000, 2200) if year else None))
 
@@ -226,8 +234,8 @@ def _consumables_call(function: Callable[..., Any], *args: Any) -> Any:
 def consumables_view(request: Request) -> Response:
     """Consommables d'etiquettes (fronts, roles gestion et admin) : stock estime par categorie, references, derniers
     mouvements. PATCH {"alert_days"} : seuil de la tache « Commander » ; {"item_label_pool"} : categorie des
-    etiquettes d'items (vide : automatique)."""
-    require_front(request, GESTION)
+    etiquettes d'items (vide : automatique). Ouvertes au bureau (desk_user), comme les routes suivantes."""
+    desk_user(request, GESTION)
     if request.method == 'PATCH':
         if 'alert_days' in request.data:
             _consumables_call(consumables.set_alert_days, request.data.get('alert_days'))
@@ -241,7 +249,7 @@ def consumables_view(request: Request) -> Response:
 def consumable_refs(request: Request) -> Response:
     """Nouvelle reference : {"kind": "labels" | "ribbon", "name", "supplier", "width_mm", "height_mm", "support",
     "per_roll" | "length_m", "per_box", "box_price"}."""
-    require_front(request, GESTION)
+    desk_user(request, GESTION)
     _consumables_call(consumables.save_ref, request.data)
     return Response(consumables.summary(), status=status.HTTP_201_CREATED)
 
@@ -250,7 +258,7 @@ def consumable_refs(request: Request) -> Response:
 @handle_errors
 def consumable_ref_detail(request: Request, ref_id: int) -> Response:
     """Modifier une reference (memes champs, sauf le type), ou l'archiver ({"archived": true})."""
-    require_front(request, GESTION)
+    desk_user(request, GESTION)
     ref = get_object_or_404(ConsumableRef, id=ref_id)
     _consumables_call(consumables.save_ref, request.data, ref)
     return Response(consumables.summary())
@@ -260,8 +268,8 @@ def consumable_ref_detail(request: Request, ref_id: int) -> Response:
 @handle_errors
 def consumable_moves(request: Request) -> Response:
     """Reception ou inventaire : {"ref", "kind": "reception" | "inventory", "boxes", "rolls", "loose"}."""
-    require_front(request, GESTION)
-    _consumables_call(consumables.add_move, request.data, front_identity(request))
+    desk_user(request, GESTION)
+    _consumables_call(consumables.add_move, request.data, desk_identity(request))
     return Response(consumables.summary(), status=status.HTTP_201_CREATED)
 
 
@@ -271,9 +279,9 @@ def consumable_losses(request: Request) -> Response:
     """Etiquettes perdues du rouleau (calibrage, ratees, accident), pas comptees comme impressions :
     {"width_mm", "height_mm", "support": "direct" | "transfer", "count", "reason": "calibration" | "misprint" |
     "accident" | "other"}. Elles baissent le stock estime (voir consumables.py)."""
-    require_front(request, GESTION)
-    _consumables_call(consumables.add_loss, request.data, front_identity(request),
-                      getattr(request, 'qrprotec_front', ''))
+    desk_user(request, GESTION)
+    _consumables_call(consumables.add_loss, request.data, desk_identity(request),
+                      getattr(request, 'qrprotec_front', '') if is_front(request) else DESK_FRONT_NAME)
     return Response(consumables.summary(), status=status.HTTP_201_CREATED)
 
 
@@ -281,7 +289,7 @@ def consumable_losses(request: Request) -> Response:
 @handle_errors
 def consumable_loss_delete(request: Request, loss_id: int) -> Response:
     """Annuler une perte notee par erreur."""
-    require_front(request, GESTION)
+    desk_user(request, GESTION)
     _consumables_call(consumables.delete_loss, loss_id)
     return Response(consumables.summary())
 
@@ -290,7 +298,7 @@ def consumable_loss_delete(request: Request, loss_id: int) -> Response:
 @handle_errors
 def consumable_move_delete(request: Request, move_id: int) -> Response:
     """Annuler une reception ou un inventaire saisi par erreur."""
-    require_front(request, GESTION)
+    desk_user(request, GESTION)
     _consumables_call(consumables.delete_move, move_id)
     return Response(consumables.summary())
 

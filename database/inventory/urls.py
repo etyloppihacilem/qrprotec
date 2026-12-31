@@ -193,6 +193,20 @@ desk_patterns = [
     path('tasks/', views.tasks_list),
     path('events/', views.events_list),
     path('dashboard/', views.dashboard_view),  # tableau de bord de la TECH
+    # ecrans Administration et Impression du bureau (web/bureau/admin.js, docs.js, impression.js). Les reglages propres
+    # a une machine (imprimante, douchette, disposition, rouleau en place) restent au poste.
+    path('server-settings/', views.server_settings),  # GET, PATCH : regles du serveur (admins ; PATCH sensible)
+    path('notifications/', views.notification_settings),  # GET, PATCH (admins)
+    path('docs/', views.docs_index),  # GET : pages de docs/ (admins)
+    path('docs/<path:path>', views.docs_page),  # GET : texte Markdown d'une page
+    path('print-counts/', views.print_counts_view),  # GET au bureau ; POST : postes seulement (compteur)
+    path('consumables/', views.consumables_view),  # GET, PATCH
+    path('consumables/refs/', views.consumable_refs),
+    path('consumables/refs/<int:ref_id>/', views.consumable_ref_detail),
+    path('consumables/moves/', views.consumable_moves),
+    path('consumables/moves/<int:move_id>/delete/', views.consumable_move_delete),
+    path('consumables/losses/', views.consumable_losses),  # etiquettes perdues du rouleau
+    path('consumables/losses/<int:loss_id>/delete/', views.consumable_loss_delete),
 ]
 
 # Servies uniquement par l'API locale (poste de gestion). Elles doivent preceder les routes publiques
@@ -209,18 +223,8 @@ local_patterns = [
     path('packs/<str:pack_id>/printed/', views.sealed_pack_printed),
     path('lots/<str:lot_id>/seal/', views.lot_seal),  # au bureau : seal-labels/ (scelle a l'impression)
     path('setup/', views.setup),
-    path('server-settings/', views.server_settings),
     path('barcodes-printed/', views.barcodes_printed),
-    path('print-counts/', views.print_counts_view),  # compteur d'impressions (consommables)
-    path('consumables/', views.consumables_view),
-    path('consumables/refs/', views.consumable_refs),
-    path('consumables/refs/<int:ref_id>/', views.consumable_ref_detail),
-    path('consumables/moves/', views.consumable_moves),
-    path('consumables/moves/<int:move_id>/delete/', views.consumable_move_delete),
-    path('consumables/losses/', views.consumable_losses),  # etiquettes perdues du rouleau
-    path('consumables/losses/<int:loss_id>/delete/', views.consumable_loss_delete),
     path('me/scanner-volume/', views.my_scanner_volume),
-    path('notifications/', views.notification_settings),
     # API SMS plus maintenue (voir notifications.py)
     # path('notifications/recipients/', views.sms_recipients),
     # path('notifications/recipients/<int:recipient_id>/', views.sms_recipient_detail),
