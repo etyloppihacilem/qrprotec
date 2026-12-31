@@ -21,6 +21,8 @@ Lire dans l'ordre :
    domaine des passkeys et débogage.
    [Web « bureau »](web-bureau.md) : le poste depuis un ordinateur, garde `desk_user` (passkey,
    gestion et admin), routes `desk_patterns`, règles du chantier `total_web`.
+   [Éditeur d'étiquettes au bureau](web-bureau-editeur.md) : conception et état (rendu C++ en WebAssembly,
+   modèles gardés par le serveur) : rendu, modèles au serveur, postes, écrans du bureau.
 6. [Front poste (ImGui, C++)](front-imgui.md) : organisation de `app/`, threads, fenêtres, pile de
    scans, impression des étiquettes, douchette.
 7. [Front web (téléphone)](front-web.md) : la page unique servie aux adresses des QR codes.

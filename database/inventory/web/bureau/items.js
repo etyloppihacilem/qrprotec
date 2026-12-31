@@ -476,6 +476,7 @@ function renderItemFiche(item) {
   itemsView.split.showFiche(
     deskFicheHead(item.type_name, item.iid,
       printable([item]).length ? el('button', { type: 'button', class: 'secondary', onclick: () => reprintItems([item]) }, 'Réimprimer l\'étiquette') : '',
+      printable([item]).length ? deskPreviewButton(() => reprintBody([item]), { title: `Étiquette de ${item.iid}` }) : '',
       el('a', { class: 'button-link secondary', href: ficheUrl, target: 'qrprotec-fiche' }, 'Fiche web ↗')),
     el('div', { class: `desk-alert ${kind}` }, text),
     el('dl', { class: 'facts' },
@@ -688,6 +689,7 @@ function showGroupFiche(rows) {
     deskFicheHead(`${nb(rows.length, 'item')} choisis`, 'Ctrl + clic pour ajouter ou retirer, Maj + clic pour une plage, Ctrl + A : tout',
       printable(rows).length ? el('button', { type: 'button', class: 'primary', onclick: () => reprintItems(rows) },
         `Imprimer ${nb(printable(rows).length, 'étiquette')}`) : '',
+      printable(rows).length ? deskPreviewButton(() => reprintBody(rows), { title: `${nb(printable(rows).length, 'étiquette')} à remplacer` }) : '',
       el('button', { type: 'button', class: 'secondary', onclick: () => { itemsView.table.select([]); itemsView.split.clearFiche(); } }, 'Désélectionner')),
     el('ul', { class: 'desk-type-counts' }, ...[...types].sort((a, b) => b[1] - a[1]).map(([name, count]) => el('li', {}, `${count} × ${name}`))),
     loose.length ? el('section', { class: 'desk-section' }, el('h3', {}, 'Hors lot'),
@@ -703,13 +705,20 @@ function showGroupFiche(rows) {
 // les imprime dans la file de la personne (web/bureau/print.js) ; pas d'item supprime ni sans etiquette
 const printable = (items) => items.filter((item) => item.status !== 'deleted' && item.physical !== false);
 
-async function reprintItems(items) {
+// corps de la demande (null si rien ou trop : dit pourquoi)
+function reprintBody(items) {
   const iids = printable(items).map((item) => item.iid);
   const max = (deskPrint.data && deskPrint.data.max_count) || 200;
-  if (!iids.length) return;
-  if (iids.length > max) { toast(`Au plus ${max} étiquettes par envoi : choisissez-en moins.`, true); return; }
+  if (!iids.length) return null;
+  if (iids.length > max) { toast(`Au plus ${max} étiquettes par envoi : choisissez-en moins.`, true); return null; }
+  return { kind: 'reprint', items: iids };
+}
+
+async function reprintItems(items) {
+  const body = reprintBody(items);
+  if (!body) return;
   try {
-    await deskPrint.send({ kind: 'reprint', items: iids });
+    await deskPrint.send(body);
   } catch (e) { toast(e.message, true); }
 }
 

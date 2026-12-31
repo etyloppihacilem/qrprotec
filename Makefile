@@ -12,6 +12,8 @@
 #   make flatpak                 front seul (application de bureau) en Flatpak : dist/QRProtec-front.flatpak
 #   make app                     front poste (ImGui) dans app/build, sans empaqueter
 #   make app-test                idem, puis tests C++ (ctest)
+#   make label-wasm              moteur de rendu des etiquettes en WebAssembly pour le bureau web (Emscripten : emcmake)
+#   make label-wasm-test         idem, puis test « natif = WASM » sur les modeles fournis et apercu des demandes (node)
 #   make clean
 #
 # Fichiers de build ailleurs (ramfs, tmpfs, autre disque) : BUILD_DIR, pour toutes les cibles qui compilent.
@@ -31,7 +33,7 @@ SHELL_SCRIPTS := bootstrap.sh packaging/*.sh packaging/files/qrprotec-manage \
                  packaging/files/qrprotec-kiosk-session packaging/files/qrprotec-front \
                  packaging/files/qrprotec-hotspot
 
-.PHONY: rpm rpm-local image sources lint clean version icon emoji-font doc flatpak flatpak-umount app app-test
+.PHONY: rpm rpm-local image sources lint clean version icon emoji-font doc flatpak flatpak-umount app app-test label-wasm label-wasm-test
 
 # Dossier de build. Vide (defaut) : emplacements habituels, app/build, dist/rpmbuild, dist/flatpak.
 # Sinon tout va dans BUILD_DIR/qrprotec-build/ (un sous-dossier a nous, pour que make clean ne supprime
@@ -92,6 +94,25 @@ app:
 
 app-test: app
 	ctest --test-dir "$(APP_BUILD_DIR)" --output-on-failure
+
+# Moteur de rendu des etiquettes du poste (app/src/core, app/src/render) en WebAssembly, pour l'editeur
+# d'etiquettes du bureau web : database/inventory/web/bureau/wasm/ (ignore par git, construit par la CI).
+# Emscripten (emsdk) dans le PATH : source emsdk_env.sh. Voir docs/technique/web-bureau-editeur.md.
+LABEL_WASM_BUILD := $(if $(BUILD_ROOT),$(BUILD_ROOT)/label-wasm,app/build-wasm)
+LABEL_NATIVE_BUILD := $(if $(BUILD_ROOT),$(BUILD_ROOT)/label-native,app/build-label-native)
+LABEL_WASM_DIR := database/inventory/web/bureau/wasm
+label-wasm:
+	emcmake cmake -S app/wasm -B "$(LABEL_WASM_BUILD)" -DCMAKE_BUILD_TYPE=Release
+	cmake --build "$(LABEL_WASM_BUILD)" --parallel $(JOBS)
+	mkdir -p $(LABEL_WASM_DIR)
+	cp "$(LABEL_WASM_BUILD)"/label-render.js "$(LABEL_WASM_BUILD)"/label-render.wasm \
+		"$(LABEL_WASM_BUILD)"/label-render.data $(LABEL_WASM_DIR)/
+
+label-wasm-test: label-wasm
+	cmake -S app/wasm -B "$(LABEL_NATIVE_BUILD)" -DCMAKE_BUILD_TYPE=Release
+	cmake --build "$(LABEL_NATIVE_BUILD)" --parallel $(JOBS)
+	node app/wasm/test/render_test.mjs $(LABEL_WASM_DIR)/label-render.js "$(LABEL_NATIVE_BUILD)"/qrprotec-label-render
+	node app/wasm/test/request_test.mjs $(LABEL_WASM_DIR)/label-render.js
 
 sources:
 	packaging/make-sources.sh

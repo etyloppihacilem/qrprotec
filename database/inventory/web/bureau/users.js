@@ -609,6 +609,7 @@ function badgeSection(user) {
           toast(e.message, true);
         }
       } }, 'Envoyer une nouvelle carte au poste'),
+      user.active === false ? '' : deskPreviewButton(() => ({ kind: 'card', matricule: user.matricule }), { title: `Carte de ${fullName(user)}` }),
       el('button', { type: 'button', class: 'danger-text', onclick: async () => {
         if (!await confirmDialog('Bloquer sa carte tout de suite ?', 'Carte perdue ou volée : elle ne marchera plus, dès maintenant, et ses '
           + 'connexions au web se ferment. Envoyez ensuite une nouvelle carte au poste.', 'Bloquer la carte', 'danger')) return;

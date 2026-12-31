@@ -169,6 +169,8 @@ desk_patterns = [
     path('label-prints/desk/', views.desk_label_prints),  # GET (mes envois), POST (nouvelle demande)
     path('label-prints/desk/lots/<str:lot_id>/', views.desk_label_print_lot),  # GET
     path('label-prints/desk/<int:print_id>/cancel/', views.desk_label_print_cancel),  # POST
+    # apercu avant impression : la demande comme le poste la lira, rien d'enregistre, cles remplacees
+    path('label-prints/desk/preview/', views.desk_label_print_preview),  # POST
     # ecran Lots du bureau (web/bureau/lots.js). Aussi, sur l'API publique avec le garde desk_user : lots/batch/,
     # lots/order/, lots/<id>/slots/<action>/ ; lots/<id>/?desk=1 (champs de la gestion) et lots/<id>/unseal/ avec
     # {"desk": true} (sans la cle du lot)
@@ -193,6 +195,17 @@ desk_patterns = [
     path('tasks/', views.tasks_list),
     path('events/', views.events_list),
     path('dashboard/', views.dashboard_view),  # tableau de bord de la TECH
+    # modeles d'etiquettes gardes par le serveur (label_templates.py) : lus par tous les postes (sans personne de
+    # connecte) et par le bureau, modifies par la gestion et les admins au poste comme au bureau
+    path('label-templates/', views.label_templates_state),  # GET
+    path('label-templates/import/', views.label_templates_import),  # POST : postes, serveur sans modele
+    path('label-templates/usages/', views.label_templates_usages),  # GET, PUT
+    path('label-templates/images/', views.label_template_images),  # POST
+    path('label-templates/images/<str:name>', views.label_template_image),  # GET (contenu)
+    path('label-templates/<str:name>/', views.label_template_detail),  # GET, PUT, DELETE
+    path('label-templates/<str:name>/rename/', views.label_template_rename),  # POST
+    path('label-templates/<str:name>/versions/', views.label_template_versions),  # GET
+    path('label-templates/<str:name>/versions/<int:version>/restore/', views.label_template_restore),  # POST
 ]
 
 # Servies uniquement par l'API locale (poste de gestion). Elles doivent preceder les routes publiques

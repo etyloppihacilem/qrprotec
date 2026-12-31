@@ -29,6 +29,7 @@
 
 #include "../core/codes.hpp"
 #include "../core/json.hpp"
+#include "../core/placeholders.hpp"
 #include "../core/plural.hpp"
 #include "../core/template_io.hpp"
 #include "../render/raster.hpp"
@@ -353,12 +354,6 @@ void App::print_label_request(const Json &request) {
       print_documents(std::move(jobs));
     return;
   }
-  // etiquette de paquet ouvert demandee depuis la fiche du paquet du web (paquet pre-etiquete)
-  if (request["kind"].str() == "pack" && request["open_label"].boolean()) {
-    if (!request["pack_data"].is_null())
-      print_labels(TemplateCategory::PackOpen, { pack_open_parameters(request["pack_data"]) }, "Paquet ouvert");
-    return;
-  }
   // nouveau scelle d'un lot demande depuis le compte rendu web d'une verif : etiquette du scelle et d'ouverture
   if (request["kind"].str() == "seal") {
     if (!request["lot_data"].is_null())
@@ -371,100 +366,51 @@ void App::print_label_request(const Json &request) {
       print_desk_lot_labels(request["lot_data"], request["options"]);
     return;
   }
-  // bureau (admins) : carte de connexion, badge renouvele par le serveur au lancement de l'impression. Sa cle n'est
-  // que dans la reponse du lancement : une reimpression depuis « Imprimées dans les dernières 24h » ne l'a plus
-  // bureau (admins) : cartes d'invites (nouvelles, numero repris, invite reactive avec une carte a son nom), creees ou
-  // renouvelees par le serveur au lancement de l'impression, rendues comme « Créer et voir les cartes » de la fenetre
-  // Utilisateurs. Leurs cles ne sont que dans la reponse du lancement, comme pour la carte de connexion
-  if (request["kind"].str() == "card" && !request["options"]["guest"].str().empty()) {
-    std::vector< Parameters > labels;
-    for (const Json &card : request["guest_cards"].items())
-      if (!card["badge_url"].str().empty())
-        labels.push_back(guest_card_parameters(card));
-    if (labels.empty()) {
+  // bureau, editeur d'etiquettes : test d'un modele (meme pas enregistre), comme « Imprimer un test » de l'editeur du
+  // poste : valeurs d'apercu (codes de la forme des vrais, exemples des placeholders), puis celles saisies au bureau
+  if (request["kind"].str() == "template") {
+    const Json      &options = request["options"];
+    TemplateDocument document;
+    std::string      error;
+    if (!parse_template(document, options["content"].str(), error)) {
+      notify("Test du modèle : " + error, true);
+      return;
+    }
+    apply_live_examples(document.parameters, document.category);
+    fill_example_parameters(document, find_placeholders(document), settings.label_title);
+    for (const auto &[name, value] : options["values"].members())
+      if (name != "titre")
+        document.parameters[name] = value.str();
+    const int               copies = std::clamp(request["count"].integer(1), 1, 20);
+    std::vector< PrintJob > jobs(static_cast< std::size_t >(copies), PrintJob{ "Test " + document.name, document });
+    print_documents(std::move(jobs));
+    return;
+  }
+  // les autres demandes (paquet ouvert, cartes, reimpression, paquets fermes, items) : label_jobs.cpp, commun avec
+  // l'apercu du bureau web. Cartes : leur cle n'est connue qu'au lancement de l'impression ; une reimpression depuis
+  // « Imprimées dans les dernières 24h » ne l'a plus
+  const std::vector< LabelGroup > groups = request_label_groups(request);
+  if (groups.empty() && request["kind"].str() == "card") {
+    if (!request["options"]["guest"].str().empty())
       notify("Cartes d'invités : leur clé n'est connue qu'à l'impression. Redemandez-les depuis le bureau ou créez-en "
              "au poste (Utilisateurs, Cartes d'invités).", true);
-      return;
-    }
-    print_labels(TemplateCategory::GuestCard, labels, labels.size() > 1 ? "Cartes d'invités" : "Carte d'invité");
-    return;
-  }
-  if (request["kind"].str() == "card") {
-    const Json &card = request["user_data"];
-    if (card.is_null() || card["badge_url"].str().empty()) {
+    else
       notify("Carte de connexion : la clé du badge n'est connue qu'à son renouvellement. Redemandez la carte depuis "
              "le bureau (l'ancienne ne marche plus) ou renouvelez-la au poste.", true);
-      return;
-    }
-    print_labels(TemplateCategory::User, { user_parameters(card) },
-                 "Badge de " + card["prenom"].str() + " " + card["nom"].str());
     return;
   }
-  // bureau : etiquettes d'items existants a remplacer, comme « Réimprimer » de la fenetre Items
-  if (request["kind"].str() == "reprint") {
-    std::vector< Parameters > labels;
-    for (const Json &item : request["items"].items())
-      labels.push_back(item_parameters(item));
-    if (!labels.empty())
-      print_labels(TemplateCategory::Item, labels, "Remplacement");
-    return;
-  }
-  // bureau, reception : etiquettes de paquets fermes, comme « Étiquette(s) du paquet » de la Reception
-  if (request["kind"].str() == "packs") {
-    std::vector< Parameters > packs;
-    for (const Json &pack : request["packs_data"].items())
-      packs.push_back(sealed_pack_parameters(pack));
-    if (!packs.empty())
-      print_labels(TemplateCategory::ItemPack, packs, packs.size() > 1 ? "Paquets" : "Paquet");
-    return;
-  }
-  // etiquettes d'items demandees du web (items crees a l'impression) et, kind « received », celles des items d'une
-  // reception faite au bureau (deja crees) : numerotees 1/N comme a la reception du poste
-  const Json               &items = request["items"];
-  std::vector< Parameters > labels;
-  const int                 count = static_cast< int >(items.size());
-  for (int index = 0; index < count; ++index) {
-    Parameters parameters = item_parameters(items[index], index + 1, count);
-    parameters["printed_by"] = request["by"].str(); // l'admin qui les a demandees (personne n'est forcement connecte)
-    labels.push_back(std::move(parameters));
-  }
-  if (!labels.empty())
-    print_labels(TemplateCategory::Item, labels, request["type_name"].str());
+  std::vector< PrintJob > jobs;
+  if (build_group_jobs(groups, jobs))
+    print_documents(std::move(jobs));
 }
 
 // Etiquettes d'un lot demandees depuis le bureau, rendues comme l'onglet Etiquettes de la fiche d'un lot
 // (lot_admin_window.cpp : print_lot, draw_location_labels, draw_count_labels). options : {public, key, rotate,
 // locations, copies, count} (label_prints.LOT_OPTIONS) ; le serveur a deja renouvele la cle si rotate.
 void App::print_desk_lot_labels(const Json &lot, const Json &options) {
-  const Parameters        parameters = lot_parameters(lot);
-  const std::string       name       = lot["name"].str();
-  const int               copies     = std::clamp(static_cast< int >(options["copies"].integer()), 1, 20);
+  const std::string       name = lot["name"].str();
   std::vector< PrintJob > jobs;
-  if (lot["storage"].boolean()) {
-    if (options["key"].boolean())
-      build_label_jobs(TemplateCategory::LotStorage, { parameters }, "Rangement " + name, jobs);
-  } else {
-    if (options["public"].boolean())
-      build_label_jobs(TemplateCategory::LotPublic, { parameters }, "Lot " + name + " (publique)", jobs);
-    if (options["key"].boolean())
-      build_label_jobs(TemplateCategory::LotPrivate, { parameters }, "Lot " + name + " (clé)", jobs);
-    std::vector< Parameters >        locations;
-    const std::vector< std::string > known = lot_locations(lot);
-    for (const Json &location : options["locations"].items())
-      if (std::find(known.begin(), known.end(), location.str()) != known.end())
-        for (int copy = 0; copy < copies; ++copy)
-          locations.push_back(location_parameters(lot, location.str()));
-    if (!locations.empty())
-      build_label_jobs(TemplateCategory::LotLocation, locations, "Emplacements " + name, jobs);
-  }
-  if (options["count"].boolean()) {
-    std::vector< Parameters > counts;
-    for (const Json &label : lot["count_labels"].items())
-      for (int copy = 0; copy < copies; ++copy)
-        counts.push_back(count_parameters(&lot, label));
-    if (!counts.empty())
-      build_label_jobs(TemplateCategory::CountLabel, counts, "Comptage " + name, jobs);
-  }
+  build_group_jobs(desk_lot_label_groups(lot, options), jobs);
   if (jobs.empty()) {
     notify("Étiquettes du lot " + name + " : aucun modèle d'étiquette pour ce qui est demandé.", true);
     return;

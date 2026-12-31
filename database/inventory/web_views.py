@@ -72,6 +72,17 @@ BUREAU_ASSETS = {
     'bureau.webmanifest': 'application/manifest+json',
 }
 BUREAU_ASSETS.update({f'bureau/{path.name}': 'text/javascript; charset=utf-8' for path in (WEB_DIR / 'bureau').glob('*.js')})
+# rendu des etiquettes hors de la page (Web Worker), charge par web/bureau/label-render.js
+BUREAU_ASSETS['bureau/workers/label-render.js'] = 'text/javascript; charset=utf-8'
+# Moteur de rendu des etiquettes du poste en WebAssembly (editeur d'etiquettes du bureau, `make label-wasm`, construit
+# par la CI) : absent (depot sans construction), l'editeur dit qu'il n'est pas installe.
+LABEL_WASM_FILES = {
+    'bureau/wasm/label-render.js': 'text/javascript; charset=utf-8',
+    'bureau/wasm/label-render.wasm': 'application/wasm',
+    'bureau/wasm/label-render.data': 'application/octet-stream',  # polices DejaVu du poste
+}
+if all((WEB_DIR / name).is_file() for name in LABEL_WASM_FILES):
+    BUREAU_ASSETS.update(LABEL_WASM_FILES)
 
 
 def _file(request: HttpRequest, path: Path, content_type: str, cache: str) -> FileResponse | HttpResponseNotModified:

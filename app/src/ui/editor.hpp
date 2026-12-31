@@ -51,8 +51,13 @@ public:
     bool                       has_file() const { return !template_path_.empty(); }
     bool                       save_current() { return !template_path_.empty() && save_to(template_path_); }
     void                       discard_changes(); // modele remis tel qu'enregistre (ou neuf)
+    // Modeles du serveur (app_templates.cpp) : enregistrements faits ici (envoyes au serveur), relecture du dossier
+    // apres une mise a jour de la copie locale
+    int                        saves() const { return saves_; }
+    void                       reload() { reload_templates(); }
 
 private:
+    int         saves_ = 0;
     Parameters  scanned_values_; // item scanne montre dans l'apercu (modeles d'item seulement)
     std::string scanned_label_;
 

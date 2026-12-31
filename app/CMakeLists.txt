@@ -147,6 +147,7 @@ add_library(QRProtecCore STATIC
     src/core/system.cpp
     src/core/template.cpp
     src/core/template_io.cpp
+    src/core/template_sync.cpp
     src/core/update_check.cpp
     src/core/verif_cache.cpp
     src/core/verif_plan.cpp
@@ -265,9 +266,11 @@ add_executable(${PROJECT_NAME}
     src/app/hub.cpp
     src/app/feedback.cpp
     src/app/label_prints.cpp
+    src/app/app_templates.cpp
     src/app/restock_notes.cpp
     src/app/poste_actions.cpp
     src/app/labels.cpp
+    src/app/label_jobs.cpp
     src/app/print_queue.cpp
     src/app/roll_change.cpp
     src/app/scan_stack.cpp
@@ -391,11 +394,23 @@ if(BUILD_TESTING)
     target_compile_definitions(QRProtecMarkdownTest PRIVATE QRPROTEC_DOCS_SOURCE_DIR="${QRPROTEC_DOCS_DIR}")
     add_test(NAME QRProtecMarkdownTest COMMAND QRProtecMarkdownTest)
 
+    # etiquettes d'une demande d'impression, communes au poste et a l'apercu du bureau web (app/label_jobs.cpp)
+    add_executable(QRProtecLabelJobsTest tests/label_jobs_test.cpp src/app/label_jobs.cpp src/app/labels.cpp)
+    target_link_libraries(QRProtecLabelJobsTest PRIVATE QRProtecCore)
+    target_include_directories(QRProtecLabelJobsTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_compile_definitions(QRProtecLabelJobsTest PRIVATE QRPROTEC_TEMPLATES_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/templates")
+    add_test(NAME QRProtecLabelJobsTest COMMAND QRProtecLabelJobsTest)
+
     add_executable(QRProtecCodesTest tests/codes_test.cpp)
     target_link_libraries(QRProtecCodesTest PRIVATE QRProtecCore)
     # modeles fournis (ex : item_codebarre.qr) : valides et lisibles
     target_compile_definitions(QRProtecCodesTest PRIVATE QRPROTEC_TEMPLATES_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/templates")
     add_test(NAME QRProtecCodesTest COMMAND QRProtecCodesTest)
+
+    # copie locale des modeles d'etiquettes gardes par le serveur (core/template_sync.hpp)
+    add_executable(QRProtecTemplateSyncTest tests/template_sync_test.cpp)
+    target_link_libraries(QRProtecTemplateSyncTest PRIVATE QRProtecCore)
+    add_test(NAME QRProtecTemplateSyncTest COMMAND QRProtecTemplateSyncTest)
 
     # scenarios de vérif communs au serveur, au front web et au poste (tests/verif-scenarios/*.json)
     add_executable(QRProtecVerifScenariosTest tests/verif_scenarios_test.cpp)

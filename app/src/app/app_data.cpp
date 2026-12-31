@@ -21,6 +21,7 @@
 #include "../ui/label_preview.hpp"
 #include "../ui/widgets.hpp"
 #include "../ui/windows/windows.hpp"
+#include "label_jobs.hpp"
 #include "labels.hpp"
 #include "../core/paths.hpp"
 #include "../core/template_io.hpp"
@@ -222,72 +223,12 @@ void App::refresh_forecast() {
           });
 }
 
-namespace {
-// Payload du QR code principal de chaque usage (utilise quand aucun modele n'est configure)
-std::string main_qr_payload(TemplateCategory category) {
-  switch (category) {
-    case TemplateCategory::Item: return "{{item_url}}";
-    case TemplateCategory::ItemPack: return "{{pack_url}}";
-    case TemplateCategory::PackOpen: return "{{pack_open_url}}";
-    case TemplateCategory::LotPublic: return "{{lot_url}}";
-    case TemplateCategory::LotPrivate: return "{{lot_private_url}}";
-    case TemplateCategory::LotSeal: return "{{seal_url}}";
-    case TemplateCategory::LotSealOpen: return "{{seal_open_url}}";
-    case TemplateCategory::LotStorage: return "{{lot_private_url}}";
-    case TemplateCategory::LotLocation: return "{{emplacement}}"; // texte seul (qr_only_template)
-    case TemplateCategory::CountLabel: return "{{count_url}}";
-    case TemplateCategory::User:
-    case TemplateCategory::GuestCard: return "{{badge_url}}";
-    case TemplateCategory::TaskItem: return "{{task_url}}";
-    case TemplateCategory::ItemTear: return "{{item_url}}";
-    case TemplateCategory::ItemSmall:
-    case TemplateCategory::ItemSmallTear:
-    case TemplateCategory::TaskItemSmall:
-    case TemplateCategory::ItemBarcode:
-    case TemplateCategory::ItemBarcodeTear:
-    case TemplateCategory::TaskItemBarcode:
-    case TemplateCategory::ItemSheet: return "{{iid}}";
-    case TemplateCategory::Generic: break;
-  }
-  return "{{iid}}";
-}
-} // namespace
-
 TemplateDocument App::qr_only_template(TemplateCategory category) const {
-  TemplateDocument document;
-  document.name             = "QR seul";
-  document.category         = category;
-  document.media.width_mm   = settings.label_width_mm;
-  document.media.height_mm  = settings.label_height_mm;
-  document.media.orientation = Orientation::Landscape;
-  const float margin = 1.5f;
-  if (category == TemplateCategory::LotLocation) { // emplacement : son nom en grand, jamais de code
-    document.name = "Nom seul";
-    TextElement text{ main_qr_payload(category), margin, margin, settings.label_width_mm - 2.0f * margin,
-                      settings.label_height_mm - 2.0f * margin, 4.0f, true, TextAlign::Center };
-    document.elements.push_back({ "emplacement", ElementKind::Text, text });
-    return document;
-  }
-  if (category == TemplateCategory::ItemBarcode || category == TemplateCategory::ItemBarcodeTear
-      || category == TemplateCategory::TaskItemBarcode) { // code-barres sur toute la largeur
-    document.name = "Code-barres seul";
-    document.elements.push_back({ "code-barres", ElementKind::Barcode,
-                                  BarcodeElement{ main_qr_payload(category), margin, margin,
-                                                  settings.label_width_mm - 2.0f * margin,
-                                                  settings.label_height_mm - 2.0f * margin } });
-    return document;
-  }
-  const float size   = std::max(5.0f, std::min(settings.label_width_mm, settings.label_height_mm) - 2.0f * margin);
-  QrElement   qr{ main_qr_payload(category), (settings.label_width_mm - size) / 2.0f,
-                (settings.label_height_mm - size) / 2.0f, size };
-  document.elements.push_back({ "qr", ElementKind::QrCode, qr });
-  return document;
+  return qrprotec::qr_only_template(category, settings.label_width_mm, settings.label_height_mm);
 }
 
 bool App::build_label_jobs(TemplateCategory category, const std::vector< Parameters > &labels, const std::string &what,
                            std::vector< PrintJob > &jobs) {
-  if (labels.empty())
-    return false;
   // modele configure pour cet usage, sinon premier modele du dossier fait pour lui (ex : scelle.qr) ; vide sinon
   const auto model_path = [this](TemplateCategory wanted) {
     const CategoryInfo &info = category_info(wanted);
@@ -304,99 +245,37 @@ bool App::build_label_jobs(TemplateCategory category, const std::vector< Paramet
     }
     return path;
   };
-  // etiquette d'item remplacee selon le type d'item : son style (QR de l'URL, QR reduit ou code-barres de l'iid
-  // seul), en version liste de taches (son code ouvre la liste a cocher) ou a dechirer. Sans modele pour cette
-  // version : celui du style (version normale), puis l'etiquette d'item de base.
-  const auto label_categories = [category](const Parameters &label) {
-    std::vector< TemplateCategory > chain;
-    if (category != TemplateCategory::Item)
-      return std::vector< TemplateCategory >{ category };
-    const auto value = [&label](const char *name) {
-      const auto found = label.find(name);
-      return found == label.end() ? std::string() : found->second;
-    };
-    const std::string style = value("label_style");
-    // planche : plusieurs petits QR de l'iid par etiquette ; un item a taches ou a dechirer garde une etiquette a
-    // lui, au style QR reduit (comme sans modele de planche)
-    const int         index = style == "small" || style == "sheet" ? 1 : style == "barcode" ? 2 : 0;
-    static const TemplateCategory plain[] = { TemplateCategory::Item, TemplateCategory::ItemSmall,
-                                              TemplateCategory::ItemBarcode };
-    static const TemplateCategory tasks[] = { TemplateCategory::TaskItem, TemplateCategory::TaskItemSmall,
-                                              TemplateCategory::TaskItemBarcode };
-    static const TemplateCategory torn[]  = { TemplateCategory::ItemTear, TemplateCategory::ItemSmallTear,
-                                              TemplateCategory::ItemBarcodeTear };
-    const std::string task_count = value("task_count");
-    if (!task_count.empty() && task_count != "0")
-      chain.push_back(tasks[index]);
-    else if (!value("tear_notice").empty())
-      chain.push_back(torn[index]);
-    else if (style == "sheet")
-      chain.push_back(TemplateCategory::ItemSheet);
-    chain.push_back(plain[index]);
-    if (index != 0)
-      chain.push_back(TemplateCategory::Item);
-    return chain;
+  // choix du modele de chaque etiquette et remplissage : label_jobs.cpp, commun avec l'apercu du bureau web
+  LabelJobContext context;
+  context.load = [&model_path](TemplateCategory wanted, TemplateDocument &document, std::string &error) {
+    const std::string path = model_path(wanted);
+    if (path.empty())
+      return ModelLookup::Missing;
+    return build_label(path, {}, document, error) ? ModelLookup::Found : ModelLookup::Broken;
   };
-  std::map< TemplateCategory, TemplateDocument > models;
-  const auto model_for = [&](const Parameters &label) -> TemplateDocument * {
-    const std::vector< TemplateCategory > chain = label_categories(label);
-    for (const TemplateCategory wanted : chain)
-      if (models.count(wanted))
-        return &models[wanted];
-    for (const TemplateCategory wanted : chain) {
-      const std::string path = model_path(wanted);
-      if (path.empty())
-        continue;
-      std::string error;
-      if (!build_label(path, {}, models[wanted], error)) {
-        models.erase(wanted);
-        notify("Modèle d'étiquette « " + category_info(wanted).label + " » : " + error + " (Administration > Réglages).",
-               true);
-        return nullptr;
-      }
-      return &(models[chain.front()] = models[wanted]);
-    }
-    // pas de modele : on imprime simplement le code principal centre sur l'etiquette
-    const CategoryInfo &info = category_info(chain.front());
-    notify("Aucun modèle « " + info.label + " » : "
-           + (chain.front() == TemplateCategory::LotLocation ? "nom seul" : "code seul")
-           + " (Administration > Réglages pour en choisir un).");
-    return &(models[chain.front()] = qr_only_template(chain.front()));
-  };
-  std::vector< const TemplateDocument * > chosen;
-  for (const Parameters &label : labels) {
-    const TemplateDocument *model = model_for(label);
-    if (!model)
-      return false;
-    chosen.push_back(model);
-  }
-  // une etiquette par item, sauf sur une planche : les items qui se suivent avec le meme modele de planche la
-  // remplissent dans l'ordre ({{code1}}, {{code2}}...), la derniere garde des places vides
-  std::vector< std::pair< const TemplateDocument *, Parameters > > printed;
-  for (std::size_t index = 0; index < labels.size();) {
-    const TemplateDocument *model = chosen[index];
-    if (model->category != TemplateCategory::ItemSheet) {
-      printed.emplace_back(model, labels[index++]);
-      continue;
-    }
-    const std::size_t         slots = static_cast< std::size_t >(sheet_slots(*model, labels[index]));
-    std::vector< Parameters > items;
-    while (index < labels.size() && chosen[index] == model && items.size() < slots)
-      items.push_back(labels[index++]);
-    printed.emplace_back(model, sheet_parameters(*model, items, static_cast< int >(slots)));
-  }
-  for (std::size_t index = 0; index < printed.size(); ++index) {
-    PrintJob job;
-    job.description = what + (printed.size() > 1 ? " " + std::to_string(index + 1) + "/" + std::to_string(printed.size()) : "");
-    job.document    = *printed[index].first;
-    job.document.parameters["today"]      = today().display();
-    job.document.parameters["printed_by"] = user_name();
-    job.document.parameters["titre"]      = settings.label_title;
-    for (const auto &[name, value] : printed[index].second)
-      job.document.parameters[name] = value;
-    jobs.push_back(std::move(job));
+  context.notice          = [this](const std::string &message, bool error) { notify(message, error); };
+  context.today           = today().display();
+  context.printed_by      = user_name();
+  context.title           = settings.label_title;
+  context.label_width_mm  = settings.label_width_mm;
+  context.label_height_mm = settings.label_height_mm;
+  std::vector< LabelJob > built;
+  if (!make_label_jobs(category, labels, what, context, built))
+    return false;
+  for (LabelJob &job : built) {
+    PrintJob print;
+    print.description = std::move(job.description);
+    print.document    = std::move(job.document);
+    jobs.push_back(std::move(print));
   }
   return true;
+}
+
+bool App::build_group_jobs(const std::vector< LabelGroup > &groups, std::vector< PrintJob > &jobs) {
+  const std::size_t before = jobs.size();
+  for (const LabelGroup &group : groups)
+    build_label_jobs(group.category, group.labels, group.what, jobs);
+  return jobs.size() > before;
 }
 
 bool App::print_labels(TemplateCategory category, const std::vector< Parameters > &labels, const std::string &what) {
@@ -418,23 +297,16 @@ bool App::preview_labels(TemplateCategory category, const std::vector< Parameter
 // Etiquettes d'un scellage : celle collee sur le scelle (elle tient lieu d'etiquette publique) et l'etiquette
 // d'ouverture rangee dans le lot (son scan ouvre le scelle). Meme apercu partout ou l'on scelle un lot.
 void App::preview_seal_labels(const Json &lot) {
-  const Parameters        parameters = lot_parameters(lot);
   std::vector< PrintJob > jobs;
-  build_label_jobs(TemplateCategory::LotSeal, { parameters }, "Scellé " + lot["name"].str(), jobs);
-  // scelle pose avant l'etiquette d'ouverture : il n'en a pas
-  if (!lot["seal_open_url"].str().empty())
-    build_label_jobs(TemplateCategory::LotSealOpen, { parameters }, "Ouverture " + lot["name"].str(), jobs);
+  build_group_jobs(seal_label_groups(lot), jobs);
   preview_jobs(std::move(jobs), "Scellé " + lot["name"].str());
 }
 
 // Memes etiquettes, envoyees du compte rendu web d'une vérif (gestion, admins) : le serveur a scelle le lot au
 // lancement de l'impression, elles partent directement a l'imprimante comme les autres impressions en attente
 void App::print_seal_labels(const Json &lot) {
-  const Parameters        parameters = lot_parameters(lot);
   std::vector< PrintJob > jobs;
-  build_label_jobs(TemplateCategory::LotSeal, { parameters }, "Scellé " + lot["name"].str(), jobs);
-  if (!lot["seal_open_url"].str().empty())
-    build_label_jobs(TemplateCategory::LotSealOpen, { parameters }, "Ouverture " + lot["name"].str(), jobs);
+  build_group_jobs(seal_label_groups(lot), jobs);
   if (jobs.empty())
     return;
   print_documents(std::move(jobs));

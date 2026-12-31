@@ -819,7 +819,7 @@ function puReceiveView() {
     box.append(el('p', { class: 'hint', 'data-line-sum': String(li) }));
     parts.push(box);
   });
-  parts.push(rcCheck('Envoyer les étiquettes au poste', r.print, (value) => { r.print = value; paintPuReceiveCheck(); },
+  parts.push(rcCheck('Imprimer les étiquettes (aperçu puis envoi au poste)', r.print, (value) => { r.print = value; paintPuReceiveCheck(); },
     '(le poste les imprime quand vous lancez l\'impression)'),
   el('p', { class: 'desk-rc-problem desk-rc-warn', id: 'pu-rproblem' }),
   el('p', { class: 'desk-rc-problem desk-rc-bad' }, r.error || ''),
@@ -888,7 +888,7 @@ function paintPuReceiveCheck() {
   $('#pu-rproblem').textContent = invalid ? 'Il manque une date de péremption, ou une répartition des paquets ne tombe pas juste.'
     : past ? 'Attention : une date de péremption est déjà passée.' : '';
   button.disabled = total === 0 || invalid || r.sending;
-  button.textContent = labeled > 0 ? `Créer ${nb(labeled, 'item')}${r.print ? ' et envoyer les étiquettes au poste' : ''}` : `Réceptionner ${nb(total, 'item')}`;
+  button.textContent = labeled > 0 ? `Créer ${nb(labeled, 'item')}${r.print ? ' et voir les étiquettes' : ''}` : `Réceptionner ${nb(total, 'item')}`;
 }
 
 async function sendPuReceive() {
@@ -929,26 +929,39 @@ async function sendPuReceive() {
   feedback.good();
   pu.last = { ...result, sent: false };
   toast(`${puReceptionText(result)} : ${result.order.label}`);
-  if (r.print && result.items.length) await sendPuLabels(result);
+  const labels = r.print && result.items.length;
   rc.packs.loaded = false; // paquets fermes de l'ecran Reception
   const order = result.order;
   pu.receive = null;
   reloadPu();
   pu.selected = order.id;
   deskGo(`commandes/${order.id}`, { replace: true });
+  if (labels) previewPuLabels(result);
 }
 
 // Etiquettes de toute la reception au poste : paquets fermes, puis items (numerotes 1/N par reception), 200 au plus
 // par demande
+function puLabelBodies(result) {
+  const bodies = [];
+  for (const reception of result.receptions || []) {
+    const packs = (reception.sealed_packs || []).map((pack) => pack.id);
+    const items = (reception.items || []).map((item) => item.iid);
+    bodies.push(...(packs.length ? rcLabelBodies('packs', packs) : rcLabelBodies('received', items)));
+  }
+  return bodies;
+}
+
+// apercu puis envoi, comme le poste apres la reception d'une commande
+function previewPuLabels(result) {
+  const bodies = puLabelBodies(result);
+  if (!bodies.length) return;
+  const last = pu.last;
+  deskPrint.preview(bodies, { title: `Étiquettes de la réception : ${result.order.label}`, onSent: () => { if (last) last.sent = true; } });
+}
+
 async function sendPuLabels(result) {
-  const size = (deskPrint.data && deskPrint.data.max_count) || 200;
   try {
-    for (const reception of result.receptions || []) {
-      const packs = (reception.sealed_packs || []).map((pack) => pack.id);
-      const items = (reception.items || []).map((item) => item.iid);
-      const [kind, key, ids] = packs.length ? ['packs', 'packs', packs] : ['received', 'items', items];
-      for (let start = 0; start < ids.length; start += size) await deskPrint.send({ kind, [key]: ids.slice(start, start + size) });
-    }
+    for (const body of puLabelBodies(result)) await deskPrint.send(body);
     if (pu.last) pu.last.sent = true;
     toast('Étiquettes envoyées au poste.');
   } catch (e) {
@@ -971,7 +984,8 @@ function puLastBox() {
   if ((last.items || []).length) {
     box.append(el('p', { class: 'hint' }, last.sent ? 'Étiquettes envoyées au poste.' : 'Étiquettes pas encore envoyées au poste.'),
       el('div', { class: 'desk-rc-actions' }, el('button', { type: 'button', class: 'secondary', onclick: () => sendPuLabels(last) },
-        last.sent ? 'Renvoyer les étiquettes au poste' : 'Envoyer les étiquettes au poste')));
+        last.sent ? 'Renvoyer les étiquettes au poste' : 'Envoyer les étiquettes au poste'),
+      el('button', { type: 'button', class: 'secondary', onclick: () => previewPuLabels(last) }, 'Aperçu')));
   }
   if (last.order.open && last.order.state !== 'waiting') box.append(el('p', { class: 'hint' }, 'La commande attend encore le reste.'));
   return box;

@@ -62,7 +62,7 @@ from .idendity import SOURCE_VERIFIED, format_identity_verified, identity_name, 
 from . import packs
 from .models import (
     STOCK_LOT_TYPE, ItemsPacks, Items, ItemType, LabelPrint, LabelPrintKind, Lots, OperationKind, SealedPacks,
-    Secouristes, ServerSettings, lot_keys_expire,
+    Secouristes, ServerSettings, lot_code, lot_keys_expire,
 )
 
 if TYPE_CHECKING:
@@ -121,6 +121,8 @@ def what(row: LabelPrint) -> str:
         ids = list(row.options.get('packs') or [])
         return (f'{"Étiquette du paquet fermé" if len(ids) == 1 else f"Étiquettes de {len(ids)} paquets fermés"}{name} : '
                 + ', '.join(ids[:6]) + ('…' if len(ids) > 6 else ''))
+    if row.kind == LabelPrintKind.TEMPLATE:
+        return f'Test du modèle « {row.title or "sans nom"} »' + (f' ({row.count} exemplaires)' if row.count > 1 else '')
     text = f'{row.count} × {row.item_type.name}'
     if row.peremption:
         text += f", péremption {row.peremption.strftime('%d/%m/%Y')}"
@@ -209,6 +211,8 @@ def print_dict(row: LabelPrint, full: bool = False) -> dict[str, Any]:
                  Items.objects.select_related('pack__item_type', 'location__lot_type').filter(iid__in=row.items)}
         today = timezone.localdate()
         data['items'] = [ser.item_dict(found[iid], today) for iid in row.items if iid in found]
+    if full and row.kind == LabelPrintKind.TEMPLATE:
+        data['options'] = row.options  # texte du modele et valeurs : seulement pour imprimer (jusqu'a 256 Ko)
     if full and not items_kind:
         data['labels'] = row.labels
     return data
@@ -403,6 +407,13 @@ def lot_label_choices(lot_id: str) -> dict[str, Any]:
 def create_reprint(by: str, iids: list[str]) -> LabelPrint:
     """Bureau : etiquettes d'items existants a remplacer (abimees, decollees), comme « Réimprimer » de la fenetre
     Items du poste. Rien ne change dans la base : le poste imprime leur etiquette telle quelle."""
+    row = _reprint_row(by, iids)
+    row.save()
+    live.changed()
+    return row
+
+
+def _reprint_row(by: str, iids: list[str]) -> LabelPrint:
     if not isinstance(iids, list) or not iids:
         raise PrintError('Aucun item à réimprimer')
     wanted: list[str] = []
@@ -423,15 +434,20 @@ def create_reprint(by: str, iids: list[str]) -> LabelPrint:
     if no_label:
         raise PrintError(f'Item sans étiquette : {", ".join(no_label[:5])}')
     types = {found[iid].pack.item_type_id for iid in wanted}
-    row = LabelPrint.objects.create(by=by[:64], kind=LabelPrintKind.REPRINT, count=len(wanted), items=wanted,
-                                    item_type_id=types.pop() if len(types) == 1 else None)
-    live.changed()
-    return row
+    return LabelPrint(by=by[:64], kind=LabelPrintKind.REPRINT, count=len(wanted), items=wanted,
+                      item_type_id=types.pop() if len(types) == 1 else None)
 
 
 def create_received(by: str, iids: list[str]) -> LabelPrint:
     """Bureau, reception : etiquettes des items qu'on vient de recevoir (crees par items/batch/), numerotees 1/N comme
     a la reception du poste. Rien ne change dans la base a l'impression."""
+    row = _received_row(by, iids)
+    row.save()
+    live.changed()
+    return row
+
+
+def _received_row(by: str, iids: list[str]) -> LabelPrint:
     if not isinstance(iids, list) or not iids:
         raise PrintError('Aucun item à étiqueter')
     wanted = list(dict.fromkeys(str(iid or '').strip() for iid in iids if str(iid or '').strip()))
@@ -446,15 +462,20 @@ def create_received(by: str, iids: list[str]) -> LabelPrint:
     if any(not found[iid].pack.item_type.physical for iid in wanted):
         raise PrintError('Item sans étiquette : rien à imprimer')
     types = {found[iid].pack.item_type_id for iid in wanted}
-    row = LabelPrint.objects.create(by=by[:64], kind=LabelPrintKind.RECEIVED, count=len(wanted), items=wanted,
-                                    item_type_id=types.pop() if len(types) == 1 else None)
-    live.changed()
-    return row
+    return LabelPrint(by=by[:64], kind=LabelPrintKind.RECEIVED, count=len(wanted), items=wanted,
+                      item_type_id=types.pop() if len(types) == 1 else None)
 
 
 def create_pack_labels(by: str, pack_ids: list[str]) -> LabelPrint:
     """Bureau : etiquettes de paquets fermes (reception d'un ou plusieurs paquets, fiche d'un paquet), comme
     « Étiquette(s) du paquet » du poste. Rien ne change dans la base a l'impression."""
+    row = _packs_row(by, pack_ids)
+    row.save()
+    live.changed()
+    return row
+
+
+def _packs_row(by: str, pack_ids: list[str]) -> LabelPrint:
     if not isinstance(pack_ids, list) or not pack_ids:
         raise PrintError('Aucun paquet')
     wanted = list(dict.fromkeys(str(pack_id or '').strip() for pack_id in pack_ids if str(pack_id or '').strip()))
@@ -465,8 +486,32 @@ def create_pack_labels(by: str, pack_ids: list[str]) -> LabelPrint:
     if missing:
         raise PrintError(f'Paquet introuvable : {", ".join(missing[:5])}', 404)
     types = {found[pack_id].item_type_id for pack_id in wanted}
-    row = LabelPrint.objects.create(by=by[:64], kind=LabelPrintKind.PACKS, count=len(wanted),
-                                    options={'packs': wanted}, item_type_id=types.pop() if len(types) == 1 else None)
+    return LabelPrint(by=by[:64], kind=LabelPrintKind.PACKS, count=len(wanted), options={'packs': wanted},
+                      item_type_id=types.pop() if len(types) == 1 else None)
+
+
+def create_template_test(by: str, content: Any, values: Any, copies: Any = 1) -> LabelPrint:
+    """Bureau, editeur d'etiquettes : impression de test d'un modele (meme pas enregistre), comme « Imprimer un test »
+    de l'editeur du poste. `content` : texte du .qr ; `values` : valeurs des placeholders saisies (les autres prennent
+    leur exemple). Rien ne change dans la base a l'impression."""
+    from . import label_templates  # importe les modeles, comme ce module
+    try:
+        data = label_templates.parse_content(content)
+    except label_templates.TemplateError as exc:
+        raise PrintError(exc.message)
+    if values is None:
+        values = {}
+    if not isinstance(values, dict) or not all(isinstance(value, str) for value in values.values()):
+        raise PrintError('values : objet {placeholder: texte} attendu')
+    try:
+        count = int(copies or 1)
+    except (TypeError, ValueError):
+        raise PrintError('copies : nombre attendu')
+    if not 1 <= count <= 20:
+        raise PrintError('copies : de 1 à 20')
+    row = LabelPrint.objects.create(by=by[:64], kind=LabelPrintKind.TEMPLATE, count=count,
+                                    title=str(data.get('name') or '')[:64],
+                                    options={'content': content, 'values': values, 'copies': count})
     live.changed()
     return row
 
@@ -474,6 +519,19 @@ def create_pack_labels(by: str, pack_ids: list[str]) -> LabelPrint:
 def create_lot_labels(by: str, lot_id: str, options: dict[str, Any]) -> LabelPrint:
     """Bureau : etiquettes d'un lot (voir LOT_OPTIONS). Une demande en attente pour ce lot est remplacee. La cle
     n'est renouvelee qu'a l'impression (print_now)."""
+    row = _lot_row(by, lot_id, options)
+    with transaction.atomic():
+        _replace_pending_lot(by, row.lot)
+        row.save()
+    live.changed()
+    return row
+
+
+def _replace_pending_lot(by: str, lot: Lots | None) -> None:
+    pending_rows().filter(kind=LabelPrintKind.LOT, lot=lot).update(cancelled=timezone.now(), cancelled_by=by[:64])
+
+
+def _lot_row(by: str, lot_id: str, options: dict[str, Any]) -> LabelPrint:
     if not isinstance(options, dict):
         raise PrintError('options : objet attendu')
     choices = lot_label_choices(lot_id)
@@ -506,12 +564,116 @@ def create_lot_labels(by: str, lot_id: str, options: dict[str, Any]) -> LabelPri
         raise PrintError(f'Au plus {MAX_COUNT} étiquettes par demande')
     checked = {'public': public, 'key': key, 'rotate': rotate, 'locations': locations, 'copies': copies,
                'count': count, 'storage': storage}
+    return LabelPrint(by=by[:64], kind=LabelPrintKind.LOT, count=total, lot=lot, options=checked)
+
+
+# Serie de lots (bureau, apres « Créer N lots ») : leurs etiquettes en un seul envoi, comme « Voir toutes les
+# étiquettes après création (publiques puis clés, groupées) » du poste (lot_admin_window.cpp, preview_lots) : la
+# publique de chaque lot (sauf scelle obligatoire), puis sa cle si le nom declare est permis (sinon le badge suffit) ;
+# un rangement du stock, son etiquette de rangement ; un lot de referentiel (B+), rien (celles de ses sacs).
+MAX_SERIES = 200
+
+
+def series_options(lot_ids: list[str]) -> list[tuple[str, dict[str, Any]]]:
+    """(lot, options) de chaque lot de la serie qui a une etiquette, dans l'ordre donne."""
+    if not isinstance(lot_ids, list) or not lot_ids:
+        raise PrintError('Aucun lot')
+    wanted = list(dict.fromkeys(str(lot_id or '').strip() for lot_id in lot_ids if str(lot_id or '').strip()))
+    if len(wanted) > MAX_SERIES:
+        raise PrintError(f'Au plus {MAX_SERIES} lots à la fois')
+    found = {lot.id: lot for lot in Lots.objects.select_related('lot_type').filter(id__in=wanted)}
+    missing = [lot_id for lot_id in wanted if lot_id not in found]
+    if missing:
+        raise PrintError(f'Lot introuvable : {", ".join(missing[:5])}', 404)
+    declared = ServerSettings.get().declared_identity
+    chosen: list[tuple[str, dict[str, Any]]] = []
+    for lot_id in wanted:
+        lot = found[lot_id]
+        if not lot.active or lot.is_stock or _virtual(lot):
+            continue
+        # rangement du stock : son unique etiquette, de rangement (preview_lot du poste)
+        options = ({'key': True} if lot.storage
+                   else {'public': not lot.lot_type.seal_required, 'key': declared})
+        if options.get('public') or options.get('key'):
+            chosen.append((lot_id, options))
+    if not chosen:
+        raise PrintError('Aucune étiquette pour ces lots (lots à scellé sans nom déclaré, lots de référentiel)')
+    return chosen
+
+
+def _virtual(lot: Lots) -> bool:
+    """Lot de referentiel (B+) : pas d'etiquette, celles de ses sacs."""
+    from .services import virtual_lot
+    return bool(virtual_lot(lot))
+
+
+def create_series(by: str, lot_ids: list[str]) -> list[LabelPrint]:
+    """Bureau : etiquettes d'une serie de lots, une demande par lot, toutes dans la file de `by` en une fois (le
+    poste les imprime ensemble au lancement). Ordre : celui de la serie."""
+    rows = [_lot_row(by, lot_id, options) for lot_id, options in series_options(lot_ids)]
     with transaction.atomic():
-        now = timezone.now()
-        pending_rows().filter(kind=LabelPrintKind.LOT, lot=lot).update(cancelled=now, cancelled_by=by[:64])
-        row = LabelPrint.objects.create(by=by[:64], kind=LabelPrintKind.LOT, count=total, lot=lot, options=checked)
+        for row in rows:
+            _replace_pending_lot(by, row.lot)
+            row.save()
     live.changed()
-    return row
+    return rows
+
+
+# Apercu avant impression (bureau) : la demande telle que le poste la lira (print_dict avec full), sans rien
+# enregistrer. Le bureau en fait les etiquettes avec le code du poste (moteur WebAssembly, app/wasm/request_api.cpp).
+# Les cles ne partent jamais vers le web : celle d'un lot, d'un badge ou d'un paquet ouvert est remplacee par
+# PREVIEW_KEY (le QR a la forme du vrai, mais ne marche pas) ; la vraie est mise par le poste a l'impression.
+PREVIEW_KEY = 'APERCU'
+
+
+def preview_rows(by: str, data: dict[str, Any]) -> list[LabelPrint]:
+    """Demandes que `data` (corps de POST label-prints/desk/) enregistrerait, verifiees comme a l'envoi. Cartes
+    d'invites : pas d'apercu (creees a l'impression)."""
+    kind = data.get('kind')
+    rows: list[LabelPrint]
+    if kind == LabelPrintKind.REPRINT:
+        rows = [_reprint_row(by, data.get('items'))]
+    elif kind == LabelPrintKind.RECEIVED:
+        rows = [_received_row(by, data.get('items'))]
+    elif kind == LabelPrintKind.PACKS:
+        rows = [_packs_row(by, data.get('packs'))]
+    elif kind == LabelPrintKind.LOT:
+        rows = [_lot_row(by, str(data.get('lot') or ''), data.get('options') or {})]
+    elif kind == SERIES_KIND:
+        rows = [_lot_row(by, lot_id, options) for lot_id, options in series_options(data.get('lots'))]
+    elif kind == LabelPrintKind.CARD:
+        rows = [_card_row(by, str(data.get('matricule') or ''))]
+    else:
+        raise PrintError('kind : reprint, received, packs, lot, lots ou card attendu')
+    now = timezone.now()
+    for row in rows:
+        row.created = now  # pas enregistree : ni en attente, ni expiree
+    return rows
+
+
+def preview_dict(row: LabelPrint) -> dict[str, Any]:
+    """Demande non enregistree, comme GET label-prints/<id>/ du poste, cles remplacees (PREVIEW_KEY)."""
+    data = print_dict(row, full=True)
+    data['preview'] = True
+    lot = data.get('lot_data')
+    if lot is not None:
+        code = lot_code(row.lot_id)
+        lot['verif_key'] = PREVIEW_KEY
+        lot['private_url'] = ser.public_url('verif', lot=code, key=PREVIEW_KEY)
+        if lot.get('seal_open_url'):
+            lot['seal_open_url'] = ser.public_url('unseal', lot=code, c=PREVIEW_KEY)
+        if row.options.get('rotate'):
+            # nouvelle cle a l'impression : sa date d'expiration aussi
+            lot['verif_key_expires'] = None
+    if row.kind == LabelPrintKind.CARD and row.user is not None:
+        user = ser.user_dict(row.user, local=True)
+        user['badge_url'] = ser.public_url('badge', m=row.user.matricule, key=PREVIEW_KEY)
+        user['key_expires'] = None  # badge renouvele a l'impression
+        data['user_data'] = user
+    return data
+
+
+SERIES_KIND = 'lots'  # serie de lots : une demande `lot` par lot (create_series)
 
 
 def card_choices() -> list[dict[str, Any]]:
@@ -526,6 +688,17 @@ def create_card(by: str, matricule: str) -> LabelPrint:
     """Bureau, admins : carte de connexion d'un utilisateur. La cle de son badge n'est connue qu'a son
     renouvellement : le badge est renouvele a l'impression (print_now), l'ancienne carte marche jusque-la. Une demande
     en attente pour lui est remplacee."""
+    row = _card_row(by, matricule)
+    with transaction.atomic():
+        pending_rows().filter(kind=LabelPrintKind.CARD, user=row.user).update(cancelled=timezone.now(),
+                                                                             cancelled_by=by[:64])
+        row.save()
+    live.changed()
+    return row
+
+
+def _card_row(by: str, matricule: str) -> LabelPrint:
+    """Carte de connexion (create_card, apercu) : verifiee, pas encore enregistree."""
     user = Secouristes.objects.filter(matricule=str(matricule or '')).first()
     if user is None:
         raise PrintError('Utilisateur introuvable', 404)
@@ -533,12 +706,7 @@ def create_card(by: str, matricule: str) -> LabelPrint:
         raise PrintError('Compte désactivé : réactivez-le au poste d\'abord')
     if user.guest:
         raise PrintError('Carte d\'invité : elle se gère au poste (Administration › Utilisateurs, Cartes d\'invités)')
-    with transaction.atomic():
-        now = timezone.now()
-        pending_rows().filter(kind=LabelPrintKind.CARD, user=user).update(cancelled=now, cancelled_by=by[:64])
-        row = LabelPrint.objects.create(by=by[:64], kind=LabelPrintKind.CARD, count=1, user=user)
-    live.changed()
-    return row
+    return LabelPrint(by=by[:64], kind=LabelPrintKind.CARD, count=1, user=user)
 
 
 # Cartes d'invites demandees depuis le bureau (kind card, options.guest) : le web ne sait pas les rendre et ne doit pas
