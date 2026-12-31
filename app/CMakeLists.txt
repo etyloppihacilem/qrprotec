@@ -270,6 +270,7 @@ add_executable(${PROJECT_NAME}
     src/app/restock_notes.cpp
     src/app/poste_actions.cpp
     src/app/labels.cpp
+    src/app/label_jobs.cpp
     src/app/print_queue.cpp
     src/app/roll_change.cpp
     src/app/scan_stack.cpp
@@ -392,6 +393,13 @@ if(BUILD_TESTING)
     target_link_libraries(QRProtecMarkdownTest PRIVATE QRProtecCore)
     target_compile_definitions(QRProtecMarkdownTest PRIVATE QRPROTEC_DOCS_SOURCE_DIR="${QRPROTEC_DOCS_DIR}")
     add_test(NAME QRProtecMarkdownTest COMMAND QRProtecMarkdownTest)
+
+    # etiquettes d'une demande d'impression, communes au poste et a l'apercu du bureau web (app/label_jobs.cpp)
+    add_executable(QRProtecLabelJobsTest tests/label_jobs_test.cpp src/app/label_jobs.cpp src/app/labels.cpp)
+    target_link_libraries(QRProtecLabelJobsTest PRIVATE QRProtecCore)
+    target_include_directories(QRProtecLabelJobsTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_compile_definitions(QRProtecLabelJobsTest PRIVATE QRPROTEC_TEMPLATES_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/templates")
+    add_test(NAME QRProtecLabelJobsTest COMMAND QRProtecLabelJobsTest)
 
     add_executable(QRProtecCodesTest tests/codes_test.cpp)
     target_link_libraries(QRProtecCodesTest PRIVATE QRProtecCore)

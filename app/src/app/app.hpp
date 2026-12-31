@@ -21,6 +21,7 @@
 #ifdef QRPROTEC_HOTSPOT
 #include "hotspot.hpp"
 #endif
+#include "label_jobs.hpp"
 #include "../printer/label_languages.hpp"
 #include "print_queue.hpp"
 #include "scan_stack.hpp"
@@ -790,6 +791,8 @@ class App {
     void print_desk_lot_labels(const Json &lot, const Json &options); // etiquettes d'un lot demandees du bureau
     bool build_label_jobs(TemplateCategory category, const std::vector< Parameters > &labels, const std::string &what,
                           std::vector< PrintJob > &jobs);
+    // etiquettes de plusieurs usages (label_jobs.hpp) ; un usage au modele illisible est saute ; true si au moins une
+    bool build_group_jobs(const std::vector< LabelGroup > &groups, std::vector< PrintJob > &jobs);
     void print_documents(std::vector< PrintJob > jobs); // documents deja remplis (test de l'editeur)
     // Assistant « Changer de rouleau » : gestes pas a pas puis commandes a l'imprimante (calibrage...) ;
     // type_name : rouleau attendu (vide = rouleau en place)
