@@ -2388,6 +2388,7 @@ class LabelPrintKind(models.TextChoices):
     CARD = 'card', "Carte de connexion (bureau)"
     RECEIVED = 'received', "Étiquettes d'items reçus (bureau)"
     PACKS = 'packs', "Étiquettes de paquets fermés (bureau)"
+    COUNT = 'count', "Étiquettes de comptage du stock (bureau)"
 
 
 class LabelPrint(models.Model):

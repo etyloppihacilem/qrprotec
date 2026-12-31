@@ -799,3 +799,16 @@ button.text-link.lt-link { padding: 0 0 0 6px; font-size: .85rem; }
 .desk-st-page > .desk-table { border: 1px solid var(--line); background: var(--panel); }
 .desk-st-iids { columns: 2 320px; margin: 4px 0; padding-left: 20px; }
 .desk-st-iids .text-link { padding: 0; }
+
+/* Stock › Compter (web/bureau/stock-count.js) : compte du stock des items comptes */
+.desk-sc-table { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.desk-sc-table td { vertical-align: middle; }
+.desk-sc-table tbody tr { user-select: auto; }
+.desk-sc-table .center { text-align: center; }
+.desk-sc-counter { display: inline-flex; align-items: center; gap: 6px; }
+.desk-sc-step { width: 34px; height: 34px; padding: 0; font-size: 1.2rem; line-height: 1; }
+.desk-sc-value { width: 6.5em; font-size: 1.15rem; text-align: center; }
+.desk-sc-min { font-size: .8rem; margin-top: 4px; }
+.desk-sc-min.bad { color: var(--red); }
+.desk-sc-min.ok { color: var(--green); }
+.desk-sc-spacer { flex: 1; }

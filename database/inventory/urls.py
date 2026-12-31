@@ -130,6 +130,7 @@ desk_patterns = [
     # ecran Items du bureau (web/bureau/items.js) : avant items/<iid>/ des routes publiques
     path('items/disable/', views.items_disable),    # POST, admins (rappel produit)
     path('items/to-stock/', views.items_to_stock),  # POST
+    path('items/store/', views.items_store),  # POST : ranger des items choisis dans un rangement du stock
     path('items/<str:iid>/delete/', views.item_delete),
     path('items/<str:iid>/restore/', views.item_restore),
     path('items/<str:iid>/split/', views.item_split),  # GET (sous-types possibles), POST

@@ -2347,7 +2347,10 @@ def counted_dict(item_type: ItemType) -> dict[str, Any]:
     return {'type': item_type.type, 'name': item_type.name, 'min_quantity': item_type.min_quantity,
             'stock_count': item_type.stock_count, 'stock_counted_at': item_type.stock_counted_at,
             'stock_counted_by': identity_name(item_type.stock_counted_by) if item_type.stock_counted_by else '',
-            'stock_estimate': counted.estimate(item_type)}
+            'stock_estimate': counted.estimate(item_type),
+            # rangement ou son etiquette de comptage du stock est collee (bureau, ecran Stock › Compter)
+            'count_storage': item_type.count_storage_id or '',
+            'count_storage_name': item_type.count_storage.name if item_type.count_storage_id else ''}
 
 
 @api_view(['GET', 'POST'])
@@ -2358,7 +2361,7 @@ def counts_stock(request: Request) -> Response:
     nombre}} : compte a la main, l'ecart avec le stock estime est journalise. POST {"user", "types": [...]} sans
     "counts" : lecture, comme le GET (web : badge dans le corps)."""
     def listing(codes: list[str]) -> Response:
-        types = ItemType.objects.filter(counted=True, archived=False)
+        types = ItemType.objects.select_related('count_storage').filter(counted=True, archived=False)
         if codes:
             types = types.filter(type__in=codes)
         return Response([counted_dict(item_type) for item_type in types.order_by('name')])

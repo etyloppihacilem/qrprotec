@@ -13,6 +13,10 @@
  * Adresses : #items, #items/<iid>, #items/<iid>/<action>, #items/entretien, #items/entretien/<iid>[/<action>],
  * #items/entretien/lot/<id>[/<action>] ; action : revision, disinfection (faire l'entretien), date-revision,
  * date-disinfection (saisir la date). Un item scanne pendant que l'ecran est ouvert ouvre sa fiche.
+ * Modifier en groupe (plusieurs items choisis) : ranger dans un rangement du stock (items/store/), remettre en stock,
+ * restaurer, supprimer, desactiver, reimprimer, et reviser ou desinfecter a la suite (une fiche par item, « 2/5 »,
+ * « Arrêter la série »), comme « Réviser les N items de la pile » du poste ; l'onglet Entretien le propose aussi pour
+ * les items des derniers scans.
  * Routes du poste ouvertes au web par le garde desk_user (urls.desk_patterns) ; le journal note « Web : passkey ».
  */
 'use strict';
@@ -30,6 +34,7 @@ const itemsView = {
   catalog: null, // { types, lots } des listes de filtres
   table: null, lotTable: null, split: null, root: null,
   fiche: null, // { key, hist: { tab, data, loading, error }, reception, targets, targetsFor }
+  series: null, // revision ou desinfection a la suite : { kind, items: [item], index }
 };
 
 const itemPlace = (item) => (item.status === 'loose' ? 'Hors lot' : item.location ? item.location_name : 'Stock · sans rangement');
@@ -69,7 +74,11 @@ async function loadItemsCatalog() {
   } catch (e) {
     toast(`Listes des filtres : ${e.message}`, true);
   }
-  if (itemsView.tab === 'items' && itemsView.root && itemsView.root.isConnected) renderItemsFilters();
+  if (itemsView.tab === 'items' && itemsView.root && itemsView.root.isConnected) {
+    renderItemsFilters();
+    const rows = itemsView.table ? itemsView.table.selected() : [];
+    if (!itemsView.target && rows.length > 1) showGroupFiche(rows); // rangements du stock maintenant connus
+  }
 }
 
 function scannedIids() {
@@ -120,6 +129,7 @@ async function loadMaintenance() {
   if (itemsView.tab === 'entretien' && itemsView.table) {
     itemsView.table.setRows(maintenanceRows());
     itemsView.lotTable.setRows(itemsView.maintenance.lots);
+    renderMaintenanceBar(); // series des derniers scans
   }
   renderItemsStatus();
   syncItemsSelection();
@@ -370,7 +380,13 @@ function renderMaintenanceBar() {
     itemsView.soonOnly = soon.checked;
     itemsView.table.setRows(maintenanceRows());
   });
-  bar.replaceChildren(
+  const scanned = new Set(scannedIids());
+  const series = ['revision', 'disinfection'].map((kind) => {
+    const rows = ((itemsView.maintenance && itemsView.maintenance.items) || []).filter((row) => scanned.has(row.iid) && maintenanceOf(row, kind));
+    return rows.length >= 2 ? el('button', { type: 'button', class: 'primary', title: 'Une fiche par item scanné, l\'un après l\'autre ; « Arrêter la série » s\'arrête là.',
+      onclick: () => startMaintenanceSeries(rows, kind) }, `${kind === 'revision' ? 'Réviser' : 'Désinfecter'} les ${rows.length} items des derniers scans`) : '';
+  });
+  bar.replaceChildren(...series,
     el('p', { class: 'hint desk-items-intro' }, 'Matériel non consommable (lecteurs de glycémie, attelles, bouteilles d\'O2…) : prochaines révisions et désinfections, la plus proche en haut. La périodicité se règle sur le type d\'item.'),
     el('label', { class: 'desk-check' }, soon, ` En retard ou dans les ${SOON_DAYS} jours`),
     el('button', { type: 'button', class: 'secondary', onclick: () => loadMaintenance() }, icon('refresh'), 'Actualiser'));
@@ -680,6 +696,7 @@ async function itemsToStock(items) {
 // Plusieurs items choisis : actions en groupe (le poste n'y propose que la reimpression)
 function showGroupFiche(rows) {
   const loose = rows.filter((item) => item.status === 'loose');
+  const stocked = rows.filter((item) => item.status === 'active' && item.in_stock);
   const deleted = rows.filter((item) => item.status === 'deleted');
   const live = rows.filter((item) => item.status !== 'deleted');
   const types = new Map();
@@ -690,6 +707,8 @@ function showGroupFiche(rows) {
         `Imprimer ${nb(printable(rows).length, 'étiquette')}`) : '',
       el('button', { type: 'button', class: 'secondary', onclick: () => { itemsView.table.select([]); itemsView.split.clearFiche(); } }, 'Désélectionner')),
     el('ul', { class: 'desk-type-counts' }, ...[...types].sort((a, b) => b[1] - a[1]).map(([name, count]) => el('li', {}, `${count} × ${name}`))),
+    stocked.length ? storeSection(stocked, rows.length) : '',
+    seriesSection(rows),
     loose.length ? el('section', { class: 'desk-section' }, el('h3', {}, 'Hors lot'),
       el('button', { type: 'button', class: 'secondary', onclick: () => itemsToStock(loose) }, `Remettre en stock ${nb(loose.length, 'item')} hors lot`)) : '',
     deleted.length ? el('section', { class: 'desk-section' }, el('h3', {}, 'Supprimés'),
@@ -697,6 +716,65 @@ function showGroupFiche(rows) {
     live.length ? deleteSection(live) : '',
     live.filter((item) => item.status !== 'replaced').length ? disableSection(live.filter((item) => item.status !== 'replaced')) : '',
     deskPrint.panel());
+}
+
+// Ranger des items du stock dans un rangement (armoire, tiroir) ou en vrac dans le stock : items/store/, comme
+// « Ranger » d'une reception passee ; les items des lots se rangent par une vérif ou un reassort (telephone)
+function storeSection(items, total) {
+  const storages = ((itemsView.catalog && itemsView.catalog.lots) || [])
+    .filter((lot) => lot.storage && lot.active !== false && lot.lot_type !== 'stock0')
+    .map((lot) => [lot.id, [...(lot.path || []).map((parent) => parent.name), lot.name].join(' › ')])
+    .sort((a, b) => a[1].localeCompare(b[1], 'fr'));
+  const choice = el('select', { 'aria-label': 'Rangement' }, el('option', { value: '' }, 'Stock (sans rangement)'),
+    ...storages.map(([id, label]) => el('option', { value: id }, label)));
+  const places = new Set(items.map((item) => item.location || ''));
+  if (places.size === 1) choice.value = [...places][0];
+  return el('section', { class: 'desk-section' }, el('h3', {}, 'Ranger'),
+    el('p', { class: 'hint' }, items.length < total
+      ? `${nb(items.length, 'item')} sur ${total} ${pl(items.length, 'est', 'sont')} en stock : seuls ceux-là sont rangés. Ceux des lots se rangent par une vérif ou un réassort.`
+      : 'Dans un rangement du stock (armoire, tiroir), ou en vrac dans le stock.'),
+    el('div', { class: 'desk-actions' }, choice, el('button', { type: 'button', class: 'secondary', onclick: () => storeItems(items, choice.value) },
+      `Ranger ${nb(items.length, 'item')}`)));
+}
+
+async function storeItems(items, location) {
+  try {
+    const data = await deskApi('items/store/', { items: items.map((item) => item.iid), location });
+    const lot = ((itemsView.catalog && itemsView.catalog.lots) || []).find((row) => row.id === location);
+    toast(`${nb(data.count, 'item rangé', 'items rangés')} ${lot ? `dans ${lot.name}` : 'dans le stock'}.`);
+    if (data.refused && data.refused.length) toast(data.refused.map((row) => `${row.iid} : ${row.reason}`).join(' · '), true);
+    await afterItemsAction();
+  } catch (e) { toast(e.message, true); }
+}
+
+// Revision ou desinfection des items choisis, a la suite
+function seriesSection(rows) {
+  const buttons = ['revision', 'disinfection'].map((kind) => {
+    const list = rows.filter((item) => !['deleted', 'replaced'].includes(item.status) && maintenanceOf(item, kind));
+    if (!list.length) return '';
+    const m = maintenanceOf(list[0], kind);
+    return el('button', { type: 'button', class: 'secondary', onclick: () => startMaintenanceSeries(list, kind) },
+      `${m.verb || (kind === 'revision' ? 'Réviser' : 'Désinfecter')} ${list.length > 1 ? `les ${list.length} items` : 'l\'item'}`);
+  }).filter(Boolean);
+  if (!buttons.length) return '';
+  return el('section', { class: 'desk-section' }, el('h3', {}, 'Entretien'),
+    el('p', { class: 'hint' }, 'Une fiche par item, l\'un après l\'autre ; « Arrêter la série » s\'arrête là.'),
+    el('div', { class: 'desk-actions' }, ...buttons));
+}
+
+function startMaintenanceSeries(rows, kind) {
+  if (!rows.length) return;
+  itemsView.series = { kind, items: rows, index: 0 };
+  deskGo(itemsPath(itemsView.tab, { iid: rows[0].iid }, kind));
+}
+
+// Serie en cours pour cette fiche, ou null (on en est sorti : retour du navigateur, autre item)
+function currentSeries(subject, kind) {
+  const series = itemsView.series;
+  if (!series) return null;
+  const current = series.items[series.index];
+  if (series.kind !== kind || !current || !subject || current.iid !== subject.iid) { itemsView.series = null; return null; }
+  return series;
 }
 
 // Etiquettes a reimprimer (abimees, decollees, nouveaux items d'un decoupage) : envoyees au poste, qui les rend et
@@ -817,6 +895,9 @@ function showMaintenanceForm(target, kind, dateOnly) {
   const m = target.item ? maintenanceOf(target.item, kind) : target.lot[kind];
   if (!m) { itemsBack(); return; }
   const name = target.item ? subject.type_name : subject.name;
+  const series = !dateOnly && target.item ? currentSeries(subject, kind) : null;
+  const step = series && series.items.length > 1 ? ` ${series.index + 1}/${series.items.length}` : '';
+  const stop = () => { itemsView.series = null; itemsBack(); };
   const error = el('div', { class: 'desk-alert bad', hidden: '' });
   const note = el('textarea', { class: 'desk-input', rows: '2', maxlength: '255', placeholder: 'Remarque (facultative)' });
   const ok = el('button', { type: 'submit', class: 'primary' });
@@ -862,7 +943,8 @@ function showMaintenanceForm(target, kind, dateOnly) {
     setTimeout(update);
   }
   const form = el('form', { class: 'desk-form' }, ...fields, el('label', { class: 'desk-field' }, 'Remarque', note), error,
-    el('div', { class: 'desk-actions' }, ok, el('button', { type: 'button', class: 'secondary', onclick: itemsBack }, 'Annuler')));
+    el('div', { class: 'desk-actions' }, ok, el('button', { type: 'button', class: 'secondary', onclick: stop },
+      series && series.index + 1 < series.items.length ? 'Arrêter la série' : 'Annuler')));
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (!check()) return;
@@ -878,6 +960,12 @@ function showMaintenanceForm(target, kind, dateOnly) {
       feedback.info();
       itemsView.fiche = null;
       await reloadCurrent();
+      if (series && itemsView.series === series && series.index + 1 < series.items.length) {
+        series.index += 1;
+        deskGo(itemsPath(itemsView.tab, { iid: series.items[series.index].iid }, kind), { replace: true });
+        return;
+      }
+      itemsView.series = null;
       itemsBack();
     } catch (e) {
       ok.disabled = false;
@@ -886,8 +974,8 @@ function showMaintenanceForm(target, kind, dateOnly) {
     }
   });
   itemsView.split.showFiche(
-    el('button', { type: 'button', class: 'text-link desk-back', onclick: itemsBack }, '← Retour à la fiche'),
-    deskFicheHead(dateOnly ? `Date de ${m.noun} : ${name}` : `${m.label} : ${name}`,
+    el('button', { type: 'button', class: 'text-link desk-back', onclick: stop }, series ? '← Arrêter la série' : '← Retour à la fiche'),
+    deskFicheHead(dateOnly ? `Date de ${m.noun} : ${name}` : `${m.label}${step} : ${name}`,
       [target.item ? subject.iid : 'Lot', m.due ? `prévue le ${fmtDate(m.due)}` : 'pas encore prévue', cycleLabel(m)].join(' · ')),
     form);
 }
@@ -905,10 +993,11 @@ deskScreen('items', {
     if (itemsView.table) itemsView.table.select([scan.id]);
     deskGo(itemsPath(itemsView.tab, target));
     if (itemsView.filters.scanned && itemsView.tab === 'items') loadItems();
+    if (itemsView.tab === 'entretien') renderMaintenanceBar();
     return true;
   },
   escape: () => {
-    if (itemsView.action) { itemsBack(); return true; }
+    if (itemsView.action) { itemsView.series = null; itemsBack(); return true; }
     if (!itemsView.target && !(itemsView.table && itemsView.table.selected().length)) return false;
     if (itemsView.table) itemsView.table.select([]);
     if (itemsView.lotTable) itemsView.lotTable.select([]);

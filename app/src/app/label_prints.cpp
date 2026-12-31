@@ -418,6 +418,18 @@ void App::print_label_request(const Json &request) {
       print_labels(TemplateCategory::ItemPack, packs, packs.size() > 1 ? "Paquets" : "Paquet");
     return;
   }
+  // bureau, items comptes : etiquettes de comptage du stock, comme « Étiquette de comptage du stock » des Types d'items
+  if (request["kind"].str() == "count") {
+    std::vector< Parameters > labels;
+    for (const Json &item_type : request["types_data"].items())
+      if (!item_type["count_url"].str().empty())
+        labels.push_back(stock_count_parameters(item_type));
+    if (!labels.empty())
+      print_labels(TemplateCategory::CountLabel, labels,
+                   labels.size() > 1 ? "Comptage du stock"
+                                     : "Comptage du stock " + request["types_data"][0]["name"].str());
+    return;
+  }
   // etiquettes d'items demandees du web (items crees a l'impression) et, kind « received », celles des items d'une
   // reception faite au bureau (deja crees) : numerotees 1/N comme a la reception du poste
   const Json               &items = request["items"];

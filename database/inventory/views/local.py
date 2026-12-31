@@ -671,6 +671,51 @@ def reception_store(request: Request) -> Response:
 
 @api_view(['POST'])
 @handle_errors
+def items_store(request: Request) -> Response:
+    """Range des items choisis du stock dans un rangement du stock (ou en vrac dans le stock si "location" est vide) :
+    {"user", "items": [iid...], "location"}. Comme receptions/store/, mais pour une selection (« Modifier en
+    groupe » de l'ecran Items du bureau, tache « Ranger N items posés dans le stock hors rangement »). Seuls les
+    items presents en stock (hors lot, ou deja dans un rangement) bougent ; les autres sont rendus dans "refused"
+    avec la raison. Poste et web bureau (desk_user)."""
+    desk_user(request, GESTION)
+    data = request.data
+    wanted = list(dict.fromkeys(iid_list(data)))
+    if not wanted:
+        raise ApiError('Aucun item à ranger')
+    if len(wanted) > 1000:
+        raise ApiError('Au plus 1000 items à la fois')
+    location = storage_target(data.get('location'))
+    identity = operation_identity(request, data)
+    found = {item.iid: item for item in Items.objects.select_related('location__lot_type').filter(iid__in=wanted)}
+    in_stock = set(Items.objects.filter(services.in_stock_q(), iid__in=wanted, status=ItemStatus.ACTIVE)
+                   .values_list('iid', flat=True))
+    refused: list[dict[str, str]] = []
+    iids: list[str] = []
+    target_id = location.id if location is not None else None
+    for iid in wanted:
+        item = found.get(iid)
+        if item is None:
+            refused.append({'iid': iid, 'reason': 'inconnu'})
+        elif iid not in in_stock:
+            refused.append({'iid': iid, 'reason': f'dans le lot {item.location.name}' if item.location_id
+                            and item.status == ItemStatus.ACTIVE else 'pas en stock'})
+        elif item.location_id == target_id:
+            refused.append({'iid': iid, 'reason': 'déjà rangé ici'})
+        else:
+            iids.append(iid)
+    if not iids:
+        reasons = ', '.join(f"{row['iid']} ({row['reason']})" for row in refused[:5])
+        raise ApiError(f'Aucun item rangé : {reasons}')
+    if location is None:
+        result = services.move_items(iids, None, identity, SeenWhile.REMOVE)
+    else:
+        result = services.move_items(iids, location, identity, SeenWhile.ADD)
+    return Response({'moved': result['moved'], 'count': len(result['moved']),
+                     'refused': refused + list(result.get('refused') or []), 'location': target_id})
+
+
+@api_view(['POST'])
+@handle_errors
 def item_restore(request: Request, iid: str) -> Response:
     desk_user(request, GESTION)
     item = get_object_or_404(Items.objects.select_related('pack__item_type'), iid=iid)

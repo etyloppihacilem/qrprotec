@@ -10,6 +10,7 @@
  *   #stock/commandes       Commandes a passer d'apres les previsions, « Copier la liste ».
  *   #stock/transferts      Echanges entre lots pour utiliser les items avant leur peremption.
  *   #stock/minimums        Minimums recommandes : appliquer, autre valeur, ignorer, pourquoi.
+ *   #stock/compter[/<types>]  Compte du stock des items comptes (web/bureau/stock-count.js).
  *   #stock/verif           Vérif de la reserve : items scannes (telephone-douchette, code saisi, derniers scans),
  *                          puis POST stock/verif/ et son compte rendu.
  * Barre commune (comme draw_stock_toolbar) : filtre, « Sous le minimum uniquement », « Compter les lots »,
@@ -18,7 +19,7 @@
 'use strict';
 
 const STOCK_TABS = [['', 'État du stock'], ['projection', 'Projection'], ['commandes', 'Commandes'],
-  ['transferts', 'Échanges'], ['minimums', 'Minimums'], ['verif', 'Vérif de la réserve']];
+  ['transferts', 'Échanges'], ['minimums', 'Minimums'], ['compter', 'Compter'], ['verif', 'Vérif de la réserve']];
 const STOCK_HORIZONS = [[0, 'Aujourd\'hui'], [1, 'M+1'], [3, 'M+3'], [6, 'M+6']];
 const STOCK_FILTERS_KEY = 'qrprotec.bureau.stock';
 
@@ -157,6 +158,7 @@ function renderStockScreen(root, rest) {
   renderStockBar();
   renderStockBody();
   if (route.tab === 'verif') return; // la vérif ne lit pas les chiffres du stock
+  if (route.tab === 'compter') { loadStockCount(); return; }
   if (!stockView.stock || route.tab === '') loadStock();
   if (!stockView.forecast || route.tab !== '') loadStockForecast();
 }
@@ -195,7 +197,7 @@ function stockRefresh() {
 function renderStockBar() {
   const bar = stockView.root && stockView.root.querySelector('#stock-bar');
   if (!bar) return;
-  if (stockView.tab === 'verif') { bar.replaceChildren(); return; }
+  if (stockView.tab === 'verif' || stockView.tab === 'compter') { bar.replaceChildren(); return; }
   const loading = stockView.loadingStock || stockView.loadingForecast;
   const check = (key, label, title = '') => {
     const input = el('input', { type: 'checkbox', onchange: (event) => { stockView[key] = event.target.checked; keepStockFilters(); renderStockBody(); } });
@@ -231,6 +233,7 @@ function renderStockBody() {
   else if (tab === 'transferts') body.replaceChildren(...stockTransfersParts());
   else if (tab === 'minimums') body.replaceChildren(...stockMinimumsParts());
   else if (tab === 'verif') body.replaceChildren(...stockVerifParts());
+  else if (tab === 'compter') body.replaceChildren(...stockCountParts());
   else renderCurrentStock(body);
 }
 

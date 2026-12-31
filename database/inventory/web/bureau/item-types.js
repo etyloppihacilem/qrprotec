@@ -647,8 +647,13 @@ function renderTypeFiche() {
         counted.push(dtNote(el('p', { class: 'hint' }, type.stock_counted_at
           ? `Stock compté : ${type.stock_count}, ${fmtDateTime(type.stock_counted_at, { on: true })}.`
           : 'Stock jamais compté.',
-        ' Compter le stock : étiquette de comptage du stock, ou tâche « Compter les … » de la Gestion de la TECH. ',
-        el('button', { type: 'button', class: 'text-link', style: 'padding: 0', onclick: () => deskGo(`reception/type/${type.type}`) }, 'Reçus au stock…'))));
+        ' ',
+        el('button', { type: 'button', class: 'text-link', style: 'padding: 0', onclick: () => deskGo(`stock/compter/${type.type}`) }, 'Compter le stock…'),
+        ' · ',
+        el('button', { type: 'button', class: 'text-link', style: 'padding: 0', onclick: () => deskGo(`reception/type/${type.type}`) }, 'Reçus au stock…'),
+        ' · ',
+        el('button', { type: 'button', class: 'text-link', style: 'padding: 0', title: 'À coller là où ce type est rangé au stock : la scanner (gestion, admin) ouvre le compte du stock. Imprimée au poste.',
+          onclick: () => deskPrint.send({ kind: 'count', types: [type.type] }).catch((e) => toast(e.message, true)) }, 'Étiquette de comptage du stock'))));
       }
     }
     noLabel.push(dtSub(...counted));
