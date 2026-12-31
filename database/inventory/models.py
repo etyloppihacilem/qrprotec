@@ -1086,6 +1086,7 @@ class OperationKind(models.TextChoices):
     TODO = 'todo', 'Rappel du TECH'
     CANCEL = 'cancel', 'Annulation'
     LOGIN = 'login', 'Connexion'
+    LABEL_TEMPLATE = 'label_tpl', "Modèles d'étiquettes"
 
 
 class Operation(models.Model):
@@ -1955,6 +1956,10 @@ class ServerSettings(models.Model):
     # vide = pas de prefixe. Ecrit une fois au demarrage depuis QRPROTEC_CODE_PREFIX, puis fige (le changer rendrait
     # etrangeres toutes les etiquettes deja imprimees) : `manage.py code_prefix XX --force` seulement.
     code_prefix = models.CharField(max_length=CODE_PREFIX_LENGTH, blank=True, default='')
+    # Modele d'etiquette de chaque usage (id de categorie du poste, ex : « item » -> « item.qr »), gardes par le serveur
+    # pour tous les postes et le bureau (label_templates.py). Usage absent : le premier modele fait pour lui, comme au
+    # poste ; "" : aucun modele (choix « (aucun) »).
+    label_templates = models.JSONField(default=dict, blank=True)
     # Depart avec une liste (« Partir avec ») : verif complete de chaque lot non scelle avant de partir. Desactive
     # (defaut) : on fait confiance aux secouristes, l'etiquette du lot suffit, et la verif se fait au retour
     # (« Vérif recommandée »). Jamais pour un lot scelle.
@@ -2388,6 +2393,7 @@ class LabelPrintKind(models.TextChoices):
     CARD = 'card', "Carte de connexion (bureau)"
     RECEIVED = 'received', "Étiquettes d'items reçus (bureau)"
     PACKS = 'packs', "Étiquettes de paquets fermés (bureau)"
+    TEMPLATE = 'template', "Test d'un modèle d'étiquette (bureau)"
 
 
 class LabelPrint(models.Model):
@@ -2469,3 +2475,50 @@ class LabelPrint(models.Model):
     @property
     def pending(self) -> bool:
         return self.printed is None and self.cancelled is None and not self.expired
+
+
+class LabelTemplate(models.Model):
+    """Modele d'etiquette (fichier .qr de l'editeur du poste), garde par le serveur pour tous les postes et le web
+    bureau (label_templates.py). `content` : texte du .qr tel que le poste l'ecrit ; `sha256` sert a voir ce qui a
+    change (copie locale des postes) et a refuser d'ecraser la modification d'un autre. Archive : plus propose ni
+    copie par les postes, ses versions restent."""
+    name = models.CharField(max_length=64, unique=True)  # nom de fichier : item.qr
+    content = models.TextField()
+    sha256 = models.CharField(max_length=64)
+    title = models.CharField(max_length=128, blank=True, default='')  # « name » du .qr
+    category = models.CharField(max_length=32, blank=True, default='')  # usage du .qr (generic, item...)
+    version = models.PositiveIntegerField(default=1)
+    updated_at = models.DateTimeField(default=timezone.now)
+    updated_by = models.CharField(max_length=64, blank=True, default='')
+    archived = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ['name']
+
+
+class LabelTemplateVersion(models.Model):
+    """Version precedente d'un modele d'etiquette (« Revenir à cette version »), les plus recentes seulement
+    (label_templates.KEPT_VERSIONS)."""
+    template = models.ForeignKey(LabelTemplate, on_delete=models.CASCADE, related_name='versions')
+    version = models.PositiveIntegerField()
+    content = models.TextField()
+    sha256 = models.CharField(max_length=64)
+    saved_at = models.DateTimeField()
+    saved_by = models.CharField(max_length=64, blank=True, default='')
+
+    class Meta:
+        ordering = ['-version']
+        constraints = [models.UniqueConstraint(fields=['template', 'version'], name='label_template_version_unique')]
+
+
+class LabelTemplateImage(models.Model):
+    """Image des modeles d'etiquettes (logo...), referencee en images/<name> dans les .qr. PNG ou JPEG."""
+    name = models.CharField(max_length=128, unique=True)  # protection-civile.png
+    data = models.BinaryField()
+    sha256 = models.CharField(max_length=64)
+    content_type = models.CharField(max_length=32)
+    updated_at = models.DateTimeField(default=timezone.now)
+    updated_by = models.CharField(max_length=64, blank=True, default='')
+
+    class Meta:
+        ordering = ['name']

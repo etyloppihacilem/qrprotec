@@ -92,12 +92,15 @@ Serveur (nouvelle migration, `inventory/label_templates.py`, vues `views/label_t
 - `GET label-templates/` : liste (nom, empreinte, version, usage, date) + usages + images (empreintes), assez pour
   qu'un poste sache ce qui a changé ; `GET label-templates/<nom>/` le texte ; `GET label-templates/images/<nom>`
   l'image. Lecture : tout poste (`is_front`) et le bureau (`desk_user`).
-- `PUT label-templates/<nom>/` (texte + version de départ), `POST label-templates/<nom>/rename/`, `DELETE`
-  (archivé, refusé s'il sert à un usage), `PUT label-templates/usages/`, `POST label-templates/images/` : gestion et
-  admin, au poste (`require_front`) comme au bureau (`desk_user`). Refus 409 si la version de départ n'est plus la
-  dernière : on n'écrase jamais la modification d'un autre, l'éditeur propose de recharger. Chaque écriture va au
-  journal (« Modèle d'étiquette modifié : item.qr »).
-- Le texte enregistré est relu par le serveur (JSON valide, `category` connue, taille ≤ 256 Ko) ; le rendu et la
+- `PUT label-templates/<nom>/` (`content` + `base`, l'empreinte du modèle ouvert ; vide pour un nouveau),
+  `POST label-templates/<nom>/rename/`, `DELETE` (archivé, refusé s'il sert à un usage), `GET
+  label-templates/<nom>/versions/` et `POST …/versions/<n>/restore/`, `PUT label-templates/usages/`, `POST
+  label-templates/images/` : gestion et admin, au poste (`require_front`) comme au bureau (`desk_user`). Refus 409 si
+  l'empreinte de départ n'est plus la dernière : on n'écrase jamais la modification d'un autre, l'éditeur propose de
+  recharger. L'empreinte plutôt qu'un numéro de version : une annulation du Journal peut ramener un ancien numéro.
+  Chaque écriture va au journal (`OperationKind.LABEL_TEMPLATE`, « Modèle d'étiquette modifié : item.qr ») et
+  s'annule comme les autres ; les images ne sont pas annulables (`undo.IGNORED_MODELS`).
+- Le texte enregistré est relu par le serveur (objet JSON avec `name` et le format sous `media`, ≤ 256 Ko) ; le rendu et la
   validation fine restent au C++ (poste et WASM).
 - Le WebSocket des impressions (`print_live`) signale un changement aux postes connectés ; sinon ils relisent la
   liste toutes les 5 min et à chaque ouverture de l'éditeur.
@@ -159,7 +162,8 @@ L'état de l'édition (modèle, annulation) est en JS ; à chaque changement, le
 
 1. **Moteur en WASM** (fait) : `app/wasm/`, `make label-wasm`, CI, test natif = WASM sur tous les `.qr` fournis. Le
    poste ne change pas.
-2. **Modèles au serveur** : modèles, versions, images, usages, routes `label-templates/*` (poste et `desk_user`, avec
+2. **Modèles au serveur** (fait, `inventory/label_templates.py`, `views/label_templates.py`, migration 0116, tests
+   `tests/test_label_templates.py`) : modèles, versions, images, usages, routes `label-templates/*` (poste et `desk_user`, avec
    les tests de refus du bloc total_web), import du premier poste et des modèles livrés, journal.
 3. **Poste branché sur le serveur** : copie locale, usages du serveur, éditeur et Réglages qui enregistrent au
    serveur, kind `template`. Test C++ de la copie locale (dossier temporaire).

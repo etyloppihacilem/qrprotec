@@ -25,5 +25,6 @@ from .device_sessions import *  # noqa: F401,F403
 from .purchases import *  # noqa: F401,F403
 from .bureau_access import *  # noqa: F401,F403
 from .bureau_prints import *  # noqa: F401,F403
+from .label_templates import *  # noqa: F401,F403
 from .ux import *  # noqa: F401,F403
 from .common import _permission_call  # noqa: F401
