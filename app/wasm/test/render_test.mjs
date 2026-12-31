@@ -66,6 +66,30 @@ for (const [url, prefix] of cases) {
     }
   }
 }
+// operations de l'editeur du bureau : un modele garde son texte quand on lui remet son propre type, ses valeurs
+// quand on lui redonne son usage ; un nouveau modele se relit
+for (const file of files) {
+  const text = readFileSync(join(templates, file), 'utf8');
+  const normalized = JSON.parse(module.normalize(text)).text;
+  const doc = JSON.parse(normalized);
+  const checks = [['usage', JSON.parse(module.setCategory(normalized, doc.category || 'generic'))]];
+  if (doc.label_type) checks.push(['type', JSON.parse(module.applyLabelType(normalized, JSON.stringify(doc.label_type)))]);
+  for (const [what, result] of checks) {
+    if (!result.ok || (what === 'type' && result.text !== normalized)) {
+      console.error(`ECHEC ${file} : ${what} ${result.error || 'texte change'}`);
+      failures++;
+    }
+  }
+  if (doc.label_type) {
+    const info = JSON.parse(module.labelTypeInfo(JSON.stringify(doc.label_type)));
+    if (!info.ok || !info.summary) { console.error(`ECHEC ${file} : labelTypeInfo ${info.error}`); failures++; }
+  }
+}
+{
+  const fresh = JSON.parse(module.newTemplate(40, 30, title));
+  const info = fresh.ok ? JSON.parse(module.info(fresh.text, title)) : { ok: false, error: fresh.error };
+  if (!info.ok || info.boxes.length !== 2 || info.width_mm !== 40) { console.error(`ECHEC nouveau modele : ${info.error}`); failures++; }
+}
 if (!JSON.parse(module.categories()).categories.length) {
   console.error('ECHEC : aucun usage');
   failures++;

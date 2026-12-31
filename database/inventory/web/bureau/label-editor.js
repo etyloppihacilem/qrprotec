@@ -6,6 +6,8 @@
  *     web/bureau/label-editor-edit.js), « Tester » l'envoie au poste avec des valeurs a soi ;
  *   - Usages (#editeur/usages) : le modele de chaque usage (Items, Lot public, Scelle...), partage par tous les postes,
  *     comme « Modèles d'étiquettes » des Reglages du poste ;
+ *   - Types d'etiquettes (#editeur/types), edition d'un modele (#editeur/modele/<nom>, #editeur/nouveau) et ses
+ *     versions (#editeur/versions/<nom>) : web/bureau/label-editor-edit.js ;
  *   - Tester (#editeur/test/<nom>) : apercu au pixel pres, valeurs des placeholders, exemplaires, envoi au poste
  *     (LabelPrint kind template, rendu et imprime par le poste comme ses autres impressions du bureau).
  *
@@ -100,11 +102,15 @@ const labelStore = (() => {
   let usageDraft = null;     // usages en cours de modification (onglet Usages)
   let test = null;           // { name, content, info, values, copies, error }
 
-  const TABS = [{ id: 'modeles', title: 'Modèles' }, { id: 'usages', title: 'Usages' }];
+  const TABS = [{ id: 'modeles', title: 'Modèles' }, { id: 'usages', title: 'Usages' }, { id: 'types', title: 'Types d\'étiquettes' }];
+  let testOverride = null;   // { name, content } : test du modele ouvert, avec ses modifications pas enregistrees
 
   function parseRest(rest) {
     const parts = String(rest || '').split('/').filter(Boolean).map(decodeURIComponent);
     if (parts[0] === 'usages') return { tab: 'usages', name: '' };
+    if (parts[0] === 'types') return { tab: 'types', name: '' };
+    if (parts[0] === 'nouveau') return { tab: 'modele', name: '' };
+    if (parts[0] === 'versions' && parts[1]) return { tab: 'versions', name: parts[1] };
     if (parts[0] === 'test' && parts[1]) return { tab: 'test', name: parts[1] };
     if (parts[0] === 'modele' && parts[1]) return { tab: 'modele', name: parts[1] };
     return { tab: 'modeles', name: '' };
@@ -113,7 +119,9 @@ const labelStore = (() => {
   function render(node, rest) {
     root = node;
     route = parseRest(rest);
-    if (route.tab === 'modele' && window.labelEdit) { labelEdit.render(node, route.name); return; }
+    if (route.tab === 'modele') { labelEdit.render(node, route.name); return; }
+    if (route.tab === 'types') { labelEdit.renderTypes(node); return; }
+    if (route.tab === 'versions') { labelEdit.renderVersions(node, route.name); return; }
     if (route.tab !== 'usages') usageDraft = null;
     paint();
     labelStore.load().then(() => { if (root && root.isConnected) paint(); }).catch((e) => showError(e));
@@ -159,8 +167,7 @@ const labelStore = (() => {
   function modelsTab() {
     const data = labelStore.data;
     const bar = el('div', { class: 'desk-list-bar' },
-      el('button', { type: 'button', onclick: () => (window.labelEdit ? labelEdit.create() : null), disabled: !window.labelEdit },
-        icon('plus'), 'Nouveau modèle'),
+      el('button', { type: 'button', onclick: () => labelEdit.create() }, icon('plus'), 'Nouveau modèle'),
       el('input', { type: 'search', placeholder: 'Filtrer…', value: filter, 'aria-label': 'Filtrer les modèles',
         oninput: (event) => { filter = event.target.value; paintGrid(); } }),
       el('button', { type: 'button', class: 'secondary', onclick: () => { thumbs.clear(); infos.clear(); render(root, ''); } },
@@ -185,6 +192,7 @@ const labelStore = (() => {
     const usages = labelStore.usedBy(template.name).map((usage) => labelStore.categoryLabel(usage));
     const thumb = thumbs.get(template.name);
     const issues = problems(template.name);
+    const draft = labelEdit.dirtyNames().includes(template.name);
     const picture = thumb && thumb.sha256 === template.sha256
       ? (thumb.url ? el('img', { src: thumb.url, alt: '' }) : el('span', { class: 'hint' }, thumb.error))
       : el('span', { class: 'hint' }, 'Aperçu…');
@@ -194,9 +202,10 @@ const labelStore = (() => {
         el('strong', {}, template.title || template.name),
         el('span', { class: 'hint' }, `${template.name} · ${labelStore.categoryLabel(template.category)}`),
         issues ? el('span', { class: 'le-bad' }, `⚠ ${nb(issues, 'problème')}`) : '',
+        draft ? el('span', { class: 'le-dirty' }, 'Modifié, pas encore enregistré') : '',
         usages.length ? el('span', { class: 'le-usage' }, `Usage : ${usages.join(', ')}`) : ''),
       el('div', { class: 'le-card-buttons' },
-        el('button', { type: 'button', class: 'secondary', onclick: () => deskGo(`editeur/test/${encodeURIComponent(template.name)}`) },
+        el('button', { type: 'button', class: 'secondary', onclick: () => { testOverride = null; test = null; deskGo(`editeur/test/${encodeURIComponent(template.name)}`); } },
           icon('send'), 'Tester')));
   }
 
@@ -271,8 +280,7 @@ const labelStore = (() => {
     test = { name, content: '', info: null, values: {}, copies: 1, error: '' };
     try {
       await labelStore.load();
-      const row = await labelStore.content(name);
-      test.content = row.content;
+      test.content = testOverride && testOverride.name === name ? testOverride.content : (await labelStore.content(name)).content;
       test.info = await labelRender.call('info', row.content, LABEL_TITLE);
       if (!test.info.ok) throw new Error(test.info.error);
       test.values = { ...test.info.parameters };
@@ -312,7 +320,8 @@ const labelStore = (() => {
           oninput: (event) => { test.copies = Math.max(1, Math.min(20, Number(event.target.value) || 1)); } })),
       el('div', { class: 'le-actions' },
         el('button', { type: 'button', disabled: !!test.error, onclick: sendTest }, icon('send'), 'Imprimer au poste'),
-        el('button', { type: 'button', class: 'secondary', onclick: () => deskGo(`editeur/modele/${encodeURIComponent(test.name)}`) }, 'Ouvrir le modèle')));
+        el('button', { type: 'button', class: 'secondary', onclick: () => history.back() }, 'Retour')),
+      testOverride && testOverride.name === test.name ? el('p', { class: 'hint' }, 'Modèle tel qu\'il est ouvert, modifications pas encore enregistrées comprises.') : '');
     root.replaceChildren(el('div', { class: 'desk-labels' }, form, deskPrint.panel()));
     deskPrint.load().catch(() => {});
     if (!test.error) preview(canvas);
@@ -339,16 +348,23 @@ const labelStore = (() => {
     } catch (e) { toast(e.message || String(e), true); }
   }
 
+  // « Tester au poste » de l'edition : le modele tel qu'il est ouvert
+  window.labelEditorTest = (name, content) => {
+    testOverride = { name, content };
+    test = null;
+    deskGo(`editeur/test/${encodeURIComponent(name)}`);
+  };
+
   deskScreen('editeur', {
     render,
     // meme modele ouvert (adresse de sa sous-page) : l'edition se met a jour sans tout redessiner
     update(rest) {
       const next = parseRest(rest);
-      if (next.tab !== 'modele' || route.tab !== 'modele' || !window.labelEdit) return false;
-      return labelEdit.update(next.name, rest);
+      if (next.tab !== 'modele' || route.tab !== 'modele') return false;
+      return labelEdit.update(next.name);
     },
     escape() {
-      if (route.tab === 'modele' && window.labelEdit && labelEdit.escape()) return true;
+      if (route.tab === 'modele' && labelEdit.escape()) return true;
       if (route.tab === 'test') { history.back(); return true; }
       return false;
     },

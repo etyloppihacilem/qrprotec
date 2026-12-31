@@ -7,6 +7,8 @@
 #include "core/template_io.hpp"
 #include "render/label_types.hpp"
 
+#include <algorithm>
+#include <optional>
 #include <utility>
 
 namespace qrprotec::label_api {
@@ -32,7 +34,117 @@ Json placeholder_list(const std::vector< PlaceholderInfo > &list) {
   return items;
 }
 
+Json text_result(const TemplateDocument &document) {
+  Json result      = Json::object();
+  result["ok"]    = true;
+  result["error"] = "";
+  result["text"]  = serialize_template(document);
+  return result;
+}
+
+// type d'etiquette lu par le meme code que les .qr : dans un modele vide
+bool parse_label_type(const std::string &type_json, std::optional< LabelType > &type, std::string &error) {
+  type.reset();
+  if (type_json.empty() || type_json == "null")
+    return true;
+  std::string parse_error;
+  if (!Json::parse(type_json, &parse_error).is_object() || !parse_error.empty()) {
+    error = "Type d'étiquette : objet JSON attendu";
+    return false;
+  }
+  TemplateDocument document;
+  const std::string wrapper = "{\"version\": 2, \"name\": \"type\", \"media\": {\"width_mm\": 40, \"height_mm\": 30, "
+                              "\"pixels_per_mm\": 8}, \"label_type\": " + type_json + ", \"elements\": []}";
+  if (!parse_template(document, wrapper, error))
+    return false;
+  if (!document.label_type) {
+    error = "Type d'étiquette invalide (nom manquant ?)";
+    return false;
+  }
+  type = document.label_type;
+  return true;
+}
+
 } // namespace
+
+std::string apply_label_type(const std::string &text, const std::string &type_json) {
+  TemplateDocument document;
+  std::string      error;
+  std::optional< LabelType > type;
+  if (!parse_template(document, text, error) || !parse_label_type(type_json, type, error))
+    return failure(error).dump();
+  if (type) {
+    document.label_type = type;
+    apply_label_type(document); // sens du modele garde
+  } else {
+    // format libre : le format reste celui du canevas, sans sens de modele
+    const double width       = document.media.oriented_width_mm();
+    const double height      = document.media.oriented_height_mm();
+    document.label_type.reset();
+    document.design_rotation = 0;
+    document.media.width_mm  = width;
+    document.media.height_mm = height;
+    document.media.orientation = Orientation::Landscape;
+  }
+  return text_result(document).dump();
+}
+
+std::string set_design_rotation(const std::string &text, int quarters) {
+  TemplateDocument document;
+  std::string      error;
+  if (!parse_template(document, text, error))
+    return failure(error).dump();
+  if (!document.label_type)
+    return failure("Sens du modèle : choisissez d'abord un type d'étiquette").dump();
+  document.design_rotation = normalize_rotation(quarters * 90);
+  apply_label_type(document);
+  return text_result(document).dump();
+}
+
+std::string set_category(const std::string &text, const std::string &category) {
+  TemplateDocument document;
+  std::string      error;
+  if (!parse_template(document, text, error))
+    return failure(error).dump();
+  document.category = category_from_id(category);
+  for (const auto &[name, value] : example_parameters(document.category))
+    document.parameters.emplace(name, value);
+  apply_live_examples(document.parameters, document.category);
+  return text_result(document).dump();
+}
+
+std::string new_template(double width_mm, double height_mm, const std::string &title) {
+  TemplateDocument document;
+  const float      width     = static_cast< float >(std::clamp(width_mm, 1.0, 300.0));
+  const float      height    = static_cast< float >(std::clamp(height_mm, 1.0, 300.0));
+  document.media.width_mm    = width;
+  document.media.height_mm   = height;
+  document.parameters["code"]  = "QRProtec default";
+  document.parameters["titre"] = title;
+  const float qr = std::max(5.0f, std::min(width, height) * 0.5f);
+  document.elements.push_back({ "title", ElementKind::Text, TextElement{ "{{code}}", 2.0f, 2.0f, width - 4.0f, 8.0f, 3.0f } });
+  document.elements.push_back({ "qr", ElementKind::QrCode, QrElement{ "{{code}}", (width - qr) / 2.0f, height - qr - 2.0f, qr } });
+  return text_result(document).dump();
+}
+
+std::string label_type_info(const std::string &type_json) {
+  std::optional< LabelType > type;
+  std::string                error;
+  if (!parse_label_type(type_json, type, error) || !type)
+    return failure(error.empty() ? std::string("Type d'étiquette attendu") : error).dump();
+  TemplateDocument document;
+  document.label_type = type;
+  apply_label_type(document);
+  const std::string serialized = serialize_template(document);
+  Json result                = Json::object();
+  result["ok"]               = true;
+  result["error"]            = "";
+  result["summary"]          = type->summary();
+  result["design_width_mm"]  = type->design_width_mm();
+  result["design_height_mm"] = type->design_height_mm();
+  result["type"]             = Json::parse(serialized)["label_type"];
+  return result.dump();
+}
 
 void configure(const std::string &public_base_url, const std::string &code_prefix) {
   set_public_base_url(public_base_url);

@@ -36,6 +36,11 @@ EMSCRIPTEN_BINDINGS(qrprotec_label_render) {
   emscripten::function("categories", &qrprotec::label_api::categories);
   emscripten::function("placeholders", &qrprotec::label_api::placeholders);
   emscripten::function("info", &qrprotec::label_api::info);
+  emscripten::function("applyLabelType", &qrprotec::label_api::apply_label_type);
+  emscripten::function("setDesignRotation", &qrprotec::label_api::set_design_rotation);
+  emscripten::function("setCategory", &qrprotec::label_api::set_category);
+  emscripten::function("newTemplate", &qrprotec::label_api::new_template);
+  emscripten::function("labelTypeInfo", &qrprotec::label_api::label_type_info);
   emscripten::function("render", &render);
   emscripten::function("setTemplatesDir", &set_templates_dir);
 }

@@ -49,13 +49,20 @@ sont les fonctions du poste derrière une interface en texte ; deux extractions 
 - `validate(texte .qr)` → les mêmes avertissements que « Modèle valide » du poste ;
 - `categories()` (usages et leurs placeholders), `placeholders(texte .qr)`, `configure(url publique, code
   d'antenne)`, `setTemplatesDir` ;
-- à l'étape 5 : types d'étiquettes (`designSize`, `designMargins`), `qrModulePixels`, `barcodeModulePixels`.
+- `info(texte .qr, titre)` → ce que l'éditeur dessine autour de l'aperçu : format, type et marges vues sur le
+  modèle, zone de chaque élément, problèmes, placeholders et leurs valeurs d'exemple, pixels par module des QR et
+  codes-barres (lisibilité) ;
+- opérations de l'édition qui suivent les règles du poste et renvoient le texte réécrit : `applyLabelType`,
+  `setDesignRotation`, `setCategory`, `newTemplate`, et `labelTypeInfo` (résumé et format d'un type).
+
+Le module tourne dans un Web Worker (`web/bureau/workers/label-render.js`), chargé à la première demande par
+`web/bureau/label-render.js` (`labelRender.call(op, …)`, `paint`, `thumbnail`, `setImages`).
 
 Fichiers : polices DejaVu (`app/third_party/fonts`, 1,8 Mo) et images du dossier de modèles posées dans le système
 de fichiers en mémoire d'Emscripten (`/fonts`, `/templates/images`) : `fonts.cpp` et `image_loader.cpp` lisent des
 chemins, ils marchent tels quels. Les polices ne sont **pas** réduites (une police réduite changerait le rendu de
 caractères rares). Le module (≈ 1 Mo de WASM avec FreeType, plus les polices) n'est chargé qu'à l'ouverture de
-l'écran Étiquettes > Éditeur, jamais par le téléphone.
+l'écran Éditeur d'étiquettes, jamais par le téléphone.
 
 Construction : Emscripten (`app/wasm/CMakeLists.txt`, ports `USE_FREETYPE` et `USE_LIBPNG` pour compiler
 `raster.cpp` sans le modifier). `make label-wasm` (`emcmake` dans le `PATH`) produit `label-render.js`, `.wasm`
@@ -149,26 +156,37 @@ le même choix.
 
 ## L'écran au bureau
 
-Écran **Étiquettes** (F10) existant, nouvel onglet **Éditeur** à côté des impressions (`#etiquettes/editeur`,
-`#etiquettes/editeur/<fichier>`), mêmes trois onglets que le poste :
+Écran **Éditeur d'étiquettes** du bureau, à part de l'écran Étiquettes (F10, impressions) : `web/bureau/label-editor.js`
+(grille, usages, test) et `web/bureau/label-editor-edit.js` (édition, types d'étiquettes, versions).
 
 | Poste (`editor.cpp`) | Bureau |
 | --- | --- |
-| **Toutes les étiquettes** : grille de vignettes, pastille Modèle, usages, imprimer une étiquette libre | grille de vignettes rendues par le WASM, mêmes pastilles et usages, « Imprimer » via le kind `template` |
-| **Édition**, barre : Nouveau, Ouvrir, Enregistrer, Enregistrer sous, Baser sur…, Annuler / Rétablir, Imprimer un test, Exporter PNG, état « Modèle valide » | même barre (`desk-list-bar`) ; Ouvrir = retour à la grille ; Exporter PNG fait par le navigateur |
-| Calques : liste, ordre, choix | colonne de gauche, glisser pour l'ordre |
-| Étiquette : zoom, glisser, poignées, menu clic droit, cadre des marges | `<canvas>` du rendu WASM + calque HTML des poignées par-dessus, molette = zoom, flèches = déplacer (Maj = 1 mm) |
-| Propriétés : Élément / Étiquette / Placeholders, sens du modèle | colonne de droite, onglets `desk-tabs small`, formulaires libellé \| champ |
-| Réglages > Étiquettes : modèle de chaque usage | onglet **Usages** (gardé au serveur, § 3) |
-| Valeurs d'un item scanné dans l'aperçu | scan à la douchette-téléphone du bureau (`deskScanInput`) : l'aperçu prend les valeurs de l'item |
-| **Types d'étiquettes** : créer, modifier, « Enregistrer dans les N modèles » | même onglet ; la modification touche N fichiers, envoyés en une seule modification |
-| Raccourcis Ctrl+N/O/S/Maj+S/Z/Y, Ctrl+C/X/V/D, Ctrl+R (quart de tour), Suppr, Échap, Ctrl+0/+/− (zoom), Pg préc./suiv. (ordre des calques), flèches | mêmes raccourcis, captés seulement quand l'éditeur a le focus |
-| Popup « Modifications non enregistrées » | écran « Modifications non enregistrées » (règle : pas de popup), et `beforeunload` |
-| Popups Ouvrir, Enregistrer sous, Valeurs d'impression | écrans avec retour du navigateur ; « Enregistrer sous » en champ dans la barre |
+| **Toutes les étiquettes** : grille de vignettes, usages, imprimer | `#editeur` : vignettes rendues par le WASM, problèmes de validation en premier, usages, brouillon pas enregistré signalé ; « Tester » (`#editeur/test/<fichier>`) : aperçu, valeurs, exemplaires, envoi au poste (kind `template`) |
+| Réglages > Étiquettes : modèle de chaque usage | `#editeur/usages` (gardé au serveur, § 3) |
+| **Édition**, barre : Nouveau, Ouvrir, Enregistrer, Enregistrer sous, Baser sur…, Annuler / Rétablir, Imprimer un test, Exporter PNG, état « Modèle valide » | `#editeur/modele/<fichier>`, `#editeur/nouveau` : même barre, plus Versions, Renommer, Supprimer ; Ouvrir = retour à la grille ; Enregistrer sous et Baser sur en champ sous la barre (pas de popup) ; conflit (modifié ailleurs) dit sous la barre : relire, enregistrer sous un autre nom ou écraser |
+| Calques : ajouter (texte, QR, code-barres, image, nom de l'antenne), liste, glisser, Avancer / Reculer / Dupliquer / Supprimer | colonne de gauche, mêmes boutons, glisser pour l'ordre |
+| Étiquette : zoom, glisser, poignées, magnétisme et repère du centre, Maj = un axe, Alt = sans magnétisme, grille, cadres, menu clic droit, cadre des marges, position du curseur | `<canvas>` du rendu WASM + SVG des cadres et poignées par-dessus, mêmes gestes ; Ctrl + molette = zoom, molette = défilement, Espace ou clic molette + glisser = déplacer la vue |
+| Propriétés : Élément / Étiquette / Placeholders, sens du modèle, lisibilité des codes | colonne de droite, onglets `desk-tabs small`, mêmes champs ; lisibilité lue par `info` |
+| **Types d'étiquettes** : créer, modifier, « Enregistrer dans les N modèles » | `#editeur/types`, mêmes champs ; chaque modèle reçoit une nouvelle version |
+| Images du dossier `images/` | liste des images du serveur, « Envoyer une image… » (PNG / JPEG, 2 Mo) |
+| Raccourcis Ctrl+N/O/S/Maj+S/Z/Y, Ctrl+C/X/V/D, Ctrl+R (quart de tour), Suppr, Échap, Ctrl+0/+/−, Pg préc./suiv., flèches | mêmes raccourcis, sauf Ctrl+N pris par le navigateur : **Ctrl+Alt+N** |
+| Popup « Modifications non enregistrées » | pas de popup : un modèle modifié reste ouvert en brouillon (on peut changer d'écran et revenir), signalé dans la grille, et le navigateur demande avant de fermer la page |
 
-L'état de l'édition (modèle, annulation) est en JS ; à chaque changement, le JS refait `render` (une étiquette de
-40 × 30 mm à 8 points/mm fait 320 × 240 pixels, quelques millisecondes) : pas de deuxième dessin en JS. Les zones des
-éléments (poignées) se calculent depuis le JSON du modèle (coin, taille, quart de tour), sans rendu.
+L'état de l'édition (modèle, annulation) est en JS ; à chaque changement, le JS refait `render` et `info` dans le
+worker : pas de deuxième dessin en JS. Les zones des éléments (poignées) se calculent depuis le JSON du modèle
+(coin, taille, quart de tour), sans rendu, pour suivre la souris. À l'enregistrement, le texte passe par `normalize`
+: le fichier est écrit exactement comme le poste l'écrirait.
+
+### Ce qui manque encore par rapport au poste
+
+- **Item scanné dans l'aperçu** : le poste montre l'étiquette avec les vraies valeurs du dernier item scanné ; ces
+  valeurs sont calculées par le poste, le serveur ne les donne pas encore. Au bureau, on saisit les valeurs à la main
+  (onglet Étiquette, ou Tester).
+- **Type construit d'après les Réglages** : un modèle sans type reçoit au poste, à l'enregistrement, le type des
+  étiquettes chargées dans ses Réglages ; le bureau ne connaît pas l'imprimante et le garde en format libre.
+- **Types d'étiquettes** : la modification d'un type est enregistrée modèle par modèle (une version de chacun) ; si
+  l'un échoue (modifié ailleurs), les précédents restent enregistrés et le message le dit.
+- **{{titre}}** : l'aperçu du bureau prend le titre par défaut ; l'impression prend celui des Réglages du poste.
 
 ## Étapes (une PR vers `total_web`, un commit par étape)
 
@@ -179,10 +197,10 @@ L'état de l'édition (modèle, annulation) est en JS ; à chaque changement, le
    les tests de refus du bloc total_web), import du premier poste et des modèles livrés, journal.
 3. **Poste branché sur le serveur** (fait) : copie locale, usages du serveur, éditeur et Réglages qui enregistrent au
    serveur, kind `template`. Test C++ de la copie locale (dossier temporaire).
-4. **Grille Toutes les étiquettes** au bureau : vignettes, aperçu, impression de test, onglet Usages.
-5. **Édition** au bureau : canvas, calques, propriétés, placeholders, annulation, raccourcis, Enregistrer /
-   Enregistrer sous / Baser sur, item scanné, puis **Types d'étiquettes**, images, versions ; comparaison bouton par
-   bouton avec `editor.cpp`.
+4. **Grille Toutes les étiquettes** au bureau (fait) : vignettes, aperçu, impression de test, onglet Usages.
+5. **Édition** au bureau (fait) : canvas, calques, propriétés, placeholders, annulation, raccourcis, Enregistrer /
+   Enregistrer sous / Baser sur, **Types d'étiquettes**, images, versions ; comparaison bouton par bouton avec
+   `editor.cpp` ci-dessus (ce qui manque encore y est listé).
 
 L'étape 1 dit si la voie tient (taille du module, rendu identique) avant d'écrire le reste : si le test au pixel
 près échoue sur un point qu'on ne sait pas régler (crénage FreeType, arrondis), on s'arrête et on en reparle.

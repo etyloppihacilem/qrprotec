@@ -29,6 +29,21 @@ std::string categories();
 // par module} des QR et codes-barres, 0 : ne tient pas), "parameters" ({nom: valeur d'exemple de l'apercu})}
 std::string info(const std::string &text, const std::string &title);
 
+// Operations de l'editeur du bureau qui suivent les regles du poste : chacune renvoie {"ok", "error", "text": modele
+// reecrit (serialize_template)}.
+// Type d'etiquette (objet JSON du .qr, ou "" : format libre) applique comme Editor::draw_label_type_combo : format
+// du modele donne par le type, sens du modele garde.
+std::string apply_label_type(const std::string &text, const std::string &type_json);
+// Sens du modele sur son type (quarts de tour horaires, 0 a 3), comme Editor::draw_design_rotation.
+std::string set_design_rotation(const std::string &text, int quarters);
+// Usage du modele, avec ses valeurs d'exemple sans ecraser celles deja saisies (Editor::draw_document_properties).
+std::string set_category(const std::string &text, const std::string &category);
+// Nouveau modele, comme Editor::new_template (format donne en mm).
+std::string new_template(double width_mm, double height_mm, const std::string &title);
+// Type d'etiquette lu (objet JSON du .qr) : {"ok", "error", "summary", "design_width_mm", "design_height_mm",
+// "type": objet normalise}.
+std::string label_type_info(const std::string &type_json);
+
 // Placeholders utilises par le modele : {"ok", "error", "placeholders": [nom...]}
 std::string placeholders(const std::string &text);
 

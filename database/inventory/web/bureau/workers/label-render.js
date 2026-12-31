@@ -4,7 +4,9 @@
  *
  * Messages : { id, op, args } -> { id, ok, result | error }. op : configure(url publique, code d'antenne), images
  * ([{ name, bytes }] : remplace les images des modeles), render(texte .qr, valeurs JSON, titre), info(texte, titre),
- * normalize(texte), validate(texte), categories(), placeholders(texte).
+ * normalize(texte), validate(texte), categories(), placeholders(texte), et pour l'edition (regles du poste, texte
+ * reecrit) : applyLabelType(texte, type | null), setDesignRotation(texte, quarts), setCategory(texte, usage),
+ * newTemplate(largeur, hauteur, titre), labelTypeInfo(type).
  * Le module est servi seulement s'il a ete construit (make label-wasm) : sinon, chaque reponse dit qu'il manque.
  */
 'use strict';
@@ -41,6 +43,11 @@ const OPS = {
   validate: (text) => JSON.parse(module.validate(text)),
   categories: () => JSON.parse(module.categories()),
   placeholders: (text) => JSON.parse(module.placeholders(text)),
+  applyLabelType: (text, type) => JSON.parse(module.applyLabelType(text, type ? JSON.stringify(type) : '')),
+  setDesignRotation: (text, quarters) => JSON.parse(module.setDesignRotation(text, quarters)),
+  setCategory: (text, category) => JSON.parse(module.setCategory(text, category)),
+  newTemplate: (width, height, title) => JSON.parse(module.newTemplate(width, height, title || '')),
+  labelTypeInfo: (type) => JSON.parse(module.labelTypeInfo(JSON.stringify(type))),
 };
 
 self.onmessage = async (event) => {
