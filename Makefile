@@ -13,7 +13,7 @@
 #   make app                     front poste (ImGui) dans app/build, sans empaqueter
 #   make app-test                idem, puis tests C++ (ctest)
 #   make label-wasm              moteur de rendu des etiquettes en WebAssembly pour le bureau web (Emscripten : emcmake)
-#   make label-wasm-test         idem, puis test « natif = WASM » sur les modeles fournis (node)
+#   make label-wasm-test         idem, puis test « natif = WASM » sur les modeles fournis et apercu des demandes (node)
 #   make clean
 #
 # Fichiers de build ailleurs (ramfs, tmpfs, autre disque) : BUILD_DIR, pour toutes les cibles qui compilent.
@@ -112,6 +112,7 @@ label-wasm-test: label-wasm
 	cmake -S app/wasm -B "$(LABEL_NATIVE_BUILD)" -DCMAKE_BUILD_TYPE=Release
 	cmake --build "$(LABEL_NATIVE_BUILD)" --parallel $(JOBS)
 	node app/wasm/test/render_test.mjs $(LABEL_WASM_DIR)/label-render.js "$(LABEL_NATIVE_BUILD)"/qrprotec-label-render
+	node app/wasm/test/request_test.mjs $(LABEL_WASM_DIR)/label-render.js
 
 sources:
 	packaging/make-sources.sh

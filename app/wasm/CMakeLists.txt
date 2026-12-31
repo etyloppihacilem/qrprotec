@@ -32,10 +32,15 @@ set(LABEL_RENDER_SOURCES
     ${APP_DIR}/src/render/pixel_font.cpp
     ${APP_DIR}/third_party/qrcodegen/qrcodegen.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/label_api.cpp
+    # apercu avant impression du bureau : etiquettes d'une demande, comme le poste les fait (request_api.hpp)
+    ${APP_DIR}/src/app/label_jobs.cpp
+    ${APP_DIR}/src/app/labels.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/request_api.cpp
 )
 
 if(EMSCRIPTEN)
-    add_executable(label-render ${LABEL_RENDER_SOURCES} ${CMAKE_CURRENT_SOURCE_DIR}/bindings.cpp)
+    add_executable(label-render ${LABEL_RENDER_SOURCES} ${CMAKE_CURRENT_SOURCE_DIR}/bindings.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/request_bindings.cpp)
     # FreeType et libpng d'Emscripten (ports) : raster.cpp se compile tel quel
     set(PORTS -sUSE_FREETYPE=1 -sUSE_LIBPNG=1)
     target_compile_options(label-render PRIVATE ${PORTS} -O2)
