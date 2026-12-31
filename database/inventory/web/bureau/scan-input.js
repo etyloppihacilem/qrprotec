@@ -8,6 +8,10 @@
  */
 'use strict';
 
+// Codes pris quel que soit l'ecran ouvert, quand il ne les prend pas lui-meme : fonctions (scan, entry) qui renvoient
+// true si elles le prennent (etiquette de comptage du stock : stock-count.js)
+const deskScanFallbacks = [];
+
 // source : 'phone' (telephone-douchette) ou 'typed' (saisi a la main) ; remoteId : numero du scan cote telephone
 // (« Annuler le dernier » du telephone). Renvoie l'entree de la pile, null pour un code vide.
 function deskScanInput(raw, source = 'typed', remoteId = null) {
@@ -24,7 +28,16 @@ function deskScanInput(raw, source = 'typed', remoteId = null) {
       console.error(e);
     }
   }
-  entry.handledBy = handled ? screen.title : '';
+  let by = handled ? screen.title : '';
+  for (const fallback of handled ? [] : deskScanFallbacks) {
+    try {
+      handled = fallback(scan, entry) === true;
+    } catch (e) {
+      console.error(e);
+    }
+    if (handled) { by = 'Bureau'; break; }
+  }
+  entry.handledBy = by;
   if (entry.state === 'bad') feedback.bad(); else feedback.info();
   if (!handled) revealScan(entry);
   renderScans();

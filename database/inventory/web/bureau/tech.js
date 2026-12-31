@@ -68,7 +68,7 @@ function techGo(row) {
     case 'users': return { label: 'Ouvrir l\'administration', run: () => deskGo('admin') };
     case 'reports': return { label: 'Voir les signalements ↗', run: () => openPhone('./#signalements') };
     case 'depart': return { label: 'Ouvrir les départs ↗', run: () => openPhone('./#depart') };
-    case 'count': return row.type ? { label: 'Compter sur la version téléphone ↗', run: () => openPhone('./#stock') } : null;
+    case 'count': return row.type ? { label: 'Compter le stock', run: () => deskGo(`stock/compter/${row.type}`) } : null;
     default: return null;
   }
 }
