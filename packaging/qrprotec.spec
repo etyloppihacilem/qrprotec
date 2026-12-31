@@ -252,6 +252,9 @@ rm -rf %{buildroot}%{appdir}/backend/inventory/tests
 # version de release lue par inventory/version.py (Reglages du web et du poste, /api/health/)
 echo '%{version}' >%{buildroot}%{appdir}/backend/inventory/VERSION
 cp -a vendor %{buildroot}%{appdir}/vendor
+# documentation lue par l'ecran Administration du bureau (inventory/views/bureau_docs.py), sans la mise en page des PDF
+cp -a docs %{buildroot}%{appdir}/docs
+rm -rf %{buildroot}%{appdir}/docs/pdf
 find %{buildroot}%{appdir} -name __pycache__ -type d -prune -exec rm -rf {} +
 # Rien n'est execute directement (manage.py est lance par qrprotec-manage via python3)
 find %{buildroot}%{appdir} -type f -exec chmod 0644 {} +
@@ -522,6 +525,7 @@ fi
 %{_bindir}/qrprotec-manage
 %dir %{appdir}
 %{appdir}/backend/
+%{appdir}/docs/
 %{appdir}/vendor/
 %{appdir}/maintenance.html
 %{appdir}/maintenance.js

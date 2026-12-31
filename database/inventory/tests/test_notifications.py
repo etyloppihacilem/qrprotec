@@ -32,8 +32,9 @@ class AlertTests(ApiTestCase):
     def test_settings_only_expose_warning_days(self) -> None:
         code, body = self.call('GET', '/api/notifications/')
         self.assertEqual(body, {'key_expiry_warning_days': 30})
+        # API publique : route du bureau (garde desk_user), refusee sans passkey (tests/test_desk_settings.py)
         code, _ = self.call('GET', '/api/notifications/', local=False)
-        self.assertEqual(code, 404)
+        self.assertEqual(code, 403)
         # API SMS plus maintenue : destinataires et SMS de test retires
         self.assertEqual(self.call('POST', '/api/notifications/recipients/',
                                    {'name': 'A', 'user': 'u1', 'password': 'p1'})[0], 404)

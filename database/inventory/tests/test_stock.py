@@ -1058,7 +1058,8 @@ class ConsumableTests(ApiTestCase):
             self.assertEqual(code, 400, (bad, body))
 
     def test_access(self) -> None:
-        self.assertEqual(self.call('GET', '/api/consumables/', local=False)[0], 404)
+        # API publique : route du bureau, refusee sans passkey (tests/test_desk_settings.py)
+        self.assertEqual(self.call('GET', '/api/consumables/', local=False)[0], 403)
         self.assertEqual(self.call('GET', '/api/consumables/', session=False)[0], 403)
         self.assertEqual(self.call('GET', '/api/consumables/', session=views.session_token(self.user))[0], 403)
 
