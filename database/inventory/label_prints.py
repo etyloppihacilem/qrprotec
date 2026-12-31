@@ -121,6 +121,8 @@ def what(row: LabelPrint) -> str:
         ids = list(row.options.get('packs') or [])
         return (f'{"Étiquette du paquet fermé" if len(ids) == 1 else f"Étiquettes de {len(ids)} paquets fermés"}{name} : '
                 + ', '.join(ids[:6]) + ('…' if len(ids) > 6 else ''))
+    if row.kind == LabelPrintKind.TEMPLATE:
+        return f'Test du modèle « {row.title or "sans nom"} »' + (f' ({row.count} exemplaires)' if row.count > 1 else '')
     text = f'{row.count} × {row.item_type.name}'
     if row.peremption:
         text += f", péremption {row.peremption.strftime('%d/%m/%Y')}"
@@ -209,6 +211,8 @@ def print_dict(row: LabelPrint, full: bool = False) -> dict[str, Any]:
                  Items.objects.select_related('pack__item_type', 'location__lot_type').filter(iid__in=row.items)}
         today = timezone.localdate()
         data['items'] = [ser.item_dict(found[iid], today) for iid in row.items if iid in found]
+    if full and row.kind == LabelPrintKind.TEMPLATE:
+        data['options'] = row.options  # texte du modele et valeurs : seulement pour imprimer (jusqu'a 256 Ko)
     if full and not items_kind:
         data['labels'] = row.labels
     return data
@@ -467,6 +471,32 @@ def create_pack_labels(by: str, pack_ids: list[str]) -> LabelPrint:
     types = {found[pack_id].item_type_id for pack_id in wanted}
     row = LabelPrint.objects.create(by=by[:64], kind=LabelPrintKind.PACKS, count=len(wanted),
                                     options={'packs': wanted}, item_type_id=types.pop() if len(types) == 1 else None)
+    live.changed()
+    return row
+
+
+def create_template_test(by: str, content: Any, values: Any, copies: Any = 1) -> LabelPrint:
+    """Bureau, editeur d'etiquettes : impression de test d'un modele (meme pas enregistre), comme « Imprimer un test »
+    de l'editeur du poste. `content` : texte du .qr ; `values` : valeurs des placeholders saisies (les autres prennent
+    leur exemple). Rien ne change dans la base a l'impression."""
+    from . import label_templates  # importe les modeles, comme ce module
+    try:
+        data = label_templates.parse_content(content)
+    except label_templates.TemplateError as exc:
+        raise PrintError(exc.message)
+    if values is None:
+        values = {}
+    if not isinstance(values, dict) or not all(isinstance(value, str) for value in values.values()):
+        raise PrintError('values : objet {placeholder: texte} attendu')
+    try:
+        count = int(copies or 1)
+    except (TypeError, ValueError):
+        raise PrintError('copies : nombre attendu')
+    if not 1 <= count <= 20:
+        raise PrintError('copies : de 1 à 20')
+    row = LabelPrint.objects.create(by=by[:64], kind=LabelPrintKind.TEMPLATE, count=count,
+                                    title=str(data.get('name') or '')[:64],
+                                    options={'content': content, 'values': values, 'copies': count})
     live.changed()
     return row
 

@@ -732,6 +732,7 @@ bool Editor::save_to(const std::string &name) {
   saved_serial_  = serialize_template(document_);
   saved_document_ = document_;
   dirty_         = false;
+  ++saves_;
   message_       = "Modèle enregistré dans " + path.string();
   reload_templates();
   return true;

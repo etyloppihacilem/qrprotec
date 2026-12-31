@@ -408,16 +408,27 @@ class SettingsWindow final : public AppWindow {
         draw_notifications(app);
 
       if (settings_section(app, "Étiquettes et impression")) {
-        ImGui::TextUnformatted("Dossier des modèles (fichiers .qr et images, à commiter avec le dépôt) :");
-        ImGui::SetNextItemWidth(-FLT_MIN);
-        // applique a Entree comme en quittant le champ (sinon le dossier tape n'etait jamais pris en compte)
-        const bool entered = ImGui::InputTextWithHint("##templates_dir", default_templates_dir().c_str(),
-                                                      &settings.templates_dir, ImGuiInputTextFlags_EnterReturnsTrue);
-        if (entered || ImGui::IsItemDeactivatedAfterEdit()) {
-          set_templates_dir(settings.templates_dir);
+        if (templates_generation_ != app.label_templates_generation()) { // copie locale des modeles mise a jour
+          templates_generation_ = app.label_templates_generation();
           scan_templates();
         }
-        ImGui::TextDisabled("Utilisé : %s (vide = app/templates du dépôt)", templates_dir().string().c_str());
+        if (app.server_templates()) {
+          // modeles gardes par le serveur (app_templates.cpp) : partages par tous les postes et le bureau
+          ImGui::TextWrapped("Modèles gardés par le serveur, partagés par tous les postes et le bureau. Le modèle de "
+                             "chaque usage s'enregistre au serveur avec les réglages.");
+          ImGui::TextDisabled("Copie locale : %s", templates_dir().string().c_str());
+        } else {
+          ImGui::TextUnformatted("Dossier des modèles (fichiers .qr et images, à commiter avec le dépôt) :");
+          ImGui::SetNextItemWidth(-FLT_MIN);
+          // applique a Entree comme en quittant le champ (sinon le dossier tape n'etait jamais pris en compte)
+          const bool entered = ImGui::InputTextWithHint("##templates_dir", default_templates_dir().c_str(),
+                                                        &settings.templates_dir, ImGuiInputTextFlags_EnterReturnsTrue);
+          if (entered || ImGui::IsItemDeactivatedAfterEdit()) {
+            set_templates_dir(settings.templates_dir);
+            scan_templates();
+          }
+          ImGui::TextDisabled("Utilisé : %s (vide = app/templates du dépôt)", templates_dir().string().c_str());
+        }
         if (const std::string problem = templates_dir_problem(); !problem.empty()) {
           ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.8f, 0.2f, 0.1f, 1.0f));
           ImGui::TextWrapped("%s", problem.c_str());
@@ -620,6 +631,7 @@ class SettingsWindow final : public AppWindow {
     }
 
   private:
+    int  templates_generation_ = 0;
     void scan_templates() {
       templates_.clear();
       std::vector< TemplateDocument > documents;
@@ -1415,12 +1427,24 @@ class EditorWindow final : public AppWindow {
         if (const ScanEntry *entry = app.stack.find_item(app.pile().last_iid); entry && entry->data.is_object())
           editor_.show_scanned_item(item_parameters(entry->data),
                                     entry->data["type_name"].str() + " " + app.pile().last_iid);
+      // modeles du serveur : copie locale mise a jour relue, enregistrement envoye au serveur tout de suite
+      if (generation_ != app.label_templates_generation()) {
+        generation_ = app.label_templates_generation();
+        editor_.reload();
+      }
       editor_.draw_contents();
+      if (saves_ != editor_.saves()) {
+        saves_ = editor_.saves();
+        if (app.server_templates())
+          app.sync_label_templates();
+      }
     }
 
   private:
     Editor   editor_;
     bool     connected_ = false;
+    int      generation_ = 0;
+    int      saves_      = 0;
     PileLink pile_;
 };
 

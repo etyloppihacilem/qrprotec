@@ -111,17 +111,29 @@ poste principal d'aujourd'hui garde ainsi les modèles d'Hippolyte. Sans import,
 (`/usr/share/qrprotec/templates/` du RPM, `app/templates/` en dev), lus une fois par `manage.py
 import_label_templates` (lancé par le setup). Les `.qr` du dépôt ne sont jamais modifiés.
 
-Poste (`app/src/app/label_templates.cpp`, nouveau) :
+Poste (`app/src/app/app_templates.cpp`, plan de mise à jour dans `app/src/core/template_sync.cpp`, testé par
+`app/tests/template_sync_test.cpp`) :
 
-- Copie locale dans `<dossier de données>/templates-serveur/` (même forme qu'un dossier de modèles : `*.qr`,
-  `images/`), mise à jour en comparant les empreintes. Le poste imprime depuis cette copie
-  (`set_templates_dir`) : le code de rendu et d'impression ne change pas.
-- Usages : ceux du serveur remplacent `label_templates` d'`app.conf` (gardé en secours si le serveur n'en a pas).
-  Réglages > Étiquettes : le choix par usage s'enregistre au serveur.
-- Éditeur du poste : « Enregistrer » envoie au serveur, puis écrit la copie locale. Sans réseau : refus clair
-  (« Pas de connexion au serveur : le modèle n'est pas enregistré »), le modèle reste ouvert.
-- Réglage « Dossier des modèles » : ne sert plus qu'au mode « dossier local » (dev, `QRPROTEC_TEMPLATES_DIR`) ; il
-  n'est plus montré quand le serveur garde les modèles.
+- Copie locale dans `~/.config/qrprotec/modeles-serveur/` (`%APPDATA%\QRProtec\modeles-serveur` sous Windows) : même
+  forme qu'un dossier de modèles (`*.qr`, `images/`), plus `.serveur.json`, les empreintes reçues la dernière fois.
+  Le poste imprime depuis cette copie (`set_templates_dir`) dès que le serveur a des modèles, et dès le démarrage
+  s'il l'a déjà reçue (sans réseau aussi) : le code de rendu et d'impression ne change pas.
+- Relue toutes les 60 s (`GET label-templates/`, quelques Ko) et tout de suite après un enregistrement de l'éditeur.
+  Pour chaque fichier, serveur / copie / dernière empreinte reçue disent quoi faire (`plan_sync`) : changé au
+  serveur → copié ; changé ici (éditeur du poste, type d'étiquette ajouté) → envoyé avec l'empreinte reçue ; changé
+  des deux côtés → la version du poste est gardée sous `item-poste.qr` (envoyée ensuite comme nouveau modèle) et
+  celle du serveur copiée ; supprimé au serveur et intact ici → retiré. Un envoi refusé faute de personne de
+  gestion connectée est réessayé à chaque passage, signalé une fois.
+- L'éditeur du poste n'a pas changé : il écrit dans la copie, l'envoi suit. Sans réseau, le modèle reste enregistré
+  au poste et part au retour du réseau.
+- Usages : ceux du serveur remplacent `label_templates` des Réglages (sauf modifications pas encore enregistrées) ;
+  « Enregistrer les réglages » envoie au serveur les usages changés (`PUT label-templates/usages/`).
+- Réglages > Étiquettes : le champ « Dossier des modèles » n'est plus montré quand le serveur garde les modèles ; il
+  ne sert plus qu'avec un serveur d'avant (404 sur `label-templates/`), où rien ne change.
+- Serveur vide : le poste lui envoie son dossier de modèles, ses images et ses usages (`import_local_templates`).
+
+Limite connue : un nouveau modèle livré par une mise à jour du RPM (`/usr/share/qrprotec/templates/`) n'arrive plus
+de lui-même chez les postes ; il faut l'ajouter au serveur (éditeur, ou bientôt l'import au bureau).
 
 **Type d'étiquette chargé** (le rouleau dans l'imprimante) : reste un réglage du poste, c'est une machine.
 
@@ -165,7 +177,7 @@ L'état de l'édition (modèle, annulation) est en JS ; à chaque changement, le
 2. **Modèles au serveur** (fait, `inventory/label_templates.py`, `views/label_templates.py`, migration 0116, tests
    `tests/test_label_templates.py`) : modèles, versions, images, usages, routes `label-templates/*` (poste et `desk_user`, avec
    les tests de refus du bloc total_web), import du premier poste et des modèles livrés, journal.
-3. **Poste branché sur le serveur** : copie locale, usages du serveur, éditeur et Réglages qui enregistrent au
+3. **Poste branché sur le serveur** (fait) : copie locale, usages du serveur, éditeur et Réglages qui enregistrent au
    serveur, kind `template`. Test C++ de la copie locale (dossier temporaire).
 4. **Grille Toutes les étiquettes** au bureau : vignettes, aperçu, impression de test, onglet Usages.
 5. **Édition** au bureau : canvas, calques, propriétés, placeholders, annulation, raccourcis, Enregistrer /

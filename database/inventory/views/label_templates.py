@@ -8,6 +8,7 @@ Routes de desk_patterns, servies par les trois API. Voir docs/technique/web-bure
 
 from __future__ import annotations
 
+import base64
 from typing import TYPE_CHECKING, Any
 
 from django.http import HttpResponse
@@ -90,9 +91,13 @@ def label_template_images(request: Request) -> Response:
 @api_view(['GET'])
 @handle_errors
 def label_template_image(request: Request, name: str) -> HttpResponse:
-    """Contenu d'une image (copie locale des postes, moteur de rendu du bureau)."""
+    """Contenu d'une image (moteur de rendu du bureau) ; ?base64=1 : {"name", "sha256", "data"} en JSON (copie
+    locale des postes, dont le client ne lit que du JSON)."""
     _read(request)
     image = _call(label_templates.get_image, name)
+    if request.query_params.get('base64') == '1':
+        return Response({'name': image.name, 'sha256': image.sha256, 'content_type': image.content_type,
+                         'data': base64.b64encode(bytes(image.data)).decode()})
     response = HttpResponse(bytes(image.data), content_type=image.content_type)
     response['ETag'] = f'"{image.sha256}"'
     response['Cache-Control'] = 'no-cache'

@@ -161,6 +161,8 @@ class LabelTemplatesTests(ApiTestCase):
         response = self.client.get(f'{API}images/logo.png', **LOCAL)
         self.assertEqual((response.status_code, response.content, response['Content-Type']), (200, PNG, 'image/png'))
         self.assertEqual(self.call('GET', API, session=False)[1]['images'][0]['sha256'], label_templates.sha256(PNG))
+        code, body = self.call('GET', f'{API}images/logo.png?base64=1', session=False)  # copie locale du poste
+        self.assertEqual((code, base64.b64decode(body['data'])), (200, PNG))
         for name, raw in (('logo.gif', PNG), ('logo.png', b'GIF89a'), ('../x.png', PNG)):
             code, body = self.call('POST', f'{API}images/', {'name': name, 'data': base64.b64encode(raw).decode()})
             self.assertEqual(code, 400, (name, body))
@@ -205,3 +207,18 @@ class LabelTemplatesTests(ApiTestCase):
         self.assertEqual(Operation.objects.get(kind=OperationKind.LABEL_TEMPLATE).by, 'M:M001')
         other = Secouristes.objects.get(matricule='P001')
         self.assertEqual(other.role, 'admin')
+
+    def test_template_test_print_from_the_desk(self) -> None:
+        token = self.passkey_token()
+        code, body = self.web('POST', '/api/label-prints/desk/', token,
+                              {'kind': 'template', 'content': model('Essai'), 'values': {'code': 'X1'}, 'copies': 2})
+        self.assertEqual((code, body['kind'], body['count']), (201, 'template', 2), body)
+        self.assertEqual(body['what'], 'Test du modèle « Essai » (2 exemplaires)')
+        self.assertEqual(body['options'], {})  # texte du modele : seulement pour le poste qui imprime
+        from .. import label_prints
+        from ..models import LabelPrint
+        full = label_prints.print_dict(LabelPrint.objects.get(pk=body['id']), full=True)
+        self.assertEqual(full['options'], {'content': model('Essai'), 'values': {'code': 'X1'}, 'copies': 2})
+        for data in ({'content': 'x'}, {'content': model(), 'values': {'code': 3}}, {'content': model(), 'copies': 50}):
+            code, body = self.web('POST', '/api/label-prints/desk/', token, {'kind': 'template', **data})
+            self.assertEqual(code, 400, (data, body))
