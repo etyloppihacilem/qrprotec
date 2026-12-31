@@ -125,6 +125,19 @@ desk_patterns = [
     path('tasks/', views.tasks_list),
     path('events/', views.events_list),
     path('dashboard/', views.dashboard_view),
+    # ecrans Administration et Impression (les reglages propres a une machine restent au poste)
+    path('server-settings/', views.server_settings),  # GET, PATCH : regles du serveur (admins ; PATCH sensible)
+    path('notifications/', views.notification_settings),  # GET, PATCH (admins)
+    path('docs/', views.docs_index),  # GET : pages de docs/ (admins)
+    path('docs/<path:path>', views.docs_page),  # GET : texte Markdown d'une page
+    path('print-counts/', views.print_counts_view),  # GET au bureau ; POST : postes seulement
+    path('consumables/', views.consumables_view),  # GET, PATCH
+    path('consumables/refs/', views.consumable_refs),
+    path('consumables/refs/<int:ref_id>/', views.consumable_ref_detail),
+    path('consumables/moves/', views.consumable_moves),
+    path('consumables/moves/<int:move_id>/delete/', views.consumable_move_delete),
+    path('consumables/losses/', views.consumable_losses),
+    path('consumables/losses/<int:loss_id>/delete/', views.consumable_loss_delete),
 ]
 ```
 
@@ -335,6 +348,31 @@ Adresses : `#commandes[/<id>]`, `#commandes/nouvelle`, `#commandes/modifier/<id>
   L'écran Réception montre en haut les commandes à réceptionner.
 - La commande en cours de saisie reste en mémoire d'un écran à l'autre (au poste : fenêtre « Modifications non
   enregistrées ») ; fermer l'onglet du navigateur avec une saisie modifiée demande confirmation.
+
+## Écrans Administration et Impression
+
+`web/bureau/admin.js` (admins, F12) reprend la partie du poste qui ne dépend pas de la machine : les sections « Règles
+du serveur (tous les fronts) » et « Notifications » de la fenêtre Réglages (`settings_window.cpp`), et
+Administration > Documentation (`doc_window.cpp`). Adresses : `#admin` (règles), `#admin/notifications`,
+`#admin/doc[/<page>[:<ancre>]]`. Chaque règle s'enregistre dès qu'on la change, comme au poste ; une modification
+des règles depuis le bureau est une action sensible (`desk_sensitive` : passkey redemandée après 15 min). Restent
+au poste, propres à la machine : serveur et clé du front, imprimante, douchette, disposition des fenêtres, mises à
+jour, session et affichage.
+
+Documentation : `views/bureau_docs.py` lit les `.md` de `docs/` (sans `docs/pdf/`) dans le dossier du dépôt, celui
+du paquet (`%{appdir}/docs`, installé par `qrprotec.spec`) ou `QRPROTEC_DOCS_DIR` ; rien en dehors de ces pages.
+`web/bureau/docs.js` fait le rendu Markdown sans interpréter de HTML (titres avec les ancres de GitHub et du poste,
+listes, citations, code, tableaux, liens). Les liens relatifs entre pages restent dans le bureau ; un lien hors de
+`docs/` reste du texte.
+
+`web/bureau/impression.js` (gestion et admin), la fenêtre « Impressions et consommables » du poste
+(`print_counts_window.cpp`) : `#impression` (compteur par mois et par catégorie), `#impression/consommables`
+(stock estimé, seuil de l'alerte, catégorie des étiquettes d'items, réception ou inventaire, étiquettes perdues,
+derniers mouvements), `#impression/references[/<id>|nouvelle]`, `#impression/files` (files d'impression du poste,
+`label-prints/queues/`). Le compteur lui-même n'est envoyé que par les postes (`POST print-counts/`). Une perte notée
+au bureau porte l'ordinateur « bureau (web) » ; sa catégorie se choisit parmi les références et les catégories déjà
+imprimées (le poste la prend dans les types d'étiquettes de ses modèles `.qr`). Restent au poste : le rouleau en
+place et son QR, « Reprendre un type d'étiquette ».
 
 ## Règles `total_web`
 
