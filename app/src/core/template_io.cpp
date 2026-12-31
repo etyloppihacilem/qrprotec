@@ -270,6 +270,11 @@ bool load_template(TemplateDocument& document, const std::string& path, std::str
         return false;
     }
     const std::string json((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    return parse_template(document, json, error);
+}
+
+bool parse_template(TemplateDocument& document, const std::string& json, std::string& error)
+{
     TemplateDocument loaded;
     if (!find_value(json, "name", loaded.name)) { error = "Template invalide : nom absent."; return false; }
     double number = 0.0;

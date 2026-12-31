@@ -19,7 +19,8 @@ on:
     branches: [main]
     paths: ['packaging/**', 'app/**', 'database/**', 'poetry.lock', 'Makefile', 'bootstrap.sh', '.github/workflows/rpm.yml']
   pull_request:
-    paths: ['packaging/**', 'app/CMakeLists.txt', 'poetry.lock', 'Makefile', 'bootstrap.sh', '.github/workflows/rpm.yml']
+    paths: ['packaging/**', 'app/CMakeLists.txt', 'app/wasm/**', 'poetry.lock', 'Makefile', 'bootstrap.sh', '.github/workflows/rpm.yml',
+            '.github/workflows/label-wasm.yml']
   workflow_dispatch:
 
 permissions:
@@ -54,8 +55,12 @@ jobs:
           echo "Fedora construites : $fedora"
           echo "fedora=$fedora" >> "$GITHUB_OUTPUT"
 
+  # Moteur de rendu des etiquettes en WebAssembly (editeur du bureau web), teste puis mis dans le RPM
+  label-wasm:
+    uses: ./.github/workflows/label-wasm.yml
+
   build:
-    needs: versions
+    needs: [versions, label-wasm]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -71,6 +76,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0  # tags : la version du RPM vient de `git describe`
+      - uses: actions/download-artifact@v8
+        with:
+          name: label-wasm
+          path: database/inventory/web/bureau/wasm
       - name: Construction
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"

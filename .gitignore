@@ -86,3 +86,7 @@ packaging/flatpak/VERSION
 # Police des emojis du front web, generee a la construction (packaging/emoji-font.py)
 database/inventory/web/emoji.css
 database/inventory/web/emoji.ttf
+# Moteur de rendu des etiquettes en WebAssembly (make label-wasm, construit par la CI)
+database/inventory/web/bureau/wasm/
+app/build-wasm/
+app/build-label-native/

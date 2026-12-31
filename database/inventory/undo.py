@@ -51,7 +51,7 @@ SAFE_METHODS = ('GET', 'HEAD', 'OPTIONS', 'TRACE')
 # un identifiant de connexion, jamais recree ni supprime par une annulation (une passkey supprimee par un admin ne doit
 # pas revenir). WebSession : connexion web d'un appareil, une annulation ne reconnecte ni ne deconnecte personne
 IGNORED_MODELS = ('Sequence', 'LotSequence', 'PushKeys', 'PushSubscription', 'ServerProblem', 'FrontConfigDownload',
-                  'OperationChange', 'Passkey', 'WebSession')
+                  'OperationChange', 'Passkey', 'WebSession', 'LabelTemplateImage')
 # lignes ajoutees dont les modifications posterieures ne font pas dependre l'operation qui les fait : une absence
 # notee par une verif (ItemMovement) est « annulee » par la verif suivante qui retrouve l'item, cette verif ne depend
 # pas de la premiere

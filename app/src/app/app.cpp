@@ -168,6 +168,9 @@ App::App(Inateck &inateck_ref) : feedback(inateck_ref), inateck(inateck_ref) {
   print_counter.load(AppSettings::file_path().parent_path() / "print-counts.json");
   printer.set_counter(&print_counter);
   updater.start(settings.auto_update);
+  // copie locale des modeles du serveur deja recue : imprimee des le demarrage, meme sans reseau
+  if (const std::filesystem::path cache = templates_cache_dir(); !cache.empty() && !load_manifest(cache).templates.empty())
+    activate_server_templates();
   apply_settings();
   // meme delai et meme defaut que swayidle dans qrprotec-kiosk-session
   if (std::getenv("QRPROTEC_KIOSK") != nullptr) {
@@ -215,7 +218,8 @@ App::~App() = default;
 
 void App::apply_settings() {
   api.configure(settings.api_endpoint());
-  set_templates_dir(settings.templates_dir);
+  // modeles gardes par le serveur : le poste imprime depuis leur copie locale (app_templates.cpp)
+  set_templates_dir(template_sync_.active ? templates_cache_dir().string() : settings.templates_dir);
   updater.set_enabled(settings.auto_update);
 }
 
@@ -266,6 +270,7 @@ bool App::save_settings() {
     return false;
   }
   apply_shared_machine();
+  push_label_usages(); // modele de chaque usage : garde par le serveur
   notify("Réglages enregistrés.");
   return true;
 }
@@ -618,6 +623,9 @@ void App::begin_frame() {
   if (((kLocalPrinting && main_poste()) || (label_prints_.open && label_prints_.remote && privileged())) && !label_prints_.loading
       && ImGui::GetTime() >= label_prints_.next_poll)
     refresh_label_prints();
+  // modeles d'etiquettes du serveur : copie locale relue toutes les minutes
+  if (!template_sync_.busy && ImGui::GetTime() >= template_sync_.next)
+    sync_label_templates();
   // cache de vérif tenu a jour toutes les minutes (vérif possible hors connexion), envois en attente reessayes
   sync_cache(60.0);
   if (!outbox.empty() && !outbox_busy_ && ImGui::GetTime() >= next_outbox_try_)

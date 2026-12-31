@@ -193,6 +193,17 @@ desk_patterns = [
     path('tasks/', views.tasks_list),
     path('events/', views.events_list),
     path('dashboard/', views.dashboard_view),  # tableau de bord de la TECH
+    # modeles d'etiquettes gardes par le serveur (label_templates.py) : lus par tous les postes (sans personne de
+    # connecte) et par le bureau, modifies par la gestion et les admins au poste comme au bureau
+    path('label-templates/', views.label_templates_state),  # GET
+    path('label-templates/import/', views.label_templates_import),  # POST : postes, serveur sans modele
+    path('label-templates/usages/', views.label_templates_usages),  # GET, PUT
+    path('label-templates/images/', views.label_template_images),  # POST
+    path('label-templates/images/<str:name>', views.label_template_image),  # GET (contenu)
+    path('label-templates/<str:name>/', views.label_template_detail),  # GET, PUT, DELETE
+    path('label-templates/<str:name>/rename/', views.label_template_rename),  # POST
+    path('label-templates/<str:name>/versions/', views.label_template_versions),  # GET
+    path('label-templates/<str:name>/versions/<int:version>/restore/', views.label_template_restore),  # POST
 ]
 
 # Servies uniquement par l'API locale (poste de gestion). Elles doivent preceder les routes publiques

@@ -12,6 +12,7 @@
 
 #include "../core/json.hpp"
 #include "../core/placeholders.hpp"
+#include "../core/template_sync.hpp"
 #include "../core/verif_cache.hpp"
 #include "../core/verif_plan.hpp"
 #include "../net/api_client.hpp"
@@ -674,6 +675,12 @@ class App {
     // Etiquettes d'items demandees depuis le web par un admin : fenetre « Impressions en attente », ouverte d'elle-meme
     // a chaque nouvelle demande, meme sans personne de connecte (voir label_prints.cpp)
     void refresh_label_prints();
+    // Modeles d'etiquettes gardes par le serveur (app_templates.cpp, database/inventory/label_templates.py) : copie
+    // locale dans templates_cache_dir(), relue toutes les 60 s (maintenant : apres un enregistrement de l'editeur).
+    // Le poste imprime depuis cette copie des que le serveur a des modeles ; serveur vide : il lui envoie son dossier.
+    void sync_label_templates();
+    bool server_templates() const { return template_sync_.active; }
+    int  label_templates_generation() const { return template_sync_.generation; } // copie locale changee
     // relit la file maintenant (bouton Rafraichir, signal du WebSocket), ou des la fin de la lecture en cours
     void request_label_prints_refresh();
     // WebSocket des impressions en direct : ouvert, lu et ferme selon live_until (voir label_prints.cpp)
@@ -1178,6 +1185,26 @@ class App {
 #endif
     ReportsAlert            reports_alert_;
     SealOpening             seal_opening_;
+    // copie locale des modeles du serveur (app_templates.cpp)
+    struct TemplateSync {
+        bool                                 active      = false; // le poste imprime depuis la copie locale
+        bool                                 busy        = false;
+        bool                                 unsupported = false; // serveur d'avant les modeles au serveur
+        double                               next        = 0.0;
+        int                                  pending     = 0; // requetes en cours de la mise a jour
+        bool                                 changed     = false;
+        int                                  generation  = 0;
+        SyncManifest                         manifest;
+        std::map< std::string, std::string > usages; // modele de chaque usage, tel que le serveur l'a
+        bool                                 usages_known = false;
+        std::set< std::string >              warned; // envois refuses deja signales
+    };
+    TemplateSync            template_sync_;
+    void                    activate_server_templates();
+    void                    apply_template_state(const Json &state);
+    void                    import_local_templates();
+    void                    template_step_done();
+    void                    push_label_usages();
     LabelPrints             label_prints_;
     WebSocketLink           label_prints_link_; // impressions en direct (/ws/label-prints : poste principal, ou
                                                 // autre ordinateur qui lui envoie ses etiquettes)

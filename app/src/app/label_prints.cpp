@@ -29,6 +29,7 @@
 
 #include "../core/codes.hpp"
 #include "../core/json.hpp"
+#include "../core/placeholders.hpp"
 #include "../core/plural.hpp"
 #include "../core/template_io.hpp"
 #include "../render/raster.hpp"
@@ -398,6 +399,26 @@ void App::print_label_request(const Json &request) {
     }
     print_labels(TemplateCategory::User, { user_parameters(card) },
                  "Badge de " + card["prenom"].str() + " " + card["nom"].str());
+    return;
+  }
+  // bureau, editeur d'etiquettes : test d'un modele (meme pas enregistre), comme « Imprimer un test » de l'editeur du
+  // poste : valeurs d'apercu (codes de la forme des vrais, exemples des placeholders), puis celles saisies au bureau
+  if (request["kind"].str() == "template") {
+    const Json      &options = request["options"];
+    TemplateDocument document;
+    std::string      error;
+    if (!parse_template(document, options["content"].str(), error)) {
+      notify("Test du modèle : " + error, true);
+      return;
+    }
+    apply_live_examples(document.parameters, document.category);
+    fill_example_parameters(document, find_placeholders(document), settings.label_title);
+    for (const auto &[name, value] : options["values"].members())
+      if (name != "titre")
+        document.parameters[name] = value.str();
+    const int               copies = std::clamp(request["count"].integer(1), 1, 20);
+    std::vector< PrintJob > jobs(static_cast< std::size_t >(copies), PrintJob{ "Test " + document.name, document });
+    print_documents(std::move(jobs));
     return;
   }
   // bureau : etiquettes d'items existants a remplacer, comme « Réimprimer » de la fenetre Items
