@@ -169,6 +169,8 @@ desk_patterns = [
     path('label-prints/desk/', views.desk_label_prints),  # GET (mes envois), POST (nouvelle demande)
     path('label-prints/desk/lots/<str:lot_id>/', views.desk_label_print_lot),  # GET
     path('label-prints/desk/<int:print_id>/cancel/', views.desk_label_print_cancel),  # POST
+    # apercu avant impression : la demande comme le poste la lira, rien d'enregistre, cles remplacees
+    path('label-prints/desk/preview/', views.desk_label_print_preview),  # POST
     # ecran Lots du bureau (web/bureau/lots.js). Aussi, sur l'API publique avec le garde desk_user : lots/batch/,
     # lots/order/, lots/<id>/slots/<action>/ ; lots/<id>/?desk=1 (champs de la gestion) et lots/<id>/unseal/ avec
     # {"desk": true} (sans la cle du lot)
