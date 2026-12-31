@@ -302,7 +302,41 @@ au bureau et portent `desk` : l'adresse de l'écran qui les traite (`etiquettes/
 
 Cartes d'invités (écran Utilisateurs) : `kind` card avec `options.guest`, voir « Utilisateurs » plus haut.
 
-Pas encore au bureau (restent au poste) : aperçu avant impression, étiquettes de rangement des items comptés du stock (fenêtre Stock).
+Pas encore au bureau (restent au poste) : étiquettes de rangement des items comptés du stock (fenêtre Stock).
+
+### Aperçu avant impression et série de lots
+
+Comme la fenêtre « Aperçu d'étiquette » du poste (`app/src/ui/label_preview.cpp`) : écran `#apercu`
+(`web/bureau/print-preview.js`), ouvert par `deskPrint.preview(corps, { title, onSent })` ou le bouton
+`deskPreviewButton(...)` posé à côté d'un envoi au poste. Il ne rend rien lui-même :
+
+1. `POST label-prints/desk/preview/` (`{"requests": [corps…]}`, 20 au plus, mêmes corps et mêmes refus que
+   `label-prints/desk/`) répond chaque demande **comme le poste la lira** (`print_dict` avec `full`), sans rien
+   enregistrer. Les clés ne partent jamais vers le web : celle d'un lot, d'un badge, d'un scellé ouvert est remplacée
+   par `APERCU` (`label_prints.PREVIEW_KEY`) ; le QR a la forme du vrai, la vraie clé est mise par le poste.
+2. Le moteur WebAssembly de l'éditeur (`labelRender`, worker) fait les étiquettes avec le **code du poste** :
+   `requestUsages(demande)` dit quels usages peuvent servir, le bureau charge leur modèle (`labelStore`, modèles et
+   usages du serveur), puis `requestPreview(demande, modèles, contexte)` choisit le modèle de chaque étiquette (style
+   du type d'item, tâches, à déchirer, planche), remplit les placeholders et rend chaque étiquette
+   (`app/wasm/request_api.cpp`). Le poste imprime avec les mêmes fonctions (`app/src/app/label_jobs.cpp` :
+   `make_label_jobs`, `request_label_groups`), sorties de `App::build_label_jobs` et `App::print_label_request`.
+3. « Envoyer au poste les N étiquettes » (Entrée) envoie les corps tels quels ; « Envoyer celle-ci » envoie une seule
+   étiquette d'une réimpression ou de paquets fermés ; « Fermer » (Échap, retour du navigateur) n'envoie rien.
+   Flèches : étiquette précédente ou suivante. Une nouvelle carte de connexion demande confirmation, comme sans aperçu.
+
+Sans moteur (serveur sans `make label-wasm`), l'écran dit ce qui partira au poste, sans dessin. `{{titre}}` est celui
+par défaut (`LABEL_TITLE`) et le « code seul » d'un usage sans modèle est dessiné en 40 × 30 mm : le poste prend son
+titre et son rouleau.
+
+Où : Items (fiche d'un item et sélection), Étiquettes (items à remplacer, étiquettes d'un lot, carte), Utilisateurs
+(carte), Réception et Commandes (« aperçu puis envoi » après la création, comme le poste, et « Aperçu » de la
+dernière réception), Lots (après « Créer le lot » ou « Créer N lots »).
+
+**Série de lots** (`{"kind": "lots", "lots": [id…]}`) : comme « Voir toutes les étiquettes après création (publiques
+puis clés, groupées) » du poste (`preview_lots`), un seul aperçu et un seul envoi pour tous les lots créés. Le serveur
+choisit (`label_prints.series_options`) : la publique de chaque lot sauf scellé obligatoire, sa clé si le nom déclaré
+est permis, l'étiquette de rangement d'un rangement du stock, rien pour un lot de référentiel (B+). Une demande `lot`
+par lot (pas de nouveau kind, pas de migration), toutes dans ma file : le poste les imprime ensemble au lancement.
 
 ## Écran Réception
 
@@ -312,9 +346,10 @@ Pas encore au bureau (restent au poste) : aperçu avant impression, étiquettes 
 `#reception/paquets[/<id>]`, `#reception/passees[/<iid>]` (premier item de la réception, lien « Voir la réception »
 de la fiche d'un item).
 
-- Nouvelle réception : la création (`items/batch/`) envoie aussitôt au poste les étiquettes des items (`received`,
-  case cochée par défaut) ou celles des paquets fermés (`packs`), par demandes de 200 au plus. Là où le poste ouvre
-  l'aperçu, le bureau envoie à la file d'impression. Un item compté se reçoit par sa quantité (`counts/reception/`).
+- Nouvelle réception : après la création (`items/batch/`), l'aperçu (`#apercu`) montre les étiquettes des items
+  (`received`, case cochée par défaut) ou celles des paquets fermés (`packs`), par demandes de 200 au plus, comme
+  l'aperçu du poste ; « Envoyer au poste » les envoie. Un item compté se reçoit par sa quantité
+  (`counts/reception/`).
 - Scans : étiquette d'un item → son type (et sa péremption si rien n'est tapé), étiquette de comptage d'un type → ce
   type, étiquette d'un rangement du stock → rangement de la réception, étiquette d'un paquet → sa fiche (avec la clé
   d'une étiquette de paquet ouvert, la fiche dit si elle vaut encore), item dans Réceptions passées → sa réception.
@@ -330,8 +365,8 @@ Adresses : `#commandes[/<id>]`, `#commandes/nouvelle`, `#commandes/modifier/<id>
   `orders_placed` de `tasks/summary/` (`incomplete`). La tâche du TECH « Compléter la commande de … » porte
   `desk: "commandes/completer/<id>"` : la nouvelle commande s'ouvre avec la ligne de cette case (`checked`). Le
   téléphone ne la fait toujours pas (`poste_only`, textes du téléphone inchangés).
-- Réception d'une commande (`purchases/orders/<id>/receive/`) : là où le poste ouvre l'aperçu, le bureau envoie les
-  étiquettes au poste, une demande par réception (`packs` pour des paquets fermés, `received` sinon, numérotées 1/N).
+- Réception d'une commande (`purchases/orders/<id>/receive/`) : comme le poste, l'aperçu (`#apercu`) s'ouvre, puis
+  « Envoyer au poste » envoie les étiquettes, une demande par réception (`packs` pour des paquets fermés, `received` sinon, numérotées 1/N).
   L'écran Réception montre en haut les commandes à réceptionner.
 - La commande en cours de saisie reste en mémoire d'un écran à l'autre (au poste : fenêtre « Modifications non
   enregistrées ») ; fermer l'onglet du navigateur avec une saisie modifiée demande confirmation.

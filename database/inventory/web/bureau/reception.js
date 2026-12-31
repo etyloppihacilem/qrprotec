@@ -374,7 +374,7 @@ function rcForm() {
       rcRow('Nombre de paquets', rcNumber('packs', form.packs, 1, RC_MAX_PACKS, (value) => { form.packs = Math.min(value, rcMaxPacks()); paintRcSubmit(); })),
       el('p', { class: 'hint', id: 'rc-packs-hint' })));
   } else {
-    parts.push(rcCheck('Envoyer les étiquettes des items au poste', form.printItems, (value) => { form.printItems = value; paintRc(); },
+    parts.push(rcCheck('Imprimer les étiquettes des items (aperçu puis envoi au poste)', form.printItems, (value) => { form.printItems = value; paintRc(); },
       '(le poste les imprime quand vous lancez l\'impression)'));
   }
   parts.push(el('p', { class: 'desk-rc-problem', id: 'rc-problem' }),
@@ -438,9 +438,9 @@ function paintRcSubmit() {
   problem.textContent = check.block || check.warn || '';
   problem.className = 'desk-rc-problem desk-rc-warn';
   button.disabled = !!check.block || rc.creating;
-  button.textContent = form.sealed && form.packs > 1 ? `Créer ${nb(form.packs, 'paquet')} de ${nb(form.quantity, 'item')} et envoyer leurs étiquettes au poste`
-    : form.sealed ? `Créer le paquet de ${nb(form.quantity, 'item')} et envoyer son étiquette au poste`
-      : form.printItems ? `Créer ${nb(form.quantity, 'item')} et envoyer ${pl(form.quantity, 'l\'étiquette', 'les étiquettes')} au poste`
+  button.textContent = form.sealed && form.packs > 1 ? `Créer ${nb(form.packs, 'paquet')} de ${nb(form.quantity, 'item')} et voir leurs étiquettes`
+    : form.sealed ? `Créer le paquet de ${nb(form.quantity, 'item')} et voir son étiquette`
+      : form.printItems ? `Créer ${nb(form.quantity, 'item')} et voir ${pl(form.quantity, 'l\'étiquette', 'les étiquettes')}`
         : `Créer ${nb(form.quantity, 'item')}`;
 }
 
@@ -469,20 +469,32 @@ async function createRcBatch() {
   rc.last = { ...result, packs, place: form.place, sealed: form.sealed, sent: '' };
   toast(`${nb(result.items.length, 'item créé', 'items créés')}.`);
   rc.packs.loaded = false;
-  // etiquettes au poste : celles des paquets fermes, ou celles des items (comme l'apercu du poste apres la creation)
-  if (form.sealed) await sendRcLabels('packs', packs.map((pack) => pack.id));
-  else if (form.printItems) await sendRcLabels('received', result.items.map((item) => item.iid));
   paintRc(); // peremption gardee pour la reception suivante, comme au poste
+  // apercu puis envoi au poste, comme le poste apres la creation : etiquettes des paquets fermes, ou des items
+  if (form.sealed) previewRcLabels('packs', packs.map((pack) => pack.id));
+  else if (form.printItems) previewRcLabels('received', result.items.map((item) => item.iid));
+}
+
+// Demandes au poste pour ces etiquettes : 200 au plus chacune (une demande au plus par rouleau)
+function rcLabelBodies(kind, ids) {
+  const key = kind === 'packs' ? 'packs' : 'items';
+  const size = (deskPrint.data && deskPrint.data.max_count) || 200;
+  const bodies = [];
+  for (let start = 0; start < ids.length; start += size) bodies.push({ kind, [key]: ids.slice(start, start + size) });
+  return bodies;
+}
+
+function previewRcLabels(kind, ids) {
+  if (!ids.length) return;
+  const last = rc.last;
+  deskPrint.preview(rcLabelBodies(kind, ids), { title: kind === 'packs' ? (ids.length > 1 ? 'Étiquettes des paquets fermés' : 'Étiquette du paquet fermé')
+    : 'Étiquettes de la réception', onSent: () => { if (last) last.sent = kind; } });
 }
 
 // Envoie des etiquettes au poste, par paquets de 200 (une demande au plus par rouleau)
 async function sendRcLabels(kind, ids) {
-  const key = kind === 'packs' ? 'packs' : 'items';
-  const size = (deskPrint.data && deskPrint.data.max_count) || 200;
   try {
-    for (let start = 0; start < ids.length; start += size) {
-      await deskPrint.send({ kind, [key]: ids.slice(start, start + size) });
-    }
+    for (const body of rcLabelBodies(kind, ids)) await deskPrint.send(body);
     if (rc.last) rc.last.sent = kind;
     return true;
   } catch (e) {
@@ -548,13 +560,15 @@ function rcLastReception() {
   const actions = el('div', { class: 'desk-rc-actions' });
   if (last.packs.length) {
     actions.append(el('button', { type: 'button', class: 'secondary', onclick: () => sendRcLabels('packs', last.packs.map((pack) => pack.id)) },
-      last.packs.length > 1 ? 'Étiquettes des paquets au poste' : 'Étiquette du paquet au poste'));
+      last.packs.length > 1 ? 'Étiquettes des paquets au poste' : 'Étiquette du paquet au poste'),
+    el('button', { type: 'button', class: 'secondary', onclick: () => previewRcLabels('packs', last.packs.map((pack) => pack.id)) }, 'Aperçu'));
     if (last.packs.length === 1) {
       actions.append(el('button', { type: 'button', class: 'secondary', onclick: () => deskGo(rcPath('packs', last.packs[0].id)) }, 'Fiche du paquet (ouverture)'));
     }
   } else {
     actions.append(el('button', { type: 'button', class: 'secondary', onclick: () => sendRcLabels('received', items.map((item) => item.iid)) },
-      last.sent ? 'Renvoyer les étiquettes au poste' : 'Envoyer les étiquettes au poste'));
+      last.sent ? 'Renvoyer les étiquettes au poste' : 'Envoyer les étiquettes au poste'),
+    el('button', { type: 'button', class: 'secondary', onclick: () => previewRcLabels('received', items.map((item) => item.iid)) }, 'Aperçu'));
   }
   box.append(actions);
   // items crees, paquet par paquet : le premier item de chaque paquet mene a sa fiche

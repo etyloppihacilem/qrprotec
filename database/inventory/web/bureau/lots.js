@@ -1059,10 +1059,12 @@ function renderNewLot() {
         }
         const result = await lotAction(create, () => deskApi('lots/batch/', { lot_type: b.type, lots: list, parent: b.parent, spare: !b.parent && b.spare }));
         if (!result) return;
-        toast(`${nb(result.lots.length, 'lot créé', 'lots créés')}. Leurs étiquettes : onglet Étiquettes de chaque lot.`);
+        const show = b.preview !== false;
+        toast(`${nb(result.lots.length, 'lot créé', 'lots créés')}.${show ? '' : ' Leurs étiquettes : onglet Étiquettes de chaque lot.'}`);
         lotsView.batch = null;
         deskGo(lotsPath('lots', result.lots[0].id), { replace: true });
         loadLots();
+        if (show) previewNewLots(result.lots);
       } }, `Créer ${nb(b.rows.length, 'lot')}${b.rows.length > lots ? ' (sous-lots compris)' : ''}`);
       // noms vides, en double ou deja pris : marques sur place a chaque frappe
       check = () => {
@@ -1080,7 +1082,8 @@ function renderNewLot() {
         create.disabled = !b.rows.length || bad || !spare.ok;
       };
       check();
-      parts.push(el('div', { class: 'desk-actions dl-actions' }, create), badNote);
+      parts.push(newLotsPreviewCheck(b, 'Voir toutes les étiquettes après création (publiques puis clés, groupées)'),
+        el('div', { class: 'desk-actions dl-actions' }, create), badNote);
     } else {
       const nameWarn = el('p', { class: 'dl-help desk-bad-text' });
       let check = () => {};
@@ -1094,10 +1097,12 @@ function renderNewLot() {
         const result = await lotAction(create, () => deskApi('lots/', { lot_type: b.type, name: b.name.trim(), parent: b.parent,
           spare: !b.parent && b.spare, key_location: b.keyLocation }));
         if (!result) return;
-        toast(`Lot ${result.name} créé : imprimez ses étiquettes (onglet Étiquettes).`);
+        const show = b.preview !== false;
+        toast(show ? `Lot ${result.name} créé.` : `Lot ${result.name} créé : imprimez ses étiquettes (onglet Étiquettes).`);
         lotsView.batch = null;
         deskGo(lotsPath('lots', result.id, 'etiquettes'), { replace: true });
         loadLots();
+        if (show) previewNewLots([result]);
       } }, 'Créer le lot');
       check = () => {
         const taken = lotNameTaken(b.name);
@@ -1105,10 +1110,26 @@ function renderNewLot() {
         create.disabled = !b.name.trim() || taken || !spare.ok;
       };
       check();
-      parts.push(el('div', { class: 'desk-actions dl-actions' }, create));
+      parts.push(newLotsPreviewCheck(b, (lotTypeOf(b.type) || {}).seal_required ? 'Voir l\'étiquette clé après création (celle du scellé sert d\'étiquette publique)'
+        : 'Voir les étiquettes publique et clé après création'),
+      el('div', { class: 'desk-actions dl-actions' }, create));
     }
   }
   lotsView.split.showFiche(el('div', { class: 'dl-fiche' }, ...parts));
+}
+
+// Etiquettes des lots crees, comme « Voir toutes les étiquettes après création » du poste (preview_lots) : un seul
+// apercu pour toute la serie, publiques puis cles, envoyees au poste ensemble (label_prints.create_series)
+function newLotsPreviewCheck(b, label) {
+  const box = el('input', { type: 'checkbox', checked: b.preview !== false ? 'checked' : false });
+  box.addEventListener('change', () => { b.preview = box.checked; });
+  return el('label', { class: 'desk-check' }, box, el('span', {}, label));
+}
+
+function previewNewLots(lots) {
+  const ids = lots.filter((lot) => !lot.virtual).map((lot) => lot.id);
+  if (!ids.length) return;
+  deskPrint.preview({ kind: 'lots', lots: ids }, { title: ids.length > 1 ? `Étiquettes des ${ids.length} lots créés` : `Étiquettes de ${lots[0].name}` });
 }
 
 // ------------------------------------------------------------------------------------------------

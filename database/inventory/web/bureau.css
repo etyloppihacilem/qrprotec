@@ -888,3 +888,18 @@ button.text-link.lt-link { padding: 0 0 0 6px; font-size: .85rem; }
 .le-versions { list-style: none; padding: 0; display: grid; gap: 6px; max-width: 760px; }
 .le-versions li { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
 @media (max-width: 1200px) { .le-editor { grid-template-columns: 180px minmax(0, 1fr) 290px; } }
+
+/* Apercu avant impression (web/bureau/print-preview.js), comme la fenetre « Aperçu d'étiquette » du poste */
+.desk-pv { max-width: 980px; }
+.desk-pv-current { margin: 12px 0; }
+.desk-pv-what { font-weight: 600; margin: 0; }
+.desk-pv-frame { display: flex; justify-content: center; padding: 16px; background: #eee; border: 1px solid var(--line);
+  border-radius: 8px; margin: 8px 0; overflow: auto; }
+.desk-pv-label { image-rendering: pixelated; max-width: 100%; height: auto; box-shadow: 0 0 0 1px #999; background: #fff; }
+.desk-pv-nav { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.desk-pv-strip { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 8px 0 12px; }
+.desk-pv-strip button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.desk-pv-strip button.active { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+.desk-pv-thumb { image-rendering: pixelated; width: 88px; height: auto; background: #fff; }
+.desk-pv-plain { margin: 8px 0; }

@@ -124,6 +124,8 @@
         : [el('li', { class: 'desk-empty' }, 'Aucun item : scannez-en un.')])),
       reprint.length > max ? el('p', { class: 'desk-alert bad' }, `Au plus ${max} étiquettes par envoi.`) : '',
       el('div', { class: 'desk-actions' }, send,
+        reprint.length ? deskPreviewButton(() => ({ kind: 'reprint', items: reprint.slice() }),
+          { title: 'Étiquettes à remplacer', onSent: () => { reprint.length = 0; } }) : '',
         reprint.length ? el('button', { type: 'button', class: 'secondary', onclick: () => { reprint.length = 0; paintTab(); } }, 'Vider la liste') : ''),
     ];
   }
@@ -234,7 +236,9 @@
     total ? `Envoyer au poste (${nb(total, 'étiquette')})` : 'Cochez au moins une étiquette');
     return [picker, el('div', { class: 'desk-card' },
       el('h3', {}, lot.name, el('span', { class: 'hint' }, ` ${lot.storage ? 'Rangement du stock' : lot.lot_type_name}`)),
-      ...parts, el('div', { class: 'desk-actions' }, send))];
+      ...parts, el('div', { class: 'desk-actions' }, send,
+        total ? deskPreviewButton(() => ({ kind: 'lot', lot: lot.id, options: { ...o } }),
+          { title: `Étiquettes de ${lot.name}`, onSent: () => { lotChoices = null; } }) : ''))];
   }
 
   // ----------------------------------------------------------------------------------------------
@@ -279,7 +283,8 @@
           + 'ce bureau sera déconnecté quand le poste l\'imprimera. Reconnectez-vous avec votre passkey.') : '',
         chosen.passkeys ? el('p', { class: 'hint' }, 'A une passkey : elle remplace la carte, pas besoin de la renouveler '
           + 'chaque année. Une carte sert encore au poste et aux tablettes partagées.') : '',
-        el('div', { class: 'desk-actions' }, send)));
+        el('div', { class: 'desk-actions' }, send,
+          deskPreviewButton(() => ({ kind: 'card', matricule: chosen.matricule }), { title: `Carte de ${chosen.name}` }))));
     }
     return parts;
   }

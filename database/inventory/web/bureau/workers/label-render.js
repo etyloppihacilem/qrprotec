@@ -6,7 +6,8 @@
  * ([{ name, bytes }] : remplace les images des modeles), render(texte .qr, valeurs JSON, titre), info(texte, titre),
  * normalize(texte), validate(texte), categories(), placeholders(texte), et pour l'edition (regles du poste, texte
  * reecrit) : applyLabelType(texte, type | null), setDesignRotation(texte, quarts), setCategory(texte, usage),
- * newTemplate(largeur, hauteur, titre), labelTypeInfo(type).
+ * newTemplate(largeur, hauteur, titre), labelTypeInfo(type) ; requestUsages(demande), requestPreview(demande,
+ * modeles, contexte) (apercu avant impression, web/bureau/print-preview.js).
  * Le module est servi seulement s'il a ete construit (make label-wasm) : sinon, chaque reponse dit qu'il manque.
  */
 'use strict';
@@ -48,6 +49,10 @@ const OPS = {
   setCategory: (text, category) => JSON.parse(module.setCategory(text, category)),
   newTemplate: (width, height, title) => JSON.parse(module.newTemplate(width, height, title || '')),
   labelTypeInfo: (type) => JSON.parse(module.labelTypeInfo(JSON.stringify(type))),
+  // apercu avant impression (web/bureau/print-preview.js) : etiquettes d'une demande, faites comme au poste
+  requestUsages: (request) => JSON.parse(module.requestUsages(JSON.stringify(request))),
+  requestPreview: (request, models, context) => module.requestPreview(JSON.stringify(request), JSON.stringify(models || {}),
+    JSON.stringify(context || {})),
 };
 
 self.onmessage = async (event) => {
