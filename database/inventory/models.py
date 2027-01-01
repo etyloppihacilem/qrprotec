@@ -1087,6 +1087,7 @@ class OperationKind(models.TextChoices):
     CANCEL = 'cancel', 'Annulation'
     LOGIN = 'login', 'Connexion'
     LABEL_TEMPLATE = 'label_tpl', "Modèles d'étiquettes"
+    PRINTER = 'printer', 'Imprimantes'
 
 
 class Operation(models.Model):
@@ -2522,3 +2523,75 @@ class LabelTemplateImage(models.Model):
 
     class Meta:
         ordering = ['name']
+
+
+class PrinterKind(models.TextChoices):
+    """Modele d'imprimante, comme PrinterKind du poste (app/src/printer/printer.hpp)."""
+    NIIMBOT_B1 = 'b1', 'Niimbot B1'
+    TSPL = 'tspl', 'TSPL (TSC, IDPRT, Munbyn...)'
+    ZPL = 'zpl', 'ZPL (Zebra)'
+
+
+class Printer(models.Model):
+    """Imprimante d'etiquettes pilotee par une machine : le service d'impression sans ecran (qrprotec-printd, sur le
+    serveur ou une petite machine pres de l'imprimante) ou un poste. Voir printers.py.
+
+    Le serveur garde ce que le poste gardait dans son app.conf (reglages de l'imprimante, rouleau en place), pour
+    qu'on les regle depuis le bureau quand il n'y a plus de poste. `front` : nom de la cle de front de la machine qui
+    la pilote, vide pour l'API locale (service sur la machine du serveur). `headless` : machine sans ecran, personne
+    ne clique « Lancer l'impression » : les demandes en attente sont lancees d'office quand elle lit la file.
+    `state` : dernier etat envoye par la machine (file, pause, etat lu aupres de l'imprimante)."""
+    name = models.CharField(max_length=64, unique=True)
+    front = models.CharField(max_length=64, unique=True, blank=True, default='')
+    headless = models.BooleanField(default=False)
+    kind = models.CharField(max_length=8, choices=PrinterKind.choices, default=PrinterKind.ZPL)
+    settings = models.JSONField(default=dict, blank=True)  # printers.SETTINGS : adresse, noirceur, decalages...
+    # rouleau en place : nom du type d'etiquette (modeles .qr) et son format en clair, qui l'a declare et quand
+    loaded_label_type = models.CharField(max_length=64, blank=True, default='')
+    loaded_label = models.JSONField(default=dict, blank=True)  # {width_mm, height_mm, support}
+    loaded_at = models.DateTimeField(null=True, blank=True)
+    loaded_by = models.CharField(max_length=64, blank=True, default='')
+    settings_version = models.PositiveIntegerField(default=1)  # augmente a chaque changement (reglages, rouleau)
+    created = models.DateTimeField(default=timezone.now)
+    last_seen = models.DateTimeField(null=True, blank=True)
+    last_address = models.CharField(max_length=64, blank=True, default='')
+    version = models.CharField(max_length=32, blank=True, default='')  # version du programme qui la pilote
+    state = models.JSONField(default=dict, blank=True)
+    state_at = models.DateTimeField(null=True, blank=True)
+    # la file s'est arretee (erreur, mauvais rouleau) : depuis quand, pour la tache TECH
+    paused_since = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['name']
+
+
+class PrinterCommandAction(models.TextChoices):
+    """Operations de maintenance, comme Maintenance du poste (app/src/printer/label_languages.hpp) et les boutons de
+    ses Reglages."""
+    CALIBRATE = 'calibrate', 'Calibrer'
+    FEED = 'feed', 'Avancer d\u2019une étiquette'
+    CONFIG = 'config', 'Page de configuration'
+    FACTORY = 'factory', 'Réglages d\u2019usine'
+    DIAGNOSTIC = 'diagnostic', 'Étiquettes de diagnostic'
+    CALIBRATION_LABEL = 'calibration', 'Étiquette d\u2019étalonnage'
+    STATUS = 'status', 'Lire l\u2019état'
+    READ_CONFIG = 'read_config', 'Relire la configuration'
+    RESUME = 'resume', 'Reprendre la file'
+    CANCEL = 'cancel', 'Vider la file'
+
+
+class PrinterCommand(models.Model):
+    """Operation demandee a une imprimante depuis le bureau, faite par la machine qui la pilote (printers.py) : elle
+    la lit a son prochain passage (signalee en direct par /ws/label-prints) et renvoie le resultat (`reply` : etat
+    ou configuration relus, `error`). Une operation pas prise en COMMAND_EXPIRY_MINUTES est abandonnee."""
+    printer = models.ForeignKey(Printer, on_delete=models.CASCADE, related_name='commands')
+    action = models.CharField(max_length=16, choices=PrinterCommandAction.choices)
+    created = models.DateTimeField(default=timezone.now)
+    by = models.CharField(max_length=64, blank=True, default='')
+    done = models.DateTimeField(null=True, blank=True)
+    ok = models.BooleanField(default=False)
+    reply = models.TextField(blank=True, default='')
+    error = models.CharField(max_length=256, blank=True, default='')
+
+    class Meta:
+        ordering = ['created']

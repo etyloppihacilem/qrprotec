@@ -81,6 +81,8 @@ IGNORED: dict[str, frozenset[str] | None] = {
     'inventory_smsrecipient': None,
     'inventory_frontkey': frozenset({'last_used'}),                  # chaque requete d'un poste
     'inventory_passkey': frozenset({'last_used', 'sign_count'}),     # chaque connexion par passkey
+    # presence et etat de chaque imprimante, envoyes chaque minute par la machine qui la pilote (printers.py)
+    'inventory_printer': frozenset({'last_seen', 'last_address', 'version', 'state', 'state_at'}),
     'inventory_secouristes': frozenset({                             # connexions et reglages personnels
         'pin_failures', 'pin_failures_total', 'pin_locked_until', 'name_login_failures', 'name_login_locked_until',
         'web_prefs', 'scanner_volume', 'push_disabled',

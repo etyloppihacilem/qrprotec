@@ -10,7 +10,7 @@
 
 """API JSON, en plusieurs fichiers : common (aides), public (vues des deux API), local (gestion), notif_settings,
 douchette, departs (departs en poste), prints (etiquettes demandees depuis le web), bureau_prints (etiquettes demandees depuis le bureau, rendues par le poste), device_sessions (connexions du web liees a l'appareil), purchases (commandes
-fournisseurs), ux (suivi de l'ergonomie du web). Tout est reexporte ici : urls.py, live.py et les tests ecrivent views.<nom> comme avant le
+fournisseurs), printers (imprimantes gardees par le serveur), ux (suivi de l'ergonomie du web). Tout est reexporte ici : urls.py, live.py et les tests ecrivent views.<nom> comme avant le
 decoupage."""
 
 from .common import *  # noqa: F401,F403
@@ -26,5 +26,6 @@ from .purchases import *  # noqa: F401,F403
 from .bureau_access import *  # noqa: F401,F403
 from .bureau_prints import *  # noqa: F401,F403
 from .label_templates import *  # noqa: F401,F403
+from .printers import *  # noqa: F401,F403
 from .ux import *  # noqa: F401,F403
 from .common import _permission_call  # noqa: F401

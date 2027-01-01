@@ -206,6 +206,11 @@ desk_patterns = [
     path('label-templates/<str:name>/rename/', views.label_template_rename),  # POST
     path('label-templates/<str:name>/versions/', views.label_template_versions),  # GET
     path('label-templates/<str:name>/versions/<int:version>/restore/', views.label_template_restore),  # POST
+    # imprimantes gardees par le serveur (printers.py) : reglages, rouleau en place, maintenance depuis le bureau
+    path('printers/', views.printers_list),  # GET
+    path('printers/<int:printer_id>/', views.printer_detail),  # GET, PATCH ; DELETE admins
+    path('printers/<int:printer_id>/roll/', views.printer_roll),  # POST
+    path('printers/<int:printer_id>/commands/', views.printer_commands),  # POST
 ]
 
 # Servies uniquement par l'API locale (poste de gestion). Elles doivent preceder les routes publiques
@@ -215,6 +220,10 @@ local_patterns = [
     path('label-prints/<int:print_id>/print/', views.label_print_print),
     path('label-prints/send/', views.label_prints_send),  # front d'un autre ordinateur -> poste
     path('label-prints/<int:print_id>/detail/', views.label_print_detail),
+    # machine qui pilote une imprimante (service d'impression sans ecran, ou poste), sans personne de connecte
+    path('printers/me/', views.printer_me),  # POST : annonce, reglages, operations a faire
+    path('printers/me/state/', views.printer_me_state),  # POST
+    path('printers/me/commands/<int:command_id>/done/', views.printer_me_command_done),  # POST
     path('server-problem/', views.server_problem_report),  # kiosk distant : sauvegarde ou envoi en echec
     path('front-configs/', views.front_configs),
     path('front-configs/<str:name>/', views.front_config_detail),
