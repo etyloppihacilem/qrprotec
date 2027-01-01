@@ -45,6 +45,7 @@ from . import counted
 from . import datacache
 from . import forecast as stock_forecast
 from . import label_prints
+from . import printers
 from . import min_advice
 from . import order_explain
 from . import serializers as ser
@@ -673,6 +674,12 @@ def _complete_order_tasks(orders: dict[str, list[StockOrder]]) -> list[dict[str,
 
 def _periodic_tasks(today: date) -> list[dict[str, Any]]:
     tasks = []
+    # imprimante arretee (mauvais rouleau, plus d'etiquettes, tete ouverte...) : plus rien ne sort (printers.py)
+    for printer, text in printers.paused_tasks():
+        tasks.append(task('periodic', 'warn', f'Remettre en route l\'imprimante « {printer.name} »', text + '.',
+                          printer.paused_since, sort=(-2, printer.paused_since.timestamp() if printer.paused_since else 0),
+                          how='Réglez le problème sur l\'imprimante (rouleau, couvercle, ruban), puis bureau, Impression : '
+                              'déclarez le rouleau en place ou « Reprendre la file ».'))
     # etiquettes d'items demandees depuis le web, pas encore imprimees au poste
     for row, text in label_prints.pending_tasks():
         who = identity_name(row.by) if row.by else ''
